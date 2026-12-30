@@ -158,7 +158,7 @@ fn double_click(a: &mut Operandi, ctx: &Context, at: Pos2) {
 }
 
 #[test]
-fn a_double_click_on_the_curve_adds_a_ring_that_slides_and_twists() {
+fn a_double_click_on_the_curve_adds_a_ring_that_slides_and_turns() {
     let ctx = Context::default();
     let mut a = started(&ctx);
     let r = a.viewport_rect;
@@ -180,7 +180,8 @@ fn a_double_click_on_the_curve_adds_a_ring_that_slides_and_twists() {
     let by = (middle(&a, 2) - from) * 2.;
     drag(&mut a, &ctx, from, by);
     assert!(options(&a).rings.list[1].at < 1.);
-    // Its own line twists the mesh there; Direction stays.
+    // Its own line turns the bend from there on; nothing twists and
+    // Direction stays.
     let from = middle(&a, 1);
     let by = (middle(&a, 0) - from) * 0.5;
     drag(&mut a, &ctx, from, by);
@@ -188,8 +189,38 @@ fn a_double_click_on_the_curve_adds_a_ring_that_slides_and_twists() {
     assert_eq!(a.bend_box_hit(line, r), Some(BoxPart::Turn(1)));
     drag(&mut a, &ctx, line, vec2(30., 0.));
     let o = options(&a);
-    assert!(o.rings.list[1].twist.abs() > 5., "{:?}", o.rings);
-    assert_eq!(o.direction, 0.);
+    let ring = o.rings.list[1];
+    assert!(ring.turn.abs() > 5., "{:?}", o.rings);
+    assert_eq!((o.direction, ring.twist), (0., 0.));
+    assert_eq!(vertices(&a), before, "no bend yet, nothing to turn");
+    // The top ring's line is the one that twists.
+    let line = middle(&a, 2) + vec2(35., 0.);
+    assert_eq!(a.bend_box_hit(line, r), Some(BoxPart::Turn(2)));
+    drag(&mut a, &ctx, line, vec2(30., 0.));
+    let o = options(&a);
+    assert!(o.rings.list[2].twist.abs() > 5., "{:?}", o.rings);
+    assert_eq!((o.rings.list[1], o.direction), (ring, 0.));
+}
+
+/// Jason, 2026-12-30: a middle ring turned half round makes an S-curve.
+#[test]
+fn the_ball_bends_an_s() {
+    let ctx = Context::default();
+    let mut a = started(&ctx);
+    let r = a.viewport_rect;
+    a.execute("tool.attr operandi.bendBox ringCount 3");
+    a.execute("tool.attr operandi.bendBox ringCurrent 1");
+    a.execute("tool.attr operandi.bendBox ringTurn 180");
+    assert_eq!(options(&a).rings.list[1].turn, 180., "{}", a.status);
+    let ball = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
+    drag(&mut a, &ctx, ball, vec2(40., 0.));
+    let o = options(&a);
+    assert!(o.strength > 5., "{}", o.strength);
+    // The top leans over to the right but points straight up again.
+    let up = o.curve_direction(0.);
+    assert!((o.curve_direction(1.) - up).length() < 1e-9);
+    let moved = screen(&a, a.bend_box_ball(&o, r).unwrap());
+    assert!(moved.x > ball.x + 20., "{ball} to {moved}");
 }
 
 #[test]
@@ -222,6 +253,17 @@ fn ring_rows_step_add_and_remove() {
     assert!((set(&mut a, "ringSize 0.4").list[3].size - 0.4).abs() < 1e-9);
     assert_eq!(set(&mut a, "ringCurrent 1").current, 1);
     assert!((set(&mut a, "ringTwist 15").list[1].twist - 15.).abs() < 1e-9);
+    let turned = set(&mut a, "ringTurn 90").list[1];
+    assert!((turned.turn - 90.).abs() < 1e-9 && (turned.twist - 15.).abs() < 1e-9);
+    // Only the end rings have a falloff.
+    assert_eq!(set(&mut a, "ringFalloff 0.5").list[1].falloff, 0.);
+    // Each has its own amount of bend, but for the far end's.
+    assert!((set(&mut a, "ringBend 1.5").list[1].bend - 1.5).abs() < 1e-9);
+    set(&mut a, "ringCurrent 3");
+    assert_eq!(set(&mut a, "ringBend 0.5").list[3].bend, 1.);
+    set(&mut a, "ringCurrent 0");
+    assert!((set(&mut a, "ringFalloff 0.5").list[0].falloff - 0.5).abs() < 1e-9);
+    set(&mut a, "ringCurrent 1");
     let at = set(&mut a, "ringPosition 0.9").list;
     assert!(at[1].at < at[2].at, "{at:?}");
     assert_eq!(set(&mut a, "ringCount 1").list.len(), 2);
@@ -241,10 +283,23 @@ fn rings_haul_with_the_middle_and_right_buttons() {
         options(a)
     };
     let (middle, right) = (PointerButton::Middle, PointerButton::Secondary);
-    let o = go(&mut a, middle, vec2(0., -45.));
-    assert!(o.rings.list.len() > 2, "{}", a.status);
+    a.execute("tool.attr operandi.bendBox ringCount 4");
     let o = go(&mut a, middle, vec2(-300., 0.));
     assert_eq!(o.rings.current, 0);
+    let o = go(&mut a, middle, vec2(0., -40.));
+    assert!(o.rings.list[0].falloff > 0.1, "{:?}", o.rings);
+    // It stops at its ends instead of refusing.
+    let o = go(&mut a, middle, vec2(0., 400.));
+    assert_eq!(o.rings.list[0].falloff, 0., "{}", a.status);
+    assert_eq!(
+        o.rings.list[0].bend, 1.,
+        "the bottom ring's drag is its Falloff"
+    );
+    // On a ring in between the same drag is its Bend.
+    a.execute("tool.attr operandi.bendBox ringCurrent 1");
+    let o = go(&mut a, middle, vec2(0., -40.));
+    assert!(o.rings.list[1].bend > 1.1, "{:?}", o.rings);
+    a.execute("tool.attr operandi.bendBox ringCurrent 0");
     let o = go(&mut a, middle, vec2(300., 0.));
     assert_eq!(o.rings.current, o.rings.list.len() - 1);
     let o = go(&mut a, right, vec2(0., -40.));

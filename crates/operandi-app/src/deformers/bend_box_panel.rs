@@ -8,6 +8,11 @@ use operandi_core::deformers::bend_rings::MOST_RINGS;
 use operandi_core::{BendMode, BendOrigin, RingBlend};
 
 const END_RING_STAYS: &str = "The rings on the box's ends stay there";
+const FAR_RING_BEND: &str = "Nothing bends past this ring; pick the one before it";
+const END_RING_TURN: &str =
+    "Only a ring between the ends turns the bend; Direction above turns all of it";
+const MIDDLE_FALLOFF: &str =
+    "Only the bottom and the top ring have a falloff: how softly the bend starts and stops";
 const TOO_MANY_RINGS: &str = "There is no room for another ring";
 
 pub(crate) fn bend_box_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
@@ -129,7 +134,7 @@ pub(crate) fn bend_box_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         tf::Button::command("Fit to Selection", Command::FitDeformBox)
             .tip("Puts the box back round the selection, or the whole mesh with nothing selected"),
     ]);
-    f.note("Drag the ball to bend and the bottom ring's arrow to turn the way it leans. A ring's green square makes the mesh there wider or narrower, and its arrow twists it. Double-click the curve to add a ring. A left or right drag anywhere else bends too.");
+    f.note("Drag the ball to bend and the bottom ring's line to turn the way it leans. Double-click the curve to add a ring; its line turns the bend from there on, for S-curves. The top ring's line twists the mesh. A ring's green square makes the mesh there wider or narrower. A left or right drag anywhere else bends too.");
 }
 
 /// The rings: how many, then the current one's own values.
@@ -147,7 +152,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
                 // Past a limit it stops there instead of refusing, as Loop
                 // Slice's Current does.
                 let count = v.round().clamp(2., MOST_RINGS as f64) as usize;
-                p.bend_box.rings.set_count(count).map_err(|e| e.to_string())
+                p.bend_box.set_ring_count(count).map_err(|e| e.to_string())
             },
         )
         .tip("How many rings there are along the box. The two on its ends always stay"),
@@ -165,12 +170,12 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
                 Ok(())
             },
         )
-        .tip("The ring that Position, Size and Twist change; 0 is the bottom one"),
+        .tip("The ring that the values below belong to; 0 is the bottom one"),
     )
     .buttons(vec![
         tf::Button::change("Add Ring", |p: &mut Parameters| {
             // Greyed when there is no room, so it can't be refused.
-            let _ = p.bend_box.rings.add_in_widest_gap();
+            let _ = p.bend_box.add_ring_in_widest_gap();
         })
         .tip("Puts a ring in the middle of the widest gap")
         .enabled_if(rings.list.len() < MOST_RINGS, TOO_MANY_RINGS),
@@ -209,6 +214,35 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
         .tip("How wide the mesh is at the current ring; 100 % leaves it as it was"),
     )
     .field(
+        tf::percent(
+            "ringBend",
+            "Bend",
+            " %",
+            |p: &Parameters| p.bend_box.rings.picked().bend,
+            |p, v| {
+                p.bend_box.rings.picked_mut().bend = v.max(0.) / 100.;
+                Ok(())
+            },
+        )
+        .tip("How tightly it bends from the current ring to the next one: 0 % keeps that part straight, 200 % bends it twice as tightly. The other parts keep their own")
+        .enabled_if(rings.current != p.bend_box.far_ring(), FAR_RING_BEND),
+    )
+    .field(
+        tf::number(
+            "ringTurn",
+            "Turn",
+            Unit::Angle,
+            |p: &Parameters| p.bend_box.rings.picked().turn,
+            |p, v| {
+                p.bend_box.rings.picked_mut().turn = v;
+                Ok(())
+            },
+        )
+        .tip("How far the way it bends turns from the current ring on, for S-curves: 180 bends back the other way")
+        .script_degrees()
+        .enabled_if(!end, END_RING_TURN),
+    )
+    .field(
         tf::number(
             "ringTwist",
             "Twist",
@@ -223,6 +257,20 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
         .script_degrees(),
     )
     .field(
+        tf::percent(
+            "ringFalloff",
+            "Falloff",
+            " %",
+            |p: &Parameters| p.bend_box.rings.picked().falloff,
+            |p, v| {
+                p.bend_box.rings.picked_mut().falloff = (v / 100.).clamp(0., 1.);
+                Ok(())
+            },
+        )
+        .tip("How gradually the bend starts or stops at this end of the box. 0 % bends evenly right up to it; 100 % comes in from next to nothing over the whole length")
+        .enabled_if(end, MIDDLE_FALLOFF),
+    )
+    .field(
         pick(
             "ringBlend",
             "Blend",
@@ -233,7 +281,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
             |p| p.bend_box.rings.blend,
             |p, blend| p.bend_box.rings.blend = blend,
         )
-        .tip("How size and twist go from ring to ring. Smooth is rounded and never goes past a ring's own value"),
+        .tip("How size and twist go from ring to ring. Smooth is rounded and never goes past a ring's own value; Straight goes in straight lines"),
     );
     rows.items
 }

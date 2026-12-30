@@ -18,8 +18,9 @@ what Operandi does meanwhile (`bend_box.rs`, `deform_box.rs`).
 Operandi's own additions, not from that page: dragging the ends of the box,
 the drag away from the handles, falloffs and Symmetry, and the rings along
 the curve (`bend_rings.rs`; a click that sets the start; Jason's design, 2026-12-30): size and twist at
-each ring, dragging the curve to move the box, and the warning when the mesh
-may fold.
+each ring, how softly the bend starts and stops, how much each stretch bends, the turn of the bend at the rings
+between the ends (`bend_curve.rs`), dragging the curve to move the box, and
+the warning when the mesh may fold.
 
 - **BPP-Q05 (open, for Jason).** Should a ring size width and depth apart?
   Today one Size does both, so a flat plank gets thicker as it gets wider.

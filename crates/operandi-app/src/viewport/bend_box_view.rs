@@ -9,7 +9,9 @@
 //! - Each ring: its red square slides it along the box (an end's moves the
 //!   box's end), the green square, a quarter turn from the arrow, makes the
 //!   mesh wider or narrower there, and the ring itself turns. On the end
-//!   that stays put that is Direction, on the others Twist.
+//!   that stays put that is Direction; on a ring between the ends it turns
+//!   the bend from there on, for S-curves; on the far end it is Twist
+//!   (Jason, 2026-12-30). A ring between the ends twists from the panel.
 //! - Off the handles, a left or right drag sets Strength (UIC-76), at the
 //!   rate Bend's own ring takes. A click without a drag starts the bend at
 //!   that spot on the mesh (Jason, 2026-12-30; an exception to UIC-77), and
@@ -18,7 +20,7 @@
 use super::deform_box_view::outline;
 use super::*;
 use crate::controls::percent_snap;
-use operandi_core::{BendBoxOptions, BendOrigin, BendRings};
+use operandi_core::{BendBoxOptions, BendRings};
 
 /// A ring's least radius on screen at Handle Scale 1: Bend's.
 const RING_PIXELS: f64 = 72.;
@@ -38,6 +40,9 @@ const SIZE_EDGE_ON: f32 = 0.3;
 /// How far past the box's end the Strength ball sits, on screen.
 const BALL_OFFSET_PIXELS: f64 = 34.;
 const BALL_RADIUS: f32 = 6.;
+/// The ball follows the pointer when the end goes at least this share of
+/// the box's length per radian of Strength.
+const BALL_LEAST_TRAVEL: f64 = 0.05;
 /// Half the side of a square handle.
 const SQUARE_HALF: f32 = 5.;
 /// Pieces the curve is drawn in.
@@ -82,21 +87,33 @@ pub(crate) struct BoxDrag {
     pub part: BoxPart,
 }
 
-/// The ring whose arrow is Direction: the one on the end that stays.
-fn direction_ring(o: &BendBoxOptions) -> usize {
-    if o.origin == BendOrigin::Top {
-        o.rings.list.len() - 1
+/// What turning a ring's line does.
+#[derive(Clone, Copy, PartialEq)]
+enum Turning {
+    /// The whole bend: the end that stays.
+    Direction,
+    /// The bend from here on: a ring between the ends.
+    FromHere,
+    /// The mesh: the end that moves.
+    Twist,
+}
+fn turning(o: &BendBoxOptions, index: usize) -> Turning {
+    if index == o.start_ring() {
+        Turning::Direction
+    } else if o.rings.is_end(index) {
+        Turning::Twist
     } else {
-        0
+        Turning::FromHere
     }
 }
 
 /// Where ring `index`'s arrow points, in degrees round the Axis.
 fn arrow_degrees(o: &BendBoxOptions, index: usize) -> f64 {
-    if index == direction_ring(o) {
-        o.direction
+    let leans = o.direction_at(index);
+    if turning(o, index) == Turning::Twist {
+        leans + o.rings.list[index].twist
     } else {
-        o.direction + o.rings.list[index].twist
+        leans
     }
 }
 
@@ -136,11 +153,12 @@ impl Operandi {
             return Vec::new();
         };
         let ring = o.rings.list[index];
+        let placer = o.placer();
         (0..=RING_SEGMENTS)
             .filter_map(|i| {
                 let degrees = i as f64 * 360. / RING_SEGMENTS as f64;
                 let out = o.area.direction(degrees) * (radius * ring.size);
-                self.on_screen(o.on_curve(ring.at, out), r)
+                self.on_screen(placer.on_curve(ring.at, out), r)
             })
             .collect()
     }
@@ -180,10 +198,14 @@ impl Operandi {
     /// The curve up the middle as screen points with their shares of the
     /// box's length.
     fn bend_curve(&self, o: &BendBoxOptions, r: Rect) -> Vec<(f64, Pos2)> {
+        let placer = o.placer();
         (0..=CURVE_SEGMENTS)
             .filter_map(|i| {
                 let share = i as f64 / CURVE_SEGMENTS as f64;
-                Some((share, self.on_screen(o.on_curve(share, DVec3::ZERO), r)?))
+                Some((
+                    share,
+                    self.on_screen(placer.on_curve(share, DVec3::ZERO), r)?,
+                ))
             })
             .collect()
     }
@@ -261,12 +283,17 @@ impl Operandi {
                 "Box end: drag along the box to set where the bend starts or stops."
             }
             BoxPart::Middle(_) => "Ring: drag to slide it along the curve.",
-            BoxPart::Turn(i) if i == direction_ring(&o) => {
-                "Direction: drag round to turn the way it bends. Ctrl-drag: turn in steps of Rotation Snap Angle."
-            }
-            BoxPart::Turn(_) => {
-                "Twist: drag round to twist the mesh at this ring. Ctrl-drag: turn in steps of Rotation Snap Angle."
-            }
+            BoxPart::Turn(i) => match turning(&o, i) {
+                Turning::Direction => {
+                    "Direction: drag round to turn the way it bends. Ctrl-drag: turn in steps of Rotation Snap Angle."
+                }
+                Turning::FromHere => {
+                    "Turn: drag round to bend another way from this ring on; half round makes an S. Ctrl-drag: turn in steps of Rotation Snap Angle."
+                }
+                Turning::Twist => {
+                    "Twist: drag round to twist the mesh at this ring. Ctrl-drag: turn in steps of Rotation Snap Angle."
+                }
+            },
             BoxPart::Curve(_) => {
                 "Curve: drag to move the whole box. Double-click to add a ring here."
             }
@@ -297,7 +324,7 @@ impl Operandi {
         }
         // A third press starts over.
         self.last_curve_press = None;
-        if let Err(why) = params.bend_box.rings.add(share) {
+        if let Err(why) = params.bend_box.add_ring(share) {
             self.status = why.to_string();
             return Some(input::GestureKind::Blocked);
         }
@@ -366,12 +393,12 @@ impl Operandi {
             }
             BoxPart::Turn(i) => {
                 let by = self.ring_degrees(base, i, start, pos, r);
-                if i == direction_ring(base) {
-                    o.direction = turned(o.direction + by);
-                } else {
-                    let twist = &mut o.rings.list[i].twist;
-                    *twist = turned(*twist + by);
-                }
+                let degrees = match turning(base, i) {
+                    Turning::Direction => &mut o.direction,
+                    Turning::FromHere => &mut o.rings.list[i].turn,
+                    Turning::Twist => &mut o.rings.list[i].twist,
+                };
+                *degrees = turned(*degrees + by);
             }
             BoxPart::Size(i) => {
                 let mut size = base.rings.list[i].size + self.size_travel(base, i, start, pos, r);
@@ -397,7 +424,7 @@ impl Operandi {
             }
         }
         let status = if drag.part.ring().is_some_and(|i| match drag.part {
-            BoxPart::Turn(_) => i != direction_ring(base),
+            BoxPart::Turn(_) => i != base.start_ring(),
             BoxPart::Middle(_) => !base.rings.is_end(i),
             _ => true,
         }) {
@@ -446,19 +473,21 @@ impl Operandi {
         }
     }
 
-    /// Strength from a drag of the ball: the way the bend leans adds, so the
-    /// end keeps up with the pointer at first. Looking along the lean, left
-    /// and right do it.
+    /// Strength from a drag of the ball: the way a small bend takes the end
+    /// adds, so it keeps up with the pointer at first. Looking along that,
+    /// left and right do it; so too when rings turn the bend back on itself
+    /// and the end hardly goes anywhere.
     fn ball_degrees(&self, o: &BendBoxOptions, start: Pos2, pos: Pos2, r: Rect) -> f64 {
         let at = o.area.end(o.moving_end_is_top());
-        let Some(travel) = self.travel_along(at, o.area.direction(o.direction), start, pos, r)
-        else {
-            return sideways_degrees(start, pos);
-        };
-        // A small turn of an arc of length l moves its end by l x turn / 2;
-        // the Center origins turn half as far over half the length.
-        let share = if o.start() == o.area.center { 8. } else { 2. };
-        (travel / o.area.length() * share).to_degrees()
+        let way = o.end_travel();
+        let rate = way.length();
+        let travel = (rate > o.area.length() * BALL_LEAST_TRAVEL)
+            .then(|| self.travel_along(at, way / rate, start, pos, r))
+            .flatten();
+        travel.map_or_else(
+            || sideways_degrees(start, pos),
+            |travel| (travel / rate).to_degrees(),
+        )
     }
 
     /// A turn from a drag of ring `index`: how far the pointer went the way
@@ -691,8 +720,13 @@ fn near_ring(ring: &[Pos2], pos: Pos2) -> bool {
 /// The status line for the current ring.
 fn ring_status(o: &BendBoxOptions) -> String {
     let ring = o.rings.picked();
+    let turn = if o.rings.is_end(o.rings.current) {
+        String::new()
+    } else {
+        format!("Turn {:.1}°, ", ring.turn)
+    };
     format!(
-        "Bend++: ring {} at {:.0} %, Size {:.0} %, Twist {:.1}°",
+        "Bend++: ring {} at {:.0} %, Size {:.0} %, {turn}Twist {:.1}°",
         o.rings.current,
         ring.at * 100.,
         ring.size * 100.,
