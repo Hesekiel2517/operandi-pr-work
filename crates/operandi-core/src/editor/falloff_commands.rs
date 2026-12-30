@@ -30,7 +30,6 @@ impl Editor {
         }
         let shape = session.shape.as_ref();
         session.pen_draft.is_none()
-            && session.bridge.is_none()
             && session.reduction.is_none()
             && shape.is_none_or(|s| s.kind().takes_falloff())
     }
@@ -198,7 +197,7 @@ impl Editor {
             next.dispatch(Command::Preview(l.params.clone()))?;
         }
         next.refresh_falloff_primitives();
-        next.reshape_live_spike()?;
+        next.reshape_live_result()?;
         *self = next;
         Ok(())
     }

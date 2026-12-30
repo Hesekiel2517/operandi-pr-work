@@ -414,7 +414,7 @@ fn the_panel_tools_offer_a_falloff_exactly_when_it_works() {
         ("Tube", Command::ArmShape(ShapeKind::Tube), false),
         ("Text", Command::ArmShape(ShapeKind::Text), false),
         ("Teapot", Command::ArmShape(ShapeKind::Teapot), false),
-        ("Bridge", Command::ArmBridge, false),
+        ("Bridge", Command::ArmBridge, true),
         ("Polygon Reduction", Command::ArmReduction, false),
     ];
     for (name, arm, takes) in tools {
