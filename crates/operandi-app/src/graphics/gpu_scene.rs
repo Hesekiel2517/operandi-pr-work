@@ -6428,39 +6428,29 @@ pub fn set_show_locked(on: bool) {
 fn show_locked() -> bool {
     SHOW_LOCKED.with(std::cell::Cell::get)
 }
+/// The weight `at` gives polygon `f`'s point `point`, or its points' average.
+fn weight_at(mesh: &Mesh, f: usize, point: Option<u32>, at: impl Fn(u32) -> f64) -> f64 {
+    point.map_or_else(
+        || {
+            let v = &mesh.faces[f].vertices;
+            v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
+        },
+        &at,
+    )
+}
 impl<'a> Source<'a> {
     /// Polygon `f`'s tints at its point `point` (`None`: the polygon's
     /// average weight, for subdivision pieces and patches). Points missing
     /// from the weight map count as 0 (HT-5).
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
-        let mesh = &self.item.mesh;
-        // The weight at polygon `f`'s point, or its points' average.
-        let weight_of = |at: &dyn Fn(u32) -> f64| match point {
-            Some(v) => at(v),
-            None => {
-                let v = &mesh.faces[f].vertices;
-                v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
-            }
-        };
-        // FS-01: the corner names its point, whose weight the card looks
-        // up. It brings the polygon's unselected colour, for the falloff to
-        // start from where the fill is a highlight's (a whole selected item
-        // turns into one in the shader).
         if self.falloff {
-            let own = self.own_colour(f);
-            #[cfg(test)]
-            if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
-                let [r, g, b, _] = own.to_array();
-                let at = |v: u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
-                return Tint {
-                    weight: Tint::falloff(weight_of(&at)),
-                    distortion: [r, g, b, 0],
-                };
-            }
-            return point.map_or_else(|| Tint::of_polygon(f, own), |v| Tint::of_point(v, own));
+            return self.falloff_tint(f, point);
         }
+        let mesh = &self.item.mesh;
         let weight = self.weights.map_or([0; 4], |map| {
-            Tint::weight(weight_of(&|v| map.get(&v).copied().unwrap_or(0.)))
+            Tint::weight(weight_at(mesh, f, point, |v| {
+                map.get(&v).copied().unwrap_or(0.)
+            }))
         });
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
@@ -6474,6 +6464,28 @@ impl<'a> Source<'a> {
             all.get(f).copied().unwrap_or([0; 4])
         });
         Tint { weight, distortion }
+    }
+    /// FS-01: `tint` under a falloff. The corner names its point, whose
+    /// weight the card looks up. It brings the polygon's unselected colour,
+    /// for the falloff to start from where the fill is a highlight's (a whole
+    /// selected item turns into one in the shader).
+    ///
+    /// Out of `tint`'s way: a 491,401-point mesh without a falloff rebuilt
+    /// about 3% slower with this inside, 1% with it here (M1 Max).
+    #[cold]
+    #[inline(never)]
+    fn falloff_tint(&self, f: usize, point: Option<u32>) -> Tint {
+        let own = self.own_colour(f);
+        #[cfg(test)]
+        if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
+            let [r, g, b, _] = own.to_array();
+            let at = |v: u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
+            return Tint {
+                weight: Tint::falloff(weight_at(&self.item.mesh, f, point, at)),
+                distortion: [r, g, b, 0],
+            };
+        }
+        point.map_or_else(|| Tint::of_polygon(f, own), |v| Tint::of_point(v, own))
     }
     /// Corner `c`'s UVs in the selected map on `m`'s polygon `f`, for the
     /// Checker; `NO_UV` without.
