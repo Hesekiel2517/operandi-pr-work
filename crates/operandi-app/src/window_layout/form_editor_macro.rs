@@ -62,7 +62,7 @@ impl Operandi {
 
     /// Slot `i` of pie `id` runs the stored macro `name`. A label the user
     /// typed stays; an empty one, or the old macro's name, becomes its name.
-    pub(super) fn pie_macro_chosen(&mut self, id: &str, i: usize, name: &str) {
+    pub(crate) fn pie_macro_chosen(&mut self, id: &str, i: usize, name: &str) {
         let control = self.forms.get(id).and_then(|f| f.controls.get(i));
         let old = control.map(|c| c.label.clone()).unwrap_or_default();
         let old_name = control
