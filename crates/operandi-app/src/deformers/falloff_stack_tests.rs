@@ -196,6 +196,30 @@ fn spikey_open_drags_a_falloff_handle_and_reshapes_its_spikes() {
     assert!(a.editor.scene.active().unwrap().mesh.faces.len() < before.faces.len());
 }
 
+/// Reset Falloff with Spikey open reshapes the spikes too, still in
+/// Spikey's one undo step (UIC-78).
+#[test]
+fn reset_falloff_with_spikey_open_reshapes_its_spikes() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    let plain = a.editor.scene.active().unwrap().mesh.clone();
+    a.run(Command::ArmSpike);
+    a.run(Command::ConfigureSpike(0.5));
+    a.run(Command::Apply);
+    let wide = RadialFalloff {
+        size: DVec3::splat(4.),
+        ..radial()
+    };
+    a.run(Command::SpatialFalloff(Some(wide.into())));
+    let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    a.execute("Reset Falloff");
+    assert_ne!(a.editor.spatial_falloff, Some(wide.into()), "{}", a.status);
+    assert_ne!(a.editor.scene.active().unwrap().mesh.vertices, before);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.spatial_falloff, None);
+    assert!(a.editor.scene.active().unwrap().mesh == plain);
+}
+
 /// TWF-03: where two falloffs' handles overlap, the first one added wins.
 #[test]
 fn the_falloff_added_first_wins_where_handles_overlap() {

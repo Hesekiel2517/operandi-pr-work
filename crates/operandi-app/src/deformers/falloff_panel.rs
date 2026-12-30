@@ -1657,6 +1657,7 @@ impl Operandi {
                     .response
                     .on_hover_text("Stack another falloff on top, with its own Mix Mode");
                 });
+                self.reset_falloff_entry(ui);
                 // FO-22.
                 let clicked = ui
                     .gated(

@@ -1294,9 +1294,7 @@ fn built_in_lights_and_images(
                 Some(id) => id,
                 None => active(e)?,
             },
-            // The scene keeps the path, so it can't depend on the folder
-            // this run started in.
-            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+            path: req_str(a, "filename")?.to_owned(),
         },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
