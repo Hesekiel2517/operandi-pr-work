@@ -92,15 +92,6 @@ fn paint_layout_shipped() -> bool {
     true
 }
 
-/// The tools measured to stay on across a layout switch (LSW-20, LSW-25).
-pub(super) fn stays_on_across_a_switch(tool: Tool) -> bool {
-    let measured = matches!(
-        tool,
-        Tool::Box | Tool::Bevel | Tool::EdgeBevel | Tool::LoopSlice
-    );
-    measured || tool.is_transform()
-}
-
 pub(super) const TOOLBOX: &str = "Toolbox";
 /// The source frame for the standalone legacy layout.json and view-layout.json.
 pub(super) const LEGACY_MODEL: &str = include_str!("../assets/layouts-legacy/model.json");
@@ -1881,12 +1872,7 @@ impl Operandi {
         if self.pointer_held || self.editor.session.tweak_held {
             return Err("Finish the drag before switching layouts".into());
         }
-        // LSW-20, LSW-25: the tool stays on, with its result still open.
-        // One nobody measured asks to be dropped first (LSW-Q3).
-        let live = self.editor.session.live.as_ref();
-        if live.is_some_and(|live| !stays_on_across_a_switch(live.tool)) {
-            return Err("Drop the tool before switching layouts".into());
-        }
+        // The tool that is on stays on and hears nothing of it (LSW-25, 33).
         // The layout being left keeps its file up to date, then its state.
         self.note_torn_windows();
         self.write_current_layout();

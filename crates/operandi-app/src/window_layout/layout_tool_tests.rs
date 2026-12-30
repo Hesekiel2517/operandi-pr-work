@@ -1,5 +1,4 @@
-//! LSW-20 to LSW-27, LSW-64: switching layouts with a tool on.
-use crate::layouts::stays_on_across_a_switch;
+//! LSW-20 to LSW-28, LSW-64: switching layouts with a tool on.
 use crate::layouts_tests::{data_root, frames, launch};
 use crate::tests::{draw, pointer};
 use crate::tool_speed_guard_tests::{drag_step, grid};
@@ -69,32 +68,22 @@ fn state(a: &Operandi) -> impl PartialEq + use<> {
     )
 }
 
-/// LSW-20, LSW-25: a measured tool stays on, with what was dragged so far,
+/// LSW-20, LSW-25: every tool stays on, with what was dragged so far,
 /// through every shipped layout and back; the switch is no undo step and
-/// the next change edits the same result. The others weren't measured
-/// (LSW-Q3): they still ask to be dropped first and nothing changes.
+/// the next change edits the same result.
 #[test]
-fn lsw25_measured_tools_stay_on_and_others_ask_first() {
+fn lsw25_every_tool_stays_on_and_goes_on() {
     crate::layouts::ship_paint_layout_in_tests();
     let ctx = Context::default();
     theme::install(&ctx);
-    let (mut kept, mut refused) = (0, 0);
+    let mut tried = 0;
     let mut failures = Vec::new();
     for tool in Tool::ALL {
         let Some(mut a) = with_tool(&ctx, tool) else {
             continue;
         };
         let before = state(&a);
-        if !stays_on_across_a_switch(tool) {
-            refused += 1;
-            a.execute("layout.restore UV");
-            frames(&mut a, &ctx, 2);
-            if a.layouts.current != "Model" || state(&a) != before {
-                failures.push(format!("{tool:?} was not refused cleanly: {}", a.status));
-            }
-            continue;
-        }
-        kept += 1;
+        tried += 1;
         for name in ["UV", "Animate", "Paint", "Model"] {
             switch(&mut a, &ctx, name);
             if state(&a) != before {
@@ -102,24 +91,26 @@ fn lsw25_measured_tools_stay_on_and_others_ask_first() {
                 break;
             }
         }
-        // Tweak has no value to change; it goes on with a press in the view.
-        if let Some((_, step)) = drag_step(tool).filter(|_| tool != Tool::Tweak) {
-            let undo = a.editor.history.undo.len();
-            let live = a.editor.session.live.clone().unwrap();
-            let mut params = live.params.clone();
-            step(&mut params, 2.);
-            let went_on = a.run_ok(Command::Preview(params));
-            let now = a.editor.session.live.as_ref();
-            if !went_on
-                || now.is_none_or(|now| now.tool != tool || now.base != live.base)
-                || a.editor.history.undo.len() != undo
+        // The next change does what it does without a switch.
+        if let Some((_, step)) = drag_step(tool) {
+            let base = a.editor.session.live.as_ref().unwrap().base.clone();
+            let mut stayed = with_tool(&ctx, tool).unwrap();
+            for a in [&mut a, &mut stayed] {
+                let mut params = a.editor.session.live.as_ref().unwrap().params.clone();
+                step(&mut params, 2.);
+                let _ = a.run_ok(Command::Preview(params));
+            }
+            let live = a.editor.session.live.as_ref();
+            if state(&a) != state(&stayed)
+                || a.status != stayed.status
+                || live.is_none_or(|live| live.base != base)
             {
                 failures.push(format!("{tool:?} didn't go on: {}", a.status));
             }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(kept >= 7 && refused > 30, "{kept} kept, {refused} refused");
+    assert!(tried > 40, "{tried} tools started");
 }
 
 fn pen_points(a: &Operandi) -> usize {
