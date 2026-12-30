@@ -200,16 +200,15 @@ fn lsw25_a_flat_cube_gets_its_height_after_a_switch() {
     assert_eq!(flat_axes(live.params.size), 0, "{}", a.status);
 }
 
-/// LSW-26, LSW-27: a layout that opens in Items does to the tool what
-/// choosing Items by hand does, and keeps the result. (Ours then drops the
-/// tool, by hand too: LSW-Q1.)
+/// LSW-27: a layout that opens in Items does to the tool what a click on
+/// the Items button does: the result is finished and the tool stays on.
 #[test]
-fn lsw27_a_layout_that_sets_items_acts_like_choosing_items() {
+fn lsw27_a_layout_that_sets_items_acts_like_the_items_button() {
     let ctx = Context::default();
     for tool in [Tool::Bevel, Tool::EdgeBevel, Tool::LoopSlice, Tool::Move] {
         let mut by_hand = with_tool(&ctx, tool).unwrap();
         let result = by_hand.editor.scene.active().unwrap().mesh.clone();
-        by_hand.execute("Items");
+        by_hand.click_mode(Mode::Item);
         let mut a = with_tool(&ctx, tool).unwrap();
         a.layouts
             .find_mut("UV")
@@ -219,9 +218,278 @@ fn lsw27_a_layout_that_sets_items_acts_like_choosing_items() {
         switch(&mut a, &ctx, "UV");
         assert_eq!(a.editor.scene.selection.mode, Mode::Item, "{}", a.status);
         assert!(state(&a) == state(&by_hand), "{tool:?}: {}", a.status);
+        assert_eq!(live_tool(&a), Some(tool), "{}", a.status);
         assert!(
             a.editor.scene.active().unwrap().mesh == result,
             "{tool:?} lost its result"
         );
+        // The command by itself, as its key runs it, drops the tool.
+        a.execute("Items");
+        assert_eq!(live_tool(&a), None);
+    }
+}
+
+fn live_tool(a: &Operandi) -> Option<Tool> {
+    a.editor.session.live.as_ref().map(|l| l.tool)
+}
+
+fn faces(a: &Operandi) -> usize {
+    a.editor.scene.active().unwrap().mesh.faces.len()
+}
+
+/// LSW-26, 28, 29: the Items button finishes any tool's result as one undo
+/// step, changes the mode as the next, and touches no mesh; the key does
+/// the same and drops the tool.
+#[test]
+fn lsw26_the_items_button_finishes_the_result_and_changes_no_mesh() {
+    let ctx = Context::default();
+    let mut kept = Vec::new();
+    for tool in Tool::ALL {
+        let Some(mut a) = with_tool(&ctx, tool) else {
+            continue;
+        };
+        let mut key = with_tool(&ctx, tool).unwrap();
+        let before = a.editor.scene.active().unwrap().mesh.clone();
+        a.click_mode(Mode::Item);
+        frames(&mut a, &ctx, 2);
+        if !key.run_ok(Command::Mode(Mode::Item)) {
+            // A result it can't finish (this Twist Bevel): both refuse.
+            assert_eq!(
+                a.editor.scene.selection.mode,
+                key.editor.scene.selection.mode
+            );
+            assert_eq!(live_tool(&a), Some(tool));
+            continue;
+        }
+        assert!(!key.editor.session.has_active_task(), "{tool:?}");
+        assert_eq!(a.editor.scene.selection.mode, Mode::Item, "{tool:?}");
+        assert!(
+            a.editor.scene.active().unwrap().mesh == before,
+            "{tool:?} changed the mesh"
+        );
+        assert_eq!(a.editor.history.undo.len(), key.editor.history.undo.len());
+        if live_tool(&a).is_some() {
+            kept.push(tool);
+        }
+        // Dropped or on, nothing was done since: the selection comes back.
+        a.run(Command::Drop);
+        assert!(a.editor.scene == key.editor.scene, "{tool:?}");
+    }
+    for tool in [
+        Tool::Move,
+        Tool::Rotate,
+        Tool::Scale,
+        Tool::Bevel,
+        Tool::EdgeBevel,
+        Tool::LoopSlice,
+        Tool::EdgeSlice,
+        Tool::PolygonSlice,
+        Tool::Mirror,
+        Tool::Box,
+        Tool::UvRelax,
+        Tool::UvUnwrap,
+    ] {
+        assert!(kept.contains(&tool), "{tool:?} not in {kept:?}");
+    }
+}
+
+/// LSW-26, 28: after the button the next drag with Polygon Bevel bevels the
+/// whole mesh, the polygon picked before stays picked, a typed value alone
+/// changes nothing, and undo goes back one result at a time.
+#[test]
+fn lsw26_the_next_bevel_drag_starts_a_new_one_on_the_whole_mesh() {
+    let ctx = Context::default();
+    let mut a = with_tool(&ctx, Tool::Bevel).unwrap();
+    let picked = a.editor.scene.selection.faces.clone();
+    let first = faces(&a);
+    a.click_mode(Mode::Item);
+    frames(&mut a, &ctx, 2);
+    assert!(a.editor.is_armed(), "{}", a.status);
+    let mut typed = a.editor.session.live.as_ref().unwrap().params.clone();
+    typed.shift = 0.3;
+    assert!(a.run_ok(Command::Preview(typed)), "{}", a.status);
+    assert_eq!(faces(&a), first);
+    let c = a.viewport_rect.center();
+    drag(&mut a, &ctx, c, c + vec2(60., -40.));
+    assert_eq!(live_tool(&a), Some(Tool::Bevel), "{}", a.status);
+    let bevelled = a.editor.scene.active().unwrap().mesh.clone();
+    assert!(bevelled.faces.len() > first, "{}", a.status);
+    a.run(Command::Drop);
+    assert_eq!(a.editor.scene.selection.mode, Mode::Item);
+    assert_eq!(a.editor.scene.selection.faces, picked);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), first);
+    assert_eq!(a.editor.scene.selection.mode, Mode::Item);
+    assert_eq!(a.editor.scene.selection.faces, picked);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.selection.mode, Mode::Polygon);
+    assert_eq!(faces(&a), first);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), 16);
+    for _ in 0..3 {
+        a.run(Command::Redo);
+    }
+    assert!(a.editor.scene.active().unwrap().mesh == bevelled);
+}
+
+/// Cancel right after the button leaves the finished result and the
+/// earlier selection as they were.
+#[test]
+fn cancel_after_the_items_button_changes_nothing() {
+    let ctx = Context::default();
+    for tool in [Tool::Bevel, Tool::EdgeBevel, Tool::Move, Tool::LoopSlice] {
+        let mut a = with_tool(&ctx, tool).unwrap();
+        let mut dropped = a.editor.clone();
+        dropped.dispatch(Command::Mode(Mode::Item)).unwrap();
+        a.click_mode(Mode::Item);
+        a.run(Command::Cancel);
+        assert_eq!(live_tool(&a), None, "{tool:?}");
+        assert!(a.editor.scene == dropped.scene, "{tool:?}");
+    }
+}
+
+/// LSW-26, 29: Edge Bevel in Items mode takes every edge, and back in
+/// Edges the edge picked before.
+#[test]
+fn lsw26_edge_bevel_takes_every_edge_in_items_and_the_picked_one_after() {
+    let ctx = Context::default();
+    let mut a = with_tool(&ctx, Tool::EdgeBevel).unwrap();
+    let picked = a.editor.scene.selection.edges.clone();
+    a.click_mode(Mode::Item);
+    let taken = |a: &Operandi| {
+        let live = a.editor.session.live.as_ref().unwrap();
+        live.base.selection.edges.len()
+    };
+    assert!(taken(&a) > 20, "every edge between two polygons");
+    a.click_mode(Mode::Edge);
+    assert_eq!(live_tool(&a), Some(Tool::EdgeBevel), "{}", a.status);
+    assert_eq!(taken(&a), picked.len());
+    assert_eq!(a.editor.scene.selection.edges, picked);
+}
+
+/// LSW-26, 29: Move goes on with the item in Items mode, and with the
+/// polygon picked before once Polygons is clicked.
+#[test]
+fn lsw29_move_goes_on_with_the_item_and_then_the_picked_polygon() {
+    let ctx = Context::default();
+    let mut a = with_tool(&ctx, Tool::Move).unwrap();
+    let mesh = a.editor.scene.active().unwrap().mesh.clone();
+    let place = a.editor.scene.active().unwrap().transform.clone();
+    let click = |a: &mut Operandi| {
+        let point = DVec3::ZERO;
+        assert!(a.run_ok(Command::ToolClick { point, plane: 1 }));
+    };
+    let step = |a: &mut Operandi| {
+        let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+        p.delta = DVec3::Y;
+        assert!(a.run_ok(Command::Preview(p)), "{}", a.status);
+    };
+    a.click_mode(Mode::Item);
+    click(&mut a);
+    step(&mut a);
+    assert!(a.editor.scene.active().unwrap().mesh == mesh);
+    assert!(a.editor.scene.active().unwrap().transform != place);
+    a.click_mode(Mode::Polygon);
+    assert_eq!(live_tool(&a), Some(Tool::Move), "{}", a.status);
+    let place = a.editor.scene.active().unwrap().transform.clone();
+    click(&mut a);
+    step(&mut a);
+    assert!(a.editor.scene.active().unwrap().mesh != mesh);
+    assert!(a.editor.scene.active().unwrap().transform == place);
+}
+
+/// LSW-26: after the button the next Cube drag makes a second cube in the
+/// same mesh, and the Pen's next click starts a second polygon.
+#[test]
+fn lsw26_cube_and_pen_start_a_second_shape_in_the_same_mesh() {
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    frames(&mut a, &ctx, 3);
+    a.activate(Tool::Box);
+    frames(&mut a, &ctx, 1);
+    let c = a.viewport_rect.center();
+    drag(&mut a, &ctx, c, c + vec2(80., 60.));
+    let (first, items) = (faces(&a), a.editor.scene.items.len());
+    assert!(first > 0);
+    a.click_mode(Mode::Item);
+    frames(&mut a, &ctx, 1);
+    assert_eq!(live_tool(&a), Some(Tool::Box), "{}", a.status);
+    drag(&mut a, &ctx, c - vec2(90., 60.), c - vec2(30., 20.));
+    assert_eq!(faces(&a), 2 * first, "{}", a.status);
+    assert_eq!(a.editor.scene.items.len(), items);
+
+    let mut a = half_drawn(&ctx);
+    for (mode, before) in [(Mode::Item, 1), (Mode::Edge, 2), (Mode::Vertex, 3)] {
+        a.click_mode(mode);
+        assert_eq!((pen_points(&a), faces(&a)), (0, before), "{}", a.status);
+        assert!(a.editor.session.pen_draft.is_some(), "{}", a.status);
+        for x in 0..3 {
+            let point = DVec3::new((3 * before + x) as f64, (x % 2) as f64, 0.);
+            assert!(a.run_ok(Command::PenCapture(point)), "{}", a.status);
+        }
+    }
+    a.run(Command::Drop);
+    assert_eq!(faces(&a), 4, "{}", a.status);
+}
+
+/// LSW-34 to 37: straight between Polygons, Edges and Vertices the rule is
+/// the same: the handles go, the next drag moves what the new mode has
+/// selected (all points when nothing is), and undo goes step by step.
+#[test]
+fn lsw35_move_goes_on_in_edges_and_vertices() {
+    let ctx = Context::default();
+    for to in [Mode::Edge, Mode::Vertex, Mode::Polygon] {
+        let mut a = with_tool(&ctx, Tool::Move).unwrap();
+        let from = a.editor.scene.selection.mode;
+        if from == to {
+            continue;
+        }
+        let first = a.editor.scene.active().unwrap().mesh.clone();
+        a.click_mode(to);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(live_tool(&a), Some(Tool::Move), "{to:?}: {}", a.status);
+        assert!(a.editor.is_armed(), "the handles are gone until a click");
+        let c = a.viewport_rect.center();
+        drag(&mut a, &ctx, c, c + vec2(70., 0.));
+        assert!(!a.editor.is_armed());
+        let moved = a.editor.scene.active().unwrap().mesh.clone();
+        let points = first.vertices.iter().zip(&moved.vertices);
+        assert!(points.clone().all(|(was, now)| was != now), "{to:?}");
+        a.run(Command::Undo);
+        assert!(a.editor.scene.active().unwrap().mesh == first);
+        assert_eq!(a.editor.scene.selection.mode, to);
+        a.run(Command::Undo);
+        assert_eq!(a.editor.scene.selection.mode, from, "{}", a.status);
+        assert!(a.editor.scene.active().unwrap().mesh == first);
+    }
+}
+
+/// LSW-38: Smooth and UV Relax stay on; the button changes nothing and the
+/// next click works once more on the kept result.
+#[test]
+fn lsw38_smooth_works_once_more_at_the_next_click() {
+    let ctx = Context::default();
+    let mut a = with_tool(&ctx, Tool::Smooth).unwrap();
+    let vertices = &mut a.editor;
+    vertices.dispatch(Command::Drop).unwrap();
+    vertices.scene.active_mut().unwrap().mesh.vertices[12].z += 1.;
+    vertices.synchronize_identities().unwrap();
+    a.activate(Tool::Smooth);
+    let once = a.editor.scene.active().unwrap().mesh.clone();
+    for mode in [Mode::Edge, Mode::Item] {
+        let mut a = Operandi {
+            editor: a.editor.clone(),
+            ..launch(&data_root(), &ctx)
+        };
+        a.click_mode(mode);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(live_tool(&a), Some(Tool::Smooth), "{}", a.status);
+        assert!(a.editor.scene.active().unwrap().mesh == once);
+        let point = DVec3::ZERO;
+        assert!(a.run_ok(Command::ToolClick { point, plane: 1 }));
+        assert!(a.editor.scene.active().unwrap().mesh != once, "{mode:?}");
+        a.run(Command::Drop);
+        a.run(Command::Undo);
+        assert!(a.editor.scene.active().unwrap().mesh == once, "{mode:?}");
     }
 }

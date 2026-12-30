@@ -2040,10 +2040,10 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
     });
-    on(r, &["vertices"], |a, _| a.run(Command::Mode(Mode::Vertex)));
-    on(r, &["edges"], |a, _| a.run(Command::Mode(Mode::Edge)));
-    on(r, &["polygons"], |a, _| a.run(Command::Mode(Mode::Polygon)));
-    on(r, &["items"], |a, _| a.run(Command::Mode(Mode::Item)));
+    on(r, &["vertices"], |a, _| a.mode_command(Mode::Vertex));
+    on(r, &["edges"], |a, _| a.mode_command(Mode::Edge));
+    on(r, &["polygons"], |a, _| a.mode_command(Mode::Polygon));
+    on(r, &["items"], |a, _| a.mode_command(Mode::Item));
     on(r, &["materials"], |a, _| a.toggle_tag_mode(false));
     on(r, &["select next mode"], |a, _| a.select_next_mode());
     on(r, &["toggle item mode"], |a, _| a.toggle_item_mode());

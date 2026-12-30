@@ -36,8 +36,8 @@ pub use selections::{
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
-    mode_eligibility, selection_continuation, selection_neighbour_loop, selection_polygon_loop,
-    selection_symmetry,
+    mode_button, mode_eligibility, selection_continuation, selection_neighbour_loop,
+    selection_polygon_loop, selection_symmetry,
 };
 mod physics;
 #[cfg(feature = "physics")]
