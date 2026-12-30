@@ -1643,3 +1643,55 @@ fn uic199_the_layout_file_remembers_the_timeline() {
     a.apply_edited_layout(a.capture_layout().unwrap()).unwrap();
     assert_eq!(a.timeline.state(), before);
 }
+
+/// Animate's views shade every mesh, so a picture plane that isn't selected
+/// shows its frames while they play (Jason, 2026-12-30). Model keeps the
+/// others in Wireframe.
+#[test]
+fn animate_shades_every_mesh() {
+    let shaded = |a: &Operandi| a.display.settings.drawing.inactive_same_as_active;
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = box_app();
+    a.start_views_on_new_look();
+    frames(&mut a, &ctx, 2);
+    assert!(!shaded(&a));
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 2);
+    assert!(shaded(&a), "{}", a.status);
+    // It is Animate's own Performance, so nothing reads as changed, in the
+    // view or in the file; another built-in look keeps it.
+    assert!(!a.view_differs_from_preset());
+    assert!(!a.capture_layout().unwrap().to_json().contains("display"));
+    a.execute("Viewport Preset Quality");
+    assert!(shaded(&a) && !a.view_differs_from_preset());
+    a.execute("layout.restore Model");
+    assert!(!shaded(&a));
+    a.execute("Viewport Preset Quality");
+    assert!(!shaded(&a));
+
+    // Turned off in Animate, it stays off there.
+    a.execute("layout.restore Animate");
+    a.display.settings.drawing.inactive_same_as_active = false;
+    a.execute("layout.restore Model");
+    a.execute("layout.restore Animate");
+    assert!(!shaded(&a));
+}
+
+/// Also when Operandi starts in Animate, and for an Animate the user
+/// rearranged before its views shaded every mesh.
+#[test]
+fn an_older_animate_shades_every_mesh_at_launch() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 2);
+    let animate = a.layouts.find_mut("Animate").unwrap();
+    let mut old = animate.shipped.clone().unwrap();
+    old.shade_every_mesh = false;
+    assert!(!old.to_json().contains("shade_every_mesh"));
+    animate.user = Some(old);
+    a.start_views_on_new_look();
+    assert!(a.display.settings.drawing.inactive_same_as_active);
+}

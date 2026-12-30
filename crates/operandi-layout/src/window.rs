@@ -270,6 +270,10 @@ pub struct WindowLayout {
     /// (UIC-195, UIC-199); hidden for a layout without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineState>,
+    /// The built-in viewport looks draw every mesh shaded in this layout,
+    /// not the ones being worked on alone (Animate; Jason, 2026-12-30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shade_every_mesh: bool,
     /// Set when this file is a palette (layouts stage 6, LAY-50): the
     /// frame is the palette's contents, shown in its own floating window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -921,6 +925,7 @@ mod tests {
             palette: None,
             toolbox: None,
             timeline: None,
+            shade_every_mesh: false,
             mode_bar_bottom: false,
             toolbar_mode: None,
             compact_buttons: None,
@@ -1068,6 +1073,7 @@ mod tests {
             palette: None,
             toolbox: None,
             timeline: None,
+            shade_every_mesh: false,
         };
         assert!(mk(0.169_44).same_as(&mk(0.169_444_4)));
         assert!(!mk(0.2).same_as(&mk(0.3)));

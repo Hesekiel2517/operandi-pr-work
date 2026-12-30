@@ -264,6 +264,14 @@ impl Entry {
     pub fn name(&self) -> &str {
         &self.doc().name
     }
+    /// Whether its built-in looks shade every mesh. A copy the user saved
+    /// before the shipped layout did follows the shipped one.
+    fn shades_every_mesh(&self) -> bool {
+        [&self.user, &self.shipped]
+            .into_iter()
+            .flatten()
+            .any(|doc| doc.shade_every_mesh)
+    }
 }
 
 /// A layout's live state while another one shows (LAY-33).
@@ -656,6 +664,12 @@ impl Layouts {
         self.list
             .iter()
             .find(|e| e.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Whether the open layout's built-in viewport looks shade every mesh.
+    pub(crate) fn shades_every_mesh(&self) -> bool {
+        self.find(&self.current)
+            .is_some_and(Entry::shades_every_mesh)
     }
 
     pub(super) fn find_mut(&mut self, name: &str) -> Option<&mut Entry> {
