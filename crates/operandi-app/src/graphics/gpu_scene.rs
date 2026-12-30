@@ -2096,6 +2096,16 @@ impl MaterialLooks {
             None => [0.5, 0.5, 0.5, if textures { 1. } else { 0. }],
         }
     }
+    /// How the programs draw image `id`: from its texture, or as its
+    /// average once the graphics card's slots are taken.
+    fn picture(&self, id: u64) -> operandi_core::shader_wgsl::Picture {
+        use operandi_core::shader_wgsl::Picture;
+        let slot = self.programs.lock().slot_of(id);
+        slot.map_or_else(
+            || Picture::Flat(self.image_average(id, true)),
+            Picture::Slot,
+        )
+    }
     /// The material program drawing a polygon context per pixel: where the
     /// winning shader shows textures and the colour reads an image that
     /// the GPU can draw (`shader_wgsl::translate`). `None` keeps the
@@ -2142,8 +2152,7 @@ impl MaterialLooks {
         let program = if !textures || base.constant().is_some() {
             None
         } else {
-            let table = &self.programs;
-            operandi_core::shader_wgsl::translate(&base, &mut |id| table.lock().slot_of(id))
+            operandi_core::shader_wgsl::translate(&base, &mut |id| self.picture(id))
                 .filter(|p| p.per_pixel())
         };
         let clear = self.clear_of(&surface, textures);
@@ -2284,9 +2293,8 @@ impl MaterialLooks {
         if p.displacement.is_none() && items.iter().all(|(e, _)| e.constant().is_some()) {
             return None;
         }
-        let table = &self.programs;
         let displaced = p.displacement.is_some();
-        operandi_core::shader_wgsl::translate_list(&items, &mut |id| table.lock().slot_of(id))
+        operandi_core::shader_wgsl::translate_list(&items, &mut |id| self.picture(id))
             .filter(|l| displaced || l.per_pixel())
     }
     /// A patterned surface's colour at one world point.
@@ -2982,6 +2990,7 @@ impl ProgramTable {
                 shadow: rows.shadow.clone(),
                 params: rows.params.clone(),
                 images: rows.images.clone(),
+                image_slots: rows.image_slots,
                 version: 0,
             }),
         })
@@ -3023,6 +3032,15 @@ pub(crate) const MATERIAL_CURVATURE: u32 = 1 << 31;
 
 /// An opaque instance's `Programs::clear` row.
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
+/// How many images get a texture slot (material_gpu.rs `image_slots`): as
+/// few as any graphics card has until the viewport says.
+#[derive(Clone, Copy)]
+struct ImageSlots(usize);
+impl Default for ImageSlots {
+    fn default() -> Self {
+        Self(crate::material_gpu::LEAST_IMAGES)
+    }
+}
 #[derive(Default)]
 struct Programs {
     diffuse_slots: HashMap<String, u32>,
@@ -3047,6 +3065,7 @@ struct Programs {
     params: Vec<[f32; 4]>,
     /// Texture slot → image id.
     images: Vec<u64>,
+    image_slots: ImageSlots,
     /// Bumped on every change, so the GPU side rewrites its buffers.
     version: u64,
 }
@@ -3055,7 +3074,7 @@ impl Programs {
         if let Some(k) = self.images.iter().position(|&i| i == id) {
             return Some(k as u32);
         }
-        if self.images.len() >= operandi_core::shader_wgsl::MAX_IMAGES {
+        if self.images.len() >= self.image_slots.0 {
             return None;
         }
         self.images.push(id);
@@ -3374,6 +3393,7 @@ pub struct Resident {
     dots: operandi_core::fxhash::FxHashMap<u64, DotEntry>,
     seams: operandi_core::fxhash::FxHashMap<u64, SeamEntry>,
     next_generation: u64,
+    image_slots: ImageSlots,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
     /// Items kept through a material edit (`carry_looks`).
@@ -3845,6 +3865,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
+            looks.programs.lock().image_slots = self.image_slots;
             looks.carry_graph_views(&self.materials);
             looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
@@ -3886,6 +3907,11 @@ impl Resident {
     #[cfg(test)]
     pub fn looks_carried(&self) -> u64 {
         self.looks_carried
+    }
+    /// How many images the graphics card has texture slots for
+    /// (material_gpu.rs `image_slots`), for the looks set from now on.
+    pub fn set_image_slots(&mut self, slots: usize) {
+        self.image_slots = ImageSlots(slots);
     }
     /// Reload Image (shader layer menu §7): read `path` again next fold.
     pub fn reload_image(&mut self, path: &str) {
@@ -10195,8 +10221,10 @@ mod tests {
                 normalize: true,
                 out,
             };
-            let p =
-                operandi_core::shader_wgsl::translate(&Expr::func(f, args), &mut |_| None).unwrap();
+            let p = operandi_core::shader_wgsl::translate(&Expr::func(f, args), &mut |_| {
+                operandi_core::shader_wgsl::Picture::Flat([0.; 4])
+            })
+            .unwrap();
             assert!(p.per_pixel() && p.body.contains("op_g_voronoi"));
             bodies.push(p.body);
         }
