@@ -147,6 +147,9 @@ impl Operandi {
 
     /// Runs `text` as a line from `source` and records it (UIC-224).
     pub(crate) fn execute_from(&mut self, source: Source, text: &str) {
+        if self.window_line_waits(text) {
+            return;
+        }
         let _ = self.execute_reporting(source, text);
     }
 
