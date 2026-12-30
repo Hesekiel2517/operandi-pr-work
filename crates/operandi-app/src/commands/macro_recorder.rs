@@ -83,9 +83,14 @@ impl Recorder {
 
     /// Undo while it records takes lines out (MAC-13); from here on the
     /// recording stays as it is.
-    pub(crate) fn stop(&mut self, editor: &Editor) {
+    pub(crate) fn stop(&mut self, open_tool_off: Option<String>, editor: &Editor) {
         self.on = false;
         self.lines.retain(|line| line.shows(editor));
+        self.lines.extend(open_tool_off.map(|text| Line {
+            text,
+            time: f64::NAN,
+            place: Place::Free,
+        }));
         for line in &mut self.lines {
             line.place = Place::Free;
         }

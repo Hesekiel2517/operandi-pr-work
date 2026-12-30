@@ -128,7 +128,17 @@ impl Operandi {
         };
         let file = macro_store::read(&path)?;
         let shown = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        Ok(Frame::new(shown.unwrap_or(name), file, args))
+        let name = shown.unwrap_or(name);
+        // MGP-70. Too few are found at the line that lacks one.
+        let takes = macro_file::arguments(&file.lines);
+        if args.len() > takes {
+            let given = args.len();
+            return Err(match takes {
+                0 => format!("The macro {name} takes no arguments, {given} given"),
+                _ => format!("The macro {name} takes {takes} at most, {given} given"),
+            });
+        }
+        Ok(Frame::new(name, file, args))
     }
 
     /// Runs `file` as the macro `name`, `count` times over (the
@@ -148,7 +158,25 @@ impl Operandi {
             && self.macros.nested == 0
             && self.editor.session.has_active_task()
         {
+            let tool = self.history_tool();
             let _ = self.execute_reporting(Source::Macro, "tool.drop");
+            self.macros.tool_after = tool.filter(|_| !starts);
+        }
+    }
+
+    /// MGP-81: the tool that was on when the macro began is on again, with
+    /// its values from the start, unless the macro used a tool itself.
+    pub(crate) fn macro_tool_again(&mut self) {
+        if self.macros.run.is_some() || self.macros.nested > 0 {
+            return;
+        }
+        let Some(tool) = self.macros.tool_after.take() else {
+            return;
+        };
+        if !self.editor.session.has_active_task() {
+            let (said, failed) = (self.status.clone(), self.last_failure.take());
+            let _ = self.execute_reporting(Source::Macro, &format!("tool.set {tool} on"));
+            (self.status, self.last_failure) = (said, failed);
         }
     }
 
@@ -256,6 +284,9 @@ impl Operandi {
         let mark = self.editor.history_mark();
         self.last_failure = None;
         self.execute_reporting(Source::Macro, line)?;
+        if self.editor.session.has_active_task() {
+            self.macros.tool_after = None;
+        }
         self.macro_follow_scene(run);
         run.wait = self.macro_must_wait(line, mark);
         if run.wait.is_some() && !run.patient {
@@ -294,6 +325,7 @@ impl Operandi {
             state.editor.history.open_group = run.outer_group;
         }
         run.left_a_scene = true;
+        self.macros.tool_after = None;
         run.scene = scene;
         run.mark = self.editor.history_mark();
         run.outer_group = self.editor.history.open_group;
