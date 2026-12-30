@@ -2722,6 +2722,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `crease_by_hard_edges` (boolean): Smoothing breaks at hard edges (hardedge.set); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
+- **`image.list`** — List the scene's images as JSON: images [{id, name, path, width, height, sequence}], in the Images list's order; sequence is true for numbered files that play. The commands that take an image take any of its name, path and id. No arguments.
 - **`Center`** — Center selection mode. No arguments.
 - **`Pivot`** — Pivot selection mode. No arguments.
 - **`operandi.center.toBounds`** — Move centers to a point on each mesh's world bounding box.
