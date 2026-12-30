@@ -295,6 +295,7 @@ impl Operandi {
                     self.status.clone()
                 })
             }
+            "operandi.form.choosescript" => self.form_run_choose_script(name, rest),
             other => Err(format!("{other} isn't an icon command")),
         }
     }
@@ -302,7 +303,11 @@ impl Operandi {
     /// The form an icon or Pick line acts on (`given`, else the Form
     /// Editor's selection), which must have control `index` (a pie always
     /// has its eight slots).
-    fn icon_form(&self, given: Option<&str>, index: usize) -> std::result::Result<String, String> {
+    pub(super) fn icon_form(
+        &self,
+        given: Option<&str>,
+        index: usize,
+    ) -> std::result::Result<String, String> {
         let id = given
             .map(str::to_owned)
             .or_else(|| self.form_editor.selected.as_ref().map(|(f, _)| f.clone()))
@@ -502,6 +507,7 @@ pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
             "operandi.form.pick",
             "operandi.form.setIcon",
             "operandi.form.chooseIcon",
+            "operandi.form.chooseScript",
         ],
         |a, c| a.form_icon_command(c.entry.name, c.rest),
     );

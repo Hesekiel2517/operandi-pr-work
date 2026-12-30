@@ -45,8 +45,11 @@ pub(crate) enum Choose {
     SaveSplats { folder: PathBuf, name: String },
     /// A node graph file (JSON) to import as Node Materials (NM-05).
     NodeGraph { folder: PathBuf },
-    /// A Python script to run (Run Script…).
-    Script { folder: PathBuf },
+    /// A Python script to run (Run Script…) or to put on a pie slot.
+    Script {
+        folder: PathBuf,
+        title: &'static str,
+    },
     /// A kit package to install (Install Kit…): .opkit or .zip.
     KitPackage { folder: PathBuf },
     /// A JSON colour scheme to import.
@@ -297,6 +300,8 @@ pub(crate) enum Purpose {
     KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
+    /// The Python script slot `1` of pie `0` runs (form_editor_script.rs).
+    PieScript(String, usize),
     /// Export All Forms / Import Forms (form_editor_backup.rs).
     ExportForms,
     ImportForms,
@@ -700,9 +705,9 @@ fn asset_panel(request: Choose) -> Answer {
             };
             save_or_pick(d, name)
         }
-        Choose::Script { folder } => save_or_pick(
+        Choose::Script { folder, title } => save_or_pick(
             D::new()
-                .set_title("Run Script")
+                .set_title(title)
                 .set_directory(folder)
                 .add_filter("Python scripts", &["py", "PY"]),
             None,
@@ -1138,6 +1143,7 @@ impl crate::Operandi {
             Purpose::ImportPie => self.import_pie_chosen(path),
             Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
+            Purpose::PieScript(form, slot) => self.pie_script_chosen(&form, slot, &path),
             Purpose::ExportForms => self.forms_file_chosen(true, path),
             Purpose::ImportForms => self.forms_file_chosen(false, path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
