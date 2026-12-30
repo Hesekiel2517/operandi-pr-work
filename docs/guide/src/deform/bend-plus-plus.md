@@ -26,7 +26,7 @@ The current ring shows its arrow and green square. Point at another ring to see 
 
 Hold **Ctrl** on the ball or a ring to turn in steps of **Rotation Snap Angle**, and on a green square to size in steps of 5 %.
 
-The mesh is shaded where the current ring acts: strongest at the ring, fading out toward the rings beside it. **View > Show Falloffs** turns this off and on, and a falloff you set shows its own shading instead. Wireframe views don't show it.
+The mesh is shaded where the current ring acts. With a ring on one of the ends current, that is the bend: nothing where it starts, strongest at the far end. A ring in between, or an end ring you sized or twisted, is strongest at the ring and fades out toward the rings beside it. **View > Show Falloffs** turns this off and on, and a falloff you set shows its own shading instead. Wireframe views don't show it.
 
 ### Shapes to try
 

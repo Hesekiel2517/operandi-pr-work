@@ -294,15 +294,18 @@ fn the_current_ring_shades_its_reach() {
         }
         tint.weights
     };
-    // The top ring is current at the start.
+    // The top ring is current at the start: the bend shows.
     let first = shaded(&a, |p| f32::from(u8::from(p.y > 0.)));
-    // Bending and sizing work nothing out again: the reach is the same.
+    // Bending works nothing out again: what it reaches is the same.
     a.execute("tool.attr operandi.bendBox strength 40");
-    a.execute("tool.attr operandi.bendBox ringSize 0.5");
     assert_ne!(vertices(&a), start, "{}", a.status);
     let same = a.falloff_tint().unwrap().weights;
     assert!(std::sync::Arc::ptr_eq(&first, &same));
+    // The start's ring shows the bend too, not the part that stays, until
+    // it shapes the mesh itself.
     a.execute("tool.attr operandi.bendBox ringCurrent 0");
+    shaded(&a, |p| f32::from(u8::from(p.y > 0.)));
+    a.execute("tool.attr operandi.bendBox ringSize 0.5");
     shaded(&a, |p| f32::from(u8::from(p.y < 0.)));
     // The falloff shading's own switch hides it, and a real falloff wins.
     a.show_falloffs = false;

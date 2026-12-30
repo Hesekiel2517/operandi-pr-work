@@ -118,8 +118,14 @@ impl BendBoxOptions {
     pub(crate) fn reach(&self) -> BendReach<'_> {
         BendReach {
             placer: self.placer(),
-            share: RingReach::new(&self.rings),
+            ring: (!self.ring_only_bends()).then(|| RingReach::new(&self.rings)),
         }
+    }
+
+    /// Whether the current ring only says where the bend starts or stops.
+    fn ring_only_bends(&self) -> bool {
+        let ring = self.rings.picked();
+        self.rings.is_end(self.rings.current) && ring.size == 1. && ring.twist == 0.
     }
 
     /// These settings with what [`Self::reach`] doesn't read at its start
@@ -133,6 +139,10 @@ impl BendBoxOptions {
         };
         for ring in &mut o.rings.list {
             (ring.size, ring.twist) = (1., 0.);
+        }
+        if !self.ring_only_bends() {
+            // Any size but 1 keeps it known as a ring that shapes.
+            o.rings.picked_mut().size = 0.;
         }
         o
     }
@@ -353,11 +363,12 @@ impl BendPlacer<'_> {
 /// See [`BendBoxOptions::reach`].
 pub(crate) struct BendReach<'a> {
     placer: BendPlacer<'a>,
-    share: RingReach,
+    /// `None` to show the bend itself.
+    ring: Option<RingReach>,
 }
 impl BendReach<'_> {
-    /// 1 where the current ring sits to 0 where it does nothing, for a
-    /// point at `p` in the world before the bend.
+    /// 1 where the current ring, or the bend, acts most to 0 where it does
+    /// nothing, for a point at `p` in the world before the bend.
     pub fn at(&self, p: DVec3) -> f64 {
         let placer = &self.placer;
         let height = (p - placer.bottom).dot(placer.up);
@@ -366,7 +377,17 @@ impl BendReach<'_> {
         if outside || placer.stays(height) {
             return 0.;
         }
-        self.share.value(height / placer.length)
+        let share = height / placer.length;
+        if let Some(ring) = &self.ring {
+            return ring.value(share);
+        }
+        // How much of the bend has come by here, from where it starts.
+        let from_start = match placer.options.origin {
+            BendOrigin::Bottom => share,
+            BendOrigin::Top => 1. - share,
+            BendOrigin::CenterC | BendOrigin::CenterS => 2. * share - 1.,
+        };
+        from_start.abs().min(1.)
     }
 }
 
@@ -556,6 +577,9 @@ mod tests {
         let down = [1., 1.1, 1.25, 1.4, 1.5].map(|y| at(&o, y));
         assert!(down.windows(2).all(|w| w[0] > w[1]), "{down:?}");
         // The far end's ring carries on past it; the start's doesn't.
+        for end in [0, 3] {
+            o.rings.list[end].size = 0.8;
+        }
         o.rings.current = 3;
         assert_eq!(at(&o, 3.), 1.);
         o.rings.current = 0;
@@ -568,6 +592,40 @@ mod tests {
         let mut other = o.clone();
         (other.strength, other.rings.list[1].size) = (10., 3.);
         assert_eq!(other.for_reach(), o.for_reach());
+        o.rings.current = 1;
+        assert_eq!(at(&o.for_reach(), 0.7), at(&o, 0.7));
+    }
+
+    /// Jason, 2026-12-30: with the bottom ring current the shading was
+    /// strongest where nothing had moved.
+    #[test]
+    fn a_plain_end_ring_shows_the_bend() {
+        let mut o = standing(60.);
+        o.rings.add(0.5).unwrap();
+        let at = |o: &BendBoxOptions, y: f64| o.for_reach().reach().at(DVec3::new(0.4, y, 0.));
+        for end in [0, 2] {
+            o.rings.current = end;
+            o.origin = BendOrigin::Bottom;
+            assert_eq!(
+                [-1., 0., 1., 2., 3.].map(|y| at(&o, y)),
+                [0., 0., 0.5, 1., 1.]
+            );
+            o.origin = BendOrigin::Top;
+            assert_eq!(
+                [-1., 0., 1., 2., 3.].map(|y| at(&o, y)),
+                [1., 1., 0.5, 0., 0.]
+            );
+            o.origin = BendOrigin::CenterS;
+            assert_eq!(
+                [-1., 0., 1., 1.5, 2.].map(|y| at(&o, y)),
+                [1., 1., 0., 0.5, 1.]
+            );
+        }
+        // Sized, it shows what it shapes instead.
+        o.origin = BendOrigin::Bottom;
+        o.rings.current = 0;
+        o.rings.picked_mut().size = 0.5;
+        assert_eq!([0., 1., 2.].map(|y| at(&o, y)), [1., 0., 0.]);
     }
 
     #[test]

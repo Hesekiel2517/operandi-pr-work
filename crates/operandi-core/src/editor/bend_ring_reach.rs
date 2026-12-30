@@ -1,13 +1,16 @@
-//! How far Bend++'s current ring reaches, as a weight on each point the tool
-//! moves: 1 level with the ring, fading to 0 at the rings beside it. The
-//! views shade the mesh with it (Jason, 2026-12-30).
+//! What Bend++'s current ring changes, as a weight on each point the tool
+//! moves. An end ring says where the bend starts or stops, so it shows the
+//! bend: 0 at the start to 1 at the far end. A ring in between, or an end
+//! ring that sizes or twists, shows its own reach: 1 level with the ring,
+//! fading to 0 at the rings beside it. The views shade the mesh with it
+//! (Jason, 2026-12-30).
 
 use super::*;
 use crate::BendBoxOptions;
 use crate::symmetry_sides::{WorldMirror, split_points};
 
-/// What the reach was worked out from. A ring's size and twist and the bend
-/// itself don't matter: the shading shows where a ring acts, not how much.
+/// What the reach was worked out from. Amounts don't matter: the
+/// shading shows where a ring acts, not how much.
 #[derive(Clone, PartialEq)]
 pub struct RingReachKey {
     item: u64,
