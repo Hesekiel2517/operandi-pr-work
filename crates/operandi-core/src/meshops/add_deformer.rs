@@ -22,6 +22,13 @@ use crate::{Editor, Result, Scene};
 use glam::{DMat4, DVec3};
 use serde_json::{Map, Value};
 
+/// The meshes a deformer goes on, and its steps' starting values and name.
+struct DeformerPlan {
+    meshes: Vec<u64>,
+    values: Map<String, Value>,
+    name: Option<String>,
+}
+
 /// A deformer the tab adds with one press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabDeformer {
@@ -121,12 +128,8 @@ impl Editor {
         self.deformer_plan(deformer).err()
     }
 
-    /// The meshes `deformer` goes on, and its steps' starting values and
-    /// name.
-    fn deformer_plan(
-        &self,
-        deformer: TabDeformer,
-    ) -> Result<(Vec<u64>, Map<String, Value>, Option<String>)> {
+    /// What `deformer` would do now, or why it can't.
+    fn deformer_plan(&self, deformer: TabDeformer) -> Result<DeformerPlan> {
         // DFT-07: a message for Transform too.
         let mut meshes = self.deformer_targets();
         if meshes.is_empty() {
@@ -165,7 +168,11 @@ impl Editor {
                 return Err(crate::splat_stack::NOT_A_DEFORMER.into());
             }
         }
-        Ok((meshes, values, name))
+        Ok(DeformerPlan {
+            meshes,
+            values,
+            name,
+        })
     }
 
     /// `item.addDeformer` and `weightMap.addDeformer`: one undo step.
@@ -173,7 +180,11 @@ impl Editor {
     /// when a deformer is added in the Mesh Ops list.
     pub(crate) fn add_tab_deformer(&mut self, deformer: TabDeformer) -> Result<()> {
         self.require_idle()?;
-        let (meshes, values, name) = self.deformer_plan(deformer)?;
+        let DeformerPlan {
+            meshes,
+            values,
+            name,
+        } = self.deformer_plan(deformer)?;
         let kind = OpKind::new(deformer.step())?.with_values(&values)?;
         let label = format!("Add {}", kind.label());
         let before = self.scene.clone();
