@@ -12,8 +12,8 @@
 //! Fire Again waits for its stage and isn't shown.
 use crate::command_history::Tab;
 use crate::tree_list::{
-    self, Cell, ClickHow, Column, DropAt, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
-    TreeState,
+    self, Cell, ClickHow, Column, DropAt, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
+    TreeSpec, TreeState,
 };
 use crate::*;
 use operandi_core::command_registry::{self, Area, COMMANDS};
@@ -452,8 +452,7 @@ impl Operandi {
             last_fills: true,
         };
         tree_list::tool_row(ui, &mut trees.history, true, |_, _| {});
-        let (rows, mut cells) =
-            record_rows(&spec, &self.history.log.records, &self.history.picked);
+        let (rows, mut cells) = record_rows(&spec, &self.history.log.records, &self.history.picked);
         cells.offers_macro = true;
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(

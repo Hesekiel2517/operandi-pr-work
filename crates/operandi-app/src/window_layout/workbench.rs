@@ -645,7 +645,11 @@ impl Operandi {
         form: Option<&str>,
     ) -> std::result::Result<String, String> {
         match kind {
-            "macro" => return Err("Tool chains as macros aren't in Operandi yet; record one instead".into()),
+            "macro" => {
+                return Err(
+                    "Tool chains as macros aren't in Operandi yet; record one instead".into(),
+                );
+            }
             "script" => return Err("Scripts aren't in Operandi yet".into()),
             _ => {}
         }
@@ -946,7 +950,9 @@ impl Operandi {
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 match kind.as_str() {
-                    "macro" => S::unless(Some("Tool chains as macros aren't in Operandi yet; record one instead")),
+                    "macro" => S::unless(Some(
+                        "Tool chains as macros aren't in Operandi yet; record one instead",
+                    )),
                     "script" => S::unless(Some("Scripts aren't in Operandi yet")),
                     _ => S::unless(self.workbench_pipe().err().as_deref()),
                 }

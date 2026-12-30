@@ -3,6 +3,28 @@
 use super::*;
 use std::sync::Arc;
 
+impl Parameters {
+    /// Back to no move, turn or scale, for `tool`'s next drag.
+    pub(crate) fn forget_drag(&mut self, tool: Tool) {
+        self.delta = if tool == Tool::Scale {
+            glam::DVec3::ONE
+        } else {
+            glam::DVec3::ZERO
+        };
+        self.rotation_delta = glam::DVec3::ZERO;
+        self.scale_delta = glam::DVec3::ONE;
+        // Box Transform (UVT-43): the next drag starts from the moved box;
+        // a set pivot moves with it.
+        let b = self.uv_box;
+        self.uv_box = crate::uv_box::BoxTransform {
+            pivot: b.pivot.map(|p| p + b.offset),
+            show_rotation_handle: b.show_rotation_handle,
+            snap_angle: b.snap_angle,
+            ..Default::default()
+        };
+    }
+}
+
 impl Editor {
     /// A live Cube, Sphere or Cylinder: like the transform tools it keeps
     /// running through Undo/Redo and restarts on the restored scene.

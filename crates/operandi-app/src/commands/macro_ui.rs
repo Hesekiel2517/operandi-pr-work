@@ -100,7 +100,9 @@ fn point(rest: &str) -> std::result::Result<DVec3, String> {
     let numbers: Vec<f64> = numbers.map_while(|n| n.parse().ok()).collect();
     match numbers[..] {
         [x, y, z] if x.is_finite() && y.is_finite() && z.is_finite() => Ok(DVec3::new(x, y, z)),
-        _ => Err(format!("{PLACE_CENTRE}: give at: three numbers, as at:{{0 1 0}}")),
+        _ => Err(format!(
+            "{PLACE_CENTRE}: give at: three numbers, as at:{{0 1 0}}"
+        )),
     }
 }
 
@@ -467,7 +469,9 @@ impl Operandi {
                 vec![
                     Row::number("count", "Count", form::Unit::Count, 2.)
                         .range(1., MOST_REPEATS)
-                        .tip("How many times to run the recorded macro; all of it is one undo step"),
+                        .tip(
+                            "How many times to run the recorded macro; all of it is one undo step",
+                        ),
                 ],
             ),
         };

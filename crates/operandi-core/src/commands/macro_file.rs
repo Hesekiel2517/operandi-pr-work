@@ -277,7 +277,10 @@ mod tests {
     fn a_quoted_argument_stays_one_value() {
         // MGP-03: the line holds a bare %1.
         let (_, args) = split_run_line("@rename \"New Name\"").unwrap().unwrap();
-        assert_eq!(fill_in("item.name %1", &args).unwrap(), "item.name \"New Name\"");
+        assert_eq!(
+            fill_in("item.name %1", &args).unwrap(),
+            "item.name \"New Name\""
+        );
     }
 
     #[test]
@@ -304,7 +307,9 @@ mod tests {
         for good in ["Flip", "My Macro 2", "Tür-1"] {
             assert!(check_name(good).is_ok(), "{good}");
         }
-        for bad in ["", " ", "a/b", "a\\b", "a:b", ".a", "a.", " a", "a{", "NUL", "a\nb"] {
+        for bad in [
+            "", " ", "a/b", "a\\b", "a:b", ".a", "a.", " a", "a{", "NUL", "a\nb",
+        ] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
     }

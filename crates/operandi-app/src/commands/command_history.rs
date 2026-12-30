@@ -316,11 +316,8 @@ impl Operandi {
                     .retain(|r| r.time != time);
             }
         }
-        let opened_dialog = !modal_before
-            && self.has_modal()
-            && self.macros.run.is_none()
-            && !stepped
-            && record.ok;
+        let opened_dialog =
+            !modal_before && self.has_modal() && self.macros.run.is_none() && !stepped && record.ok;
         if opened_dialog {
             // The line after the dialog, with its values, is the record
             // (CMD-14); this bare line isn't.
@@ -642,9 +639,17 @@ impl Operandi {
             .filter(|&v| !before.values.contains(v) || !start.iter().all(|s| had(s, v)))
             .map(|(key, value)| command_record::tool_attr_line(&now.tool, key, value))
             .collect();
-        let placed = now.placed_centre.filter(|_| now.placed_centre != before.placed_centre);
+        let placed = now
+            .placed_centre
+            .filter(|_| now.placed_centre != before.placed_centre);
         if let Some(at) = placed {
-            let line = format!("{} at:{{{} {} {}}}", crate::macro_ui::PLACE_CENTRE, at.x, at.y, at.z);
+            let line = format!(
+                "{} at:{{{} {} {}}}",
+                crate::macro_ui::PLACE_CENTRE,
+                at.x,
+                at.y,
+                at.z
+            );
             lines.insert(0, line);
         }
         let dragged = self.editor.session.last_transform_step.is_some();

@@ -603,18 +603,7 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
                 .add_filter("OCIO config", &["ocio", "ocioz"]),
             None,
         ),
-        Choose::MacroFile { folder, name } => {
-            let title = if name.is_some() {
-                "Save Macro"
-            } else {
-                "Run Macro"
-            };
-            let d = D::new()
-                .set_title(title)
-                .set_directory(folder)
-                .add_filter("Macro", &[operandi_core::macro_file::EXTENSION]);
-            save_or_pick(d, name)
-        }
+        Choose::MacroFile { folder, name } => macro_panel(folder, name),
         Choose::PieFile { folder, name } => {
             let types = [crate::pie_forms::EXTENSION, "json"];
             let title = if name.is_some() {
@@ -655,6 +644,19 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
         }
         other => asset_panel(other),
     }
+}
+
+fn macro_panel(folder: PathBuf, name: Option<String>) -> Answer {
+    let title = if name.is_some() {
+        "Save Macro"
+    } else {
+        "Run Macro"
+    };
+    let panel = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory(folder)
+        .add_filter("Macro", &[operandi_core::macro_file::EXTENSION]);
+    save_or_pick(panel, name)
 }
 
 fn image_panel_options(purpose: &Purpose) -> (&'static str, &'static str, Vec<String>) {

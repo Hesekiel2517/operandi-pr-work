@@ -71,7 +71,8 @@ use commands::qa;
 #[allow(unused_imports)]
 use commands::{
     command, command_handlers, command_history, command_history_ui, i2_route, identity_audit,
-    macro_panel, macro_recorder, macro_run, macro_store, macro_ui, mcp, mcp_pointer, project_query, python_ui, script_ask, view_camera, window_query,
+    macro_panel, macro_recorder, macro_run, macro_store, macro_ui, mcp, mcp_pointer, project_query,
+    python_ui, script_ask, view_camera, window_query,
 };
 #[cfg(test)]
 #[allow(unused_imports)]

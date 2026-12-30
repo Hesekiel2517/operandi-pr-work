@@ -42,8 +42,6 @@ pub(crate) mod identity_audit;
 pub(crate) mod instance_commands;
 #[cfg(test)]
 pub(crate) mod items_toolbox_tests;
-#[cfg(test)]
-pub(crate) mod materials_toolbox_tests;
 pub(crate) mod macro_panel;
 pub(crate) mod macro_recorder;
 pub(crate) mod macro_run;
@@ -51,6 +49,8 @@ pub(crate) mod macro_run;
 mod macro_run_tests;
 pub(crate) mod macro_store;
 pub(crate) mod macro_ui;
+#[cfg(test)]
+pub(crate) mod materials_toolbox_tests;
 pub(crate) mod mcp;
 pub(crate) mod mcp_capture_frame;
 pub(crate) mod mcp_pointer;

@@ -72,6 +72,5 @@ pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|e| failed(e.to_string()))?;
     }
-    operandi_files::write_atomic(path, text.as_bytes())
-        .map_err(|e| failed(e.to_string()))
+    operandi_files::write_atomic(path, text.as_bytes()).map_err(|e| failed(e.to_string()))
 }

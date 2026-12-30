@@ -144,7 +144,10 @@ impl Operandi {
     /// begins the same way, so that it replays as it was made (MGP-Q01).
     pub(crate) fn drop_tool_before_macro(&mut self, line: &str) {
         let starts = command_name(line) == "macro.record" && !self.macros.recorder.on;
-        if (runs_macro(line) || starts) && self.macros.nested == 0 && self.editor.session.has_active_task() {
+        if (runs_macro(line) || starts)
+            && self.macros.nested == 0
+            && self.editor.session.has_active_task()
+        {
             let _ = self.execute_reporting(Source::Macro, "tool.drop");
         }
     }
@@ -256,7 +259,9 @@ impl Operandi {
         self.macro_follow_scene(run);
         run.wait = self.macro_must_wait(line, mark);
         if run.wait.is_some() && !run.patient {
-            return Err("It has to wait here, which it can't when a script or a batch runs it".into());
+            return Err(
+                "It has to wait here, which it can't when a script or a batch runs it".into(),
+            );
         }
         Ok(())
     }
@@ -331,7 +336,12 @@ impl Operandi {
                 if self.physics_ask.waiting.is_some() || self.physics_ask.running {
                     return None;
                 }
-                Some(self.physics_ask.ended.take().map_or(Ok(()), |e| e.map(drop)))
+                Some(
+                    self.physics_ask
+                        .ended
+                        .take()
+                        .map_or(Ok(()), |e| e.map(drop)),
+                )
             }
             Wait::Dialog { mark, must_change } => {
                 if self.has_modal() {

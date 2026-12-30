@@ -88,7 +88,10 @@ fn a_failing_line_undoes_the_whole_macro_and_is_named() {
     let steps = a.editor.history.undo.clone();
     a.execute("@Bad");
     assert!(a.editor.scene == before, "nothing stays (DEV-4)");
-    assert!(a.editor.history.undo == steps, "the earlier step is as it was");
+    assert!(
+        a.editor.history.undo == steps,
+        "the earlier step is as it was"
+    );
     assert!(a.editor.history.redo.is_empty(), "nothing to redo");
     assert_eq!(
         a.status,
@@ -99,7 +102,11 @@ fn a_failing_line_undoes_the_whole_macro_and_is_named() {
     // An argument the run didn't give stops it too.
     store(&a, "Bad", &["poly.flip", "poly.setPart %1"]);
     a.execute("@Bad");
-    assert!(a.status.contains("line 3 of Bad: argument %1"), "{}", a.status);
+    assert!(
+        a.status.contains("line 3 of Bad: argument %1"),
+        "{}",
+        a.status
+    );
     assert!(a.editor.scene == before);
 }
 
@@ -206,7 +213,11 @@ fn a_macro_cant_undo_what_came_before_it() {
     store(&a, "Undo", &["app.undo"]);
     a.execute("@Undo");
     assert!(a.editor.scene == before, "{}", a.status);
-    store(&a, "Undo", &["poly.setPart A", "app.undo", "poly.setPart B"]);
+    store(
+        &a,
+        "Undo",
+        &["poly.setPart A", "app.undo", "poly.setPart B"],
+    );
     a.execute("@Undo");
     assert_eq!(a.status, "Macro Undo finished");
     a.execute("app.undo");
@@ -301,7 +312,10 @@ fn a_saved_file_runs_by_its_path() {
     a.execute("poly.flip");
     a.execute("macro.record");
     let file = a.environment.paths().data_root().join("Some file.lxm");
-    a.execute(&format!("macro.saveRecorded filename:{{{}}}", file.display()));
+    a.execute(&format!(
+        "macro.saveRecorded filename:{{{}}}",
+        file.display()
+    ));
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         "#LXMacro#\npoly.flip\n"
@@ -371,7 +385,11 @@ fn replayed_drags_give_the_same_mesh() {
                 .zip(&dragged)
                 .map(|(p, q)| (*p - *q).length())
                 .fold(0., f64::max);
-            assert!(off < 1e-6, "{tool} {drags}: off by {off}: {lines:#?} {}", a.status);
+            assert!(
+                off < 1e-6,
+                "{tool} {drags}: off by {off}: {lines:#?} {}",
+                a.status
+            );
         }
     }
 }
@@ -396,7 +414,11 @@ fn a_tool_turned_on_by_a_button_is_recorded_and_a_canceled_one_isnt() {
     a.execute("macro.record");
     let lines = recorded(&a);
     assert_eq!(lines[0], "tool.set TransformMove on", "{lines:#?}");
-    assert_eq!(lines.last().unwrap(), "tool.set TransformMove off", "{lines:#?}");
+    assert_eq!(
+        lines.last().unwrap(),
+        "tool.set TransformMove off",
+        "{lines:#?}"
+    );
     a.execute("app.undo");
     a.execute("macro.replayRecorded");
     for (p, q) in points(&a).iter().zip(&dragged) {
