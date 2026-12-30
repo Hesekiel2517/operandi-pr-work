@@ -48,10 +48,19 @@ fn shoot(app: &mut Operandi, ctx: &Context) -> Vec<[u8; 4]> {
     rgba.as_chunks::<4>().0.to_vec()
 }
 
-/// Hands the view a picture of where the camera is now.
+/// As if the camera had stopped `SETTLE` ago. The view counts as moving, and
+/// draws no fill, until then; a fast machine draws every frame here sooner.
+fn camera_has_settled(app: &mut Operandi) {
+    let cycles = app.storm_views.cycles.as_mut().unwrap();
+    let (_, changed_at) = cycles.wanted.as_mut().unwrap();
+    *changed_at -= super::SETTLE;
+}
+
+/// Hands the view a picture of where the camera is now, once it has stopped.
 fn picture_of_this_pose(app: &mut Operandi, ctx: &Context) {
     for _ in 0..FRAMES_TO_SETTLE {
         deliver(app);
+        camera_has_settled(app);
         shoot(app, ctx);
         if !app.storm_views.cycles.as_ref().unwrap().hide_overlays() {
             return;
