@@ -526,7 +526,9 @@ impl Operandi {
             _ => None,
         });
         let lit = dragging.or_else(|| hover.and_then(|h| self.bend_box_hit(h, r)));
-        self.draw_bend_outline(painter, r, &o);
+        if o.show_box {
+            self.draw_bend_outline(painter, r, &o);
+        }
         let [_, ball_colour, _] = palette::handles();
         let colour = |on: bool, normal: Color32| {
             if on { palette::handle_active() } else { normal }

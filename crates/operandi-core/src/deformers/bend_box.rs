@@ -75,6 +75,8 @@ pub struct BendBoxOptions {
     pub origin: BendOrigin,
     /// Size and twist along the box.
     pub rings: BendRings,
+    /// Whether the views draw the box's outline; the handles always show.
+    pub show_box: bool,
 }
 
 impl BendBoxOptions {
@@ -126,6 +128,7 @@ impl BendBoxOptions {
         let mut o = Self {
             strength: 0.,
             direction: 0.,
+            show_box: false,
             ..self.clone()
         };
         for ring in &mut o.rings.list {

@@ -77,6 +77,15 @@ pub(crate) fn bend_box_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
             |p, axis| p.bend_box.area.axis = axis,
         )
         .tip("The side of the box that bends; it starts on the longest one"),
+    )
+    .field(
+        tf::check(
+            "showBox",
+            "Show Box",
+            |p: &Parameters| p.bend_box.show_box,
+            |p, on| p.bend_box.show_box = on,
+        )
+        .tip("Draws the outline of the box round the mesh. The handles show either way"),
     );
     f.section("Rings", false, ring_items(p));
     // Under the rows a drag changes, so they stay under the pointer.
