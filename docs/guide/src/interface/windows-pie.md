@@ -55,6 +55,8 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
 
+A tool you have on stays on, and a half-drawn **Pen** polygon goes on where you left it. A tool from a kit may ask you to drop it first.
+
 In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
 
 ## Tap instead of hold

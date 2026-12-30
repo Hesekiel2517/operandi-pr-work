@@ -337,7 +337,7 @@ fn switching_with_the_held_switcher_leaves_no_stuck_modifier() {
     assert_eq!(a.editor.scene.selection.mode, operandi_core::Mode::Edge);
     assert!(a.held_tab.is_empty());
     assert!(a.layouts.switcher.is_none() && a.pie.is_none());
-    // Mid-drag or mid-tool the switch waits (LAY-02 keeps the tool).
+    // Mid-drag the switch waits; a tool stays on across it (LSW-64).
     a.pointer_held = true;
     a.execute("layout.restore Model");
     assert_eq!(a.layouts.current, "UV");
@@ -345,7 +345,8 @@ fn switching_with_the_held_switcher_leaves_no_stuck_modifier() {
     a.execute("Cube");
     assert!(a.editor.session.live.is_some(), "{}", a.status);
     a.execute("layout.restore Model");
-    assert_eq!(a.layouts.current, "UV", "{}", a.status);
+    assert_eq!(a.layouts.current, "Model", "{}", a.status);
+    assert!(a.editor.session.live.is_some(), "{}", a.status);
 }
 
 #[test]
