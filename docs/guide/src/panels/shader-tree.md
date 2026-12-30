@@ -75,6 +75,19 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Shift+A** (**Frame Selection**). The folders and groups above it open
   and the list scrolls to it; the 3D view stays where it is.
 - **Reorder**: drag a layer up or down.
+- **Mask a texture or a material with a texture**: drag a texture onto the
+  middle of another texture or a **Material**. It moves inside that layer
+  as its layer mask: white shows the layer, black hides it, grays blend. A
+  colored picture counts by its brightness. The **Effect** column shows
+  **Layer Mask** while it is there. The triangle beside the masked layer
+  shows or hides the mask. A layer holds one mask: dropping a second
+  replaces the first, and **Undo** brings it back. To stop masking, drag
+  the mask out; it gets its old **Effect** back. Deleting a layer deletes
+  its mask too. A texture with the **Layer Mask** effect directly below a
+  layer masks it the same way.
+- **Layer whole materials**: put a **Material** in a **Group** and add a
+  texture with the **Group Mask** effect to the group. Where the mask is
+  black, the layers below the group show.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
 - **Delete a material**: right-click its layer or group and choose

@@ -442,9 +442,48 @@ fn move_layers(
         }) {
             return Err("Drag a Library item into the tree to drop a reference to it".into());
         }
+        if let Some(target) = drop.parent
+            && candidate
+                .shader_tree
+                .get(target)
+                .is_some_and(Node::takes_mask)
+        {
+            return nest_mask(candidate, &ids, target);
+        }
         candidate.shader_tree.move_to(&ids, drop)?;
         "Move Shader Layers".into()
     })
+}
+
+/// Nests a texture layer in `target` as its layer mask. A mask already
+/// there goes, in the same undo step (NMK-21).
+fn nest_mask(
+    candidate: &mut crate::Scene,
+    ids: &[NodeId],
+    target: NodeId,
+) -> crate::Result<String> {
+    let [mask] = *ids else {
+        return Err("A layer holds one mask: drop one texture on it".into());
+    };
+    if let Some(problem) = candidate.shader_tree.nesting_problem(mask, target) {
+        return Err(problem.into());
+    }
+    let old: Vec<NodeId> = candidate
+        .shader_tree
+        .children(Some(target))
+        .map(|n| n.id)
+        .filter(|&id| id != mask)
+        .collect();
+    if !old.is_empty() {
+        let old = candidate.shader_tree.with_instances(&old);
+        remove_layer_subtrees(candidate, &old)?;
+    }
+    let inside = Drop {
+        parent: Some(target),
+        index: 0,
+    };
+    candidate.shader_tree.move_to(&[mask], inside)?;
+    Ok("Nest Layer Mask".into())
 }
 
 /// Any single-layer edit; the Locator setting may only point at a Texture Locator.

@@ -590,6 +590,10 @@ pub(super) fn convert(
     if let Some(own) = source.items.items.get(&m.id) {
         m.gradients = own.gradients.clone();
     }
+    // Only a mask nested in another layer gets here without a parent.
+    if !m.links.iter().any(|(graph, _, _)| graph == "parent") {
+        lxp::settle_mask_effect(&mut m);
+    }
     let m = &m;
     if m.kind == "imageMap"
         && linked(&source.items, m.id, PICTURE).is_none()

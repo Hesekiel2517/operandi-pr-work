@@ -1281,3 +1281,102 @@ fn put(f: &mut File, owner: u32, id: u32, scale: f64, turn: f64, at: [f64; 3]) {
         f.item(kind, "", id + k, &[("xfrmCore", owner, k)], &channels);
     }
 }
+
+/// A mask nested in a texture (NMK-01..05, NMK-20, NMK-22): it has no
+/// parent, and the masked layer's `shadeLoc` graph leads to it, after its
+/// Texture Locator.
+#[test]
+fn nested_masks_come_in_with_the_layer_they_mask() {
+    let mut f = File::with_paint();
+    let effect: [(&str, Set); 1] = [("effect", T("diffColor"))];
+    f.item("txtrLocator", "Place", 30, &[], &[]);
+    let links = [
+        ("parent", 3, 1),
+        ("shadeLoc", 30, 0),
+        ("shadeLoc", 11, 0),
+        ("shadeLoc", 13, 0),
+    ];
+    f.item("constant", "Masked", 10, &links, &effect);
+    f.item("constant", "Mask", 11, &[("shadeLoc", 12, 0)], &effect);
+    f.item("constant", "Inner", 12, &[], &effect);
+    // A second link does nothing.
+    f.item("constant", "Extra", 13, &[], &effect);
+    // An effect Operandi doesn't have still masks.
+    let links = [("parent", 3, 2), ("shadeLoc", 15, 0)];
+    f.item("constant", "Masked 2", 14, &links, &effect);
+    f.item("constant", "Odd", 15, &[], &[("effect", T("flatness"))]);
+    // Parented to a texture is not a mask.
+    f.item("constant", "Plain", 16, &[("parent", 3, 3)], &effect);
+    f.item("constant", "Child", 17, &[("parent", 16, 0)], &effect);
+    // The mask of a layer that can't come in stays out with it.
+    let links = [("parent", 3, 4), ("shadeLoc", 19, 0)];
+    f.item("val.made.up", "Fancy", 18, &links, &effect);
+    f.item("constant", "Lost", 19, &[], &effect);
+    // One mask, two layers: the lower one keeps it.
+    let links = [("parent", 3, 6), ("shadeLoc", 23, 0)];
+    f.item("constant", "Low", 22, &links, &effect);
+    f.item("constant", "Shared", 23, &[], &effect);
+    let links = [("parent", 3, 7), ("shadeLoc", 23, 0)];
+    f.item("constant", "High", 24, &links, &effect);
+    // A Material takes a mask; a group doesn't, and still comes in.
+    f.item(
+        "mask",
+        "Group",
+        40,
+        &[("parent", 1, 2), ("shadeLoc", 43, 0)],
+        &[],
+    );
+    let links = [("parent", 40, 0), ("shadeLoc", 42, 0)];
+    f.item("advancedMaterial", "Metal", 41, &links, &[]);
+    f.item("constant", "Metal Mask", 42, &[], &effect);
+    f.item("constant", "Group Texture", 43, &[], &effect);
+    // Two layers that name each other must not go round for ever.
+    let links = [("parent", 3, 5), ("shadeLoc", 21, 0)];
+    f.item("constant", "Round", 20, &links, &effect);
+    f.item("constant", "Trip", 21, &[("shadeLoc", 20, 0)], &effect);
+
+    let c = f.import();
+    assert_eq!(
+        inside(&c, Some("Paint")),
+        [
+            "High",
+            "Low",
+            "Round",
+            "Plain",
+            "Masked 2",
+            "Masked",
+            "Paint Material"
+        ]
+    );
+    assert_eq!(inside(&c, Some("Masked")), ["Mask"]);
+    assert_eq!(texture(&c, "Mask").effect, TextureEffect::DiffuseColor);
+    assert_eq!(inside(&c, Some("Mask")), ["Inner"]);
+    assert_eq!(inside(&c, Some("Masked 2")), ["Odd"]);
+    assert_eq!(texture(&c, "Odd").effect, TextureEffect::LayerMask);
+    assert_eq!(inside(&c, Some("Round")), ["Trip"]);
+    assert!(inside(&c, Some("Plain")).is_empty());
+    assert_eq!(inside(&c, Some("Low")), ["Shared"]);
+    assert!(inside(&c, Some("High")).is_empty());
+    assert_eq!(left_out(&c, "layer masks shared by two layers"), 1);
+    assert_eq!(inside(&c, Some("Group")), ["Metal"]);
+    assert_eq!(inside(&c, Some("Metal")), ["Metal Mask"]);
+    assert_eq!(left_out(&c, "layer masks nested in a mask (no effect)"), 1);
+    for name in ["Extra", "Child", "Lost", "Group Texture"] {
+        assert!(!has(&c, name), "{name} came in");
+    }
+    assert_eq!(left_out(&c, "constant layers outside the surface tree"), 4);
+}
+
+/// A masked layer taken out for its lost neighbour takes its mask along.
+#[test]
+fn a_nested_mask_goes_with_a_stranded_layer() {
+    let mut f = File::with_paint();
+    let effect: [(&str, Set); 1] = [("effect", T("diffColor"))];
+    f.item("val.made.up", "Fancy", 10, &[("parent", 3, 1)], &effect);
+    let links = [("parent", 3, 2), ("shadeLoc", 12, 0)];
+    f.item("process", "Shift", 11, &links, &effect);
+    f.item("constant", "Mask", 12, &[], &effect);
+    let c = f.import();
+    assert_eq!(inside(&c, Some("Paint")), ["Paint Material"]);
+    assert!(!has(&c, "Mask"));
+}
