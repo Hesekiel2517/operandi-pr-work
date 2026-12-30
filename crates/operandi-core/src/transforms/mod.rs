@@ -13,6 +13,7 @@ pub mod element_center;
 pub mod element_move_items;
 pub mod freeze;
 pub mod item_pivots;
+pub mod join_at_center;
 pub mod morph_mirror;
 pub mod multi_tools;
 pub mod multi_transform;

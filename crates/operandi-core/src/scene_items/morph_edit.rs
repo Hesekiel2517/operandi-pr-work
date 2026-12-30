@@ -239,6 +239,7 @@ impl Editor {
         // records nothing for most live tools, so it lost that work.)
         if self.session.live.as_ref().is_some_and(|l| l.applied) {
             self.settle_kit_falloff()?;
+            self.join_stopped_pairs()?;
             self.keep_live_stage();
         }
         self.picked_morphs = unique;

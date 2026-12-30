@@ -135,17 +135,38 @@ impl Editor {
         Ok(())
     }
 
+    fn live_transform(&self) -> Result<&Live> {
+        (self.session.live.as_ref())
+            .filter(|l| l.tool.is_transform())
+            .ok_or_else(|| "No active transform tool".into())
+    }
+
+    /// JC-28: points that stopped at the symmetry plane didn't go the whole
+    /// way, so a handle that sits on the selection goes back to it. (Carried
+    /// past the plane it would also swap the side that leads the next drag.)
+    fn handle_after_stop(
+        &self,
+        center: crate::transforms::join_at_center::AtCenter,
+        live: &Live,
+        next: &mut Live,
+    ) -> Result<()> {
+        if center.stopped
+            && live.action_frame.is_some()
+            && live.placed_centre.is_none()
+            && matches!(live.tool, Tool::Move | Tool::Transform)
+            && crate::pivot_service::selection_based(self.action_context.center)
+        {
+            next.action_frame = Some(self.pivot_frame(&self.scene, live.tool)?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish_transform_step(
         &mut self,
         keep_zero_weight_step: bool,
         editable_in_fields: bool,
     ) -> Result<()> {
-        let live = self
-            .session
-            .live
-            .as_ref()
-            .filter(|l| l.tool.is_transform())
-            .ok_or("No active transform tool")?;
+        let live = self.live_transform()?;
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
@@ -159,6 +180,8 @@ impl Editor {
             return Ok(());
         }
         self.scene.validate()?;
+        let center = self.join_stopped_pairs()?;
+        let live = self.live_transform()?;
         let mut step = crate::transform_repeat::TransformStep {
             tool: live.tool,
             base: live.base.clone(),
@@ -170,7 +193,8 @@ impl Editor {
             applied: live.applied,
             point_copy_drag: live.point_copy_drag,
             editable_in_fields,
-            ended: false,
+            // Its start can't be worked out again with a pick from after it.
+            ended: center.picked_anew,
             after: self.scene.clone(),
         };
         let mut next = live.clone();
@@ -179,6 +203,7 @@ impl Editor {
         {
             frame.center += frame.basis * live.params.delta;
         }
+        self.handle_after_stop(center, live, &mut next)?;
         // Item mode: the frame is the Action Center's own answer for the
         // items where they now are (section 4); an item's own pivot has
         // moved with it.
