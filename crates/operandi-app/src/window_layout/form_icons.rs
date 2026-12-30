@@ -505,6 +505,9 @@ pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
         ],
         |a, c| a.form_icon_command(c.entry.name, c.rest),
     );
+    crate::command_handlers::on_words(r, &[crate::form_editor::script::COMMAND], |a, c| {
+        a.form_run_choose_script(c.entry.name, c.rest)
+    });
     r.answer("operandi.form.pick", |a, c| {
         let lit = a.pie_edit.pick.as_ref().is_some_and(|(f, i)| {
             let words = bound(c.entry.name, c.rest, &["index", "form"]).unwrap_or_default();
