@@ -591,6 +591,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("deformer.stash deformer:op:2:5"),
     // A Mesh Stack graph level's layout and unplugged steps (node graph
     // plan 4.6, NG-459, NG-462; meshops/stack_layout.rs); Operandi's own names.
+    script("operandi.meshStack.end", Modeling, "Ends a Mesh Stack at a step: the later ones are kept in order, not evaluated.")
+        .operandi()
+        .undo()
+        .headless(
+            "End a mesh item's Mesh Stack at one of its steps, as wiring that step into the stack's mesh output does: the steps after it keep their order and settings but aren't evaluated. Ending it at the last step turns them all on again; step:base turns them all off. One undo step.",
+            &[
+                jreq("item", "integer", "The mesh item whose stack it is."),
+                jreq("step", "string", "The step's id (op:<op>), or base."),
+            ],
+        )
+        .example("operandi.meshStack.end item:2 step:op:5"),
     script("operandi.meshStack.place", Modeling, "Moves nodes on a Mesh Stack's graph level (key@x/y), or forgets their places.")
         .operandi()
         .undo()

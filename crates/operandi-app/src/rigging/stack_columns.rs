@@ -7,7 +7,8 @@
 //! - **left**: each step field that reads another mesh, then each step
 //!   value driven from outside the stack, or mapped with nothing driving
 //!   it yet (its wire is dashed);
-//! - **right**: `mesh`, always wired from Result, then each step value
+//! - **right**: `mesh`, wired from the step the stack ends at (NG-467a,
+//!   `stack_end_port.rs`), then each step value
 //!   that drives something outside, or is mapped as an output.
 //!
 //! The wire from an item keeps the stack wire's own id, so it is picked,
@@ -15,9 +16,9 @@
 //! `col/<port>`. A port stands for what feeds it: a drag to or from one is
 //! handed on to the stack level as if it came from that item.
 
-use super::stack_canvas::HEADER_H;
+use super::stack_end_port::{end_port, into_output, is_output};
 use super::stack_feed::FeedPick;
-use super::stack_frames::{MESH_OUT, field_port, mesh_port};
+use super::stack_frames::{MESH_OUT, field_port};
 use super::stack_ports::RigView;
 use crate::node_canvas::canvas::{BoxFrame, CanvasOutput};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
@@ -105,7 +106,10 @@ impl ColumnPort {
             .map(String::as_str)
             .collect();
         match (self.name == MESH_OUT, self.input(), ends.is_empty()) {
-            (true, ..) => "Result, always wired to the stack's mesh output".into(),
+            (true, ..) => format!(
+                "The stack ends at {}: wire another step here to end it there",
+                ends.join(", ")
+            ),
             (_, true, true) => {
                 "Nothing feeds this yet: right-click it to choose what does".to_owned()
             }
@@ -244,7 +248,7 @@ fn name_twins(g: &StackGraph, meshes: &mut [ColumnPort]) {
     }
 }
 
-/// The right column's ports: Result's mesh, then values.
+/// The right column's ports: the stack's mesh, then values.
 fn outputs(scene: &Scene, rig: &RigView, g: &StackGraph) -> Vec<ColumnPort> {
     let blank = |name: String, label: String, step: (String, String), ty: PortType| ColumnPort {
         name,
@@ -258,7 +262,10 @@ fn outputs(scene: &Scene, rig: &RigView, g: &StackGraph) -> Vec<ColumnPort> {
         opens: None,
     };
     let result = (RESULT.to_owned(), MESH.to_owned());
-    let mut out = vec![blank(MESH_OUT.into(), MESH.into(), result, PortType::Mesh)];
+    let mut mesh = blank(MESH_OUT.into(), MESH.into(), result, PortType::Mesh);
+    let end = g.node(stack_level::end_node(g));
+    mesh.ends = end.map(|n| n.label.clone()).into_iter().collect();
+    let mut out = vec![mesh];
     let ops: Vec<u64> = g
         .nodes
         .iter()
@@ -326,6 +333,11 @@ impl Columns {
 
     pub(super) fn port(&self, name: &str) -> Option<&ColumnPort> {
         self.ports.iter().find(|p| p.name == name)
+    }
+
+    /// Where the right column starts, on screen.
+    pub(super) fn outputs_left(&self) -> f32 {
+        self.rect.right() - self.banks.depth[1] * self.zoom
     }
 
     fn side(&self, input: bool) -> impl Iterator<Item = &ColumnPort> {
@@ -406,23 +418,19 @@ impl Columns {
     }
 
     /// Puts the columns on the tab's model, in place of the item nodes:
-    /// their wires come from the left column, and Result and the outputs
-    /// are wired to the right one.
+    /// their wires come from the left column, and the chain's end and the
+    /// outputs are wired to the right one.
     pub(super) fn draw(&self, g: &StackGraph, lit: &[&str], model: &mut CanvasModel) {
         model.boxes.retain(|b| item_id(&b.id.0).is_none());
         for b in &mut model.boxes {
             for p in &mut b.ports {
                 self.lift_from_column(&b.id.0, p);
             }
-            if b.id.0 == RESULT && b.port(MESH, Side::Output).is_none() {
-                let y = b.port(MESH, Side::Input).map_or(HEADER_H / 2., |p| p.y);
-                let mut out = mesh_port(MESH, Side::Output, y, None);
-                out.drag = PortDrag::Hold;
-                b.ports.push(out);
-            }
         }
         self.rewire(g, model);
-        for p in self.ports.iter().filter(|p| p.feeds.is_empty()) {
+        into_output(model, &PortRef::new(COLUMNS, MESH_OUT, Side::Input));
+        let own = |p: &&ColumnPort| p.feeds.is_empty() && p.name != MESH_OUT;
+        for p in self.ports.iter().filter(own) {
             let id = format!("{COL_WIRE}{}", p.name);
             let (step, column) = (p.step_end(), p.column_end());
             let (from, to) = if p.input() {
@@ -436,7 +444,7 @@ impl Columns {
                 from,
                 to,
                 colour: card_colour(&p.ty),
-                dashed: !p.linked() && p.name != MESH_OUT,
+                dashed: !p.linked(),
                 ..Wire::default()
             });
         }
@@ -513,7 +521,8 @@ impl Columns {
                 shape,
                 declared: true,
                 // A fed input feeds other steps too; the rest only take.
-                drag: if p.feeds.is_empty() {
+                // The stack's mesh is wired from either end (NG-467a).
+                drag: if p.feeds.is_empty() && p.name != MESH_OUT {
                     PortDrag::Hold
                 } else {
                     PortDrag::StartWire
@@ -536,6 +545,9 @@ impl Columns {
         let Some(p) = self.port(&column.port).filter(|_| column.side != step.side) else {
             return false;
         };
+        if p.name == MESH_OUT {
+            return super::stack_ports::accepts(g, step, &end_port());
+        }
         match p.feeds.first() {
             Some((item, port)) => {
                 super::stack_ports::accepts(g, &PortRef::new(item, port, Side::Output), step)
@@ -546,11 +558,10 @@ impl Columns {
 
     /// The lines deleting (or cutting) wire `id` when it ends on a column:
     /// what is linked outside is unlinked, and a port with nothing linked
-    /// is taken off the step. `None`: not a column's wire. Result's wire
-    /// to `mesh` always stays.
+    /// is taken off the step. `None`: not a column's wire.
     pub(super) fn wire_delete(&self, g: &StackGraph, level: &str, id: &str) -> Option<Vec<String>> {
         if let Some(name) = id.strip_prefix(COL_WIRE) {
-            let Some(p) = self.port(name).filter(|p| p.name != MESH_OUT) else {
+            let Some(p) = self.port(name) else {
                 return Some(Vec::new());
             };
             if p.drives.is_empty() {
@@ -602,8 +613,7 @@ fn crosses(ty: &PortType) -> bool {
 }
 
 const CHAIN_IN: &str = "The chain starts at Base Mesh: another mesh goes into a step's mesh field";
-const CHAIN_OUT: &str = "Only Result goes to the stack's mesh output: wire the step into Result";
-const RESULT_STAYS: &str = "Result is always wired to the stack's mesh output";
+const CHAIN_OUT: &str = "The stack ends at a step's mesh output: drag that one to the column";
 const DROP_ON_STEP: &str = "Drop it on a step's input, or on its + IN to pick the value";
 const RIGHT_COLUMN: &str = "What an output drives is chosen on the rig page";
 
@@ -622,11 +632,6 @@ impl Operandi {
             return Some(event);
         };
         let pointer = self.schematic.stack.shell.pointer;
-        let stays = |wires: &mut dyn Iterator<Item = &String>| {
-            let result = format!("{COL_WIRE}{MESH_OUT}");
-            let mut wires = wires.peekable();
-            wires.peek().is_some() && wires.all(|w| *w == result)
-        };
         match event {
             CanvasEvent::Clicked(h) if h.node.is_none() => {
                 let marks = columns.go_ins();
@@ -644,19 +649,9 @@ impl Operandi {
                     let to = port.map(|p| p.step.clone());
                     self.schematic.stack.feed = Some(FeedPick::new(to, screen));
                 } else {
-                    self.status = RIGHT_COLUMN.into();
+                    let mesh = port.filter(|p| p.name == MESH_OUT);
+                    self.status = mesh.map_or(RIGHT_COLUMN.into(), ColumnPort::hint);
                 }
-                None
-            }
-            CanvasEvent::Cut { wires } if stays(&mut wires.iter()) => {
-                self.status = RESULT_STAYS.into();
-                None
-            }
-            CanvasEvent::DeleteKey { .. }
-                if self.schematic.stack.shell.selected.is_empty()
-                    && stays(&mut self.schematic.stack.shell.selected_wires.iter()) =>
-            {
-                self.status = RESULT_STAYS.into();
                 None
             }
             CanvasEvent::WireDropped { from, lifted, drop } => {
@@ -685,6 +680,21 @@ impl Operandi {
             WireDrop::Empty => columns.at(self.schematic.stack.shell.pointer),
             _ => None,
         };
+        // The stack's own mesh, wired from either end (NG-467a).
+        if from.node.0 == COLUMNS && is_output(&from) {
+            let from = end_port();
+            return onto
+                .is_none()
+                .then_some(CanvasEvent::WireDropped { from, lifted, drop });
+        }
+        if from.port == MESH && from.side == Side::Output && matches!(onto, Some((false, _))) {
+            let drop = WireDrop::Compatible { to: end_port() };
+            return Some(CanvasEvent::WireDropped {
+                from,
+                lifted: None,
+                drop,
+            });
+        }
         if from.node.0 == COLUMNS {
             let p = columns.port(&from.port)?;
             let away = onto.is_some() || matches!(drop, WireDrop::Empty);

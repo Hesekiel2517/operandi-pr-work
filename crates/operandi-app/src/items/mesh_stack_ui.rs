@@ -1453,6 +1453,13 @@ impl Operandi {
         } else {
             name
         };
+        // NG-467a: past the step the stack ends at, in its place but off.
+        let past_end = op.past_end && !op.unplugged;
+        let suffix = match suffix {
+            Some(s) if past_end => Some(format!("{s} · off")),
+            None if past_end => Some("· off".to_owned()),
+            s => s,
+        };
         let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, name, 2);
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
@@ -1473,7 +1480,7 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.style.dimmed = !op.enabled || op.unplugged;
+        row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
             row.tip = Some(format!("Failed, passed through: {reason}"));
@@ -1493,11 +1500,17 @@ impl Operandi {
                 "Unplugged: kept, not evaluated. Wire it into the chain on the Mesh Stack graph"
                     .into(),
             );
+        } else if past_end {
+            row.tip = Some(
+                "After the step wired to the stack's mesh output: kept, not evaluated. \
+                 Click its eye to turn it on, with the steps before it"
+                    .into(),
+            );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {
             row.tip = Some("Works on its Select by Index".into());
         }
         row.cells[0] = Cell::Toggle {
-            on: op.enabled,
+            on: op.eye(),
             tip: "On or off".into(),
             dimmed: false,
         };
@@ -1691,7 +1704,7 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.enabled);
+                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.eye());
                 self.run(Command::MeshOpEnable {
                     op: OpRef { item, op },
                     on: !on,

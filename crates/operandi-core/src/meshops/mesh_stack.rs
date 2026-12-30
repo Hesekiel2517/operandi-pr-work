@@ -149,13 +149,23 @@ pub struct MeshOp {
     /// through wherever it sits, and the stack order skips it. Saved from
     /// native version 157.
     pub unplugged: bool,
+    /// Past the step the stack ends at (NG-467a, stack_end.rs): it keeps
+    /// its place on the chain but isn't evaluated.
+    pub past_end: bool,
 }
 impl MeshOp {
-    /// Whether the step runs: its eye is on and it's on the chain (MO-12,
-    /// NG-462). Every evaluation, cache and loop check reads this, not
-    /// `enabled` alone.
+    /// Whether the step runs: its eye is on, it's on the chain and the
+    /// stack doesn't end before it (MO-12, NG-462, NG-467a). Every
+    /// evaluation, cache and loop check reads this, not `enabled` alone.
     pub fn live(&self) -> bool {
-        self.enabled && !self.unplugged
+        self.enabled && !self.unplugged && !self.past_end
+    }
+
+    /// Whether its eye shows on. A step past the end shows it off, so one
+    /// click turns the step on again (NG-467a); an unplugged one shows its
+    /// own setting.
+    pub fn eye(&self) -> bool {
+        self.enabled && (self.unplugged || !self.past_end)
     }
 }
 
@@ -487,6 +497,9 @@ struct RawOp {
     /// Off the chain on the node graph (native version 157).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unplugged: bool,
+    /// Past the step the stack ends at (stack_end.feature).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    past_end: bool,
 }
 /// Mirror and Array are saved as two items (registry rev 3, confirmed): a
 /// Clone Effector op carrying the copy channels (merge, dist) with a
@@ -599,6 +612,7 @@ impl Serialize for MeshOp {
             falloffs: self.falloffs.clone(),
             stash: self.stash.clone(),
             unplugged: self.unplugged,
+            past_end: self.past_end,
         }
         .serialize(s)
     }
@@ -635,6 +649,7 @@ impl<'de> Deserialize<'de> for MeshOp {
             falloffs: raw.falloffs,
             stash: raw.stash,
             unplugged: raw.unplugged,
+            past_end: raw.past_end,
         })
     }
 }
@@ -2168,6 +2183,7 @@ mod tests {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }
     }
     fn stack(kinds: Vec<OpKind>) -> MeshStack {
@@ -2544,6 +2560,7 @@ mod op_label_tests {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         };
         let ops = [
             op(1, "prim.cube.item"),

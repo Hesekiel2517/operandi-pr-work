@@ -144,6 +144,7 @@ pub mod screw_parts;
 pub mod script_mesh;
 pub mod splat_stack;
 pub mod stack_chains;
+pub mod stack_end;
 pub mod stack_layout;
 pub(crate) mod stack_leftovers;
 pub mod stack_level;

@@ -941,6 +941,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`deformer.stash`** — Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.
   - `deformer` (string): The Stash step, op:<item>:<op>; default the selected one.
   - `clear` (boolean): Forget the stored mesh; default false.
+- **`operandi.meshStack.end`** — End a mesh item's Mesh Stack at one of its steps, as wiring that step into the stack's mesh output does: the steps after it keep their order and settings but aren't evaluated. Ending it at the last step turns them all on again; step:base turns them all off. One undo step.
+  - `item` (integer, required): The mesh item whose stack it is.
+  - `step` (string, required): The step's id (op:<op>), or base.
 - **`operandi.meshStack.place`** — Place nodes on a mesh item's Mesh Stack graph level (stack:<item>), saved with the stack: base, result, op:<id>, sel:<id>, falloff:<id> or item:<id>, each key@x/y as drawn. forget drops nodes' places (a selection or falloff node no step uses leaves the level). Layout only, never the result. One undo step.
   - `item` (integer, required): The mesh item whose stack it is.
   - `place` (string): Places, key@x/y,... (op:3@120/40).

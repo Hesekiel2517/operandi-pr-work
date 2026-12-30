@@ -268,14 +268,14 @@ fn lasting_foam(ocean: &Ocean, seconds: f64) -> operandi_physics::foam_field::Fo
     field
 }
 
-/// The Ocean op on `item`'s stack, if it has an enabled one, and the sea
+/// The Ocean op on `item`'s stack, if it has one that runs, and the sea
 /// it makes (its calm sea at the item's world height, in world X and Z).
 pub fn ocean_of(scene: &Scene, item: &Item, id: u64) -> Option<OceanDesc> {
     let stack = item.mesh_stack.as_ref()?;
     let row = stack
         .ops
         .iter()
-        .find(|op| op.enabled && op.kind.type_id() == OCEAN_OP_ID)?;
+        .find(|op| op.live() && op.kind.type_id() == OCEAN_OP_ID)?;
     let op: OceanOp = serde_json::from_value(row.kind.values()).ok()?;
     let level = scene.world_matrix(item.id).ok()?.w_axis.y;
     Some(op.desc(id, level))

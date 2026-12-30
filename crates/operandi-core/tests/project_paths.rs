@@ -359,6 +359,7 @@ fn caches_volumes_and_splats_move_with_the_project() {
         falloffs: Vec::new(),
         stash: None,
         unplugged: false,
+        past_end: false,
     });
     stack.next_id += 1;
     let scene = e.scene;
