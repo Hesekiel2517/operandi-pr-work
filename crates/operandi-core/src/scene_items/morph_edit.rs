@@ -100,6 +100,21 @@ impl Editor {
         out
     }
 
+    /// The document's item behind `shown` while that one draws at the
+    /// picked morph (MCG-08): what a view's Cage style shows solid. `None`
+    /// without a picked morph the mesh has, and for a mesh something more
+    /// has shaped since (deformers, a Mesh Stack): whether the cage follows
+    /// those isn't measured (MCG-Q2), so it draws as usual.
+    pub fn morph_cage_base(&self, shown: &crate::Item) -> Option<&crate::Item> {
+        let name = self.edit_morph()?;
+        let item = self.scene.item(shown.id).filter(|i| i.is_mesh())?;
+        if item.mesh.is_packed() || !item.mesh.attributes.relative_morphs.contains_key(name) {
+            return None;
+        }
+        let lensed = self.morph_lens.get_or_make(item.id, &item.mesh, name)?;
+        (lensed.stamp() == shown.mesh.stamp()).then_some(item)
+    }
+
     /// The document as the views and picking see it: at the picked morph
     /// when there is one (MRF-20). Final renders read the base.
     pub(crate) fn morph_shown_document(&self, purpose: crate::evaluate::Purpose) -> Cow<'_, Scene> {

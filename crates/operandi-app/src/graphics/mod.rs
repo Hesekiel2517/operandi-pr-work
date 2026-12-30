@@ -72,6 +72,7 @@ pub(crate) mod material_gpu;
 #[cfg(test)]
 pub(crate) mod material_gpu_tests;
 pub(crate) mod memory_readout;
+pub(crate) mod morph_cage_gpu;
 #[cfg(test)]
 pub(crate) mod moving_patches_tests;
 pub(crate) mod onion_gpu;

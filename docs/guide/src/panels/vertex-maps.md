@@ -292,6 +292,21 @@ those points move.
 - **Angle Correction** pushes corners and folds farther than flat parts, so a
   pushed box keeps the same gap to every side.
 
+### Compare a morph with the mesh
+
+A view can show the mesh without the morph and the morphed mesh over it. Open
+**Viewport Properties** (**O**), go to **Active Meshes > Morph Cage** and set
+**Drawing Style** to **Cage**. While a morph is picked, the mesh's own shape
+stays solid, and three switches draw the morphed one over it:
+
+- **Shade** fills it, see-through.
+- **Wireframe** draws its edges.
+- **Vector** draws a line from each moved point's old place to its new one.
+
+Each switch has its own color and opacity. The solid mesh is only a picture:
+clicking, selecting and dragging work on the morphed mesh. A mesh with
+deformers or a Mesh Stack draws as usual.
+
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
 

@@ -156,8 +156,8 @@ impl Operandi {
             Tab::Tools => self.tools_tab(ui, &options),
             Tab::Cage => {
                 ui.weak(
-                    "Cage (morph cage view and Morph Push, VN-11) isn't built yet: it comes after \
-                     the other Vertex Normal Tools.",
+                    "The morph cage is in Viewport Properties > Active Meshes > Morph Cage. \
+                     Right-click a picked morph in the Vertex Maps list for Morph Push.",
                 );
             }
         });
