@@ -536,17 +536,8 @@ impl Operandi {
         self.draw_cycles_view_status(ui, self.drawing_view, r);
         // Window > Frame Time, or while an orbit benchmark runs.
         if self.show_frame_time || self.orbit_bench.is_some() {
-            painter.text(
-                r.right_top() + vec2(-10., 10.),
-                Align2::RIGHT_TOP,
-                format!(
-                    "{}\n{}",
-                    self.frame_stats.label(),
-                    self.frame_stats.rebuilds_label()
-                ),
-                FontId::monospace(12.),
-                theme::text(),
-            );
+            self.frame_stats
+                .draw(painter, r.right_top() + vec2(-10., 10.));
         }
     }
 
