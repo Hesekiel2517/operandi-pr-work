@@ -49,6 +49,11 @@
       "tooltip": "Pull the points near an effector item along with it; a selected weight map limits it · item.addDeformer deform.magnet"
     },
     {
+      "command": "deform.crvConst.create",
+      "label": "Curve Constraint…",
+      "tooltip": "Pull the mesh toward a curve, less the farther a point is from it · deform.crvConst.create"
+    },
+    {
       "command": "deform.lattice.create",
       "label": "Lattice…",
       "tooltip": "Put a cage of control points around the mesh and shape it by moving them · deform.lattice.create"

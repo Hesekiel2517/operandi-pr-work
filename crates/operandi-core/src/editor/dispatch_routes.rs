@@ -16,6 +16,7 @@ impl Editor {
             Command::SetNodeTangent { item, outgoing, to } => {
                 self.set_node_tangent(*item, *outgoing, *to)
             }
+            Command::AddCurveConstraint(curve) => self.add_curve_constraint(*curve),
             Command::AddMeshWrap(cage) => self.add_mesh_wrap(*cage),
             _ => return None,
         })

@@ -1,4 +1,4 @@
-<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap, deform.spline.create, Spline, deform.bezier.create, Bezier ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap, deform.spline.create, Spline, deform.bezier.create, Bezier, deform.crvConst.create, Curve Constraint ; template: panel ; since: 0.1.0 -->
 # Deformers
 
 A **deformer** bends, twists or moves a mesh without changing its own points, so
@@ -27,6 +27,7 @@ first the mesh looks the same, because the effector hasn't moved yet.
 | **Bend** | Bends the mesh |
 | **Twist** | Twists the mesh around the effector |
 | **Magnet** | Pulls the points near the effector along with it |
+| **Curve Constraint…** | Pulls the mesh toward a curve |
 | **Lattice…** | Puts a cage of control points around the mesh |
 | **Wrap…** | Bends the mesh with a simpler mesh around it |
 | **Morph** | Blends in the morph map picked in the Vertex Maps list |
@@ -83,6 +84,22 @@ two square handles.
 - The two handles stay in line. Turn on **Break** in the node's user channels to set
   each side by itself.
 - Turning or scaling a node doesn't change its tangents.
+
+## The Curve Constraint window
+
+**Curve Constraint…** pulls the mesh toward a curve. Pick the mesh that holds the
+curve in **Curve** and click **OK**. Move or edit that curve later and the mesh
+follows.
+
+| In the step's properties | What it does | Default |
+|---|---|---|
+| **Curve Item** | The mesh that holds the curve; (none) uses the mesh's own | what you picked |
+| **Curve Index** | Which of its curves, counting from 0 | 0 |
+| **Use All Curves** | Every curve, one after the other | off |
+| **Threshold** | Points farther away than this don't move; 0 pulls every point | 1 m |
+| **Falloff Threshold** | The pull fades out toward the Threshold. Off: every point inside it goes right onto the curve | on |
+| **Invert** | Pushes away from the curve instead | off |
+| **Strength** | How much of the pull | 100% |
 
 ## The Lattice window
 

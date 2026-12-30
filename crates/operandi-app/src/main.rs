@@ -940,6 +940,8 @@ operandi_state! {
     lattice_dialog: Option<items::deformers_tab::LatticeDialog>,
     /// Its Wrap window.
     wrap_dialog: Option<items::deformers_tab::WrapDialog>,
+    /// Its Curve Constraint window.
+    constraint_dialog: Option<items::deformers_tab::ConstraintDialog>,
     /// And its Spline window.
     spline_dialog: Option<items::deformers_tab::NodesDialog>,
     /// The Rename tab's fields (rename_tab.rs).
@@ -3199,6 +3201,7 @@ impl Operandi {
             (self.set_part.is_some(), "Set Part dialog"),
             (self.lattice_dialog.is_some(), "Lattice dialog"),
             (self.wrap_dialog.is_some(), "Wrap dialog"),
+            (self.constraint_dialog.is_some(), "Curve Constraint dialog"),
             (self.spline_dialog.is_some(), "Spline dialog"),
             (
                 self.shading.rename_material.is_some(),
@@ -4037,6 +4040,7 @@ impl Operandi {
         self.scale_offset_dialog(ctx);
         self.show_lattice_dialog(ctx);
         self.show_wrap_dialog(ctx);
+        self.show_constraint_dialog(ctx);
         self.show_spline_dialog(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);

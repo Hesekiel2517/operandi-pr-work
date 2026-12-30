@@ -1165,6 +1165,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.
   - `parent` (string): The item the lattice goes under, by id, or none; default the mesh.
   - `mesh` (string): Not supported: select the mesh instead.
+- **`deform.crvConst.create`** — Add a Curve Constraint step on top of the selected mesh's Mesh Stack: every point within Threshold (1 m) moves toward the nearest place on the curve, less the farther it is.
+  - `curve` (string, required): The mesh item that holds the curve, by id, or none for the selected mesh's own curves.
 - **`deform.wrap.create`** — Add a Mesh Wrap step on top of the selected mesh's Mesh Stack: moving the points of the cage mesh bends the mesh inside it. The cage must be a closed mesh whose polygons all face the same way, and it is fitted as it is now.
   - `cage` (string, required): The cage mesh item, by id.
   - `level` (integer): 1 to 6. Accepted and not used: the result is always exact.

@@ -55,6 +55,17 @@ fn lattice(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
     })))
 }
 
+fn curve_constraint(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
+    let curve = req_str(a, "curve")?;
+    let curve = curve.trim();
+    if curve.eq_ignore_ascii_case("none") {
+        return Ok(Some(Command::AddCurveConstraint(0)));
+    }
+    let curve = curve.parse();
+    let curve = curve.map_err(|_| "curve must be a mesh item's id or none")?;
+    Ok(Some(Command::AddCurveConstraint(curve)))
+}
+
 fn wrap(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
     let cage = req_str(a, "cage")?;
     let cage = cage.trim().parse();
@@ -163,6 +174,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mesh", TEXT, N, None),
         ])
         .example("deform.lattice.create 2 4 2"),
+    script("deform.crvConst.create", Modeling, "Pulls the selected mesh toward a curve; bare opens the Curve Constraint dialog.")
+        .undo()
+        .on_editor(
+            "Add a Curve Constraint step on top of the selected mesh's Mesh Stack: every point within Threshold (1 m) moves toward the nearest place on the curve, less the farther it is.",
+            &[jreq("curve", "string", "The mesh item that holds the curve, by id, or none for the selected mesh's own curves.")],
+            |_, _, a| curve_constraint(a),
+        )
+        .args(&[opt("curve", TEXT, N, None)])
+        .example("deform.crvConst.create 3"),
     script("deform.wrap.create", Modeling, "Bends the selected mesh with another mesh around it; bare opens the Wrap dialog.")
         .undo()
         .on_editor(

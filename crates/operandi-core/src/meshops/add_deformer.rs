@@ -15,6 +15,7 @@ use crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID;
 use crate::meshop_spline_nodes::{BEZIER_NODES_ID, SPLINE_NODES_ID};
 use crate::meshop_transform_effector::TRANSFORM_EFFECTOR_ID;
 use crate::meshop_twist::TWIST_ID;
+use crate::meshops::meshop_curve_constraint::CURVE_CONSTRAINT_ID;
 use crate::meshops::meshop_deformer_influence::{InfluenceType, NAME_KEY, TYPE_KEY};
 use crate::meshops::meshop_effector::{
     EFFECTOR_KEY, PLACEMENT_KEY, Placement, adopt_effector, effector_of,
@@ -68,6 +69,8 @@ impl TabDeformer {
 
 /// A lattice side at least this long, so a flat mesh can have one (m).
 const THINNEST: f64 = 0.001;
+/// Curve Constraint's starting Threshold, in meters (DFT-17).
+const CONSTRAINT_THRESHOLD: f64 = 1.;
 
 /// What the tab's Lattice window asks (DFT-10, DFT-14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,6 +320,50 @@ impl Editor {
         let before = self.scene.clone();
         let added = add_steps(&mut self.scene, &[mesh], kind, None);
         self.finish_deformer(mesh, added, "Add Mesh Wrap".into(), before)
+    }
+
+    /// The meshes the Curve Constraint window lists: every mesh that shows a
+    /// curve, the bent one too.
+    pub fn constraint_curves(&self) -> Result<Vec<u64>> {
+        self.lattice_target()?;
+        let shown = self.evaluated(crate::evaluate::Purpose::Final);
+        let has_curve = |id: u64| {
+            let item = shown.item(id).filter(|i| i.is_mesh() && i.kit.is_none());
+            item.is_some_and(|i| {
+                !crate::meshops::meshop_curve_slice::curve_elements(&i.mesh).is_empty()
+            })
+        };
+        let ids = self.scene.items.iter().map(|i| i.id);
+        Ok(ids.filter(|&id| has_curve(id)).collect())
+    }
+
+    /// `deform.crvConst.create` (DFT-13): the selected mesh is pulled toward
+    /// a curve of mesh `curve`. The reference's effector item does nothing
+    /// (SPB-66), so ours makes none.
+    pub(crate) fn add_curve_constraint(&mut self, curve: u64) -> Result<()> {
+        self.require_idle()?;
+        let mesh = self.lattice_target()?;
+        if self.scene.item(mesh).is_some_and(|i| i.deformers_only())
+            && !crate::splat_stack::takes_op(CURVE_CONSTRAINT_ID)
+        {
+            return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+        }
+        if curve != 0 && !self.scene.item(curve).is_some_and(|i| i.is_mesh()) {
+            return Err("curve must be a mesh item with a curve".into());
+        }
+        let values = Map::from_iter([
+            // 0: the mesh's own curves.
+            (
+                "curveItem".to_owned(),
+                if curve == mesh { 0 } else { curve }.into(),
+            ),
+            ("radius".to_owned(), CONSTRAINT_THRESHOLD.into()),
+            ("falloff".to_owned(), true.into()),
+        ]);
+        let kind = OpKind::new(CURVE_CONSTRAINT_ID)?.with_values(&values)?;
+        let before = self.scene.clone();
+        let added = add_steps(&mut self.scene, &[mesh], kind, None);
+        self.finish_deformer(mesh, added, "Add Curve Constraint".into(), before)
     }
 
     /// What the Spline window starts with (DFT-18, ours): three nodes along

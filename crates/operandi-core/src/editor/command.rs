@@ -734,6 +734,9 @@ pub enum Command {
     AddSplineNodes(crate::add_deformer::SplineSetup),
     /// The same with Bezier nodes (the Bezier window).
     AddBezierNodes(crate::add_deformer::SplineSetup),
+    /// The Deformers tab's Curve Constraint: this mesh item's curve, 0 for
+    /// none yet (the mesh's own).
+    AddCurveConstraint(u64),
     /// A Bezier node's incoming or `outgoing` tangent, as a world offset
     /// from the node; without Break the other side follows.
     SetNodeTangent {

@@ -134,3 +134,18 @@ fn a_bezier_nodes_tangents_drag_in_the_view() {
     assert_eq!(after[0], before[0], "{}", a.status);
     assert_ne!(after[1], before[1]);
 }
+
+#[test]
+fn curve_constraint_lists_the_curves() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Item));
+    a.execute(CONSTRAINT);
+    let dialog = a.constraint_dialog.take().unwrap();
+    assert_eq!(dialog.line(), "deform.crvConst.create curve:none");
+    assert!(state(&a, CONSTRAINT).unavailable.is_none());
+    a.execute(&dialog.line());
+    let mesh = a.editor.scene.selection.item.unwrap();
+    let stack = a.editor.scene.item(mesh).unwrap().mesh_stack.as_ref();
+    let id = stack.unwrap().ops[0].kind.type_id();
+    assert_eq!(id, "deform.curveConstraint.item", "{}", a.status);
+}

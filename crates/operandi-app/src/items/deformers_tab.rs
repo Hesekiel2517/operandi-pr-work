@@ -1,5 +1,5 @@
 //! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..19): its commands'
-//! state, and the Lattice, Wrap, Spline and Bezier windows. The buttons are plain form buttons
+//! state, and the Lattice, Wrap, Spline, Bezier and Curve Constraint windows. The buttons are plain form buttons
 //! (`toolbox.setup.deformers.json`); core's `add_deformer.rs` does the work.
 use crate::command_handlers::{Commands, on_words};
 use crate::form::{Row, Unit};
@@ -12,6 +12,7 @@ use operandi_core::command_runtime::CommandState;
 const LATTICE: &str = "deform.lattice.create";
 const SPLINE: &str = "deform.spline.create";
 const BEZIER: &str = "deform.bezier.create";
+const CONSTRAINT: &str = "deform.crvConst.create";
 const WRAP: &str = "deform.wrap.create";
 
 /// The open Lattice window and the items its Parent to list names, after
@@ -61,6 +62,22 @@ impl WrapDialog {
     fn line(&self) -> Option<String> {
         let cage = self.cages.get(self.form.values.choice("cage"))?;
         Some(format!("{WRAP} cage:{cage}"))
+    }
+}
+
+/// The open Curve Constraint window and the meshes its Curve list names.
+pub(crate) struct ConstraintDialog {
+    form: form::Dialog,
+    curves: Vec<u64>,
+}
+
+impl ConstraintDialog {
+    /// The command line the window's values make.
+    fn line(&self) -> String {
+        match self.curves.get(self.form.values.choice("curve")) {
+            Some(curve) => format!("{CONSTRAINT} curve:{curve}"),
+            None => format!("{CONSTRAINT} curve:none"),
+        }
     }
 }
 
@@ -157,6 +174,59 @@ impl Operandi {
                 }
             }
             _ => self.spline_dialog = Some(NodesDialog { form, command }),
+        }
+    }
+
+    /// Opens the Curve Constraint window; nothing is made before OK (DFT-10).
+    fn ask_constraint(&mut self) {
+        if self.constraint_dialog.is_some() {
+            return;
+        }
+        if self.has_modal() {
+            self.status = "Close the open dialog before Curve Constraint".into();
+            return;
+        }
+        let curves = match self.editor.constraint_curves() {
+            Ok(curves) => curves,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let scene = &self.editor.scene;
+        let mut names: Vec<&str> = (curves.iter())
+            .filter_map(|&id| scene.item(id))
+            .map(|i| i.name.as_str())
+            .collect();
+        if names.is_empty() {
+            names.push("(none)");
+        }
+        let rows = vec![
+            Row::choice("curve", "Curve", &names, 0)
+                .fresh()
+                .tip("The mesh whose curve pulls the selected one toward it"),
+        ];
+        let form = self.form_dialog("Curve Constraint", rows);
+        self.constraint_dialog = Some(ConstraintDialog { form, curves });
+    }
+
+    /// The open Curve Constraint window, once per frame.
+    pub(crate) fn show_constraint_dialog(&mut self, ctx: &Context) {
+        let Some(mut dialog) = self.constraint_dialog.take() else {
+            return;
+        };
+        match self.show_form(ctx, &mut dialog.form) {
+            form::Outcome::Cancel => {
+                self.status = "Curve Constraint canceled; nothing changed".into();
+            }
+            form::Outcome::Ok => {
+                self.remember_form(&dialog.form);
+                if let Err(e) = self.execute_reporting(self.history.ui_source, &dialog.line()) {
+                    dialog.form.error = Some(e);
+                    self.constraint_dialog = Some(dialog);
+                }
+            }
+            _ => self.constraint_dialog = Some(dialog),
         }
     }
 
@@ -314,6 +384,19 @@ pub(crate) fn register(r: &mut Commands) {
         .unwrap_or_else(|e| panic!("{e}"));
     r.answer(BEZIER, |a, _| nodes_state(a, BEZIER))
         .unwrap_or_else(|e| panic!("{e}"));
+    on_words(r, &[CONSTRAINT], |a, c| {
+        if c.rest.trim().is_empty() {
+            a.ask_constraint();
+        } else {
+            a.headless_command(c.line);
+        }
+    });
+    r.answer(CONSTRAINT, |a, _| {
+        let mut state = CommandState::unless(a.editor.lattice_target().err().as_deref());
+        state.on = a.constraint_dialog.is_some();
+        state
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     on_words(r, &[WRAP], |a, c| {
         if c.rest.trim().is_empty() {
             a.ask_wrap();
