@@ -17,7 +17,6 @@
 292 crates/operandi-app/src/main.rs run_ok_inner
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
-313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
 171 crates/operandi-app/src/painting_ui/painting.rs commands
 158 crates/operandi-app/src/painting_ui/painting_brush.rs draw_paint_cursor
 296 crates/operandi-app/src/polygons/edit_panel.rs loop_slice_form
