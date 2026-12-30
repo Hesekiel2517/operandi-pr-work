@@ -19,6 +19,7 @@ pub mod falloff_screen;
 pub mod heat_weight;
 pub mod laplacian_smooth;
 pub mod poly_haul;
+mod poly_haul_falloff;
 pub mod poly_haul_modes;
 pub(crate) mod poly_haul_pick;
 pub(crate) mod smooth_preserve;

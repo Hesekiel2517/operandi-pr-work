@@ -535,6 +535,7 @@ pub use chamfer::*;
 pub use poly_haul::*;
 pub use poly_haul_modes::{
     HaulAmount, HaulOutcome, HaulTarget, PolyHaulMode, poly_haul_mode_geometry,
+    poly_haul_mode_weighted,
 };
 
 pub mod solid_sketch;

@@ -28,3 +28,10 @@
   point weights (FET-14, FET-50..52). A selected weight map uses the same rule
   here, not measured by itself (`weight_map_values.rs` `set_weights`,
   2026-12-30).
+- **FO-Q22 (open).** Poly Haul under a falloff (FET-56..61). Not measured, and
+  left as without a falloff: Split on an edge, Tear and Slide on a point, Remove on
+  a polygon or point. Also not measured: a hauled polygon with neighbours on
+  both sides (built with the same rule), several polygons hauled together, and
+  the Falloff Mode setting with several polygons (FET-62; the setting isn't built).
+  A drag off the mesh hauls the selection, which only ours does; its corners go
+  by their weights too (`poly_haul_falloff.rs`, 2026-12-30).

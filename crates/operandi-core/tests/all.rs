@@ -1295,6 +1295,8 @@ mod point_stream;
 mod poly_flip_clean_spec;
 #[path = "poly_haul_clean_spec.rs"]
 mod poly_haul_clean_spec;
+#[path = "poly_haul_falloff.rs"]
+mod poly_haul_falloff;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;

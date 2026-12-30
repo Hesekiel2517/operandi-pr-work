@@ -56,6 +56,18 @@ pub fn inset_weighted(
     })
 }
 
+/// Polygon `f` inset by `inset` times each corner's weight, zero included
+/// (Poly Haul's Bevel).
+pub(crate) fn inset_each_corner(
+    source: &Mesh,
+    f: u32,
+    inset: f64,
+    weights: Option<&[f64]>,
+) -> Result<Mesh> {
+    let weight = |v: u32| weights.map_or(1., |w| w[v as usize]);
+    inset_by(source, &[f], &|v| inset * weight(v)).map(|r| r.mesh)
+}
+
 /// Shift with an active falloff (FOM-05): each polygon moves by `shift`
 /// times the mean weight of its corners, and polygons with a zero-weight
 /// corner are left out and stay selected.
