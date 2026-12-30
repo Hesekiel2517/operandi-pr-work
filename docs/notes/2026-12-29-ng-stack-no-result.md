@@ -30,7 +30,9 @@
 - NG-288: Freeze All and Turn Off / Turn On in `rigging/stack_menu.rs`.
 
 - After Jason's review: a step past the end shows its eye off, and turning
-  it on (`MeshStack::set_eye`) or adding a step after it moves the end there;
+  it on (`MeshStack::set_eye`) or adding a step after it with
+  Add Operator moves the end there. Added on the graph, the step is off too
+  and the end stays (Sylvain, 2026-12-30);
   `deformer.freeze` refuses it, as it would be lost without being baked;
   `physics_ocean::ocean_of` reads `MeshOp::live`, so an Ocean that doesn't
   run (past the end, or unplugged) floats nothing.
