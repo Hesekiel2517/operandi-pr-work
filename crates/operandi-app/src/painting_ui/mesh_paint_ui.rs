@@ -60,6 +60,19 @@ impl Operandi {
         }
     }
 
+    /// Another scene became the edited one: item ids repeat between scenes,
+    /// so the mesh and the group picked to copy don't carry over.
+    pub(crate) fn mesh_paint_forget_picks(&mut self) {
+        let live = match &mut self.utility {
+            Some(Utility::MeshPaint(s)) => Some(s),
+            _ => None,
+        };
+        for s in live.into_iter().chain(self.mesh_paint_memory.as_mut()) {
+            s.source_mesh = None;
+            s.source_group = None;
+        }
+    }
+
     /// The scene being painted on: the one from before the press while the
     /// stroke's copies are shown.
     fn mesh_paint_scene(&self) -> &operandi_core::Scene {
@@ -139,8 +152,8 @@ impl Operandi {
         let Some(s) = self.mesh_paint_settings() else {
             return input::GestureKind::Blocked;
         };
-        if self.editor.scene.mesh_paint_sources().is_empty() {
-            self.status = operandi_core::mesh_paint::NO_SOURCE.into();
+        if let Err(why) = self.editor.scene.mesh_paint_sources(&s) {
+            self.status = why;
             return input::GestureKind::Blocked;
         }
         self.mesh_paint = Gesture {

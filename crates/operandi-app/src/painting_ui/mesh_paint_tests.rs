@@ -4,7 +4,7 @@
 use crate::create_utility::Utility;
 use crate::tests::draw;
 use crate::*;
-use operandi_core::mesh_paint::{MeshPaintSettings, PaintEffect, PaintMode};
+use operandi_core::mesh_paint::{GeometrySource, MeshPaintSettings, PaintEffect, PaintMode};
 
 /// The cube's place in the list: the plane, made while the cube is
 /// selected, goes directly before it (PCL-21).
@@ -510,4 +510,56 @@ fn a_stroke_that_loses_the_pointer_keeps_its_copies() {
     assert_eq!(faces(&a), before + 6);
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     assert!(a.mesh_paint.base.is_none() && a.mesh_paint.seed == 0);
+}
+
+/// #2211: the mesh picked in Tool Properties is the one a stroke copies, and
+/// the pick is still there when the tool is turned off and on again.
+#[test]
+fn the_picked_mesh_is_copied_and_remembered() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[CUBE].id;
+    a.execute("Mesh Paint");
+    let pick = |a: &mut Operandi, source, mesh| {
+        a.form_change::<crate::create_utility::UtilityFields>(move |u| {
+            if let Utility::MeshPaint(s) = u {
+                s.source = source;
+                s.source_mesh = mesh;
+            }
+        });
+    };
+    let r = a.viewport_rect;
+    pick(&mut a, GeometrySource::SpecificMesh, None);
+    a.utility_press(r.center(), r, Modifiers::NONE, false);
+    assert_eq!(a.status, operandi_core::mesh_paint::NO_PICKED_SOURCE);
+    pick(&mut a, GeometrySource::SpecificMesh, Some(cube));
+    a.drop_utility();
+    a.execute("Mesh Paint");
+    let before = faces(&a);
+    paint(
+        &mut a,
+        PaintMode::Drop,
+        Vec2::ZERO,
+        Vec2::ZERO,
+        Modifiers::NONE,
+    );
+    assert_eq!(faces(&a), before + 6, "{}", a.status);
+}
+
+/// Item ids repeat between scenes, so a pick never names another scene's
+/// item.
+#[test]
+fn another_scene_starts_without_a_picked_mesh() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[CUBE].id;
+    a.mesh_paint_memory = Some(MeshPaintSettings {
+        source: GeometrySource::SpecificMesh,
+        source_mesh: Some(cube),
+        source_group: Some(cube),
+        ..Default::default()
+    });
+    a.new_scene_tab();
+    let kept = a.mesh_paint_memory.unwrap();
+    assert_eq!((kept.source_mesh, kept.source_group), (None, None));
 }

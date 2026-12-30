@@ -5,7 +5,8 @@
 //! a click or stroke into surface points on the target (the active mesh,
 //! MP-02), and one [`MeshPaintStroke`] carries them here, where each point
 //! becomes a placement (MP-09..13) and the copier adds a copy of a source
-//! (a visible background mesh, MP-01/14) there: real geometry appended to
+//! (a background mesh, the mesh picked for it or one of a group, MP-01/14,
+//! MPS-04, #53) there: real geometry appended to
 //! the target (Mesh Paint, as Clone's copy-geometry copier does), or a new
 //! instance item (Mesh Paint Instance, the Instance copier's placer,
 //! MP-15). One stroke or click is one undo step (MP-16). Every random
@@ -15,6 +16,11 @@ use glam::{DMat3, DMat4, DQuat, DVec3};
 
 /// The refusal without a source to copy (MP-01, a reading).
 pub const NO_SOURCE: &str = "Mesh Paint needs a background mesh to copy.";
+/// The refusal with no mesh picked to copy, or one that's gone or empty.
+pub const NO_PICKED_SOURCE: &str = "Mesh Paint: pick the mesh to copy in Tool Properties.";
+/// The refusal with no group picked to copy from, or one without a mesh.
+pub const NO_GROUP_SOURCE: &str =
+    "Mesh Paint: pick a group with at least one mesh in Tool Properties.";
 
 /// Paint Mode (MP-03..08).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,9 +84,14 @@ pub enum PaintEffect {
     SizeDensity,
 }
 
-/// Geometry Source (MP-14).
+/// Geometry Source (MP-14, MPS-01).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GeometrySource {
+    /// The one mesh named in `source_mesh` (#2211, MPS-04).
+    SpecificMesh,
+    /// One mesh of the item group `source_group`, at random per copy: our
+    /// own addition (#53).
+    Group,
     AllLayers,
     #[default]
     RandomLayer,
@@ -114,6 +125,11 @@ pub struct MeshPaintSettings {
     pub radial_count: u32,
     pub brush_3d: bool,
     pub source: GeometrySource,
+    /// The mesh `GeometrySource::SpecificMesh` copies. It only counts with
+    /// that choice.
+    pub source_mesh: Option<u64>,
+    /// The item group `GeometrySource::Group` copies from.
+    pub source_group: Option<u64>,
     /// Mesh Paint Instance: new instance items instead of geometry.
     pub instances: bool,
     /// Mesh Paint Instancer (G8 RP-7, MPR-01..08): a point per copy in the
@@ -142,6 +158,8 @@ impl Default for MeshPaintSettings {
             radial_count: 6,
             brush_3d: false,
             source: GeometrySource::RandomLayer,
+            source_mesh: None,
+            source_group: None,
             instances: false,
             replicas: false,
             parent: crate::duplicate_items::ParentMode::Off,
@@ -353,20 +371,64 @@ pub fn placement(
     DMat4::from_scale_rotation_translation(scale, rotation, position)
 }
 
+/// Whether `item` is a mesh with polygons to copy.
+pub fn has_polygons(item: &crate::Item) -> bool {
+    item.is_mesh() && !item.mesh.faces.is_empty()
+}
+
 impl Scene {
-    /// The visible background meshes a Mesh Paint copies: shown meshes
-    /// that aren't selected and have polygons.
-    pub fn mesh_paint_sources(&self) -> Vec<u64> {
+    /// The meshes a stroke with settings `s` copies: every one of them per
+    /// copy (`AllLayers`), or one of them at random. Refused when there is
+    /// none.
+    pub fn mesh_paint_sources(&self, s: &MeshPaintSettings) -> Result<Vec<u64>> {
+        let (sources, none) = match s.source {
+            GeometrySource::SpecificMesh => (
+                (s.source_mesh.into_iter())
+                    .filter(|&id| self.item(id).is_some_and(has_polygons))
+                    .collect(),
+                NO_PICKED_SOURCE,
+            ),
+            GeometrySource::Group => (
+                self.mesh_paint_group_meshes(s.source_group),
+                NO_GROUP_SOURCE,
+            ),
+            GeometrySource::AllLayers | GeometrySource::RandomLayer => {
+                (self.mesh_paint_background(), NO_SOURCE)
+            }
+        };
+        if sources.is_empty() {
+            return Err(none.into());
+        }
+        Ok(sources)
+    }
+
+    /// The visible background meshes: shown meshes that aren't selected and
+    /// have polygons.
+    fn mesh_paint_background(&self) -> Vec<u64> {
         self.items
             .iter()
             .filter(|i| {
-                i.is_mesh()
-                    && self.shows(i)
+                self.shows(i)
                     && Some(i.id) != self.selection.item
                     && !self.selection.also.contains(&i.id)
-                    && !i.mesh.faces.is_empty()
+                    && has_polygons(i)
             })
             .map(|i| i.id)
+            .collect()
+    }
+
+    /// The meshes of item group `group` a stroke can copy, in the group's
+    /// order. Hidden ones count: a group is for painting a set of
+    /// variations without hiding and showing meshes (#53). The mesh being
+    /// painted on doesn't, so a stroke never copies its own copies.
+    fn mesh_paint_group_meshes(&self, group: Option<u64>) -> Vec<u64> {
+        group
+            .map(|id| self.group_members(id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&id| {
+                Some(id) != self.selection.item && self.item(id).is_some_and(has_polygons)
+            })
             .collect()
     }
 
@@ -486,10 +548,7 @@ impl Editor {
             .filter(|i| i.is_mesh())
             .ok_or("Mesh Paint: select the mesh to paint on")?
             .id;
-        let sources = self.scene.mesh_paint_sources();
-        if sources.is_empty() {
-            return Err(NO_SOURCE.into());
-        }
+        let sources = self.scene.mesh_paint_sources(&s)?;
         if stroke.points.is_empty() {
             return Ok(None);
         }
@@ -502,7 +561,7 @@ impl Editor {
                 .map(|&v| world.transform_point3(v).y)
                 .fold((f64::MAX, f64::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
         };
-        // All BG Layers: every source as one mesh; Random: one per copy.
+        // All BG Layers: every source as one mesh; the others: one per copy.
         let merged = if s.source == GeometrySource::AllLayers {
             let mut all = Mesh::default();
             for &id in &sources {

@@ -344,6 +344,7 @@ impl Operandi {
             self.gpu_memory.manual_unloads.clear();
             // Image ids are per scene: the file's images are other ones.
             self.painting.doc = Default::default();
+            self.mesh_paint_forget_picks();
             self.schematic_start_afresh();
         }
     }
@@ -441,6 +442,7 @@ impl Operandi {
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
         self.free_scene_caches();
+        self.mesh_paint_forget_picks();
         self.gpu_memory.clear_automatic_unloads();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.

@@ -2,7 +2,8 @@
 //! function per group of rows. The tool itself is in mesh_paint_ui.rs.
 use crate::create_utility::Utility;
 use crate::form::Unit;
-use crate::tool_form::{self as tf, ToolForm};
+use crate::tool_form::{self as tf, Field, ToolForm};
+use operandi_core::Scene;
 use operandi_core::duplicate_items::ParentMode;
 use operandi_core::mesh_paint::{
     GeometrySource, MeshPaintSettings, PaintEffect, PaintMode, PaintParameter, RotationMode,
@@ -10,7 +11,7 @@ use operandi_core::mesh_paint::{
 };
 
 /// Mesh Paint's Tool Properties (the spec's settings).
-pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
     brush_rows(f);
     f.separator();
     size_rows(f);
@@ -21,6 +22,7 @@ pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) 
     f.separator();
     count_rows(f);
     f.separator();
+    source_rows(f, s, scene);
     copy_rows(f, s);
     f.note(mode_note(s.mode));
 }
@@ -293,8 +295,9 @@ fn count_rows(f: &mut ToolForm<Utility>) {
     ));
 }
 
-/// What is copied, and what each copy is (MP-14, MP-15).
-fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+/// 3D Brush, and what is copied (MP-14, MPS-04, #53): the mesh and the group
+/// only count with their own Geometry Source, so they're grey with another.
+fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
     f.field(tf::check(
         "mp_3d",
         "3D Brush",
@@ -305,6 +308,8 @@ fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
         "mp-source",
         "Geometry Source",
         &[
+            (GeometrySource::SpecificMesh, "Specific Mesh"),
+            (GeometrySource::Group, "Random from Group"),
             (GeometrySource::AllLayers, "All BG Layers"),
             (GeometrySource::RandomLayer, "Random BG Layer"),
         ],
@@ -312,6 +317,69 @@ fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
         |u, g| edit(u, |s| s.source = g),
     ))
     .field(
+        picker(
+            "mp-source-mesh",
+            "Mesh",
+            source_meshes(scene, s),
+            |u: &Utility| read(u).source_mesh,
+            |u, id| edit(u, |s| s.source_mesh = id),
+        )
+        .enabled_if(
+            s.source == GeometrySource::SpecificMesh,
+            "Set Geometry Source to Specific Mesh first",
+        ),
+    )
+    .field(
+        picker(
+            "mp-source-group",
+            "Group",
+            scene.groups.iter().map(|g| (g.id, g.name.as_str())),
+            |u: &Utility| read(u).source_group,
+            |u, id| edit(u, |s| s.source_group = id),
+        )
+        .enabled_if(
+            s.source == GeometrySource::Group,
+            "Set Geometry Source to Random from Group first",
+        ),
+    );
+}
+
+/// The meshes that can be copied, but for the one being painted on. While
+/// the row is grey only the picked one: the panel is built every frame, and
+/// a big scene has thousands.
+fn source_meshes<'a>(
+    scene: &'a Scene,
+    s: &MeshPaintSettings,
+) -> impl Iterator<Item = (u64, &'a str)> {
+    let target = scene.selection.item;
+    let picked = s.source_mesh;
+    let all = s.source == GeometrySource::SpecificMesh;
+    (scene.items.iter())
+        .filter(move |i| all || Some(i.id) == picked)
+        .filter(move |i| Some(i.id) != target && operandi_core::mesh_paint::has_polygons(i))
+        .map(|i| (i.id, i.name.as_str()))
+}
+
+/// A dropdown of `entries` (id and name) with "(none)" first. A pick that
+/// has been deleted shows as "(missing)".
+fn picker<'a>(
+    key: &str,
+    label: &str,
+    entries: impl Iterator<Item = (u64, &'a str)>,
+    get: impl Fn(&Utility) -> Option<u64> + 'static,
+    set: impl Fn(&mut Utility, Option<u64>) + 'static,
+) -> Field<Utility> {
+    let options: Vec<(Option<u64>, &str)> = std::iter::once((None, "(none)"))
+        .chain(entries.map(|(id, name)| (Some(id), name)))
+        .collect();
+    tf::choice(key, label, &options, get, set)
+        .otherwise("(missing)")
+        .searchable()
+}
+
+/// What each copy is (MP-15).
+fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+    f.field(
         tf::check(
             "mp_instances",
             "Create Instances",

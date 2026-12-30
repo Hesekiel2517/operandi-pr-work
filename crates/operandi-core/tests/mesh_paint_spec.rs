@@ -337,3 +337,132 @@ fn surface_hit_finds_the_target_plane() {
             .is_none()
     );
 }
+
+/// `editor()` with a sphere beside the cube: the cube, the sphere, and how
+/// many polygons the sphere has.
+fn cube_and_sphere() -> (Editor, u64, u64, usize) {
+    let mut e = editor();
+    let cube = e.scene.items[1].id;
+    let plane = e.scene.selection.item;
+    e.dispatch(Command::InsertUnit {
+        tool: Tool::Sphere,
+        destination: UnitDestination::NewMesh,
+    })
+    .unwrap();
+    let sphere = e.scene.selection.item.unwrap();
+    let faces = target(&e).faces.len();
+    e.scene.select_item(plane);
+    (e, cube, sphere, faces)
+}
+
+fn twenty_points() -> Vec<PaintPoint> {
+    (0..20)
+        .map(|i| PaintPoint::at(DVec3::new(f64::from(i), 0., 0.), DVec3::Y))
+        .collect()
+}
+
+#[test]
+fn a_specific_mesh_is_the_only_one_copied() {
+    let (mut e, _, sphere, sphere_faces) = cube_and_sphere();
+    let settings = MeshPaintSettings {
+        source: GeometrySource::SpecificMesh,
+        source_mesh: Some(sphere),
+        ..Default::default()
+    };
+    let before = e.scene.clone();
+    e.dispatch(stroke(settings, twenty_points())).unwrap();
+    assert_eq!(target(&e).faces.len(), 1 + 20 * sphere_faces);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.items == before.items, "one step to undo");
+}
+
+#[test]
+fn a_specific_mesh_is_what_instances_and_instancers_copy() {
+    let (e, cube, sphere, _) = cube_and_sphere();
+    let settings = MeshPaintSettings {
+        source: GeometrySource::SpecificMesh,
+        source_mesh: Some(sphere),
+        ..Default::default()
+    };
+    let mut instances = e.clone();
+    let on = MeshPaintSettings {
+        instances: true,
+        ..settings
+    };
+    instances.dispatch(stroke(on, twenty_points())).unwrap();
+    let of = |id| {
+        let items = instances.scene.items.iter();
+        items.filter(|i| i.instance_of == Some(id)).count()
+    };
+    assert_eq!((of(cube), of(sphere)), (0, 20));
+    let mut instancer = e;
+    let on = MeshPaintSettings {
+        replicas: true,
+        ..settings
+    };
+    instancer.dispatch(stroke(on, twenty_points())).unwrap();
+    let mut made = instancer
+        .scene
+        .items
+        .iter()
+        .filter_map(|i| i.replicator.as_deref());
+    assert_eq!(made.next().unwrap().prototype, sphere);
+    assert!(made.next().is_none());
+}
+
+#[test]
+fn a_specific_mesh_that_is_not_there_is_refused_and_changes_nothing() {
+    let (mut e, _, sphere, _) = cube_and_sphere();
+    let mut settings = MeshPaintSettings {
+        source: GeometrySource::SpecificMesh,
+        ..Default::default()
+    };
+    let before = e.scene.clone();
+    let err = e.dispatch(stroke(settings, twenty_points())).unwrap_err();
+    assert_eq!(err, NO_PICKED_SOURCE);
+    assert!(e.scene.items == before.items);
+    settings.source_mesh = Some(sphere);
+    e.scene.items.retain(|i| i.id != sphere);
+    let err = e.dispatch(stroke(settings, twenty_points())).unwrap_err();
+    assert_eq!(err, NO_PICKED_SOURCE);
+}
+
+/// #53: a group's meshes are picked at random per copy, hidden ones too,
+/// and never the mesh being painted on. The cube isn't in the group.
+#[test]
+fn a_group_gives_a_random_mesh_of_its_own_per_copy() {
+    let (mut e, cube, sphere, sphere_faces) = cube_and_sphere();
+    e.scene.select_item(Some(cube));
+    e.dispatch(Command::InsertUnit {
+        tool: Tool::Cylinder,
+        destination: UnitDestination::NewMesh,
+    })
+    .unwrap();
+    let cylinder = e.scene.selection.item.unwrap();
+    let cylinder_faces = target(&e).faces.len();
+    let plane = e.scene.items.iter().find(|i| i.mesh.faces.len() == 1);
+    let plane = plane.unwrap().id;
+    for id in [sphere, cylinder] {
+        e.scene.item_mut(id).unwrap().visible = false;
+    }
+    let group = 1_000;
+    e.scene.groups.push(item_groups::ItemGroup {
+        id: group,
+        name: "Rocks".into(),
+        members: vec![plane, sphere, cylinder],
+    });
+    e.scene.select_item(Some(plane));
+    let settings = MeshPaintSettings {
+        source: GeometrySource::Group,
+        source_group: Some(group),
+        ..Default::default()
+    };
+    e.dispatch(stroke(settings, twenty_points())).unwrap();
+    let added = target(&e).faces.len() - 1;
+    let spheres = (1..20).find(|n| n * sphere_faces + (20 - n) * cylinder_faces == added);
+    assert!(spheres.is_some(), "a mix of both, nothing else: {added}");
+
+    e.scene.groups[0].members = vec![plane];
+    let err = e.dispatch(stroke(settings, twenty_points())).unwrap_err();
+    assert_eq!(err, NO_GROUP_SOURCE);
+}
