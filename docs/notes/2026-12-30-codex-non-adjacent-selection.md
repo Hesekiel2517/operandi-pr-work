@@ -4,4 +4,4 @@
 
 ## Build log
 
-- Added a seeded selection command and dialog in non_adjacent_selection.rs and select_tools_ui.rs. The command tries several random orders when adjacency limits the requested count.
+- Added a seeded selection command and dialog in non_adjacent_selection.rs and select_tools_ui.rs. The command uses one seeded order so larger counts retain earlier picks, even when adjacency limits the result.

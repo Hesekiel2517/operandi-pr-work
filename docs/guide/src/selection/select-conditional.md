@@ -23,7 +23,7 @@ Lengths, areas and directions are measured in world space, so a scaled mesh is m
 
 In **Select > Conditional**, choose **Select Non-Adjacent Polygons...** to replace the active mesh's polygon selection. **Number** requests a count. When it is 0, **Percentage** requests a share of the mesh's polygons instead. Percentage starts at 50% and is unavailable while Number is nonzero.
 
-By default, selected polygons share no points or edges. Turn on **Allow Shared Vertex** to let them touch at points while still excluding shared edges. **Seed** controls the random order and makes the result repeatable on the same mesh. The operation tries several orders and may select fewer polygons than requested when it cannot find enough that satisfy the adjacency rule.
+By default, selected polygons share no points or edges. Turn on **Allow Shared Vertex** to let them touch at points while still excluding shared edges. **Seed** controls the random order and makes the result repeatable on the same mesh. With the same mesh and seed, increasing Number or Percentage keeps the earlier picks and adds more in the same order. The selection may stop short of the requested size when no more polygons fit.
 
 ## Related
 
