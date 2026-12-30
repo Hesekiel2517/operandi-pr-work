@@ -386,6 +386,7 @@ impl Operandi {
             // is one empty panel to build from (LAY-74).
             replace_views(&mut doc.frame, &Frame::Panel(Slot::new(EMPTY)));
             doc.windows.clear();
+            doc.zones.clear();
             doc.group_piece = None;
             // A blank layout starts on the global keys; a copy keeps the
             // copied layout's own (provisional, LAY-Q57).
@@ -500,6 +501,7 @@ impl Operandi {
         let mut doc = self.capture_layout().ok_or("No layout is showing")?;
         replace_views(&mut doc.frame, &Frame::Panel(Slot::new(EMPTY)));
         doc.windows.clear();
+        doc.zones.clear();
         doc.group_piece = None;
         self.apply_edited_layout(doc)?;
         self.layouts_saved_clear();
