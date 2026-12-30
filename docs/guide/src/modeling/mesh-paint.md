@@ -18,6 +18,11 @@
    go places them.
 5. Press **Q**, or click **Drop**, to close the tool.
 
+To copy one mesh and leave the others alone, set **Geometry Source** to
+**Specific Mesh** and pick it in **Mesh**. To scatter a set of variations,
+such as five different rocks, put them in a group in the **Groups** panel, set **Geometry Source** to
+**Random from Group** and pick the group. You can hide the rocks themselves.
+
 **Alt**-click **Mesh Paint** for **Mesh Paint Instance**, which places
 instance items instead of copying geometry.
 
@@ -41,7 +46,9 @@ off.
 | **Offset** | Lifts the copies off the surface. | 0 m |
 | Parameter rows | Let **Falloff**, **Pressure**, **Slope** or **Altitude** change the copies' **Density**, **Size** or **Rotation**. | Falloff and Pressure → Density |
 | **Linear Count**, **Array Count X/Y**, **Radial Count** | How many copies the **Linear**, **Array** and **Radial** modes place. | 2; 2 × 2; 6 |
-| **Geometry Source** | With several background meshes: **All BG Layers** or **Random BG Layer**. | Random BG Layer |
+| **Geometry Source** | What is copied. **Specific Mesh**: the one mesh picked in **Mesh**. **Random from Group**: each copy is one mesh of **Group**, picked at random. **All BG Layers**: every background mesh together in each copy. **Random BG Layer**: each copy is one background mesh, picked at random. | Random BG Layer |
+| **Mesh** | The mesh to copy with **Specific Mesh**. It can be hidden. | (none) |
+| **Group** | The item group to copy from with **Random from Group**. Its hidden meshes count too. | (none) |
 | **Create Instances** | Each copy is a new instance item of its background mesh instead of geometry added to the selected mesh. | Off |
 | **Create Instancer** | The copies become points of an **Instancer** instead of separate copies. Later strokes with the same background mesh add to the same Instancer, also after you reopen the scene. | Off |
 | **Parent** | Where new instance items go: **Off**, **Hierarchy**, **Root** or **Primary**. | Off |
