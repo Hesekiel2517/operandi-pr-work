@@ -236,6 +236,9 @@ impl Operandi {
             input::GestureKind::Bend(drag) => {
                 self.bend_drag(drag, g.start, pos, r, g.modifiers.ctrl)
             }
+            input::GestureKind::DeformBox(drag) => {
+                self.bend_box_drag(drag, g.start, pos, r, g.modifiers.ctrl)
+            }
             input::GestureKind::FalloffSteps { layer, start } => {
                 self.falloff_steps_drag(*layer, *start, g.start, pos)
             }

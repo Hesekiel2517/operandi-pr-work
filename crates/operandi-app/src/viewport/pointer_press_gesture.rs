@@ -612,6 +612,8 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
+        } else if l.tool == Tool::BendBox && (modifiers.is_none() || ctrl_only(modifiers)) {
+            self.begin_bend_box(pos, r)
         } else if (modifiers.is_none()
             || (screen_rule && modifiers.shift_only())
             || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))

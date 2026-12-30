@@ -110,6 +110,7 @@
         - [Soft Selection tools](deform/soft-selection.md)
         - [Twist](deform/twist.md)
         - [Bend](deform/bend.md)
+        - [Bend++](deform/bend-plus-plus.md)
         - [Vortex](deform/vortex.md)
         - [Swirl](deform/swirl.md)
         - [Push](deform/push.md)

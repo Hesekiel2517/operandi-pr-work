@@ -65,6 +65,7 @@ pub const TOOL_IDS: &[&str] = &[
     "xfrm.radialAlign",
     "xfrm.linearAlign",
     "xfrm.bend",
+    "operandi.bendBox",
     "operandi.symmetry.tool",
     "Curve Slice",
     "PenKnife",

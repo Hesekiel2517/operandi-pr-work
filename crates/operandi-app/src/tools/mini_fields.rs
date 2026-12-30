@@ -40,6 +40,10 @@ const LIVE: &[(Tool, &[&str])] = &[
         ],
     ),
     (Tool::Bend, &["angle", "bothSides"]),
+    (
+        Tool::BendBox,
+        &["strength", "direction", "bendMode", "bendOrigin"],
+    ),
     (Tool::Bevel, &["bevel_group"]),
     (
         Tool::Box,
