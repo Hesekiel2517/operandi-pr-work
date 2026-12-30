@@ -678,7 +678,8 @@ fn unlisted_center(words: &str) -> Option<ActionContext> {
             center: CenterMode::Part(Default::default()),
             axis: AxisOrientation::World,
         }),
-        "world axis" => Some(crate::view::action_center_menu::WORLD_AXIS),
+        "world axis" => Some(ActionContext::WORLD_AXIS),
+        "local axis" => Some(ActionContext::LOCAL_AXIS),
         _ => None,
     }
 }

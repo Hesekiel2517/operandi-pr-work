@@ -55,8 +55,8 @@ pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
 }
 
 impl Operandi {
-    /// Whether component tools' handles sit at the world origin: Origin, or
-    /// the World button, which is the same in a component mode.
+    /// Whether component tools' handles sit at a fixed center: Origin's, or the
+    /// item's with the World and Local buttons (WLT-30).
     fn origin_center(&self) -> bool {
         matches!(
             self.editor.action_context.center,

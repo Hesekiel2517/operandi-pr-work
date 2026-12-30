@@ -183,7 +183,9 @@ pub struct PivotRequest<'a> {
 /// about the world axes carried into its own frame relative to the first
 /// piece (AFS-12, `LocalPiece::turn`).
 pub fn turns_about_world(context: ActionContext, tool: Tool) -> bool {
-    matches!(tool, Tool::Rotate | Tool::Transform)
+    // The Local button turns each piece about its own axis (WLT-42).
+    context.center != CenterMode::LastItem
+        && matches!(tool, Tool::Rotate | Tool::Transform)
         && matches!(
             context.axis,
             AxisOrientation::Selection | AxisOrientation::Local
@@ -492,7 +494,10 @@ impl PivotRequest<'_> {
         let world = self.scene.world_matrix(item.id).ok()?;
         let last = self.last_selected_point()?;
         let moved: BTreeSet<u32> = crate::transform_vertices(self.scene).ok()?;
-        let clusters = crate::local_clusters(&item.mesh, &moved, &self.scene.selection);
+        let clusters = match self.context.center {
+            CenterMode::LastItem => crate::own_clusters,
+            _ => crate::local_clusters,
+        }(&item.mesh, &moved, &self.scene.selection);
         let piece = clusters.pieces[*clusters.of.get(&last)?];
         let piece = match self.mesh_symmetry() {
             Some(symmetry) => {
@@ -618,8 +623,12 @@ impl PivotRequest<'_> {
         };
         // Part centres (beyond Modo) group like Local's, each part about
         // a spot on its own box.
-        let local_centres = matches!(self.context.center, CenterMode::Local | CenterMode::Part(_));
+        // The Local button: each piece along its own axes, all of them
+        // measured from the item's center (WLT-40..43).
         let local_axes = self.context.axis == AxisOrientation::Local;
+        let local_button = local_axes && self.context.center == CenterMode::LastItem;
+        let local_centres =
+            local_button || matches!(self.context.center, CenterMode::Local | CenterMode::Part(_));
         let last = self.last_selected_point();
         for (id, mut points) in meshes {
             points.extend(reach(id)?);
@@ -676,10 +685,16 @@ impl PivotRequest<'_> {
                     CenterMode::Part(part) => {
                         crate::part_clusters(&item.mesh, &points, &selection, part, world)
                     }
+                    CenterMode::LastItem => crate::own_clusters(&item.mesh, &points, &selection),
                     _ => crate::local_clusters(&item.mesh, &points, &selection),
                 };
                 let frame = |piece: LocalPiece| {
-                    if local_axes {
+                    if local_button {
+                        ActionFrame {
+                            center: primary.center,
+                            ..piece.frame(world, DMat3::IDENTITY)
+                        }
+                    } else if local_axes {
                         piece.frame(world, primary.basis)
                     } else {
                         ActionFrame {
@@ -723,6 +738,9 @@ impl PivotRequest<'_> {
                         Some(&p) if map.role(p) == Role::Other => map.mirror_frame(group.twin),
                         _ => group.frame,
                     };
+                    if local_button {
+                        resolved.handle.center = primary.center;
+                    }
                 }
                 groups
             } else {
@@ -761,15 +779,38 @@ fn piece_turn(
     }
 }
 
+/// WLT-46: of the meshes a component tool moves, the one selected first as
+/// an item.
+fn first_picked_mesh(scene: &Scene) -> Result<u64> {
+    let active = scene.active().ok_or("Select a mesh")?.id;
+    let meshes = scene.component_transform_meshes().unwrap_or(vec![active]);
+    let first = scene
+        .picked_items()
+        .into_iter()
+        .find(|id| meshes.contains(id));
+    Ok(first.unwrap_or(active))
+}
+
+/// The World and Local buttons: the item's center (WLT-30).
 /// Parent and Pivot (rulebook table): the item's pivot (its world position)
 /// or its parent's (the world origin without a parent), with the item's or
 /// the parent's axes. Pivot Center Parent Axis is Pivot's centre with the
 /// parent's axes (ACS-Q6 open). `None` for the other centre rules.
 pub fn item_pivot_frame(context: ActionContext, scene: &Scene) -> Option<Result<ActionFrame>> {
-    if !matches!(context.center, CenterMode::Parent | CenterMode::Pivot) {
+    if !matches!(
+        context.center,
+        CenterMode::Parent | CenterMode::Pivot | CenterMode::LastItem
+    ) {
         return None;
     }
     Some((|| {
+        if context.center == CenterMode::LastItem {
+            return Ok(ActionFrame {
+                center: scene.item_pivot(first_picked_mesh(scene)?)?,
+                // Local's axes are each piece's (`resolve_about`).
+                basis: context.axis.basis_in(scene).unwrap_or(DMat3::IDENTITY),
+            });
+        }
         let item = scene.active().ok_or("Select a mesh")?;
         let world = scene.world_matrix(item.id)?;
         let parent = match item.parent {

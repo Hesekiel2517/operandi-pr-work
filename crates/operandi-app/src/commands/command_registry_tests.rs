@@ -423,7 +423,7 @@ fn action_center_choices_are_the_tables() {
     assert_eq!(choices, operandi_core::ACTION_CENTER_PHRASES);
     for phrase in choices {
         assert!(
-            ["part", "world axis"].contains(phrase)
+            ["part", "world axis", "local axis"].contains(phrase)
                 || crate::view::action_center_menu::Pick::named(phrase).is_some(),
             "{phrase}"
         );

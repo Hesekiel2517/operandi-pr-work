@@ -1884,3 +1884,5 @@ fn test_files_are_listed_in_sorted_order() {
 }
 #[path = "world_local_items.rs"]
 mod world_local_items;
+#[path = "world_local_parts.rs"]
+mod world_local_parts;
