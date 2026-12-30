@@ -14,7 +14,7 @@
     },
     {
       "command": "operandi.select.polygonTagType type:smoothingGroup",
-      "label": "Smoothing Group (use the Smoothing Group Manager)"
+      "label": "Smoothing Group"
     },
     {
       "command": "operandi.select.polygonTagType type:selectionSet",

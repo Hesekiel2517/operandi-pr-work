@@ -1699,11 +1699,7 @@ fn select_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.select.polygonTagType", |a, c| {
         match tag_kind(c.rest) {
-            Some(kind) => CommandState {
-                unavailable: kind.unavailable_reason().map(str::to_owned),
-                on: a.editor.polygon_tag_kind == kind,
-                title: None,
-            },
+            Some(kind) => CommandState::lit(a.editor.polygon_tag_kind == kind),
             None => CommandState::unless(Some("No such polygon tag type")),
         }
     })

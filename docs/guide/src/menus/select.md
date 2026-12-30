@@ -14,7 +14,7 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
 - **Polygon Tag Type ▸**
   - **Material** · `operandi.select.polygonTagType type:material`
   - **Part** · `operandi.select.polygonTagType type:part`
-  - **Smoothing Group (use the Smoothing Group Manager)** · `operandi.select.polygonTagType type:smoothingGroup`
+  - **Smoothing Group** · `operandi.select.polygonTagType type:smoothingGroup`
   - **Selection Set** · `operandi.select.polygonTagType type:selectionSet`
 - **Conditional ▸**
   - **Edges by Length...** · `Edges by Length...`

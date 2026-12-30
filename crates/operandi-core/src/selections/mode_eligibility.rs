@@ -79,9 +79,6 @@ impl Editor {
     /// step for both.
     pub(crate) fn dispatch_tag_mode(&mut self, convert: bool) -> Result<()> {
         let kind = self.polygon_tag_kind;
-        if let Some(reason) = kind.unavailable_reason() {
-            return Err(format!("{}: {reason}", kind.label()));
-        }
         // An open tool is dropped first, as by any mode button.
         if self.mode_route_eligibility() == ModeRouteEligibility::DropsToolFirst {
             let mode = self.scene.selection.mode;

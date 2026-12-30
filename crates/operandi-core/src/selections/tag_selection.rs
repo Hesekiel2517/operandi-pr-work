@@ -22,21 +22,9 @@ pub struct TagSelection {
     pub regions: Vec<TagRegion>,
 }
 
-impl PolygonTagKind {
-    /// Whether this kind can be chosen yet. Smoothing Group is listed but
-    /// greyed out: what a click on a polygon in several groups selects
-    /// isn't measured yet (docs/questions/smoothing-groups.md).
-    pub fn available(self) -> bool {
-        self != Self::SmoothingGroup
-    }
-    /// Why an unavailable kind is greyed out.
-    pub fn unavailable_reason(self) -> Option<&'static str> {
-        (!self.available()).then_some("use the Smoothing Group Manager")
-    }
-}
-
 /// The regions `face` belongs to: each of its tags (PT-B1: every set it is
-/// in), or the untagged region.
+/// in), or the untagged region. A smoothing group counts as its whole label,
+/// so a polygon in AB is not in the region of A (SMG-35).
 pub fn face_regions(mesh: &Mesh, face: usize, kind: PolygonTagKind) -> Vec<TagRegion> {
     let tags = polygon_tags(mesh, face, kind);
     if tags.is_empty() {
@@ -96,13 +84,6 @@ impl Scene {
     /// implies polygons); with `convert` (Alt+click on the mode button) the
     /// current selection grows to the whole regions it touches.
     pub fn enter_tag_mode(&mut self, kind: PolygonTagKind, convert: bool) -> Result<()> {
-        if !kind.available() {
-            return Err(format!(
-                "{} mode isn't available: {}",
-                kind.label(),
-                kind.unavailable_reason().unwrap_or_default()
-            ));
-        }
         let touched = if convert {
             self.touched_faces()
         } else {
@@ -206,6 +187,10 @@ impl Scene {
         if replace {
             tag.regions.clear();
             self.selection.faces.clear();
+            // SMG-35: a polygon without a smoothing group only clears.
+            if kind == PolygonTagKind::SmoothingGroup && regions == [None] {
+                return Ok(());
+            }
         }
         if remove {
             tag.regions.retain(|r| !regions.contains(r));
@@ -336,12 +321,32 @@ mod tests {
     }
 
     #[test]
-    fn smoothing_group_mode_is_refused_and_other_modes_leave_tag_mode() {
+    fn a_smoothing_group_click_compares_the_whole_label() {
+        // SMG-35: labels A, A, B, AB, none, none.
         let (mut e, id) = editor();
-        assert!(
-            e.dispatch(Command::SetPolygonTagKind(PolygonTagKind::SmoothingGroup))
-                .is_err()
-        );
+        let item = e.scene.items.last_mut().unwrap();
+        let mut mesh = (*item.mesh).clone();
+        mesh.attributes.smoothing_labels = ["A", "A", "B", "AB", "", ""]
+            .map(|l| (!l.is_empty()).then(|| l.to_owned()))
+            .to_vec();
+        item.mesh = mesh.into();
+        e.dispatch(Command::SetPolygonTagKind(PolygonTagKind::SmoothingGroup))
+            .unwrap();
+        e.dispatch(Command::EnterTagMode { convert: false })
+            .unwrap();
+        assert_eq!(e.scene.tag_mode(), Some(PolygonTagKind::SmoothingGroup));
+        click(&mut e, id, 3, false, false);
+        assert_eq!(faces(&e), vec![3]);
+        click(&mut e, id, 0, false, false);
+        assert_eq!(faces(&e), vec![0, 1], "replaces, and leaves AB out");
+        click(&mut e, id, 5, false, false);
+        assert!(faces(&e).is_empty(), "no label clears");
+        assert!(e.scene.selection.tag.as_ref().unwrap().regions.is_empty());
+    }
+
+    #[test]
+    fn other_modes_leave_tag_mode() {
+        let (mut e, id) = editor();
         e.dispatch(Command::EnterTagMode { convert: false })
             .unwrap();
         click(&mut e, id, 0, false, false);

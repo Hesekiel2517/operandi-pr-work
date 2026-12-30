@@ -43,6 +43,11 @@ with what you type, so **AB** also finds polygons that are only in **A**. Turn
 on **Exact Match Only** to find just **AB**. Leave the text empty to find the
 polygons without a group.
 
+You can also click polygons in the view. Choose **Select > Polygon Tag Type >
+Smoothing Group** and press **4**. A click then selects every polygon with
+exactly the same group: one in **AB** picks the other **AB** polygons, not the
+ones only in **A**. A click on a polygon without a group clears the selection.
+
 ## How groups shade
 
 A material's **Smoothing Groups** setting decides what the groups do:

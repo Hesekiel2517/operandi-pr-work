@@ -316,9 +316,6 @@ impl Editor {
             return self.dispatch_mode(*mode).map(|()| None);
         }
         if let Command::SetPolygonTagKind(kind) = cmd {
-            if let Some(reason) = kind.unavailable_reason() {
-                return Err(format!("{}: {reason}", kind.label()));
-            }
             self.polygon_tag_kind = kind;
             self.scene.set_tag_kind(kind);
             self.revision = self.revision.wrapping_add(1);
