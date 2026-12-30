@@ -265,3 +265,26 @@ fn a_tab_on_the_graph_itself_moves_to_the_copy() {
     tabs.material_graph_changed(3, 2);
     assert_eq!(tabs.tabs(), [of(2), of(3)]);
 }
+
+/// The two sample scenes of the GUI checklist still open and still show
+/// their state.
+#[test]
+fn the_sample_scenes_show_their_state() {
+    let shows = |bytes: &[u8]| {
+        let mut app = box_app();
+        app.editor.scene = operandi_core::persistence::decode(bytes).unwrap();
+        let id = app.editor.scene.shader_tree.node_graphs.graphs[0].id;
+        let layer = app.editor.scene.shader_tree.node_graph_users(id)[0];
+        app.material_select_layer(layer);
+        app.execute(&format!("operandi.graph.openLevel level:mtlx:{id}"));
+        texts(&mut app)
+    };
+    let all = shows(include_bytes!(
+        "../../../../fixtures/material-graph/blender-style.opscene"
+    ));
+    assert!(says(&all, "Read only. This is a Blender-style"), "{all:?}");
+    let all = shows(include_bytes!(
+        "../../../../fixtures/material-graph/not-rendering.opscene"
+    ));
+    assert!(says(&all, "Not rendering: Noise (nosuch3d)"), "{all:?}");
+}

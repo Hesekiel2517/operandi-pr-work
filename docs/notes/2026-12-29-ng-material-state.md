@@ -21,3 +21,5 @@
 GUI checklist: duplicate a Node Material layer and open its graph; change a
 value, Make Unique, change it again, undo both; open a Blender-style graph and
 drag a node; open a graph with a node that can't be rendered, Show and Next.
+Samples, in `fixtures/material-graph/`: `painted-wood.mtlx`,
+`blender-style.opscene` (read only), `not-rendering.opscene`.
