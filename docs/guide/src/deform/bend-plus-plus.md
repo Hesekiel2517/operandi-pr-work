@@ -22,6 +22,8 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or adds and removes them (up or down), and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
 7. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
+The current ring shows its arrow and green square. Point at another ring to see and use its own.
+
 Hold **Ctrl** on the ball or a ring to turn in steps of **Rotation Snap Angle**, and on a green square to size in steps of 5 %.
 
 ### Shapes to try
@@ -45,7 +47,7 @@ A bend is only as smooth as the mesh: give the bent part enough edge loops.
 | **Mode** | **Limited** bends the part between the box's ends and the rest follows along straight. **Within Box** bends only what is in the box; the rest stays put. **Unlimited** bends everything. | Limited |
 | **Origin** | Where the bend starts, the part that stays put: **Bottom**, **Top**, **Center C-Shape** (both ends lean the same way) or **Center S-Shape** (the ends lean opposite ways). | Bottom |
 | **Axis** | The side of the box that bends. | the longest side, or **Y** when it is nearly as long |
-| **Show Box** | Draws the outline of the box, as it started and as it is now. The handles show either way. | off |
+| **Show Box** | Draws the outline of the box round the mesh. The handles show either way. | off |
 | **Count** | How many rings there are. The two on the box's ends always stay. | 2 |
 | **Current** | The ring the next three values belong to; 0 is the bottom one. Clicking a ring picks it too. | the top one |
 | **Add Ring**, **Remove Ring** | Puts a ring in the widest gap, or takes the current one out. | |
