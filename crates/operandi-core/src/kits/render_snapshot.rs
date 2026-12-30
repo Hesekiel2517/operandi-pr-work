@@ -553,6 +553,10 @@ pub struct Instances {
 /// One material.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Material {
+    /// Lights included or excluded by this surface's evaluated Shader.
+    /// This limits illumination only. The light's own item links still apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_links: Option<LightLinks>,
     /// Unique in the snapshot (`m0`, `m1`, ...); the `.mtlx` file's name.
     pub id: String,
     pub name: String,
@@ -836,6 +840,7 @@ mod tests {
             materialx_text: Some("<materialx/>".into()),
             network: Some(serde_json::json!({"nodes": [], "graphs": [], "terminal": "surface"})),
             network_notes: vec!["bump heights".into()],
+            light_links: None,
             openpbr: [
                 ("base_weight".into(), Param::Number(1.0)),
                 ("base_color".into(), Param::Colour([0.5, 0.25, 1.0])),
@@ -856,6 +861,28 @@ mod tests {
         assert_eq!(json["instances"][0]["transforms"]["type"], "f32x12");
         assert_eq!(read(&dir).unwrap(), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn material_light_links_round_trip_and_stay_absent_without_a_rule() {
+        let mut material = Material::default();
+        let plain = serde_json::to_value(&material).unwrap();
+        assert!(plain.get("light_links").is_none());
+        assert_eq!(serde_json::from_value::<Material>(plain).unwrap(), material);
+
+        material.light_links = Some(LightLinks {
+            mode: "include".into(),
+            items: vec![12, 47],
+        });
+        let linked = serde_json::to_value(&material).unwrap();
+        assert_eq!(
+            linked["light_links"],
+            serde_json::json!({"mode": "include", "items": [12, 47]})
+        );
+        assert_eq!(
+            serde_json::from_value::<Material>(linked).unwrap(),
+            material
+        );
     }
 
     #[test]

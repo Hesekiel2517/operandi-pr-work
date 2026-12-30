@@ -632,6 +632,7 @@ fn insert_items(
                     false
                 }
             });
+            rep.renumber_centers(|id| ids.get(&id).copied());
         }
         if let Some(generator) = copy.generator.as_mut() {
             generator.repoint(|id| ids.get(&id).copied().unwrap_or_default());

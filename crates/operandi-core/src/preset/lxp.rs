@@ -648,6 +648,44 @@ pub fn target(effect: &str) -> Target {
     Target::Drop("an effect Operandi doesn't have")
 }
 
+/// A nested mask works whatever its effect (NMK-03), so one whose effect
+/// Operandi doesn't have, or would import inverted, becomes a Layer Mask.
+pub(crate) fn settle_mask_effect(mask: &mut PresetItem) {
+    let kept = mask
+        .text("effect")
+        .is_none_or(|e| matches!(target(e), Target::To { invert: false, .. }));
+    if !kept {
+        let effect = crate::lxo::Value::Text("layerMask".into());
+        mask.channels.insert("effect".into(), effect);
+    }
+}
+
+/// The nested mask of each of `layers`, bottom first (NMK-01..03): the
+/// texture without a parent that its `shadeLoc` graph points at. A mask
+/// belongs to the lowest layer that points at it (NMK-34).
+fn nested_masks<'a>(
+    items: &'a PresetItems,
+    layers: impl Iterator<Item = &'a PresetItem>,
+) -> BTreeMap<u32, &'a PresetItem> {
+    let mut taken = std::collections::BTreeSet::new();
+    let mut out = BTreeMap::new();
+    for layer in layers {
+        let mask = (layer.links.iter())
+            .filter(|(graph, _, _)| graph == "shadeLoc")
+            .filter_map(|(_, target, _)| items.items.get(target))
+            .find(|m| m.id != layer.id && is_loose_texture(m));
+        if let Some(mask) = mask.filter(|m| taken.insert(m.id)) {
+            out.insert(layer.id, mask);
+        }
+    }
+    out
+}
+
+/// Whether an item is a texture layer without a parent.
+fn is_loose_texture(i: &PresetItem) -> bool {
+    is_layer(i) && !is_material(i) && !i.links.iter().any(|(graph, _, _)| graph == "parent")
+}
+
 /// Whether an effect reads colour (its image is sRGB-encoded).
 pub fn is_colour_effect(effect: TextureEffect) -> bool {
     use TextureEffect::*;
@@ -1624,10 +1662,17 @@ fn ordered_layers(items: &PresetItems, material: u32) -> Vec<&PresetItem> {
             .find(|(g, _, _)| g == "parent")
             .map(|(_, t, o)| (*t, *o))
     };
+    // A nested mask goes with the layer it masks, not among the others.
+    let masks: std::collections::BTreeSet<u32> = (items.items.values())
+        .flat_map(|i| &i.links)
+        .filter(|(graph, _, _)| graph == "shadeLoc")
+        .filter(|(_, target, _)| items.items.get(target).is_some_and(is_loose_texture))
+        .map(|(_, target, _)| *target)
+        .collect();
     let mut layers: Vec<(&PresetItem, u32)> = items
         .items
         .values()
-        .filter(|i| is_layer(i) && !is_material(i))
+        .filter(|i| is_layer(i) && !is_material(i) && !masks.contains(&i.id))
         .map(|i| (i, parent_of(i).map_or(i.id, |(_, o)| o)))
         .collect();
     layers.sort_by_key(|(i, o)| (*o, i.id));
@@ -1730,28 +1775,36 @@ pub fn convert_with(
         notes.look(format!("left out {why}"));
     }
     let mut placements = Vec::new();
+    let bottom_up = std::iter::once(material).chain(layers.iter().copied());
+    let masks = nested_masks(items, bottom_up);
+    // Nests `mask` in the layer made last.
+    let place_mask = |mask: &PresetItem,
+                      scene: &mut Scene,
+                      notes: &mut Notes,
+                      nodes: &mut Vec<Node>,
+                      placements: &mut Vec<Placement>| {
+        let mut mask = mask.clone();
+        settle_mask_effect(&mut mask);
+        let masked = nodes.len() as u64;
+        match make_layer(&mask, items, search, size_of, exists, scene, notes) {
+            Ok(m) => {
+                let (n, placement) = layer_node(masked + 1, masked, items, &mask, m);
+                placements.push(placement);
+                nodes.push(n);
+            }
+            Err(why) => notes.look(format!("left out a mask, {why}")),
+        }
+    };
     // Top of the group first: Operandi lists the top layer first.
     for (l, m) in made.into_iter().rev() {
-        let mut kind = NodeKind::Texture(TextureLayer {
-            source: m.source,
-            effect: m.effect,
-            locator: None,
-            legacy_projection: None,
-            legacy_axis: None,
-            ignore_scale_group: false,
-            node_input: None,
-        });
-        if let NodeKind::Texture(t) = &mut kind
-            && let TextureSource::Procedural(_) = t.source
-            && m.locator.is_none()
-        {
-            // Procedurals without a locator: object space (§4.2 `none`).
-        }
-        let mut n = node(next, Some(1), l.label(), kind);
-        n.layer = m.layer;
-        placements.push((next, m.locator, locator_transform(items, l)));
-        next += 1;
+        let (n, placement) = layer_node(next, 1, items, l, m);
+        placements.push(placement);
         nodes.push(n);
+        next += 1;
+        if let Some(mask) = masks.get(&l.id) {
+            place_mask(mask, &mut scene, &mut notes, &mut nodes, &mut placements);
+            next = nodes.len() as u64 + 1;
+        }
     }
     nodes.push(node(
         next,
@@ -1759,7 +1812,11 @@ pub fn convert_with(
         material.label(),
         NodeKind::Material(Box::new(channels)),
     ));
-    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
+    if let Some(mask) = masks.get(&material.id) {
+        place_mask(mask, &mut scene, &mut notes, &mut nodes, &mut placements);
+    }
+    let next = nodes.len() as u64 + 1;
+    scene.shader_tree = ShaderTree::of_nodes(nodes, next).into();
     place_layers(&mut scene, placements, &mut notes)?;
     clamp_channels(&mut scene, &mut notes);
     scene.validate().map_err(|e| e.to_string())?;
@@ -1824,6 +1881,28 @@ fn drop_lost_gradients(
 
 /// A made layer's id, its projection, and the preset's size and position.
 type Placement = (u64, Option<TextureLocator>, Option<([f64; 3], [f64; 3])>);
+
+/// A made layer inside layer `parent`, and where its locator goes.
+fn layer_node(
+    id: u64,
+    parent: u64,
+    items: &PresetItems,
+    item: &PresetItem,
+    made: Made,
+) -> (Node, Placement) {
+    let kind = NodeKind::Texture(TextureLayer {
+        source: made.source,
+        effect: made.effect,
+        locator: None,
+        legacy_projection: None,
+        legacy_axis: None,
+        ignore_scale_group: false,
+        node_input: None,
+    });
+    let mut n = node(id, Some(parent), item.label(), kind);
+    n.layer = made.layer;
+    (n, (id, made.locator, locator_transform(items, item)))
+}
 
 /// Each layer's own locator, with the preset's projection and size.
 fn place_layers(

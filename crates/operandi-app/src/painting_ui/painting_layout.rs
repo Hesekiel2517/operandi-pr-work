@@ -83,8 +83,9 @@ impl Operandi {
     fn open_paint_set(&mut self) {
         self.painting.set_layout = Some(self.layouts.current.clone());
         self.select_tool_set(ToolSet::Brush);
-        // Ready to paint: Paintbrush when no paint tool is on.
-        if self.painting.brush.tool.is_none() {
+        // Ready to paint: Paintbrush when no paint tool is on. A tool that
+        // is on stays on (LSW-20, LSW-21); starting one would drop it.
+        if self.painting.brush.tool.is_none() && !self.editor.session.has_active_task() {
             self.activate_paint(operandi_core::paint_stroke::PaintTool::Paintbrush);
         }
         self.painting.brush.tab_shown = true;

@@ -307,7 +307,7 @@ pub(crate) const TOOLS: [ToolInfo; 66] = [
     ToolInfo {
         tool: Tool::BendBox,
         icon: icons::Icon::Bend,
-        tooltip: "Bends the selection in a box fitted to it. Drag the ball to bend, the ring to turn the way it leans and the square ends to set which part bends",
+        tooltip: "Bends, tapers and twists the selection in a box fitted to it. Drag the ball to bend, a green square to size and a ring to turn; double-click the curve to add a ring",
         command_id: "operandi.bendBox",
         names: &["bend++"],
     },

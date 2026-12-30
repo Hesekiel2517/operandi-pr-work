@@ -609,6 +609,10 @@ impl Operandi {
                 refusal.get_or_insert(format!("{}: {why}", info.label));
                 continue;
             }
+            // Bend++: the bottom ring has both; the drag is its Falloff's.
+            if key == "ringBend" && locked.iter().any(|l: &Locked| l.key == "ringFalloff") {
+                continue;
+            }
             locked.push(Locked {
                 percent: if key == "loop_slice_position" {
                     Some(1.)

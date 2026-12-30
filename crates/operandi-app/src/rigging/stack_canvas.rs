@@ -5,8 +5,10 @@
 //! every edit runs a `graph.*` line, which runs the Mesh Stack's own
 //! commands, so undo and the Mesh Stack list agree.
 //!
-//! - Base Mesh → steps → Result, the order the chain's wires give
-//!   (NG-460, NG-280), and unplugged steps off the chain (NG-462);
+//! - Base Mesh → steps, the order the chain's wires give (NG-460,
+//!   NG-280), wired to the stack's `mesh` output at the step it ends at
+//!   (NG-467a, `stack_end_port.rs`), and unplugged steps off the chain
+//!   (NG-462);
 //! - drag a wire to rewire the chain (moves the step) or to link another
 //!   mesh into a step's item input; drag a linked wire off to unlink;
 //!   pull a step's chain wire off to unplug it, wire an unplugged step to
@@ -156,7 +158,7 @@ pub(super) fn places(g: &StackGraph) -> Vec<Pos2> {
 
 /// Where each node sits when it has no saved place.
 fn laid_out(g: &StackGraph) -> Vec<Pos2> {
-    let on_chain = |n: &&StackNode| matches!(n.role, "base" | "step" | "result") && !n.unplugged;
+    let on_chain = |n: &&StackNode| matches!(n.role, "base" | "step") && !n.unplugged;
     // Each chain node's left edge: a step apart, further past a wide box.
     let mut chain: Vec<(&str, f32)> = Vec::new();
     let mut end = 0.;
@@ -180,7 +182,7 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
     let below = g
         .nodes
         .iter()
-        .filter(|n| matches!(n.role, "base" | "step" | "result"))
+        .filter(|n| matches!(n.role, "base" | "step"))
         .map(|n| box_size(n)[1])
         .fold(0., f32::max)
         + CHAIN_GAP;
@@ -216,12 +218,14 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
     g.nodes
         .iter()
         .map(|n| match n.role {
-            // Unplugged steps past Result, a row up (NG-462).
+            // Unplugged steps past the chain, a row up (NG-462).
             "step" if n.unplugged => {
                 off_chain += 1;
                 Pos2::new(end + (off_chain - 1) as f32 * STEP_X, -LINK_Y)
             }
-            "base" | "step" | "result" => Pos2::new(chain_x(&n.key), 0.),
+            "base" | "step" => Pos2::new(chain_x(&n.key), 0.),
+            // Not drawn (NG-467a).
+            "result" => Pos2::new(end, 0.),
             "item" => {
                 let reader = g
                     .wires
@@ -294,7 +298,14 @@ pub(super) fn box_size(n: &StackNode) -> [f32; 2] {
     [width, HEADER_H + ROW_H * rows(n).len().max(1) as f32]
 }
 
-fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -> CanvasBox {
+fn stack_box(
+    ui: &Ui,
+    g: &StackGraph,
+    n: &StackNode,
+    at: Pos2,
+    selected: bool,
+    off: bool,
+) -> CanvasBox {
     let number = stack_level::chain_steps(g)
         .iter()
         .position(|op| n.key == stack_level::op_key(*op));
@@ -343,7 +354,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
     if n.broken.is_some() {
         fill = crate::theme::error().gamma_multiply(0.35);
     }
-    if !n.enabled || n.unplugged {
+    if !n.enabled || n.unplugged || off {
         text = text.gamma_multiply(OFF_TINT);
     }
     let mut title = match (&n.broken, n.enabled) {
@@ -369,6 +380,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             fill,
             locked: n.locked,
             badge: badge(n, number),
+            badge_off: off,
             ..role_look(n, text)
         },
         selected,
@@ -429,6 +441,7 @@ pub(crate) fn stack_model(
     {
         at[i] = *to;
     }
+    let off = super::stack_end_port::off_nodes(g);
     let boxes = g
         .nodes
         .iter()
@@ -440,6 +453,7 @@ pub(crate) fn stack_model(
                 n,
                 *p,
                 selected.contains(&n.key) || row == Some(n.key.as_str()),
+                off.contains(n.key.as_str()),
             )
         })
         .collect();
@@ -448,12 +462,17 @@ pub(crate) fn stack_model(
         .iter()
         .map(|w| {
             let id = wire_id(w);
+            let colour = crate::node_canvas::port_icons::card_colour(&wire_type(g, w));
             Wire {
                 selected: lit.contains(&id.as_str()),
                 id,
                 from: PortRef::new(&w.from, &w.from_port, Side::Output),
                 to: PortRef::new(&w.to, &w.to_port, Side::Input),
-                colour: crate::node_canvas::port_icons::card_colour(&wire_type(g, w)),
+                colour: if off.contains(w.to.as_str()) {
+                    colour.gamma_multiply(OFF_TINT)
+                } else {
+                    colour
+                },
                 ..Wire::default()
             }
         })
@@ -580,14 +599,17 @@ impl Operandi {
             self.stack_add_asked(&g, to, self.schematic.stack.shell.pointer);
         }
         self.schematic.stack.shell.show_no_add(ui);
-        let lines = self.stack_menu(ui, &g, &level, item);
+        let lines = self.stack_menu(ui, &g, item);
         self.stack_run(lines);
         let lines = self.stack_channel_menu(ui);
         self.stack_run(lines);
         let lines = self.stack_feed_menu(ui, &g, &level);
         self.stack_run(lines);
         let lines = self.stack_add_browser(ui.ctx(), &g, &at, &level);
-        self.stack_run(lines);
+        if !lines.is_empty() {
+            self.stack_run(lines);
+            self.stack_show_new_end(&g, out.transform);
+        }
     }
 
     /// Runs one gesture's lines as one undo step (a linked wire moved to
@@ -613,7 +635,8 @@ impl Operandi {
             }
         }
         if self.editor.steps_since(mark) > 1 {
-            operandi_core::command_exec::fold_steps(&mut self.editor, mark, "Move Mesh Link");
+            let label = super::stack_menu::fold_label(&lines);
+            operandi_core::command_exec::fold_steps(&mut self.editor, mark, label);
         }
         self.graph_tool_back(aside);
         self.stack_leave_if_gone();
@@ -902,8 +925,8 @@ impl Operandi {
 }
 
 /// The lines deleting (or cutting) `wires`, elbows and all. The chain's
-/// last wire, into Result, stays (NG-462): among others it is left out,
-/// so that its refusal doesn't stop them.
+/// last wire, into the stack's output, stays (NG-467a): among others it is
+/// left out, so that its refusal doesn't stop them.
 fn stack_wires_delete(
     g: &StackGraph,
     level: &str,
@@ -920,7 +943,10 @@ fn stack_wires_delete(
             lines.extend(own);
             continue;
         }
-        lines.extend(super::stack_elbows::clear(g, id));
+        // Refused, the last wire keeps its elbows.
+        if !last(id) {
+            lines.extend(super::stack_elbows::clear(g, id));
+        }
         lines.extend(stack_wire_delete(g, level, id));
     }
     lines

@@ -4,6 +4,7 @@
   "order": 2,
   "starred": true,
   "open_command": "operandi.anim.timeline open:tall",
+  "shade_every_mesh": true,
   "keys": {
     "operandi.pie.open pie.animate": "Alt+Space"
   },

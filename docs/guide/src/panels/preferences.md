@@ -1,10 +1,10 @@
 <!-- help-ids: Preferences ; template: panel ; since: 0.1.0 -->
 # Preferences
 
-**Preferences** (**Edit > Preferences…**, **Ctrl+,**) holds the settings
+**Preferences** (**System > Preferences…**, **Ctrl+,**) holds the settings
 that are yours rather than the scene's: they apply to every scene and are
-kept between sessions. On a Mac it is also in the application menu,
-**Operandi > Preferences…**.
+kept between sessions. On a Mac it is in the application menu,
+**Operandi > Preferences…**, and in **Edit > Preferences…** instead.
 
 ![The Preferences window on its Input page](../images/panel-preferences.png)
 
@@ -459,7 +459,8 @@ interface's text colour, so draw those in white.
 - **Change a setting**: pick a page on the left and change the row. It
   applies at once.
 - **Put a page back**: **Reset Panel** at the bottom resets the current
-  page; **Edit > Reset Preferences…** resets all of them.
+  page; **System > Reset Preferences…** (**Edit** on a Mac) resets all of
+  them.
 - **Close**: **Close**, or **Esc**.
 
 The dot before a row marks a setting saved with your preferences.

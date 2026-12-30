@@ -20,6 +20,20 @@ use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level;
 
+/// The inside of a frame's `mesh` output as the end of its stack, a port
+/// of the frame's inside (NG-467a); any other port as it is.
+fn end_inside(p: &PortRef) -> PortRef {
+    let end = super::stack_end_port::end_port();
+    match item_of(&p.node.0).filter(|_| super::stack_end_port::is_output(p)) {
+        Some(item) => PortRef::new(
+            super::stack_frames::inner_key(item, &end.node.0),
+            end.port,
+            end.side,
+        ),
+        None => p.clone(),
+    }
+}
+
 /// A port taken back to its stack's own key.
 fn port_back(p: &PortRef) -> PortRef {
     let mut p = p.clone();
@@ -121,6 +135,7 @@ pub(super) fn refusal(
     a: &PortRef,
     b: &PortRef,
 ) -> Option<String> {
+    let (a, b) = (&end_inside(a), &end_inside(b));
     if inner_mesh(a) || inner_mesh(b) {
         return Some(IN_FRAME.into());
     }
@@ -447,6 +462,12 @@ impl Operandi {
         drop: &WireDrop,
         lines: &mut Vec<String>,
     ) -> bool {
+        let from = &end_inside(from);
+        let drop = &match drop {
+            WireDrop::Compatible { to } => WireDrop::Compatible { to: end_inside(to) },
+            WireDrop::Incompatible { to } => WireDrop::Incompatible { to: end_inside(to) },
+            other => other.clone(),
+        };
         let to = match drop {
             WireDrop::Compatible { to } | WireDrop::Incompatible { to } => Some(to),
             _ => None,
@@ -576,7 +597,7 @@ impl Operandi {
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);
             a.schematic.stack.shell.show_no_add(ui);
-            lines.extend(a.stack_menu(ui, &f.graph, &level, item));
+            lines.extend(a.stack_menu(ui, &f.graph, item));
             let at = places(&f.graph);
             let more = a.stack_add_browser(ui.ctx(), &f.graph, &at, &level);
             lines.extend(more);

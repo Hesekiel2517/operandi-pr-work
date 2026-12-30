@@ -88,7 +88,7 @@ impl crate::mesh_stack::MeshStack {
         let kind = crate::mesh_stack::OpKind::new(MORPH_INFLUENCE_ID)?.with_values(&values)?;
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or("Mesh Stack ID limit reached")?;
-        let row = if before { 0 } else { self.ops.len() };
+        let row = if before { 0 } else { self.top() };
         self.ops.insert(
             row,
             crate::mesh_stack::MeshOp {
@@ -100,6 +100,7 @@ impl crate::mesh_stack::MeshStack {
                 falloffs: vec![],
                 stash: None,
                 unplugged: false,
+                past_end: false,
             },
         );
         Ok(id)

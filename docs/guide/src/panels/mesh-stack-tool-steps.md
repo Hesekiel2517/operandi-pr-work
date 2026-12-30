@@ -36,7 +36,7 @@ numbers by dragging in a 3D view: see
 | **Assign Selection Set** | Selection | Polygons | Stores the chosen polygons as a selection set called **Name**, so steps above it can pick them with **Select by Selection Set**. |
 | **Set Edge Weight** | Vertex Map | Edges | Gives the chosen edges a subdivision weight, as [Edge Weight](../edge/edge-weight.md). **0%** removes their weights. |
 | **Radial Sweep** | Duplicate | Edges | Spins a profile round an axis into a surface, as [Radial Sweep](../duplicate/radial-sweep.md). With nothing selected the whole mesh is the profile, and its lines and curves are used up. |
-| **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. |
+| **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. **Font** lists the fonts on your computer: open it and type in **Filter** to find one by name. |
 | **Arc** | Create / Primitives | Adds | Adds an arc-shaped polygon round **Center**, starting toward **Start** and turning **Angle** toward **End**, as the [Arc](../modeling/arc.md) tool. |
 
 ## Bridge step
@@ -315,6 +315,7 @@ its effector when the scene opens; keys and links on them keep working.
 | Step | What it does |
 |---|---|
 | **Bend** | Curls the points into an arc, starting at its effector item. **Axis** is the direction the mesh runs along, and a positive **Angle** curls it towards the next axis round: an X Axis curls towards +Y, Y towards +Z and Z towards +X (a negative Angle curls the other way). Turning the effector turns the whole bend. With **Use Length** on, the arc covers **Length** of the mesh; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). The mesh past the arc carries on straight in the bent direction; points behind the effector stay. A new Bend (Angle 0°) changes nothing. |
+| **Bend++** | The [Bend++](../deform/bend-plus-plus.md#bend-in-the-mesh-stack) tool as a step: a box that fits itself round the mesh, rings that bend, size and twist it, and the tool's handles in the view while the step is picked. It needs no effector item. **Fit to Mesh** fits the box again. |
 | **Twist** | Turns the points around a line through its effector item along **Axis** (the axis turns with the effector). **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
 | **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |

@@ -124,6 +124,9 @@ mod stack_columns_tests;
 mod stack_elbows;
 #[cfg(test)]
 mod stack_elbows_tests;
+mod stack_end_port;
+#[cfg(test)]
+mod stack_end_port_tests;
 mod stack_feed;
 mod stack_frame_events;
 mod stack_frame_flow;

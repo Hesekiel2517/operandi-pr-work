@@ -50,6 +50,7 @@ fn setup(tool: Tool) -> Setup {
             p.shift = 0.1;
             p.inset = 0.05;
         }),
+        Tool::EdgeCrease => Ready(Edge, |p| p.shift = 0.8),
         Tool::EdgeSlide => Ready(Edge, |p| p.shift = 0.4),
         Tool::EdgeBevel | Tool::EdgeChamfer => Ready(Edge, |p| p.chamfer.offset = 0.05),
         Tool::EdgeRelax => Elsewhere("needs a bevelled corner: edge_relax tests"),
@@ -121,9 +122,8 @@ fn setup(tool: Tool) -> Setup {
             cut.half_x = 0.4;
             cut.half_y = 0.4;
         }),
-        Tool::PolyHaul
-        | Tool::SmartInset
-        | Tool::EdgeCrease
+        Tool::PolyHaul => Ready(Polygon, |p| p.poly_haul_offset = 0.3),
+        Tool::SmartInset
         | Tool::VertexCreate
         | Tool::VertexTear
         | Tool::UvViewProject
@@ -414,7 +414,7 @@ fn the_panel_tools_offer_a_falloff_exactly_when_it_works() {
         ("Tube", Command::ArmShape(ShapeKind::Tube), false),
         ("Text", Command::ArmShape(ShapeKind::Text), false),
         ("Teapot", Command::ArmShape(ShapeKind::Teapot), false),
-        ("Bridge", Command::ArmBridge, false),
+        ("Bridge", Command::ArmBridge, true),
         ("Polygon Reduction", Command::ArmReduction, false),
     ];
     for (name, arm, takes) in tools {

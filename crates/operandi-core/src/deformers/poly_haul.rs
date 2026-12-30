@@ -21,6 +21,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Offset the selected polygons of `source` by `offset` along their normal.
 pub fn poly_haul_geometry(source: &Mesh, selected: &[u32], offset: f64) -> Result<Mesh> {
+    poly_haul_weighted(source, selected, offset, None)
+}
+
+/// [`poly_haul_geometry`] under a falloff: each corner moves its own share, in
+/// the same direction (FET-56).
+pub(crate) fn poly_haul_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    offset: f64,
+    weights: Option<&[f64]>,
+) -> Result<Mesh> {
     source.validate()?;
     if !offset.is_finite() {
         return Err("Poly Haul Offset must be finite".into());
@@ -86,7 +97,8 @@ pub fn poly_haul_geometry(source: &Mesh, selected: &[u32], offset: f64) -> Resul
                     .into(),
             );
         }
-        let p = source.vertices[v as usize] + normal * offset;
+        let weight = weights.map_or(1., |w| w[v as usize]);
+        let p = source.vertices[v as usize] + normal * offset * weight;
         if !p.is_finite() {
             return Err("Poly Haul offset exceeds numeric range".into());
         }

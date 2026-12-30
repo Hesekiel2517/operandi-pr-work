@@ -863,7 +863,7 @@ impl Operandi {
             let Some(doc) = self
                 .layouts
                 .find(&self.layouts.current)
-                .map(|e| e.doc().clone())
+                .map(crate::layouts::Entry::doc_as_left)
             else {
                 continue;
             };

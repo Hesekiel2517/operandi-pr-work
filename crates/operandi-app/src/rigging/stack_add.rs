@@ -9,7 +9,8 @@
 //! - **add into a link**: a right-click on a chain wire, or Tab with one
 //!   selected, puts the step between the wire's two nodes; when the gap
 //!   is too small the far node and everything past it move along by the
-//!   room needed, in the same undo step (NG-458);
+//!   room needed, in the same undo step (NG-458); on the wire into the
+//!   stack's output the step becomes the end (NG-467a);
 //! - **add from a wire**: a chain wire dropped on empty space adds right
 //!   after (or before) the node it came from (NG-173);
 //! - **move**: a box let go stays where it was put, saved with the stack
@@ -20,7 +21,7 @@ use super::stack_canvas::StackLevel;
 use crate::node_canvas::model::{PortRef, Side};
 use crate::*;
 use eframe::egui::{Pos2, Rect};
-use operandi_core::stack_level::{MESH, StackGraph, StackWire};
+use operandi_core::stack_level::{MESH, RESULT, StackGraph, StackWire};
 use operandi_core::stack_steps;
 
 /// The Add browser's key for the stack level.
@@ -89,14 +90,23 @@ pub(super) fn insert_args(
 ) -> Option<(String, Pos2, Vec<String>)> {
     let w = wire(g, id)?;
     let place = |key: &str| g.nodes.iter().position(|n| n.key == key).map(|i| at[i]);
-    let (a, b) = (place(&w.from)?, place(&w.to)?);
+    let a = place(&w.from)?;
     let new = Pos2::new(a.x + step, a.y);
-    let need = new.x + step - b.x;
     let mut moved = Vec::new();
+    // After the last step that runs come those the end turns off, if any
+    // (NG-467a): with none, nothing is in the way.
+    let next = match w.to.as_str() {
+        RESULT => g.nodes.iter().find(|n| n.past_end).map(|n| n.key.as_str()),
+        to => Some(to),
+    };
+    let Some(b) = next.and_then(place) else {
+        return Some((w.from.clone(), new, moved));
+    };
+    let need = new.x + step - b.x;
     if need > 0. {
         for (n, p) in g.nodes.iter().zip(at) {
-            // An item that feeds a step isn't drawn (NG-467).
-            if n.role != "item" && n.key != w.from && p.x >= b.x - 0.5 {
+            // An item that feeds a step isn't drawn (NG-467), nor the end.
+            if !matches!(n.role, "item" | "result") && n.key != w.from && p.x >= b.x - 0.5 {
                 moved.push(format!("{}@{}/{}", n.key, p.x + need, p.y));
             }
         }

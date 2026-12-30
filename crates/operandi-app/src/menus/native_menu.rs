@@ -510,7 +510,7 @@ mod mac {
                     // #67: Preferences… in the Mac's usual place, About,
                     // a separator, then Preferences (winit's own separator
                     // follows, before Services). It runs the same line as
-                    // Edit > Preferences…, which stays. `sync` keeps its
+                    // Edit > Preferences…, which stays (#3001). `sync` keeps its
                     // greying and key equivalent current.
                     let at = about_at.map_or(0, |at| at + 1);
                     menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), at);

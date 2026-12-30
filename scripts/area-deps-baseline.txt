@@ -176,6 +176,7 @@ app/render -> app/graphics
 app/render -> app/input_devices
 app/render -> app/items
 app/render -> app/materials
+app/render -> app/painting_ui
 app/render -> app/rigging
 app/render -> app/settings
 app/render -> app/view

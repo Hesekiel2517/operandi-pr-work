@@ -7,7 +7,8 @@ pub enum ModeRouteEligibility {
     /// Nothing is open: the mode changes at once.
     Direct,
     /// A tool is open. Changing mode drops it first, like picking another
-    /// tool does (Jason, 2026-11-05): one keypress, two results.
+    /// tool does (Jason, 2026-11-05): one keypress, two results. A click on
+    /// a mode's button can keep the tool on instead (mode_button.rs).
     DropsToolFirst,
 }
 impl Editor {

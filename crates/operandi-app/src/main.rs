@@ -677,6 +677,8 @@ operandi_state! {
     show_falloffs: bool = true,
     /// The shown falloff's weights, kept until they change.
     falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Bend++'s ring shading, the same way.
+    ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
@@ -1343,6 +1345,12 @@ operandi_state! {
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
+    /// The last press on Bend++'s curve, so the next one can make it a
+    /// double-click that adds a ring.
+    last_curve_press: Option<(f64, Pos2)>,
+    /// The Bend++ ring last pointed at, whose handles stay up while the
+    /// pointer is near it.
+    bend_ring_pointed: std::cell::Cell<Option<usize>>,
     polygon_click_seeds: Option<PolygonClickSeeds>,
     /// This press applied Bridge or Spike on mouse down (click_finish.rs),
     /// so its release isn't a second Apply.

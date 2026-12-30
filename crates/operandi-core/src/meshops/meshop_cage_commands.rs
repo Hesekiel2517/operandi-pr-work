@@ -84,7 +84,7 @@ pub fn add(scene: &mut Scene, item: u64, cage: u64) -> Result<OpRef> {
         .get_or_insert_with(MeshStack::default);
     let op = stack.next_id;
     stack.next_id += 1;
-    stack.ops.push(MeshOp {
+    stack.push_on_top(MeshOp {
         name: None,
         id: op,
         enabled: true,
@@ -96,6 +96,7 @@ pub fn add(scene: &mut Scene, item: u64, cage: u64) -> Result<OpRef> {
         falloffs: Vec::new(),
         stash: None,
         unplugged: false,
+        past_end: false,
     });
     let rest = bind(scene, item, op)?;
     let row = scene
