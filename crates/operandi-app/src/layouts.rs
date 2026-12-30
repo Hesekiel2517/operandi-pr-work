@@ -1874,10 +1874,15 @@ impl Operandi {
         if self.pointer_held || self.editor.session.tweak_held {
             return Err("Finish the drag before switching layouts".into());
         }
-        // LSW-20..22, LSW-64: a tool stays on across a switch. A kit's tool
-        // is tied to the view it started in, and that view goes away.
-        let live = self.editor.session.live.as_ref();
-        if live.is_some_and(|live| matches!(live.tool, Tool::Kit(_))) {
+        // UIC-195/198: transform tools stay active between completed drags,
+        // so switching the window arrangement can keep their session intact.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| !live.tool.is_transform())
+        {
             return Err("Drop the tool before switching layouts".into());
         }
         // The layout being left keeps its file up to date, then its state.

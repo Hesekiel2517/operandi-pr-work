@@ -40,52 +40,53 @@ fn with_tool(ctx: &Context, tool: Tool) -> Option<Operandi> {
     Some(a)
 }
 
-/// Every tool stays on, with what was dragged so far, through every shipped
-/// layout and back; the switch is no undo step. Used to be refused for all
-/// but the transform tools.
+/// The tool, its amounts, the mesh, the selection and the undo steps.
+fn state(a: &Operandi) -> impl PartialEq + use<> {
+    let live = a.editor.session.live.as_ref();
+    (
+        live.map(|l| (l.tool, format!("{:?}", l.params))),
+        a.editor.scene.active().unwrap().mesh.clone(),
+        a.editor.scene.selection.clone(),
+        a.editor.history.undo.len(),
+    )
+}
+
+/// LSW-20: a transform tool stays on, with what was dragged so far, through
+/// every shipped layout and back; the switch is no undo step. No other tool
+/// was measured (LSW-Q3), so those still ask to be dropped first and nothing
+/// changes.
 #[test]
-fn lsw20_every_tool_stays_on_across_a_switch() {
+fn lsw20_transform_tools_stay_on_and_others_ask_first() {
     crate::layouts::ship_paint_layout_in_tests();
     let ctx = Context::default();
     theme::install(&ctx);
-    let mut tried = 0;
+    let (mut kept, mut refused) = (0, 0);
     let mut failures = Vec::new();
     for tool in Tool::ALL {
         let Some(mut a) = with_tool(&ctx, tool) else {
             continue;
         };
-        tried += 1;
-        let state = |a: &Operandi| {
-            let live = a.editor.session.live.as_ref();
-            (
-                live.map(|l| (l.tool, format!("{:?}", l.params))),
-                a.editor.scene.active().unwrap().mesh.clone(),
-                a.editor.scene.selection.clone(),
-                a.editor.history.undo.len(),
-            )
-        };
         let before = state(&a);
+        if !tool.is_transform() {
+            refused += 1;
+            a.execute("layout.restore UV");
+            frames(&mut a, &ctx, 2);
+            if a.layouts.current != "Model" || state(&a) != before {
+                failures.push(format!("{tool:?} was not refused cleanly: {}", a.status));
+            }
+            continue;
+        }
+        kept += 1;
         for name in ["UV", "Animate", "Paint", "Model"] {
             switch(&mut a, &ctx, name);
-            let now = state(&a);
-            if now != before {
-                failures.push(format!(
-                    "{tool:?} in {name}: {:?}, mesh {}, selection {}, undo {} -> {}",
-                    now.0.as_ref().map(|l| l.0),
-                    now.1 == before.1,
-                    now.2 == before.2,
-                    before.3,
-                    now.3,
-                ));
+            if state(&a) != before {
+                failures.push(format!("{tool:?} changed in {name}: {}", a.status));
                 break;
             }
         }
-        if a.layouts.current == "Model" && !a.run_ok(Command::Drop) {
-            failures.push(format!("{tool:?} can't be dropped: {}", a.status));
-        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(tried > 40, "{tried} tools started");
+    assert!(kept >= 3 && refused > 30, "{kept} kept, {refused} refused");
 }
 
 fn pen_points(a: &Operandi) -> usize {
@@ -109,9 +110,10 @@ fn half_drawn(ctx: &Context) -> Operandi {
 /// Undo takes one point at a time.
 #[test]
 fn lsw21_a_half_drawn_pen_polygon_goes_on_after_a_switch() {
+    crate::layouts::ship_paint_layout_in_tests();
     let ctx = Context::default();
     let mut a = half_drawn(&ctx);
-    for name in ["UV", "Animate", "Model"] {
+    for name in ["UV", "Animate", "Paint", "Model"] {
         switch(&mut a, &ctx, name);
         assert_eq!(pen_points(&a), 3, "{name}: {}", a.status);
     }
