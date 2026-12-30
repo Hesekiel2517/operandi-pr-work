@@ -278,6 +278,19 @@ open **Set Value…**. Choose a **Component** (**X**, **Y** or **Z**) and a
 components become 0 on points that had no value; in an absolute morph
 they keep the position they had.
 
+### Push a morph outward
+
+With a morph picked, right-click it and open **Morph Push…**. Type a
+**Distance** and click **Apply**: every point of the morph moves out along the
+mesh's surface by that much. A negative distance moves it in. The menu stays
+open, so you can apply it again. With points, edges or polygons selected, only
+those points move.
+
+- **Absolute** replaces the move a point already has instead of adding to it.
+- **Push Existing Directions** pushes a point farther along the move it
+  already has. A point that doesn't have one still goes outward.
+- **Angle Correction** isn't ready yet.
+
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
 

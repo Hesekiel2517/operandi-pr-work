@@ -913,3 +913,96 @@ fn an_absolute_morph_with_init_off_starts_empty() {
     assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
     assert!(values(&e, "A").iter().all(Option::is_none));
 }
+
+fn push(e: &mut Editor, args: serde_json::Value) -> Result<()> {
+    command_exec::run(e, "morph.push", args.as_object().unwrap()).map(|_| ())
+}
+fn near(got: Option<DVec3>, want: [f64; 3]) {
+    let got = got.expect("the point has a value");
+    assert!(
+        got.abs_diff_eq(DVec3::from_array(want), 5e-5),
+        "{got} is not {want:?}"
+    );
+}
+
+/// The table of MORPH-PUSH.md. Its corner points to (-, -, +): point 3.
+#[test]
+fn morph_push_matches_the_measured_corner() {
+    const N: f64 = 0.0577;
+    let on = |absolute: bool, existing: bool, distance: f64| {
+        serde_json::json!({
+            "distance": distance, "absolute": absolute, "pushExisting": existing
+        })
+    };
+    // Switches, distance, then the result from no old move and from an old
+    // (0, 0.2, 0).
+    let cases = [
+        (on(false, false, 0.1), [-N, -N, N], [-N, 0.1423, N]),
+        (on(true, false, 0.1), [-N, -N, N], [-N, -N, N]),
+        (on(false, true, 0.1), [-N, -N, N], [0., 0.3, 0.]),
+        (on(true, true, 0.1), [-N, -N, N], [0., 0.1, 0.]),
+        (on(false, false, -0.1), [N, N, -N], [N, 0.2577, -N]),
+    ];
+    for (args, fresh, moved) in cases {
+        for kind in [MorphKind::Relative, MorphKind::Absolute] {
+            // An absolute map stores the place, not the move.
+            let at = |v: [f64; 3]| match kind {
+                MorphKind::Relative => v,
+                MorphKind::Absolute => (DVec3::from_array(CUBE[3]) + DVec3::from(v)).to_array(),
+            };
+            let mut e = cube();
+            new_morph(&mut e, "M", kind);
+            select_points(&mut e, &[3]);
+            push(&mut e, args.clone()).unwrap();
+            near(values(&e, "M")[3], at(fresh));
+
+            let mut e = cube();
+            new_morph(&mut e, "M", kind);
+            let map = &mut e
+                .scene
+                .active_mut()
+                .unwrap()
+                .mesh
+                .attributes
+                .relative_morphs;
+            map.get_mut("M")
+                .unwrap()
+                .insert(3, at([0., 0.2, 0.]).into());
+            select_points(&mut e, &[3]);
+            push(&mut e, args.clone()).unwrap();
+            near(values(&e, "M")[3], at(moved));
+            base_is_cube(&e);
+        }
+    }
+}
+
+/// MCG-04, MCG-05: the map picked first, the selection's points, and a
+/// message with no map.
+#[test]
+fn morph_push_writes_the_first_picked_map_on_the_selection() {
+    let mut e = cube();
+    assert!(push(&mut e, serde_json::json!({"distance": 0.1})).is_err());
+    new_morph(&mut e, "A", MorphKind::Relative);
+    new_morph(&mut e, "B", MorphKind::Relative);
+    let picked = vec!["A".to_owned(), "B".to_owned()];
+    e.dispatch(Command::PickMorphs(picked)).unwrap();
+    select_points(&mut e, &[3]);
+    push(&mut e, serde_json::json!({"distance": 0.1})).unwrap();
+    let written = |e: &Editor, name: &str| values(e, name).iter().flatten().count();
+    assert_eq!((written(&e, "A"), written(&e, "B")), (1, 0));
+    // One polygon: its four corners, still along the whole cube's normals.
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    e.scene.selection.faces = vec![0].into();
+    push(&mut e, serde_json::json!({"distance": 0.1})).unwrap();
+    assert_eq!(written(&e, "A"), 4);
+    near(values(&e, "A")[3], [-0.0577, -0.0577, 0.0577]);
+    // Nothing selected: every point.
+    e.scene.selection.faces = Vec::new().into();
+    push(
+        &mut e,
+        serde_json::json!({"distance": 0.1, "absolute": true}),
+    )
+    .unwrap();
+    assert_eq!(written(&e, "A"), 8);
+}

@@ -182,6 +182,7 @@ impl Editor {
             Command::SetMorphValue { axis, value } => {
                 self.set_morph_value(axis, value).map(|()| None)
             }
+            Command::PushMorph(push) => self.push_morph(push).map(|()| None),
             Command::MirrorMorph { source, dest } => {
                 self.mirror_morph(&source, &dest).map(|()| None)
             }
@@ -430,13 +431,14 @@ pub(crate) fn fold_scene(
 ///   (no name: picks none),
 /// - `operandi.morph.apply source amount` (amount 1 = 100 %),
 /// - `operandi.morph.setValue axis value` (axis 0 X, 1 Y, 2 Z),
+/// - `morph.push distance absolute pushExisting` (morph_push.rs),
 /// - `operandi.morph.mirror source [dest]` (transforms/morph_mirror.rs).
 pub(crate) fn script_command(
     e: &Editor,
     name: &str,
     a: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<Command>> {
-    use crate::command_exec::{opt_bool, opt_str, req_num, req_str};
+    use crate::command_exec::{num, opt_bool, opt_str, req_num, req_str};
     let morph_type =
         || -> Result<Option<MorphKind>> { Ok(opt_str(a, "type")?.and_then(MorphKind::parse)) };
     Ok(Some(match name {
@@ -483,6 +485,11 @@ pub(crate) fn script_command(
                 value: req_num(a, "value")?,
             }
         }
+        "morph.push" => Command::PushMorph(super::morph_push::MorphPush {
+            distance: a.get("distance").map_or(Ok(0.), num)?,
+            absolute: opt_bool(a, "absolute")?.unwrap_or(false),
+            push_existing: opt_bool(a, "pushExisting")?.unwrap_or(false),
+        }),
         "operandi.morph.mirror" => {
             // `dest` defaults to the source.
             let source = req_str(a, "source")?.to_owned();
