@@ -7,7 +7,7 @@ use operandi_core::meshop_spline_nodes::own_values;
 use operandi_core::*;
 use serde_json::json;
 
-const NODES: &str = "deform.splineNodes.item";
+const NODES: [&str; 2] = ["deform.splineNodes.item", "deform.bezierNodes.item"];
 
 fn run(e: &mut Editor, line: &str) -> Result<()> {
     command_line::run_line(e, line)
@@ -37,15 +37,19 @@ fn points() -> Mesh {
 fn nodes(e: &Editor, item: u64) -> Vec<u64> {
     let ops = &e.scene.item(item).unwrap().mesh_stack.as_ref().unwrap().ops;
     let op = ops.last().unwrap();
-    assert_eq!(op.kind.type_id(), NODES);
+    assert!(NODES.contains(&op.kind.type_id()));
     own_values(&op.kind.values()).unwrap().nodes
 }
 
 fn made(number: u32) -> (Editor, u64, Vec<u64>) {
+    made_by("deform.spline.create", number)
+}
+
+fn made_by(command: &str, number: u32) -> (Editor, u64, Vec<u64>) {
     let (mut e, id) = with_base(points());
     run(
         &mut e,
-        &format!("deform.spline.create number:{number} axis:x length:1"),
+        &format!("{command} number:{number} axis:x length:1"),
     )
     .unwrap();
     let nodes = nodes(&e, id);
@@ -256,4 +260,217 @@ fn deleted_nodes_leave_a_note_not_a_broken_mesh() {
         format!("{status:?}").contains("two or more nodes"),
         "{status:?}"
     );
+}
+
+/// The settings table's points at rest.
+const FIVE: [[f64; 3]; 5] = [
+    [-0.25, 0., 0.],
+    [-0.25, 0.2, -0.15],
+    [0., 0.1, 0.],
+    [0.25, 0.2, -0.15],
+    [0.8, 0.1, 0.],
+];
+
+fn at_five(command: &str) -> (Editor, u64, Vec<u64>) {
+    let (mut e, id, n) = made_by(command, 3);
+    let mesh = Mesh {
+        vertices: FIVE.map(DVec3::from_array).to_vec(),
+        ..Mesh::default()
+    };
+    e.scene.item_mut(id).unwrap().mesh = mesh.into();
+    (e, id, n)
+}
+
+fn turn(e: &mut Editor, node: u64, by: DVec3) {
+    e.scene.item_mut(node).unwrap().transform.rotation = by;
+}
+
+/// SPB-21..25: Use Twist, Use Scale and Slide against the measured table.
+#[test]
+fn the_nodes_turn_and_stretch_the_mesh_as_measured() {
+    const FIT: f64 = 0.01;
+    let (mut e, id, n) = at_five("deform.spline.create");
+    turn(&mut e, n[1], DVec3::X * 30.);
+    assert_eq!(
+        shown(&e, id),
+        FIVE.map(DVec3::from_array),
+        "Use Twist is off"
+    );
+    set(&mut e, id, json!({ "twist": true }));
+    let turned = [
+        [-0.25, 0., 0.],
+        [-0.25, 0.238, -0.077],
+        [0., 0.087, 0.05],
+        [0.25, 0.237, -0.079],
+        [0.8, 0.1, 0.],
+    ];
+    near(&shown(&e, id), &turned, FIT, "turned");
+    lift(&mut e, n[1], DVec3::Y * 0.3);
+    let lifted = [
+        [-0.263, 0.178, 0.],
+        [-0.406, 0.366, -0.081],
+        [0.002, 0.387, 0.05],
+        [0.408, 0.364, -0.083],
+        [0.809, -0.069, 0.],
+    ];
+    near(&shown(&e, id), &lifted, FIT, "turned and lifted");
+    // SPB-21: the other two turns do nothing.
+    turn(&mut e, n[1], DVec3::new(0., 40., 20.));
+    let flat = shown(&e, id);
+    set(&mut e, id, json!({ "twist": false }));
+    assert_eq!(shown(&e, id), flat);
+    turn(&mut e, n[1], DVec3::ZERO);
+    set(&mut e, id, json!({ "slide": 0.2 }));
+    let slid = [
+        [-0.093, 0.281, 0.],
+        [-0.162, 0.469, -0.15],
+        [0.24, 0.316, 0.],
+        [0.54, 0.214, -0.15],
+        [0.978, -0.17, 0.],
+    ];
+    near(&shown(&e, id), &slid, FIT, "Slide");
+    let (mut e, id, n) = at_five("deform.spline.create");
+    let size = DVec3::new(1., 2., 3.);
+    e.scene.item_mut(n[1]).unwrap().transform.scale = size;
+    assert_eq!(
+        shown(&e, id),
+        FIVE.map(DVec3::from_array),
+        "Use Scale is off"
+    );
+    set(&mut e, id, json!({ "scale": true }));
+    let stretched = [
+        [-0.25, 0., 0.],
+        [-0.25, 0.326, -0.339],
+        [0., 0.2, 0.],
+        [0.25, 0.324, -0.336],
+        [0.8, 0.1, 0.],
+    ];
+    near(&shown(&e, id), &stretched, FIT, "scaled");
+}
+
+/// SPB-27: Align To Spline off rolls about the Curve Axis, so a point that
+/// the curve has carried off the axis's direction ends elsewhere.
+#[test]
+fn align_matters_only_with_a_turned_node() {
+    let (mut e, id, n) = at_five("deform.spline.create");
+    lift(&mut e, n[1], DVec3::Y * 0.3);
+    let bent = shown(&e, id);
+    set(&mut e, id, json!({ "twist": true, "align": false }));
+    assert_eq!(shown(&e, id), bent);
+    turn(&mut e, n[1], DVec3::X * 30.);
+    let fixed = shown(&e, id);
+    set(&mut e, id, json!({ "align": true }));
+    let along = shown(&e, id);
+    assert!(fixed[1].distance(along[1]) > 0.01);
+    // Turning about X keeps every point's place on X.
+    assert!((fixed[1].x - bent[1].x).abs() < 1e-9);
+}
+
+/// SPB-40..44: Bezier nodes, as made, moved and with a tangent changed.
+#[test]
+fn bezier_nodes_give_the_measured_places() {
+    const FIT: f64 = 0.01;
+    let (mut e, id, n) = at_five("deform.bezier.create");
+    assert_eq!(shown(&e, id), FIVE.map(DVec3::from_array));
+    lift(&mut e, n[1], DVec3::Y * 0.3);
+    let middle = [
+        [-0.25, 0.15, 0.],
+        [-0.383, 0.299, -0.15],
+        [0.003, 0.4, 0.],
+        [0.384, 0.298, -0.15],
+        [0.8, 0.1, 0.],
+    ];
+    near(&shown(&e, id), &middle, FIT, "middle");
+    // SPB-44: a turned node keeps its tangents.
+    turn(&mut e, n[1], DVec3::Z * 70.);
+    near(&shown(&e, id), &middle, FIT, "turned");
+    turn(&mut e, n[1], DVec3::ZERO);
+    lift(&mut e, n[1], DVec3::Y * -0.3);
+    lift(&mut e, n[2], DVec3::Y * 0.3);
+    let last = [
+        [-0.226, 0., 0.],
+        [-0.226, 0.2, -0.15],
+        [0.017, 0.103, 0.],
+        [0.135, 0.315, -0.15],
+        [0.8, 0.4, 0.],
+    ];
+    near(&shown(&e, id), &last, FIT, "last");
+    lift(&mut e, n[2], DVec3::Y * -0.3);
+    let tangent = |e: &mut Editor, name: &str, value: f64| {
+        let line = format!(
+            "operandi.rig.userChannelSet item:{} name:{name} value:{value}",
+            n[1]
+        );
+        run(e, &line).unwrap();
+    };
+    tangent(&mut e, "inTangent.X", -0.1);
+    tangent(&mut e, "inTangent.Y", -0.2);
+    let bent = [
+        [-0.236, -0.072, 0.],
+        [-0.181, 0.12, -0.15],
+        [-0.089, 0.046, 0.],
+        [0.293, 0.264, -0.15],
+        [0.8, 0.1, 0.],
+    ];
+    near(&shown(&e, id), &bent, FIT, "incoming tangent");
+    // SPB-43: without Break the outgoing tangent's own value does nothing.
+    let now = shown(&e, id);
+    tangent(&mut e, "outTangent.Y", 0.4);
+    assert_eq!(shown(&e, id), now);
+    tangent(&mut e, "break", 1.);
+    assert_ne!(shown(&e, id)[3], now[3]);
+}
+
+/// SPB-43, ours: dragging either side sets both unless Break is on; one undo
+/// step, and Setup mode sets the setup tangents.
+#[test]
+fn a_dragged_tangent_takes_the_other_side_along() {
+    let (mut e, id, n) = at_five("deform.bezier.create");
+    let drag = |to| Command::SetNodeTangent {
+        item: n[1],
+        outgoing: true,
+        to,
+    };
+    let to = DVec3::new(0.1, 0.2, 0.);
+    let before = node_tangents::tangents(&e.scene, n[1], false);
+    e.dispatch(drag(to)).unwrap();
+    assert_eq!(node_tangents::tangents(&e.scene, n[1], false), [-to, to]);
+    assert_eq!(node_tangents::tangents(&e.scene, n[1], true), before);
+    assert_ne!(shown(&e, id), FIVE.map(DVec3::from_array));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(node_tangents::tangents(&e.scene, n[1], false), before);
+    assert!(e.dispatch(drag(DVec3::NAN)).is_err());
+    run(&mut e, "operandi.anim.setup on:true").unwrap();
+    e.dispatch(drag(to)).unwrap();
+    run(&mut e, "operandi.anim.setup on:false").unwrap();
+    assert_eq!(node_tangents::tangents(&e.scene, n[1], true), [-to, to]);
+    assert_eq!(shown(&e, id), FIVE.map(DVec3::from_array));
+}
+
+/// SPB-51: a duplicated node comes right after its original, with the same
+/// setup place and tangents; a duplicated mesh with its nodes gets its own.
+#[test]
+fn a_duplicated_node_joins_the_curve() {
+    for command in ["deform.spline.create", "deform.bezier.create"] {
+        let (mut e, id, n) = at_five(command);
+        lift(&mut e, n[1], DVec3::Y * 0.3);
+        e.scene.select_item(Some(n[1]));
+        e.dispatch(Command::DuplicateItem).unwrap();
+        let copy = e.scene.selection.item.unwrap();
+        assert_eq!(nodes(&e, id), [n[0], n[1], copy, n[2]], "{command}");
+        let setup = |id| skin::setup_world(&e.scene, id).unwrap();
+        assert_eq!(setup(copy), setup(n[1]), "{command}");
+        for setup in [true, false] {
+            let own = |id| node_tangents::tangents(&e.scene, id, setup);
+            assert_eq!(own(copy), own(n[1]), "{command}");
+        }
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(nodes(&e, id), n, "{command}");
+        e.scene.select_item(Some(id));
+        e.scene.selection.also = n.clone().into();
+        e.dispatch(Command::DuplicateItem).unwrap();
+        let made = e.scene.selected_items();
+        assert_eq!(nodes(&e, id), n, "{command}");
+        assert_eq!(nodes(&e, made[0]), made[1..], "{command}");
+    }
 }

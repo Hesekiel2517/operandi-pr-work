@@ -732,6 +732,15 @@ pub enum Command {
     AddMeshWrap(u64),
     /// The Deformers tab's Spline window (`meshops::add_deformer`).
     AddSplineNodes(crate::add_deformer::SplineSetup),
+    /// The same with Bezier nodes (the Bezier window).
+    AddBezierNodes(crate::add_deformer::SplineSetup),
+    /// A Bezier node's incoming or `outgoing` tangent, as a world offset
+    /// from the node; without Break the other side follows.
+    SetNodeTangent {
+        item: u64,
+        outgoing: bool,
+        to: DVec3,
+    },
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as

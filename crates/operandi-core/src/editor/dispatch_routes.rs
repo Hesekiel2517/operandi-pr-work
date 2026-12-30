@@ -5,6 +5,22 @@ use super::falloff_commands::is_falloff_edit;
 use super::*;
 
 impl Editor {
+    /// The Deformers tab's commands (`meshops::add_deformer`); `None` when
+    /// `cmd` isn't one.
+    fn route_deformer(&mut self, cmd: &Command) -> Option<Result<()>> {
+        Some(match cmd {
+            Command::AddDeformer(deformer) => self.add_tab_deformer(*deformer),
+            Command::AddLattice(setup) => self.add_lattice(*setup),
+            Command::AddSplineNodes(setup) => self.add_spline_nodes(*setup, false),
+            Command::AddBezierNodes(setup) => self.add_spline_nodes(*setup, true),
+            Command::SetNodeTangent { item, outgoing, to } => {
+                self.set_node_tangent(*item, *outgoing, *to)
+            }
+            Command::AddMeshWrap(cage) => self.add_mesh_wrap(*cage),
+            _ => return None,
+        })
+    }
+
     /// Edits that run the same whatever tool is open: their own preflight
     /// refuses a Pen draft, a live stage or a session instead of confirming,
     /// dropping or consuming it, so they come before every other route.
@@ -106,17 +122,8 @@ impl Editor {
         if let Command::RenameTool(edit) = &cmd {
             return self.rename_tool(edit).map(|()| None);
         }
-        if let Command::AddDeformer(deformer) = cmd {
-            return self.add_tab_deformer(deformer).map(|()| None);
-        }
-        if let Command::AddLattice(setup) = cmd {
-            return self.add_lattice(setup).map(|()| None);
-        }
-        if let Command::AddSplineNodes(setup) = cmd {
-            return self.add_spline_nodes(setup).map(|()| None);
-        }
-        if let Command::AddMeshWrap(cage) = cmd {
-            return self.add_mesh_wrap(cage).map(|()| None);
+        if let Some(done) = self.route_deformer(&cmd) {
+            return done.map(|()| None);
         }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);

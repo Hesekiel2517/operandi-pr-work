@@ -1175,6 +1175,13 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `axis` (string): x, y or z: the world axis they are laid out on.
   - `length` (number): From the first node to the last, in meters.
   - `mesh` (string): Not supported: select the mesh instead.
+- **`deform.bezier.create`** — Add a Bezier Nodes step on top of the selected mesh's Mesh Stack: as deform.spline.create, but each node item also has an incoming and an outgoing tangent (user channels inTangent and outTangent) and a break channel. With break off the outgoing tangent mirrors the incoming one.
+  - `useMesh` (boolean): True: a node on each point of the selected mesh's first curve; number, axis and length aren't used.
+  - `restMesh` (boolean): Not supported yet.
+  - `number` (integer): How many nodes, 2 to 100.
+  - `axis` (string): x, y or z: the world axis they are laid out on.
+  - `length` (number): From the first node to the last, in meters.
+  - `mesh` (string): Not supported: select the mesh instead.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).

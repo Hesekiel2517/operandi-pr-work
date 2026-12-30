@@ -29,6 +29,11 @@
       "tooltip": "Bend the mesh along a row of nodes you can drag · deform.spline.create"
     },
     {
+      "command": "deform.bezier.create",
+      "label": "Bezier…",
+      "tooltip": "Bend the mesh along a row of nodes with tangents you can drag · deform.bezier.create"
+    },
+    {
       "command": "item.addDeformer deform.bend",
       "label": "Bend",
       "tooltip": "Bend the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.bend"

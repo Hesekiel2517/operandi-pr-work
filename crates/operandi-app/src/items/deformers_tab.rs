@@ -1,5 +1,5 @@
 //! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..19): its commands'
-//! state, and the Lattice, Wrap and Spline windows. The buttons are plain form buttons
+//! state, and the Lattice, Wrap, Spline and Bezier windows. The buttons are plain form buttons
 //! (`toolbox.setup.deformers.json`); core's `add_deformer.rs` does the work.
 use crate::command_handlers::{Commands, on_words};
 use crate::form::{Row, Unit};
@@ -11,6 +11,7 @@ use operandi_core::command_runtime::CommandState;
 
 const LATTICE: &str = "deform.lattice.create";
 const SPLINE: &str = "deform.spline.create";
+const BEZIER: &str = "deform.bezier.create";
 const WRAP: &str = "deform.wrap.create";
 
 /// The open Lattice window and the items its Parent to list names, after
@@ -63,13 +64,28 @@ impl WrapDialog {
     }
 }
 
-/// The command line the Spline window's values make.
-fn spline_line(v: &form::Values) -> String {
+/// The open Spline or Bezier window (SPB-40: the same rows).
+pub(crate) struct NodesDialog {
+    form: form::Dialog,
+    command: &'static str,
+}
+
+/// What a node window is called.
+fn nodes_title(command: &str) -> &'static str {
+    if command == BEZIER {
+        "Bezier"
+    } else {
+        "Spline"
+    }
+}
+
+/// The command line a node window's values make.
+fn nodes_line(command: &str, v: &form::Values) -> String {
     if v.bool("useMesh") {
-        return format!("{SPLINE} useMesh:true");
+        return format!("{command} useMesh:true");
     }
     format!(
-        "{SPLINE} number:{} axis:{} length:{}",
+        "{command} number:{} axis:{} length:{}",
         v.number("number"),
         ["x", "y", "z"][v.choice("axis").min(2)],
         v.number("length"),
@@ -77,13 +93,14 @@ fn spline_line(v: &form::Values) -> String {
 }
 
 impl Operandi {
-    /// Opens the Spline window; nothing is made before OK (DFT-10).
-    fn ask_spline(&mut self) {
+    /// Opens the Spline or Bezier window; nothing is made before OK
+    /// (DFT-10).
+    fn ask_nodes(&mut self, command: &'static str) {
         if self.spline_dialog.is_some() {
             return;
         }
         if self.has_modal() {
-            self.status = "Close the open dialog before Spline".into();
+            self.status = format!("Close the open dialog before {}", nodes_title(command));
             return;
         }
         let (number, axis, length) = match self.editor.spline_start() {
@@ -116,25 +133,30 @@ impl Operandi {
                 .when(along)
                 .tip("From the first node to the last"),
         ];
-        self.spline_dialog = Some(self.form_dialog("Spline", rows));
+        self.spline_dialog = Some(NodesDialog {
+            form: self.form_dialog(nodes_title(command), rows),
+            command,
+        });
     }
 
-    /// The open Spline window, once per frame.
+    /// The open Spline or Bezier window, once per frame.
     pub(crate) fn show_spline_dialog(&mut self, ctx: &Context) {
-        let Some(mut form) = self.spline_dialog.take() else {
+        let Some(NodesDialog { mut form, command }) = self.spline_dialog.take() else {
             return;
         };
         match self.show_form(ctx, &mut form) {
-            form::Outcome::Cancel => self.status = "Spline canceled; nothing changed".into(),
+            form::Outcome::Cancel => {
+                self.status = format!("{} canceled; nothing changed", nodes_title(command));
+            }
             form::Outcome::Ok => {
                 self.remember_form(&form);
-                let line = spline_line(&form.values);
+                let line = nodes_line(command, &form.values);
                 if let Err(e) = self.execute_reporting(self.history.ui_source, &line) {
                     form.error = Some(e);
-                    self.spline_dialog = Some(form);
+                    self.spline_dialog = Some(NodesDialog { form, command });
                 }
             }
-            _ => self.spline_dialog = Some(form),
+            _ => self.spline_dialog = Some(NodesDialog { form, command }),
         }
     }
 
@@ -260,6 +282,13 @@ impl Operandi {
     }
 }
 
+/// Whether `command` (Spline or Bezier) can run, and whether its window is up.
+fn nodes_state(a: &Operandi, command: &str) -> CommandState {
+    let mut state = CommandState::unless(a.editor.lattice_target().err().as_deref());
+    state.on = (a.spline_dialog.as_ref()).is_some_and(|d| d.command == command);
+    state
+}
+
 pub(crate) fn register(r: &mut Commands) {
     on_words(r, &["item.addDeformer", "weightMap.addDeformer"], |a, c| {
         a.headless_command(c.line);
@@ -272,19 +301,19 @@ pub(crate) fn register(r: &mut Commands) {
             a.headless_command(c.line);
         }
     });
-    on_words(r, &[SPLINE], |a, c| {
-        if c.rest.trim().is_empty() {
-            a.ask_spline();
-        } else {
+    on_words(r, &[SPLINE, BEZIER], |a, c| {
+        if !c.rest.trim().is_empty() {
             a.headless_command(c.line);
+        } else if c.line.trim().eq_ignore_ascii_case(BEZIER) {
+            a.ask_nodes(BEZIER);
+        } else {
+            a.ask_nodes(SPLINE);
         }
     });
-    r.answer(SPLINE, |a, _| {
-        let mut state = CommandState::unless(a.editor.lattice_target().err().as_deref());
-        state.on = a.spline_dialog.is_some();
-        state
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(SPLINE, |a, _| nodes_state(a, SPLINE))
+        .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(BEZIER, |a, _| nodes_state(a, BEZIER))
+        .unwrap_or_else(|e| panic!("{e}"));
     on_words(r, &[WRAP], |a, c| {
         if c.rest.trim().is_empty() {
             a.ask_wrap();

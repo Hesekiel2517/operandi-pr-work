@@ -66,7 +66,7 @@ fn wrap(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
     Ok(Some(Command::AddMeshWrap(cage)))
 }
 
-fn spline(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
+fn spline(a: &Map<String, Value>) -> crate::Result<SplineSetup> {
     if opt_bool(a, "restMesh")?.unwrap_or(false) {
         return Err("Use Mesh As Setup isn't supported yet".into());
     }
@@ -74,17 +74,46 @@ fn spline(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
         return Err("Select the mesh to deform instead of naming it".into());
     }
     if opt_bool(a, "useMesh")?.unwrap_or(false) {
-        return Ok(Some(Command::AddSplineNodes(SplineSetup::MeshCurve)));
+        return Ok(SplineSetup::MeshCurve);
     }
     let word = req_str(a, "axis")?.trim().to_ascii_lowercase();
     let axis = ["x", "y", "z"].iter().position(|w| *w == word);
     let number = opt_u64(a, "number")?.ok_or("number is missing")?;
-    Ok(Some(Command::AddSplineNodes(SplineSetup::Along {
+    Ok(SplineSetup::Along {
         number: u32::try_from(number).unwrap_or(u32::MAX),
         axis: axis.ok_or("axis must be x, y or z")?,
         length: req_num(a, "length")?,
-    })))
+    })
 }
+
+const NODE_PARAMS: &[JsonArg] = &[
+    jopt(
+        "useMesh",
+        "boolean",
+        "True: a node on each point of the selected mesh's first curve; number, axis and length aren't used.",
+    ),
+    jopt("restMesh", "boolean", "Not supported yet."),
+    jopt("number", "integer", "How many nodes, 2 to 100."),
+    jopt(
+        "axis",
+        "string",
+        "x, y or z: the world axis they are laid out on.",
+    ),
+    jopt(
+        "length",
+        "number",
+        "From the first node to the last, in meters.",
+    ),
+    jopt("mesh", "string", "Not supported: select the mesh instead."),
+];
+const NODE_ARGS: &[Arg] = &[
+    opt("useMesh", BOOL, N, None),
+    opt("restMesh", BOOL, N, None),
+    opt("number", INT, N, None),
+    opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None),
+    opt("length", FLOAT, Unit::Distance, None),
+    opt("mesh", TEXT, N, None),
+];
 
 pub(super) const COMMANDS: &[Entry] = &[
     script("item.addDeformer", Modeling, "Adds a deformer to every selected mesh, with one effector item that moves them all.")
@@ -150,23 +179,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .on_editor(
             "Add a Spline Nodes step on top of the selected mesh's Mesh Stack, with a row of node items around the world's origin. Moving a node bends the mesh; in Setup mode it moves the node's setup place instead.",
-            &[
-                jopt("useMesh", "boolean", "True: a node on each point of the selected mesh's first curve; number, axis and length aren't used."),
-                jopt("restMesh", "boolean", "Not supported yet."),
-                jopt("number", "integer", "How many nodes, 2 to 100."),
-                jopt("axis", "string", "x, y or z: the world axis they are laid out on."),
-                jopt("length", "number", "From the first node to the last, in meters."),
-                jopt("mesh", "string", "Not supported: select the mesh instead."),
-            ],
-            |_, _, a| spline(a),
+            NODE_PARAMS,
+            |_, _, a| Ok(Some(Command::AddSplineNodes(spline(a)?))),
         )
-        .args(&[
-            opt("useMesh", BOOL, N, None),
-            opt("restMesh", BOOL, N, None),
-            opt("number", INT, N, None),
-            opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None),
-            opt("length", FLOAT, Unit::Distance, None),
-            opt("mesh", TEXT, N, None),
-        ])
+        .args(NODE_ARGS)
         .example("deform.spline.create number:3 axis:x length:1"),
+    script("deform.bezier.create", Modeling, "Bends the selected mesh along draggable nodes with tangent handles; bare opens the Bezier dialog.")
+        .undo()
+        .on_editor(
+            "Add a Bezier Nodes step on top of the selected mesh's Mesh Stack: as deform.spline.create, but each node item also has an incoming and an outgoing tangent (user channels inTangent and outTangent) and a break channel. With break off the outgoing tangent mirrors the incoming one.",
+            NODE_PARAMS,
+            |_, _, a| Ok(Some(Command::AddBezierNodes(spline(a)?))),
+        )
+        .args(NODE_ARGS)
+        .example("deform.bezier.create number:3 axis:x length:1"),
 ];

@@ -1,12 +1,11 @@
 # Deformers tab: open questions
 
-The rules are DEFORMERS.md (DFT-01..29) and SPLINE-BEZIER.md (SPB-01..21).
+The rules are DEFORMERS.md (DFT-01..29) and SPLINE-BEZIER.md (SPB-01..67).
 
-- **DFT-Q1 Bezier and Curve Constraint.** Being measured, so there are no
-  buttons yet; the older steps that follow a drawn curve are in the Mesh Ops list.
-- **DFT-Q7 The rest of Spline (SPB-20, SPB-21).** A node turned or scaled, Use
-  Twist, Use Scale, Slide, Mirror, Curve Axis, Align To Spline and Use Mesh As
-  Setup aren't measured yet and are left out. A turned node does nothing for now.
+- **DFT-Q7 The rest of Spline and Bezier.** Mirror (SPB-28: it changed nothing in
+  any case tried), Orbit Twist (SPB-29: it breaks down for moves above 1 m) and
+  Use Mesh As Setup (SPB-52) are left out. Use Scale for a curve along Y or Z
+  isn't measured (SPB-30): ours uses the two sizes across the curve.
 - **DFT-Q8 A bent setup curve moved out of its own plane (SPB-18).** The
   reference rolls the mesh 4 to 14 degrees further past the bend. No rule is
   known; ours goes without.

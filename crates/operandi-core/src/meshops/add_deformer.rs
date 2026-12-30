@@ -12,7 +12,7 @@ use crate::meshop_magnet::MAGNET_ID;
 use crate::meshop_mesh_wrap::{MESH_WRAP_ID, rest_of};
 use crate::meshop_morph_influence::MORPH_INFLUENCE_ID;
 use crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID;
-use crate::meshop_spline_nodes::SPLINE_NODES_ID;
+use crate::meshop_spline_nodes::{BEZIER_NODES_ID, SPLINE_NODES_ID};
 use crate::meshop_transform_effector::TRANSFORM_EFFECTOR_ID;
 use crate::meshop_twist::TWIST_ID;
 use crate::meshops::meshop_deformer_influence::{InfluenceType, NAME_KEY, TYPE_KEY};
@@ -339,11 +339,17 @@ impl Editor {
 
     /// `deform.spline.create` (DFT-12, DFT-19): a curve of draggable nodes
     /// that bends the selected mesh. The nodes aren't selected.
-    pub(crate) fn add_spline_nodes(&mut self, setup: SplineSetup) -> Result<()> {
+    /// `deform.bezier.create` is the same with a Bezier curve (SPB-40).
+    pub(crate) fn add_spline_nodes(&mut self, setup: SplineSetup, bezier: bool) -> Result<()> {
         self.require_idle()?;
+        let (id, label) = if bezier {
+            (BEZIER_NODES_ID, "Add Bezier Nodes")
+        } else {
+            (SPLINE_NODES_ID, "Add Spline Nodes")
+        };
         let mesh = self.lattice_target()?;
         if self.scene.item(mesh).is_some_and(|i| i.deformers_only())
-            && !crate::splat_stack::takes_op(SPLINE_NODES_ID)
+            && !crate::splat_stack::takes_op(id)
         {
             return Err(crate::splat_stack::NOT_A_DEFORMER.into());
         }
@@ -360,14 +366,17 @@ impl Editor {
                 (places, axis, CURVE_NODE_RADIUS)
             }
         };
-        let kind = OpKind::new(SPLINE_NODES_ID)?;
+        let kind = OpKind::new(id)?;
         let before = self.scene.clone();
-        let made = self.scene.add_spline_nodes(mesh, &places, axis, radius);
+        let made = (self.scene).add_spline_nodes(mesh, &places, axis, radius, bezier);
         let added = made.and_then(|nodes| {
-            let values = Map::from_iter([("nodes".to_owned(), nodes.into())]);
+            let values = Map::from_iter([
+                ("nodes".to_owned(), nodes.into()),
+                ("axis".to_owned(), (axis as u64).into()),
+            ]);
             add_steps(&mut self.scene, &[mesh], kind.with_values(&values)?, None)
         });
-        self.finish_deformer(mesh, added, "Add Spline Nodes".into(), before)
+        self.finish_deformer(mesh, added, label.into(), before)
     }
 
     /// The points of `mesh`'s first curve, in the world.

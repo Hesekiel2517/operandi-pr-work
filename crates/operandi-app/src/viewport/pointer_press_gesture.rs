@@ -30,6 +30,11 @@ impl Operandi {
         {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
+        } else if modifiers.is_none()
+            && let Some(grab) = self.tangent_hit(pos, r)
+        {
+            // A selected Bezier node's tangents.
+            input::GestureKind::NodeTangent(grab)
         } else if let Some(kind) = self.bend_step_press(&press) {
             // The picked Bend++ step's handles.
             kind
