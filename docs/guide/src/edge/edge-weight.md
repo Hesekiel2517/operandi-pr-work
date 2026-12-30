@@ -33,6 +33,14 @@ When a weight map is selected in the [Vertex Maps panel](../panels/vertex-maps.m
 
 To go back to subdivision weights, **Control**-click (**Cmd**-click on a Mac) the weight map in the list to unselect it. **Show Weight** has no readout on a weight map.
 
+## With a falloff
+
+With a [falloff](../interface/falloffs.md) on, each point gets its own share of **Weight**: all of it where the falloff is full, half where it's at half, and nothing where it ends. An edge gets the average of its two ends. This works the same for edges, points and weight maps.
+
+Points and edges that already have a weight move part of the way to the new one. At half strength, 50 % on its way to 100 % becomes 75 %. With **Additive** on, each one's share of **Weight** is added instead. Where the falloff ends, old weights stay as they were.
+
+You can pick the falloff before or after you open the tool. Drag its handles and the weights follow.
+
 ## Related
 
 - [Edge tab](index.md)

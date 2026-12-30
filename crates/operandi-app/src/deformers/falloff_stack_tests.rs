@@ -345,3 +345,36 @@ fn bridge_open_drags_a_falloff_handle_and_moves_its_rows() {
     a.run(Command::Undo);
     assert!(a.editor.scene.active().unwrap().mesh == mesh);
 }
+
+/// FET-14: with Edge Weight open, a press on the falloff's handle moves the
+/// falloff and the weights follow; it must not count as a Weight drag.
+#[test]
+fn edge_weight_open_drags_a_falloff_handle_and_moves_its_weights() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Vertex));
+    a.run(Command::Activate(Tool::EdgeCrease));
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.shift = 0.8;
+    a.run(Command::Preview(p));
+    let weights = |a: &Operandi| {
+        let item = a.editor.scene.active().unwrap();
+        item.mesh.attributes.vertex_weights.clone()
+    };
+    assert!(weights(&a).values().all(|&w| w == 0.8), "{}", a.status);
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = weights(&a);
+    assert!(before.values().all(|&w| w > 0. && w < 0.8), "{before:?}");
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    assert_ne!(weights(&a), before, "{}", a.status);
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert_eq!(live.params.shift, 0.8, "the handle drag changed Weight");
+}

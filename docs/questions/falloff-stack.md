@@ -24,3 +24,7 @@
   for Twist or uneven outlines inside a chain, or for other falloff types than
   Linear. The same rule is used there: each joined pair by its own two weights.
   The curve bridge (CM-07) has no rows, so it ignores the falloff.
+- **FO-Q21 (open).** Edge Weight under a falloff was measured on edges and on
+  point weights (FET-14, FET-50..52). A selected weight map uses the same rule
+  here, not measured by itself (`weight_map_values.rs` `set_weights`,
+  2026-12-30).

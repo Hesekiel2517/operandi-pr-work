@@ -50,6 +50,7 @@ fn setup(tool: Tool) -> Setup {
             p.shift = 0.1;
             p.inset = 0.05;
         }),
+        Tool::EdgeCrease => Ready(Edge, |p| p.shift = 0.8),
         Tool::EdgeSlide => Ready(Edge, |p| p.shift = 0.4),
         Tool::EdgeBevel | Tool::EdgeChamfer => Ready(Edge, |p| p.chamfer.offset = 0.05),
         Tool::EdgeRelax => Elsewhere("needs a bevelled corner: edge_relax tests"),
@@ -123,7 +124,6 @@ fn setup(tool: Tool) -> Setup {
         }),
         Tool::PolyHaul
         | Tool::SmartInset
-        | Tool::EdgeCrease
         | Tool::VertexCreate
         | Tool::VertexTear
         | Tool::UvViewProject
