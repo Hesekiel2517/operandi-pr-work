@@ -241,7 +241,10 @@ impl Operandi {
                 row.cells[3] = Cell::Custom;
                 row.cells[4] = Cell::Custom;
             }
-            row.accepts_children = node.is_container();
+            // UIC-143: a texture dropped on a texture or a Material becomes
+            // its nested mask.
+            row.accepts_children =
+                node.is_container() || (node.takes_mask() && !tree.is_nested_mask(node.id));
             row.draggable = true;
             row.renamable = true;
             if matches!(
@@ -254,6 +257,11 @@ impl Operandi {
                          low-poly meshes); renders show it fully."
                         .into(),
                 );
+            }
+            if tree.is_nested_mask(node.id)
+                && let Some(masked) = node.parent.and_then(|p| tree.get(p))
+            {
+                row.tip = Some(format!("Layer mask of {}", masked.name));
             }
             if let Some(target) = node.extras.reference {
                 let name = tree.get(target).map_or("(missing)", |n| n.name.as_str());
@@ -650,11 +658,48 @@ impl Operandi {
             }
             return;
         }
+        // Anything but one texture layer can't be a mask: it goes above.
+        let at = match at {
+            DropAt::On(ShaderKey::Layer(id))
+                if self.takes_mask(id)
+                    && !matches!(ids[..], [one] if self.is_texture_layer(one)) =>
+            {
+                DropAt::Before(ShaderKey::Layer(id))
+            }
+            at => at,
+        };
         if let Some(drop) = self.shading_drop(at)
             && !ids.is_empty()
         {
-            self.run(Command::ShaderTree(ShaderTreeEdit::Move { ids, drop }));
+            let tree = &self.editor.scene.shader_tree;
+            let nested = drop.parent.filter(|&p| self.takes_mask(p));
+            // NMK-37: a layer that has a mask keeps it.
+            if let Some(held) = nested.and_then(|p| tree.nested_mask(p))
+                && !ids.contains(&held.id)
+            {
+                self.status = format!(
+                    "That layer already has a mask, {}. Drag it out or delete it first",
+                    held.name
+                );
+                return;
+            }
+            if self.run_ok(Command::ShaderTree(ShaderTreeEdit::Move { ids, drop }))
+                && let Some(masked) = nested
+            {
+                self.shading.collapsed.remove(&masked);
+            }
         }
+    }
+
+    /// Whether a layer mask can be nested in layer `id`.
+    pub(super) fn takes_mask(&self, id: NodeId) -> bool {
+        let node = self.editor.scene.shader_tree.get(id);
+        node.is_some_and(Node::takes_mask)
+    }
+
+    pub(super) fn is_texture_layer(&self, id: NodeId) -> bool {
+        let node = self.editor.scene.shader_tree.get(id);
+        node.is_some_and(|n| matches!(n.kind, NodeKind::Texture(_)))
     }
 
     /// Where a drop lands in the tree (UIC-143): onto a Group/Folder or
@@ -663,6 +708,10 @@ impl Operandi {
     pub(super) fn shading_drop(&self, at: DropAt<ShaderKey>) -> Option<TreeDrop> {
         let tree = &self.editor.scene.shader_tree;
         let place = |id: NodeId, after: bool| {
+            // Beside a nested mask is directly below the layer it masks,
+            // which has room for one; dropping on that layer nests.
+            let masked = tree.get(id)?.parent.filter(|_| tree.is_nested_mask(id));
+            let (id, after) = masked.map_or((id, after), |m| (m, true));
             let node = tree.get(id)?;
             let index = tree.children(node.parent).position(|n| n.id == id)?;
             Some(TreeDrop {
