@@ -306,10 +306,15 @@ fn join_at_center_needs_an_axis() {
     let place = |a: &mut Operandi, label: &str| {
         draw(a, &ctx, SIZE, vec![]);
         let out = draw(a, &ctx, SIZE, vec![]);
-        texts(&out).into_iter().find(|(t, _)| t == label).unwrap().1
+        let panel = area(&ctx, Symmetry);
+        let mut rows = texts(&out).into_iter();
+        rows.find(|(t, at)| t == label && panel.contains(*at))
+            .unwrap()
+            .1
     };
     let at = place(&mut a, "Join at Center");
-    assert!(at.y > place(&mut a, "Topology").y);
+    let topology = place(&mut a, "Topology");
+    assert!(at.y > topology.y, "{at:?} {topology:?}");
     click(&mut a, &ctx, at + vec2(4., 4.));
     assert!(!a.editor.symmetry.join_at_center, "grey with Axis off");
 
