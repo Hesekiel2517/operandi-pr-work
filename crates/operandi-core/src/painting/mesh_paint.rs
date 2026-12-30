@@ -97,7 +97,8 @@ pub enum GeometrySource {
     /// One mesh of the item group `source_group`, at random per copy: our
     /// own addition (#53).
     Group,
-    /// Every background mesh at each point (MPS-40).
+    /// Every background mesh at each point (MPS-40); for the Instancer one of
+    /// them at random (MPS-47).
     AllLayers,
     /// One background mesh per point (MPS-41).
     #[default]
@@ -621,7 +622,7 @@ impl Editor {
         };
         // All BG as geometry: every source as one mesh, on one spot and
         // sized as one (MPS-40, MPS-42).
-        let merged = if s.source == GeometrySource::AllLayers && !s.instances {
+        let merged = if s.source == GeometrySource::AllLayers && !s.instances && !s.replicas {
             let mut all = Mesh::default();
             for &id in &sources {
                 if let Some(item) = self.scene.item(id) {
@@ -659,9 +660,11 @@ impl Editor {
             let turn = rng;
             for &source in here {
                 rng = turn;
+                // An Instancer sizes all its sources like the first (MPS-48).
+                let sized_by = if s.replicas { sources[0] } else { source };
                 let source_radius = match &merged {
                     Some(m) => radius(m),
-                    None => self.scene.item(source).map_or(0., |i| radius(&i.mesh)),
+                    None => (self.scene.item(sized_by)).map_or(0., |i| radius(&i.mesh)),
                 };
                 let m = placement(stroke, pt, &mut rng, source_radius, size, rotation);
                 placed.push((source, m));
@@ -761,15 +764,13 @@ impl Editor {
 }
 
 /// Which of `sources` one point copies: all of them, or one at random
-/// (MPS-40, MPS-41, MPS-44).
+/// (MPS-40, MPS-41, MPS-44, MPS-47).
 fn dab_sources<'a>(s: &MeshPaintSettings, sources: &'a [u64], rng: &mut Rng) -> &'a [u64] {
     match s.source {
-        // What a point of an Instancer with several sources shows isn't
-        // measured (MPS-Q06): the first, as before.
-        GeometrySource::AllLayers | GeometrySource::Active if s.replicas => &sources[..1],
         // Geometry: already one mesh.
-        GeometrySource::AllLayers if !s.instances => &sources[..1],
-        GeometrySource::AllLayers | GeometrySource::Active => sources,
+        GeometrySource::AllLayers if !s.instances && !s.replicas => &sources[..1],
+        GeometrySource::AllLayers | GeometrySource::Active if !s.replicas => sources,
+        // A point of an Instancer only ever shows one (MPS-47).
         _ => {
             let i = (rng.next_u64() % sources.len() as u64) as usize;
             &sources[i..=i]

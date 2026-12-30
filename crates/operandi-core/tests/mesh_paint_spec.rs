@@ -772,3 +772,41 @@ fn mps_44_active_with_two_selected() {
     let none = e.scene.mesh_paint_sources(&from(GeometrySource::Active));
     assert_eq!(none.unwrap_err(), NO_TARGET);
 }
+
+/// MPS-47, MPS-48: an Instancer of every background mesh shows one of them
+/// per point, a mix of all, sized like the first; painting more leaves the
+/// earlier points as they were.
+#[test]
+fn mps_47_an_instancer_of_all_background_meshes_mixes_them() {
+    let (mut e, cube, sphere, _) = cube_and_sphere();
+    let on = MeshPaintSettings {
+        replicas: true,
+        size_mode: SizeMode::Adaptive,
+        // Full size would be exactly 1, which a cloud leaves out.
+        size: DVec3::splat(50.),
+        ..from(GeometrySource::AllLayers)
+    };
+    e.dispatch(stroke(on, twenty_points())).unwrap();
+    let cloud = |e: &Editor| {
+        let made = e.scene.items.iter().find_map(|i| i.replicator.as_deref());
+        let rep = made.unwrap();
+        let sources: std::collections::BTreeSet<u64> = rep.members.iter().copied().collect();
+        assert_eq!(sources, [cube, sphere].into());
+        e.scene.item(rep.point_source).unwrap().mesh.clone()
+    };
+    let shown = |mesh: &Mesh| -> Vec<f64> {
+        let map = &mesh.attributes.typed_maps[replicator::MEMBER_MAP];
+        map.points.values().map(|v| v[0]).collect()
+    };
+    let first = shown(&cloud(&e));
+    let mesh = cloud(&e);
+    let sizes = &mesh.attributes.typed_maps[replicator::SCALE_MAP].points;
+    assert_eq!(sizes.len(), 20);
+    assert!(sizes.values().all(|s| s == &sizes[&0]), "{sizes:?}");
+    assert_eq!(first.len(), 20, "one per point");
+    assert!(first.contains(&0.) && first.contains(&1.), "{first:?}");
+    e.dispatch(stroke(on, twenty_points())).unwrap();
+    let both = shown(&cloud(&e));
+    assert_eq!(both.len(), 40);
+    assert_eq!(both[..20], first);
+}

@@ -26,7 +26,7 @@ pub(crate) struct Pick {
 /// Each variant's pick in one scene.
 pub(crate) type ScenePicks = [Pick; VARIANTS];
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Memory {
     /// The last settings used, whichever the variant.
     pub settings: Option<MeshPaintSettings>,
@@ -36,6 +36,19 @@ pub(crate) struct Memory {
     pub picks: ScenePicks,
     /// The picks of saved scenes closed this session.
     closed: BTreeMap<PathBuf, ScenePicks>,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        // Where each variant starts (MPS-02).
+        use GeometrySource::{AllLayers, RandomLayer};
+        Self {
+            settings: None,
+            sources: [RandomLayer, RandomLayer, AllLayers],
+            picks: Default::default(),
+            closed: Default::default(),
+        }
+    }
 }
 
 /// Which of the three `s` is: the Instancer switch wins, as in a stroke.

@@ -296,33 +296,47 @@ fn count_rows(f: &mut ToolForm<Utility>) {
 }
 
 /// Geometry Source's choices, in the reference's words and order for the
-/// variant (MPS-01). Random from Group is our own (#53), and so is Random BG
-/// for the Instancer, which had it before.
-fn source_choices(s: &MeshPaintSettings) -> [(GeometrySource, &'static str); 5] {
+/// variant (MPS-01). Random from Group is our own (#53). The Instancer has no
+/// Random BG: All BG Meshes gives each point one of them at random (MPS-47).
+fn source_choices(s: &MeshPaintSettings) -> Vec<(GeometrySource, &'static str)> {
     use GeometrySource as G;
-    let (active, specific, all) = match (s.replicas, s.instances) {
-        (true, _) => ("Active Item", "Specific Item", "All BG Meshes"),
-        (_, true) => ("Active Items", "Specific Item", "All BG"),
-        _ => ("Active Meshes", "Specific Mesh", "All BG"),
+    let mut choices = if s.replicas {
+        vec![
+            (G::Active, "Active Item"),
+            (G::SpecificMesh, SPECIFIC_ITEM),
+            (G::AllLayers, "All BG Meshes"),
+        ]
+    } else if s.instances {
+        vec![
+            (G::Active, "Active Items"),
+            (G::SpecificMesh, SPECIFIC_ITEM),
+            (G::AllLayers, "All BG"),
+            (G::RandomLayer, "Random BG"),
+        ]
+    } else {
+        vec![
+            (G::Active, "Active Meshes"),
+            (G::SpecificMesh, SPECIFIC_MESH),
+            (G::AllLayers, "All BG"),
+            (G::RandomLayer, "Random BG"),
+        ]
     };
-    [
-        (G::Active, active),
-        (G::SpecificMesh, specific),
-        (G::AllLayers, all),
-        (G::RandomLayer, "Random BG"),
-        (G::Group, "Random from Group"),
-    ]
+    choices.push((G::Group, "Random from Group"));
+    choices
 }
+
+const SPECIFIC_MESH: &str = "Specific Mesh";
+const SPECIFIC_ITEM: &str = "Specific Item";
 
 /// 3D Brush, and what is copied (MPS-01..11, #53): the item and the group
 /// only count with their own Geometry Source, so they're grey with another
 /// (UIC-117).
 fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
     let choices = source_choices(s);
-    let item_label = if s.instances || s.replicas {
-        "Item"
+    let (item_label, specific) = if s.instances || s.replicas {
+        ("Item", SPECIFIC_ITEM)
     } else {
-        "Mesh Item"
+        ("Mesh Item", SPECIFIC_MESH)
     };
     f.field(tf::check(
         "mp_3d",
@@ -347,7 +361,7 @@ fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) 
         )
         .enabled_if(
             s.source == GeometrySource::SpecificMesh,
-            format!("Set Geometry Source to {} first", choices[1].1),
+            format!("Set Geometry Source to {specific} first"),
         ),
     )
     .field(

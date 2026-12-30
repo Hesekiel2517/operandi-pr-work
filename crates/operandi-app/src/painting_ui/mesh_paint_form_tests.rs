@@ -98,6 +98,12 @@ fn each_variant_has_its_own_words() {
         words(false, true),
         ["Item", "Active Item", "Specific Item", "All BG Meshes"]
     );
+    let s = MeshPaintSettings {
+        replicas: true,
+        ..Default::default()
+    };
+    let source = row(&s, &Scene::default(), "mp-source").0;
+    assert!(!source.contains(&"Random BG".to_string()), "{source:?}");
 }
 
 const ROWS: &[&str] = &[

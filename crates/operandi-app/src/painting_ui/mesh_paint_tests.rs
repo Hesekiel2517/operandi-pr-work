@@ -589,7 +589,7 @@ fn each_variant_remembers_its_own_source() {
     assert_eq!(source(&a), (GeometrySource::SpecificMesh, Some(plane)));
     a.drop_utility();
     a.execute("Mesh Paint Instancer");
-    assert_eq!(source(&a), (GeometrySource::RandomLayer, None));
+    assert_eq!(source(&a), (GeometrySource::AllLayers, None));
 }
 
 /// MPS-35: item ids repeat between scenes, so another scene keeps the choice
