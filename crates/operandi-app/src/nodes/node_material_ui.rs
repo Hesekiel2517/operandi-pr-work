@@ -82,7 +82,7 @@ impl Operandi {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => {
-                self.status = format!("Couldn't read {}: {e}", path.display());
+                self.refuse(&format!("Couldn't read {}: {e}", path.display()));
                 return;
             }
         };
@@ -90,7 +90,7 @@ impl Operandi {
             match operandi_core::node_graph::import_report(&text, path.parent()) {
                 Ok(g) => g,
                 Err(e) => {
-                    self.status = e;
+                    self.refuse(&e);
                     return;
                 }
             };

@@ -246,22 +246,11 @@ fn number(v: &str, what: &str) -> std::result::Result<f64, String> {
 }
 
 fn run_ink_set(a: &mut Operandi, c: &Call<'_>) {
-    let images: Vec<(u64, String)> = a
-        .editor
-        .scene
-        .images
-        .iter()
-        .map(|i| (i.id, i.name.clone()))
-        .collect();
     let image_named = |v: &str| -> std::result::Result<Option<u64>, String> {
         if v.eq_ignore_ascii_case("none") {
             return Ok(None);
         }
-        images
-            .iter()
-            .find(|(id, n)| n == v || id.to_string() == v)
-            .map(|(id, _)| Some(*id))
-            .ok_or_else(|| format!("No image called {v}"))
+        a.editor.scene.image_called(v).map(|i| Some(i.id))
     };
     let Some(kind) = word(c.rest, "kind", 0).and_then(|k| InkKind::named(&k)) else {
         a.status = "Name the ink: operandi.paint.inkSet kind:image scale:0.5".into();

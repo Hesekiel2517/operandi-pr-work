@@ -417,7 +417,7 @@ impl Operandi {
         if let Err(e) =
             LevelAddress::parse(&level).and_then(|l| self.schematic_open_level(&l, page.as_deref()))
         {
-            self.status = e;
+            self.refuse(&e);
         }
     }
 

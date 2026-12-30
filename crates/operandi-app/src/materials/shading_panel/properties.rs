@@ -314,7 +314,7 @@ impl Operandi {
             match operandi_core::command_args::bind(NAME, &args[1..], &["layer", "filename"]) {
                 Ok(b) => b,
                 Err(e) => {
-                    self.status = e;
+                    self.refuse(&e);
                     return true;
                 }
             };
@@ -330,7 +330,7 @@ impl Operandi {
                 )
             });
         let Some(layer) = layer else {
-            self.status = format!("{NAME}: layer: takes an Image Map layer's id");
+            self.refuse(&format!("{NAME}: layer: takes an Image Map layer's id"));
             return true;
         };
         match bound[1] {
@@ -352,7 +352,7 @@ impl Operandi {
                     self.status = format!("Image Map picture {width} × {height} px");
                 }
             }
-            Err(error) => self.status = error,
+            Err(error) => self.refuse(&error),
         }
     }
 

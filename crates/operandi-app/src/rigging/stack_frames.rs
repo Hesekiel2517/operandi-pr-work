@@ -14,12 +14,12 @@
 //! stack being edited on the page.
 //!
 //! **Mesh ports** (NG-465, *proposed*): a mesh with a stack has a `mesh`
-//! output (its Result) and an input for each step field that reads
+//! output (its last step) and an input for each step field that reads
 //! another mesh (`sources`, `driver`), folded or not. A mesh a stack
 //! reads, when its node is on the page, is wired from its `mesh` output
 //! into that input, so several stacks show together. On a frame, the
-//! input's inner dot is wired to the step that reads it, and Result to
-//! the `mesh` output's inner dot; the linked mesh isn't drawn inside.
+//! input's inner dot is wired to the step that reads it, and the step the
+//! stack ends at to the `mesh` output's inner dot (NG-467a); the linked mesh isn't drawn inside.
 
 use super::schematic_canvas::RigModel;
 use super::stack_canvas::stack_model;
@@ -680,20 +680,17 @@ fn inner_model(
         .filter(|n| n.role == "item")
         .map(|n| n.key.as_str())
         .collect();
-    let result = g.nodes.iter().find(|n| n.role == "result").map(|n| &n.key);
+    let frame = stack_level::item_key(item);
     model.boxes.retain(|b| !linked.contains(b.id.0.as_str()));
     model
         .wires
         .retain(|w| !linked.contains(w.from.node.0.as_str()));
+    let end = super::stack_end_port::end_port();
+    model.boxes.retain(|b| b.id != end.node);
     let boxes = model
         .boxes
         .into_iter()
         .map(|mut b| {
-            if Some(&b.id.0) == result && b.port(stack_level::MESH, Side::Output).is_none() {
-                let y = b.header_h / 2.;
-                b.ports
-                    .push(mesh_port(stack_level::MESH, Side::Output, y, None));
-            }
             b.id = BoxId::new(inner_key(item, &b.id.0));
             b.rect[0] += offset.x;
             b.rect[1] += offset.y;
@@ -706,14 +703,18 @@ fn inner_model(
         .map(|mut w| {
             w.id = inner_key(item, &w.id);
             w.from.node = BoxId::new(inner_key(item, &w.from.node.0));
-            w.to.node = BoxId::new(inner_key(item, &w.to.node.0));
+            // The chain's end goes out through the frame (NG-467a).
+            w.to = if w.to == end {
+                PortRef::new(&frame, MESH_OUT, Side::Input)
+            } else {
+                PortRef::new(inner_key(item, &w.to.node.0), &w.to.port, w.to.side)
+            };
             for p in &mut w.elbows {
                 *p = [p[0] + offset.x, p[1] + offset.y];
             }
             w
         })
         .collect();
-    let frame = stack_level::item_key(item);
     let colour = crate::node_canvas::port_icons::card_colour(&PortType::Mesh);
     for (step, field) in mesh_fields(g) {
         wires.push(Wire {
@@ -751,16 +752,6 @@ fn inner_model(
             from,
             to,
             colour: value,
-            ..Wire::default()
-        });
-    }
-    if let Some(result) = result {
-        wires.push(Wire {
-            id: inner_key(item, "bank/result"),
-            from: PortRef::new(inner_key(item, result), stack_level::MESH, Side::Output),
-            to: PortRef::new(&frame, MESH_OUT, Side::Input),
-            colour,
-            ignores_pointer: true,
             ..Wire::default()
         });
     }
@@ -980,9 +971,14 @@ impl Operandi {
     }
 }
 
-/// What a frame holds: the stack's boxes but its linked meshes.
+/// What a frame holds: the stack's boxes but its linked meshes, and its
+/// end, which is the frame's own port.
 fn content_bounds(model: &CanvasModel, g: &StackGraph) -> Rect {
-    let bounds = model.page_bounds(|b| g.node(&b.id.0).is_none_or(|n| n.role != "item"));
+    let held = |b: &CanvasBox| {
+        let n = g.node(&b.id.0);
+        n.is_none_or(|n| !matches!(n.role, "item" | "result"))
+    };
+    let bounds = model.page_bounds(held);
     if bounds.is_negative() {
         Rect::from_min_size(Pos2::ZERO, Vec2::ZERO)
     } else {

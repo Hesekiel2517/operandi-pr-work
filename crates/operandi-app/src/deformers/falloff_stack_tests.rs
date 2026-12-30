@@ -301,3 +301,117 @@ fn a_tool_that_ignores_the_falloff_greys_it_and_keeps_it() {
     assert!(a.editor.open_tool_takes_falloff(), "{}", a.status);
     assert_eq!(a.falloff_layers().len(), 2);
 }
+
+/// FET-10: with Bridge open and its bridge made, a press on the falloff's
+/// handle moves the falloff and the bridge's rows. It must not bridge again
+/// or pick polygons.
+#[test]
+fn bridge_open_drags_a_falloff_handle_and_moves_its_rows() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    // Two opposite sides of the box, joined through its middle.
+    let mesh = a.editor.scene.active().unwrap().mesh.clone();
+    let side = |x: f64| {
+        (0..mesh.faces.len())
+            .find(|&f| mesh.normal(f).x * x > 0.9)
+            .unwrap() as u32
+    };
+    a.editor.scene.selection.faces = vec![side(1.), side(-1.)].into();
+    a.run(Command::ArmBridge);
+    a.run(Command::ConfigureBridge(operandi_core::BridgeParameters {
+        segments: 4,
+        ..Default::default()
+    }));
+    a.run(Command::Apply);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
+    assert!(a.editor.open_tool_takes_falloff(), "the menu offers one");
+    // Longer than the box, so both sides have some weight.
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.active().unwrap().mesh.clone();
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    let now = &a.editor.scene.active().unwrap().mesh;
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    assert_eq!(now.faces.len(), before.faces.len(), "bridged again");
+    assert_ne!(now.vertices, before.vertices, "{}", a.status);
+    assert!(a.editor.bridge_result_live());
+    a.run(Command::Undo);
+    assert!(a.editor.scene.active().unwrap().mesh == mesh);
+}
+
+/// FET-14: with Edge Weight open, a press on the falloff's handle moves the
+/// falloff and the weights follow; it must not count as a Weight drag.
+#[test]
+fn edge_weight_open_drags_a_falloff_handle_and_moves_its_weights() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Vertex));
+    a.run(Command::Activate(Tool::EdgeCrease));
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.shift = 0.8;
+    a.run(Command::Preview(p));
+    let weights = |a: &Operandi| {
+        let item = a.editor.scene.active().unwrap();
+        item.mesh.attributes.vertex_weights.clone()
+    };
+    assert!(weights(&a).values().all(|&w| w == 0.8), "{}", a.status);
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = weights(&a);
+    assert!(before.values().all(|&w| w > 0. && w < 0.8), "{before:?}");
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    assert_ne!(weights(&a), before, "{}", a.status);
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert_eq!(live.params.shift, 0.8, "the handle drag changed Weight");
+}
+
+/// FET-56: with Poly Haul open and a polygon hauled, a press on the falloff's
+/// handle moves the falloff and the hauled corners follow; it must not start
+/// another haul.
+#[test]
+fn poly_haul_open_drags_a_falloff_handle_and_moves_its_corners() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    let start = a.editor.scene.active().unwrap().mesh.clone();
+    let top = (0..start.faces.len())
+        .find(|&f| start.normal(f).y > 0.9)
+        .unwrap() as u32;
+    a.run(Command::Activate(Tool::PolyHaul));
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.poly_haul_mode = operandi_core::PolyHaulMode::Extrude;
+    p.poly_haul_target = operandi_core::HaulTarget::Polygon(top);
+    p.poly_haul_offset = 0.3;
+    a.run(Command::Preview(p));
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.active().unwrap().mesh.clone();
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    let now = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(now.faces.len(), before.faces.len(), "hauled again");
+    assert_ne!(now.vertices, before.vertices, "{}", a.status);
+    a.run(Command::Drop);
+    a.run(Command::Undo);
+    assert!(a.editor.scene.active().unwrap().mesh == start);
+}

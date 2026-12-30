@@ -229,7 +229,8 @@ impl Editor {
                 .as_ref()
                 .and_then(|s| s.index_of(op))
                 .map_or(len, |i| i + 1),
-            None => len,
+            // On top of the steps that run (NG-467a).
+            None => item.mesh_stack.as_ref().map_or(0, |s| s.top()),
         };
         // MO-20 auto-capture: the components selected on the mesh become a
         // Select by Index. #19: in the kind the op picks (polygons, edges or
@@ -312,6 +313,8 @@ impl Editor {
         // Files from before deleting a step cleared these can hold some.
         forget_steps(&mut self.scene, id, &[op]);
         let stack = self.stack_mut(id);
+        // Added after one that is off, it runs too: the stack ends at it.
+        let past = stack.past_at(at);
         stack.ops.insert(
             at,
             MeshOp {
@@ -323,11 +326,16 @@ impl Editor {
                 falloffs: Vec::new(),
                 stash: None,
                 unplugged: false,
+                past_end: false,
             },
         );
+        if past {
+            stack.set_end(Some(op));
+        }
         // A kit op's defaults could already name items (SAFE-07).
         self.refuse_loop(&before)?;
         self.attach_effector(id, op, &before)?;
+        self.fit_new_bend_box(OpRef { item: id, op });
         self.meshop_row = Some(OpRow {
             item: id,
             op: Some(op),
@@ -384,8 +392,8 @@ impl Editor {
         if to == from {
             return Ok(());
         }
-        let op = stack.ops.remove(from);
-        stack.ops.insert(to, op);
+        stack.move_op(from, to);
+        self.refuse_loop(&before)?;
         self.record("Move Mesh Operation".into(), before);
         Ok(())
     }
@@ -396,10 +404,9 @@ impl Editor {
         let i = self.op_index(r)?;
         let before = self.scene.clone();
         let stack = self.stack_mut(r.item);
-        if stack.ops[i].enabled == on {
+        if !stack.set_eye(i, on) {
             return Ok(());
         }
-        stack.ops[i].enabled = on;
         self.refuse_loop(&before)?;
         self.record(
             if on {
@@ -812,6 +819,13 @@ impl Editor {
         let i = self.op_index(r)?;
         let item = self.stack_item(r.item)?.clone();
         let stack = item.mesh_stack.as_ref().expect("checked");
+        if let Some(off) = stack.lost_by_freezing(i) {
+            return Err(format!(
+                "Can't freeze: {} is after the step the stack ends at, so it doesn't run. \
+                 Turn it on first",
+                off.kind.label()
+            ));
+        }
         let below = MeshStack {
             layout: Default::default(),
             elbows: Vec::new(),
@@ -910,14 +924,20 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh with a Mesh Stack to freeze")?;
-        let top = item
+        let stack = item
             .mesh_stack
             .as_ref()
-            .and_then(|s| s.ops.last())
+            .filter(|s| !s.ops.is_empty())
             .ok_or("This mesh has no Mesh Stack to freeze")?;
+        // The steps past the end stay, still off (NG-467a).
+        let top = if stack.ops.iter().any(|o| o.past_end) {
+            stack.end()
+        } else {
+            stack.ops.last().map(|o| o.id)
+        };
         let r = OpRef {
             item: item.id,
-            op: top.id,
+            op: top.ok_or("The Mesh Stack ends at Base Mesh: nothing to freeze")?,
         };
         self.meshop_freeze(r, false)
     }
@@ -1155,6 +1175,7 @@ pub(crate) fn script_command(
             op: op_or_selected("deformer")?,
             on: opt_bool(a, "unplugged")?.unwrap_or(true),
         },
+        "operandi.meshStack.end" => crate::meshops::stack_end::end_command(a)?,
         "deformer.stash" => crate::meshop_stash::stash_command(
             e,
             op_or_selected("deformer")?,

@@ -139,11 +139,11 @@ pub use meshops::volume_stack;
 #[allow(unused_imports)]
 pub use meshops::{
     eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
-    mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
-    meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
-    meshop_deformer_influence, meshop_drag_slots, meshop_effector, meshop_effector_controls,
-    meshop_effector_settings, meshop_lattice, meshop_morph_influence, meshop_screw,
-    meshop_selection, meshop_selection_items, meshop_stash, meshop_strand_grow,
+    mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_bend_box,
+    meshop_cage, meshop_cage_commands, meshop_channels, meshop_conditional_loop,
+    meshop_curve_source, meshop_deformer_influence, meshop_drag_slots, meshop_effector,
+    meshop_effector_controls, meshop_effector_settings, meshop_lattice, meshop_morph_influence,
+    meshop_screw, meshop_selection, meshop_selection_items, meshop_stash, meshop_strand_grow,
     meshop_strand_tubes, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
     meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
     stack_values,
@@ -316,8 +316,9 @@ pub use duplication::best_fit;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
-    replica_carry, replica_point_maps, replicator, transform_duplicate,
+    instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, propagate_item,
+    radial, replace_with_instance, replica_carry, replica_point_maps, replicator,
+    transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
@@ -439,6 +440,7 @@ pub use deform_finish::{
     RelaxMeshOptions,
 };
 pub use deformers::bend_box::{BendBoxOptions, BendMode, BendOrigin};
+pub use deformers::bend_rings::{BendRing, BendRings, RingBlend};
 pub use editor::*;
 pub use element_center::{CenterPress, element_axes, element_frame};
 pub use falloff::{
@@ -535,6 +537,7 @@ pub use chamfer::*;
 pub use poly_haul::*;
 pub use poly_haul_modes::{
     HaulAmount, HaulOutcome, HaulTarget, PolyHaulMode, poly_haul_mode_geometry,
+    poly_haul_mode_weighted,
 };
 
 pub mod solid_sketch;

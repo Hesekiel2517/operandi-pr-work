@@ -702,23 +702,25 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
         }
         let image = match v {
             Value::Null => None,
-            Value::String(path) => {
-                let (w, h) = picture_size(std::path::Path::new(path))?;
-                Some((path.clone(), w, h))
-            }
+            // The scene's own image first, so a file of a loaded sequence
+            // means the sequence; another file is loaded.
+            Value::String(word) => match e.scene.image_called(word) {
+                Ok(i) => Some((i.pick_text(), i.width, i.height)),
+                Err(_) => {
+                    let (w, h) = picture_size(std::path::Path::new(word))?;
+                    Some((word.clone(), w, h))
+                }
+            },
             Value::Number(n) => {
-                let want = n
+                let i = n
                     .as_u64()
-                    .ok_or("image is a file path or a scene image id")?;
-                let i = e
-                    .scene
-                    .images
-                    .iter()
-                    .find(|i| i.id == want)
-                    .ok_or_else(|| format!("No scene image {want}"))?;
+                    .and_then(|id| e.scene.image(id))
+                    .ok_or_else(|| format!("No scene image {n}"))?;
                 Some((i.pick_text(), i.width, i.height))
             }
-            _ => return Err("image is a file path, a scene image id, or null".into()),
+            _ => {
+                return Err("image is a scene image's name or id, a file path, or null".into());
+            }
         };
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
             node: id,

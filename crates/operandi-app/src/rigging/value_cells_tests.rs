@@ -168,6 +168,37 @@ fn ng95_dragging_a_cell_sets_its_channel_in_one_undo_step() {
     assert_eq!(rig.value(rig.driven, "pos.Y"), before);
 }
 
+/// Port names and values grow and shrink with the node, like its title.
+#[test]
+fn ng95_port_names_and_values_scale_with_the_zoom() {
+    fn sizes(shapes: &[Shape]) -> Vec<f32> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text(t) if ["pos.X", "pos.Y"].contains(&t.galley.text()) => Some(t),
+                Shape::Text(t) if t.galley.text().parse::<f64>().is_ok() => Some(t),
+                _ => None,
+            })
+            .map(|t| t.galley.job.sections[0].format.font_id.size)
+            .collect()
+    }
+    let mut rig = Rig::new();
+    let at = Pos2::new(60., 60.);
+    for factor in [1., 2.5, 0.4] {
+        rig.frame(vec![Event::PointerMoved(at), Event::Zoom(factor)]);
+        let shapes = rig.frame(vec![]);
+        let zoom = rig.a.schematic.transform.expect("drawn").zoom;
+        let sizes = sizes(&shapes);
+        assert!(
+            sizes.len() >= 4,
+            "names and values at zoom {zoom}: {sizes:?}"
+        );
+        for size in sizes {
+            assert!((size - 11. * zoom).abs() < 0.02, "{size} at zoom {zoom}");
+        }
+    }
+}
+
 #[test]
 fn ng95_escape_drops_a_drag() {
     let mut rig = Rig::new();

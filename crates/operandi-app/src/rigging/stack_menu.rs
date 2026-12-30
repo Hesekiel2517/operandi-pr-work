@@ -6,36 +6,39 @@
 //! - a Stash step: Stash or Update Stash, Clear Stash (NG-288a), then
 //!   the step entries;
 //! - a step: Freeze (bake it and every step below it into the Base Mesh;
-//!   later steps stay live), Duplicate and Freeze, Delete;
-//! - Result: Freeze All (bake the top step, so the whole stack);
+//!   later steps stay live), Duplicate and Freeze, Turn Off or Turn On
+//!   (the list's eye; every selected step when it is one of them),
+//!   Delete;
+//! - the Base Mesh: Freeze All (bake every step that runs into it);
 //! - a selection or falloff row: Unlink;
 //! - the background, the Base Mesh and a step: Add Step… / Add Step
-//!   After… first (plan 4.6, NG-170); the Base Mesh also has a hint, so
-//!   no menu is empty (UIC-07).
+//!   After… first (plan 4.6, NG-170); a Base Mesh with nothing to
+//!   freeze says so (UIC-07).
 
 use crate::*;
 use eframe::egui::Ui;
-use operandi_core::stack_level::{StackGraph, StackNode};
+use operandi_core::stack_level::{BASE, StackGraph, StackNode, end_node};
+use std::collections::BTreeSet;
 
 /// The tooltip under Freeze, naming the spec's action.
 const FREEZE_TIP: &str = "Bake into Base Mesh: this step and every step below it become plain \
 geometry; later steps stay live (NG-288)\ndeformer.freeze";
 
+const FREEZE_ALL_TIP: &str = "Bake every step that runs into the Base Mesh; steps after the \
+one wired to the stack's output stay (NG-288)\ndeformer.freeze";
+/// Turns a step off or on.
+const ENABLE: &str = "deformer.enable";
+
 impl Operandi {
     /// Shows the open menu, if any; returns the picked entry's lines.
-    pub(super) fn stack_menu(
-        &mut self,
-        ui: &Ui,
-        g: &StackGraph,
-        level: &str,
-        item: u64,
-    ) -> Vec<String> {
+    pub(super) fn stack_menu(&mut self, ui: &Ui, g: &StackGraph, item: u64) -> Vec<String> {
         let mut lines = Vec::new();
         let Some((key, at)) = self.schematic.stack.menu.clone() else {
             return lines;
         };
         let node = key.as_deref().and_then(|k| g.node(k));
         let stash = node.and_then(|n| self.stash_state(item, &n.key));
+        let selected = self.schematic.stack.shell.selected.clone();
         let mut close = false;
         // Plan 4.6: a chain step or the Base Mesh offers Add Step After…
         // (NG-170); empty canvas opens the browser itself (NG-457).
@@ -68,7 +71,7 @@ impl Operandi {
                     close = add
                         || stash
                         .is_some_and(|stored| stash_entries(ui, item, node, stored, &mut lines))
-                        || menu_entries(ui, g, node, level, item, &mut lines);
+                        || menu_entries(ui, g, node, &selected, &mut lines);
                     if ui.button("Cancel").clicked() {
                         close = true;
                     }
@@ -80,7 +83,8 @@ impl Operandi {
         if add && let Some(after) = add_after {
             self.stack_add_open(super::stack_add::AddTo::After(after), at);
         }
-        if !lines.is_empty() {
+        // Steps turned off or on stay selected, to turn them back.
+        if lines.iter().any(|l| !l.starts_with(ENABLE)) {
             self.schematic.stack.shell.selected.clear();
         }
         lines
@@ -154,10 +158,11 @@ fn menu_entries(
     ui: &mut Ui,
     g: &StackGraph,
     node: Option<&StackNode>,
-    level: &str,
-    item: u64,
+    selected: &BTreeSet<String>,
     lines: &mut Vec<String>,
 ) -> bool {
+    let item = g.item;
+    let level = operandi_core::stack_level::address(item);
     let delete = |key: &str| format!("operandi.graph.delete level:{level} nodes:{{{key}}}");
     match node.map(|n| (n.role, n)) {
         Some(("step", n)) => {
@@ -175,6 +180,22 @@ fn menu_entries(
                 return true;
             }
             ui.separator();
+            let (label, tip) = if turned_on(n) {
+                ("Turn Off", "Pass the mesh through unchanged")
+            } else {
+                (
+                    "Turn On",
+                    "Work on the mesh again; the stack then ends no earlier than this step",
+                )
+            };
+            if ui
+                .button(label)
+                .on_hover_text(format!("{tip}\n{ENABLE}"))
+                .clicked()
+            {
+                lines.extend(enable_lines(g, selected, n));
+                return true;
+            }
             if ui
                 .button("Delete")
                 .on_hover_text("operandi.graph.delete")
@@ -184,23 +205,6 @@ fn menu_entries(
                 return true;
             }
         }
-        Some(("result", _)) => match g.nodes.iter().rev().find(|n| n.role == "step") {
-            Some(top) => {
-                if ui
-                    .button("Freeze All")
-                    .on_hover_text(
-                        "Bake the whole stack into the Base Mesh (NG-288)\ndeformer.freeze",
-                    )
-                    .clicked()
-                {
-                    lines.push(freeze_line(item, &top.key));
-                    return true;
-                }
-            }
-            None => {
-                ui.weak("The stack is empty");
-            }
-        },
         Some((_, n)) if n.key.starts_with("sel:") || n.key.starts_with("falloff:") => {
             if ui
                 .button("Unlink")
@@ -211,9 +215,21 @@ fn menu_entries(
                 return true;
             }
         }
-        Some(("base", _)) => {
-            ui.weak("Right-click a step to Freeze it");
-        }
+        Some(("base", _)) => match freeze_all(g) {
+            Some(line) => {
+                if ui
+                    .button("Freeze All")
+                    .on_hover_text(FREEZE_ALL_TIP)
+                    .clicked()
+                {
+                    lines.push(line);
+                    return true;
+                }
+            }
+            None => {
+                ui.weak("No step runs: nothing to freeze");
+            }
+        },
         _ => {}
     }
     false
@@ -224,4 +240,49 @@ fn menu_entries(
 pub(super) fn freeze_line(item: u64, key: &str) -> String {
     let op = key.strip_prefix("op:").unwrap_or(key);
     format!("deformer.freeze deformer:op:{item}:{op}")
+}
+
+/// Freezes every step that runs, up to the one the stack ends at
+/// (NG-288, NG-467a); `None` when none does.
+pub(super) fn freeze_all(g: &StackGraph) -> Option<String> {
+    let end = end_node(g);
+    (end != BASE).then(|| freeze_line(g.item, end))
+}
+
+/// Whether step `n` is on, as its eye in the list shows it: one past the
+/// stack's end isn't (NG-467a).
+fn turned_on(n: &StackNode) -> bool {
+    n.enabled && !n.past_end
+}
+
+/// Turns step `n` off, or on when it is off, and every other selected step
+/// with it when it is selected.
+pub(super) fn enable_lines(
+    g: &StackGraph,
+    selected: &BTreeSet<String>,
+    n: &StackNode,
+) -> Vec<String> {
+    let all = selected.contains(&n.key);
+    g.nodes
+        .iter()
+        .filter(|s| s.role == "step" && turned_on(s) == turned_on(n))
+        .filter(|s| s.key == n.key || (all && selected.contains(&s.key)))
+        .filter_map(|s| s.key.strip_prefix("op:"))
+        .map(|op| {
+            format!(
+                "{ENABLE} deformer:op:{}:{op} enable:{}",
+                g.item,
+                !turned_on(n)
+            )
+        })
+        .collect()
+}
+
+/// The undo name of several lines run as one step.
+pub(super) fn fold_label(lines: &[String]) -> &'static str {
+    if lines.iter().all(|l| l.starts_with(ENABLE)) {
+        "Turn Mesh Operations On or Off"
+    } else {
+        "Move Mesh Link"
+    }
 }

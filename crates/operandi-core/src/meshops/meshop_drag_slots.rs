@@ -25,5 +25,6 @@ pub fn channel_slot(scene: &Scene, key: &ChannelKey) -> Option<Slot> {
     let op: u64 = op.parse().ok()?;
     let ops = &scene.item(key.item)?.mesh_stack.as_ref()?.ops;
     let kind = &ops.iter().find(|o| o.id == op)?.kind;
+    let name = crate::meshops::meshop_bend_box::ring_field(name).unwrap_or(name);
     factory_slot(kind.type_id(), name)
 }

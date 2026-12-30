@@ -1148,6 +1148,12 @@ pub enum Command {
         op: crate::mesh_stack_editor::OpRef,
         on: bool,
     },
+    /// End a stack at a step, or at Base Mesh (`operandi.meshStack.end`,
+    /// NG-467a; meshops/stack_end.rs).
+    MeshStackEnd {
+        item: u64,
+        op: Option<u64>,
+    },
     /// Edit Base Mesh on or off (`deformer.selectBaseMesh`).
     MeshOpEditBase {
         item: u64,

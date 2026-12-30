@@ -291,6 +291,12 @@ impl Operandi {
             }
             return;
         }
+        if through && mode == Mode::Polygon {
+            // #2972: view rays never cross a polygon seen edge-on.
+            for (item, face) in self.edge_on_polygons_near(g.last, pos, r) {
+                self.paint_selection_hit(item, Component::Polygon(face), remove);
+            }
+        }
         let surface = self.pick_surface();
         let camera = self.camera.clone();
         let only = self.pick_only();
