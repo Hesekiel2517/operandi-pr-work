@@ -94,6 +94,7 @@ pub(crate) const SETUP_FORM: &str = "toolbox.setup";
 pub(crate) const CONSTRAINTS_FORM: &str = "toolbox.setup.constraints";
 pub(crate) const IK_FORM: &str = "toolbox.setup.ik";
 pub(crate) const WEIGHTING_FORM: &str = "toolbox.setup.weighting";
+pub(crate) const DEFORMERS_FORM: &str = "toolbox.setup.deformers";
 pub(crate) const RENAME_FORM: &str = "toolbox.setup.rename";
 /// The Game set's tabs (Jason, 2026-11-23).
 pub(crate) const GAME_VERTEX_MAP_FORM: &str = "toolbox.game.vertexmap";

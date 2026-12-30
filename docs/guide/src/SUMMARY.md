@@ -249,6 +249,7 @@
     - [Auto Rig](rigging/auto-rig.md)
     - [Cage Deformer](rigging/cage-deformer.md)
     - [Curve Item](rigging/curve-items.md)
+    - [Deformers](rigging/deformers.md)
     - [Locators and locator shapes](rigging/locators.md)
     - [Muscles](rigging/muscles.md)
     - [Rename](rigging/rename.md)

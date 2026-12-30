@@ -1,0 +1,152 @@
+//! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..14): its commands'
+//! state, and the Lattice window. The buttons are plain form buttons
+//! (`toolbox.setup.deformers.json`); core's `add_deformer.rs` does the work.
+use crate::command_handlers::{Commands, on_words};
+use crate::form::{Row, Unit};
+use crate::*;
+use operandi_core::add_deformer::{LatticeSetup, MOST_DIVISIONS, TabDeformer};
+use operandi_core::command_runtime::CommandState;
+
+const LATTICE: &str = "deform.lattice.create";
+
+/// The open Lattice window and the items its Parent to list names, after
+/// the mesh itself and (none).
+pub(crate) struct LatticeDialog {
+    form: form::Dialog,
+    parents: Vec<u64>,
+}
+
+/// The deformer a line's `rest` names: `deform.bend` or `type:deform.bend`.
+fn named(rest: &str) -> Option<TabDeformer> {
+    let word = rest.split_whitespace().next()?;
+    let word = match word.split_once(':') {
+        Some((key, value)) if key.eq_ignore_ascii_case("type") => value,
+        _ => word,
+    };
+    TabDeformer::parse(word)
+}
+
+/// The command line the window's values make.
+fn line(v: &form::Values, parents: &[u64]) -> String {
+    let parent = match v.choice("parent") {
+        0 => String::new(),
+        1 => " parent:none".into(),
+        n => parents
+            .get(n - 2)
+            .map(|id| format!(" parent:{id}"))
+            .unwrap_or_default(),
+    };
+    format!(
+        "{LATTICE} divX:{} divY:{} divZ:{} autoFit:{}{parent}",
+        v.number("divX"),
+        v.number("divY"),
+        v.number("divZ"),
+        v.bool("autoFit"),
+    )
+}
+
+impl Operandi {
+    /// Opens the Lattice window; nothing is made before OK (DFT-10).
+    fn ask_lattice(&mut self) {
+        if self.lattice_dialog.is_some() {
+            return;
+        }
+        if self.has_modal() {
+            self.status = "Close the open dialog before Lattice".into();
+            return;
+        }
+        let mesh = match self.editor.lattice_target() {
+            Ok(mesh) => mesh,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let scene = &self.editor.scene;
+        let mut names = vec![
+            scene
+                .item(mesh)
+                .map_or_else(String::new, |i| i.name.clone()),
+            "(none)".to_owned(),
+        ];
+        let mut parents = Vec::new();
+        for item in scene.items.iter().filter(|i| i.id != mesh) {
+            names.push(item.name.clone());
+            parents.push(item.id);
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let start = LatticeSetup::default();
+        let part = |key, label, n: u32| {
+            Row::number(key, label, Unit::Count, f64::from(n))
+                .range(1., f64::from(MOST_DIVISIONS))
+                .tip("Parts along this axis; there is one more control point than parts")
+        };
+        let [x, y, z] = start.divisions;
+        let rows = vec![
+            part("divX", "Division X", x),
+            part("divY", "Division Y", y),
+            part("divZ", "Division Z", z),
+            Row::check("autoFit", "Auto Fitting", start.auto_fit)
+                .tip("The lattice starts as exactly the mesh's box"),
+            Row::choice("parent", "Parent to", &names, 0)
+                .fresh()
+                .tip("The item the lattice goes under, so it moves along with it"),
+        ];
+        let form = self.form_dialog("Lattice", rows);
+        self.lattice_dialog = Some(LatticeDialog { form, parents });
+    }
+
+    /// The open Lattice window, once per frame.
+    pub(crate) fn show_lattice_dialog(&mut self, ctx: &Context) {
+        let Some(mut dialog) = self.lattice_dialog.take() else {
+            return;
+        };
+        match self.show_form(ctx, &mut dialog.form) {
+            form::Outcome::Cancel => self.status = "Lattice canceled; nothing changed".into(),
+            form::Outcome::Ok => {
+                self.remember_form(&dialog.form);
+                let line = line(&dialog.form.values, &dialog.parents);
+                if let Err(e) = self.execute_reporting(self.history.ui_source, &line) {
+                    dialog.form.error = Some(e);
+                    self.lattice_dialog = Some(dialog);
+                }
+            }
+            _ => self.lattice_dialog = Some(dialog),
+        }
+    }
+}
+
+pub(crate) fn register(r: &mut Commands) {
+    on_words(r, &["item.addDeformer", "weightMap.addDeformer"], |a, c| {
+        a.headless_command(c.line);
+    });
+    // Bare, it opens its window.
+    on_words(r, &[LATTICE], |a, c| {
+        if c.rest.trim().is_empty() {
+            a.ask_lattice();
+        } else {
+            a.headless_command(c.line);
+        }
+    });
+    r.answer("item.addDeformer", |a, c| {
+        let deformer = named(c.rest);
+        let problem = deformer.and_then(|d| a.editor.add_deformer_problem(d));
+        CommandState::unless(problem.as_deref())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("weightMap.addDeformer", |a, _| {
+        let problem = a.editor.add_deformer_problem(TabDeformer::Transform);
+        CommandState::unless(problem.as_deref())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(LATTICE, |a, _| {
+        let mut state = CommandState::unless(a.editor.lattice_target().err().as_deref());
+        state.on = a.lattice_dialog.is_some();
+        state
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[cfg(test)]
+#[path = "deformers_tab_tests.rs"]
+mod tests;

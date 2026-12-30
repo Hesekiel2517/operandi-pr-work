@@ -261,6 +261,8 @@ fn item_level(cmd: &Command) -> bool {
             | Command::Rename { .. }
             | Command::RenameItems { .. }
             | Command::RenameTool(_)
+            | Command::AddDeformer(_)
+            | Command::AddLattice(_)
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

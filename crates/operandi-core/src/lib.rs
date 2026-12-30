@@ -116,6 +116,7 @@ pub(crate) use slicing::{
     support_edges,
 };
 mod meshops;
+pub use meshops::add_deformer;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
 #[allow(unused_imports)]

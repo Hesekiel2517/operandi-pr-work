@@ -10,6 +10,7 @@ mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
+mod deformers_tab;
 mod driven_actions;
 mod edges_vertices;
 mod falloff_curve;
@@ -130,6 +131,7 @@ const SECTIONS: &[&[Entry]] = &[
     items::COMMANDS,
     instancer::COMMANDS,
     rename_tools::COMMANDS,
+    deformers_tab::COMMANDS,
     action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,

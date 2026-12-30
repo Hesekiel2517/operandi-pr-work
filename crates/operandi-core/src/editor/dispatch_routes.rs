@@ -106,6 +106,12 @@ impl Editor {
         if let Command::RenameTool(edit) = &cmd {
             return self.rename_tool(edit).map(|()| None);
         }
+        if let Command::AddDeformer(deformer) = cmd {
+            return self.add_tab_deformer(deformer).map(|()| None);
+        }
+        if let Command::AddLattice(setup) = cmd {
+            return self.add_lattice(setup).map(|()| None);
+        }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
         }
