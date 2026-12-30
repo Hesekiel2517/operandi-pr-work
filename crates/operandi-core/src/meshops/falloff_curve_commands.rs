@@ -177,7 +177,7 @@ impl ToolCurveStack {
 
 impl Editor {
     pub(crate) fn remember_tool_curves(&mut self) {
-        self.scene.tool_curve_stack = self
+        let stack = self
             .spatial_falloff
             .filter(|first| {
                 first.has_curve()
@@ -191,6 +191,32 @@ impl Editor {
                 mix: self.spatial_falloff_mix,
                 added: self.added_falloffs.clone(),
             });
+        if stack != self.scene.tool_curve_stack {
+            let before = std::mem::replace(&mut self.scene.tool_curve_stack, stack);
+            self.carry_tool_curves(&before);
+        }
+    }
+
+    /// The open tool knows its latest drag by the scene it left (#741).
+    /// The saved curves are not the tool's work, so where that scene held
+    /// the same curves as the visible one, it takes the new ones too.
+    /// Otherwise the next falloff edit no longer finds the drag.
+    fn carry_tool_curves(&mut self, before: &Option<ToolCurveStack>) {
+        let now = &self.scene.tool_curve_stack;
+        if let Some(live) = self.session.live.as_mut()
+            && !live.applied
+            && live.base.tool_curve_stack == *before
+        {
+            live.base.tool_curve_stack.clone_from(now);
+        }
+        if let Some(step) = self.session.last_transform_step.as_mut()
+            && step.after.tool_curve_stack == *before
+        {
+            std::sync::Arc::make_mut(step)
+                .after
+                .tool_curve_stack
+                .clone_from(now);
+        }
     }
 
     pub(crate) fn clear_tool_curves(&mut self) {

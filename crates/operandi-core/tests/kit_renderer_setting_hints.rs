@@ -271,3 +271,142 @@ fn the_render_item_is_named_after_the_kit_renderer() {
     // Missing: its name isn't known.
     assert_eq!(kit_render::render_item_name("moon.fast"), "Render");
 }
+
+const LIVE: &str = r#"[
+ {"key": "config", "label": "Config", "type": "string", "default": "", "file": true,
+  "extensions": [".ocio", "cube"]},
+ {"key": "cache", "label": "Cache", "type": "string", "default": "", "file": true, "folder": true,
+  "extensions": ["txt"]},
+ {"key": "view", "label": "View", "type": "string", "default": "", "choices_change": true,
+  "enabled_by": "config"},
+ {"key": "level", "label": "Level", "type": "int", "default": 1, "choices": [1, 2],
+  "choices_change": true, "tab": "Look"},
+ {"key": "mode", "label": "Mode", "type": "string", "default": "a", "choices": ["a", "b"]},
+ {"key": "n", "label": "N", "type": "float", "default": 1, "file": true, "choices_change": true}]"#;
+
+#[test]
+fn a_file_setting_names_what_browse_offers() {
+    let r = listed("file", LIVE);
+    let setting = |key: &str| r.setting(key).unwrap();
+    assert!(setting("config").file && !setting("config").folder);
+    assert_eq!(setting("config").extensions, ["ocio", "cube"]);
+    assert!(setting("cache").folder && setting("cache").extensions.is_empty());
+    // Hints that don't fit a number are left out.
+    assert!(!setting("n").file && !setting("n").choices_change);
+}
+
+#[test]
+fn choices_change_while_the_scene_keeps_its_value() {
+    let r = listed("change", LIVE);
+    let _turn = super::kit_renderers::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    kit_render::set_kit_renderers(vec![r.clone()]);
+    let mut e = Editor::default();
+    let mut run = |line: &str| {
+        operandi_core::command_line::run_line(&mut e, line)
+            .expect("a headless command line")
+            .map(Option::unwrap_or_default)
+    };
+    let labels = |key: &str| -> Vec<String> {
+        let r = kit_render::renderer("moon.fast").unwrap();
+        let choices = &r.setting(key).unwrap().choices;
+        choices.iter().map(|c| c.label.clone()).collect()
+    };
+    run("operandi.render.renderer name:moon.fast").unwrap();
+    // Before the kit names any, there is the default.
+    assert_eq!(labels("view"), ["Default"]);
+    // A value it hasn't offered (yet) is taken and sent as it is.
+    run("operandi.render.rendererSetting key:view value:Filmic").unwrap();
+    let choose =
+        |choices: &str| format!("operandi.render.rendererChoices key:view choices:{{{choices}}}");
+    run(&choose(r#"["", {"value": "std", "label": "Standard"}]"#)).unwrap_err();
+    run(&choose(
+        r#"[{"value": "", "label": "Config Default"}, {"value": "std", "label": "Standard"}]"#,
+    ))
+    .unwrap();
+    assert_eq!(labels("view"), ["Config Default", "Standard"]);
+    assert_eq!(
+        run("operandi.render.rendererSetting key:view").unwrap(),
+        "Filmic"
+    );
+    run("operandi.render.rendererSetting key:view value:standard").unwrap();
+    assert_eq!(
+        run("operandi.render.rendererSetting key:view").unwrap(),
+        "std"
+    );
+    run(r#"operandi.render.rendererChoices key:level choices:{[1, 5]}"#).unwrap();
+    assert_eq!(labels("level"), ["1", "5"]);
+    for (line, why) in [
+        ("key:mode choices:{[\"a\"]}", "choices_change"),
+        ("key:view choices:{[\"std\"]}", "need its default"),
+        ("key:view choices:lots", "are a list"),
+        ("key:gone choices:{[1]}", "no setting gone"),
+    ] {
+        let said = run(&format!("operandi.render.rendererChoices {line}")).unwrap_err();
+        assert!(said.contains(why), "{said}");
+    }
+    // Another kit is turned on: the kit keeps running, and so its choices.
+    kit_render::set_kit_renderers(vec![r.clone()]);
+    assert_eq!(labels("level"), ["1", "5"]);
+    // Turned off and on, or a version that declares it another way: it
+    // names them anew.
+    kit_render::set_kit_renderers(Vec::new());
+    kit_render::set_kit_renderers(vec![r]);
+    assert_eq!(labels("level"), ["1", "2"]);
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn buttons_sit_under_the_rows_of_their_tab_and_section() {
+    let mut r = listed("buttons", LIVE);
+    r.buttons = serde_json::from_str(
+        r#"[{"label": "All", "command": "x"},
+            {"label": "Look Defaults", "command": "x", "tab": "Look", "enabled_by": "config"},
+            {"label": "About", "command": "x", "tab": "Help", "section": "Links"}]"#,
+    )
+    .unwrap();
+    assert_eq!(r.setting_tabs(), ["Look", "Help"]);
+    let look = r.setting_sections(Some("Look"));
+    assert_eq!((look[0].settings.len(), look[0].buttons.len()), (1, 1));
+    let help = r.setting_sections(Some("Help"));
+    assert!(help[0].settings.is_empty() && help[0].name.as_deref() == Some("Links"));
+    let mut s = RenderSettings::new_scene();
+    let why = |s: &RenderSettings| r.not_enabled(s, r.buttons[1].enabled_by.as_ref());
+    assert_eq!(why(&s).unwrap(), "Used while Config is set");
+    let config = r.setting("config").unwrap();
+    kit_render::set_setting_value(&mut s, &r.id, config, &text("/a.ocio")).unwrap();
+    assert_eq!(why(&s), None);
+}
+
+#[test]
+fn a_file_inside_the_project_moves_with_it() {
+    let root = std::env::temp_dir().join(format!("operandi-hints-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let project = operandi_core::Project::create(&root.join("Show"), "Show").unwrap();
+    let path = |p: &std::path::Path| SettingValue::Text(p.to_string_lossy().into_owned());
+    let (inside, outside) = (project.root().join("luts/a.cube"), root.join("b.cube"));
+    let mut scene = operandi_core::Scene::default();
+    let values = [
+        ("lut", path(&inside)),
+        ("other", path(&outside)),
+        ("name", text("a/b")),
+    ];
+    let values = values.map(|(k, v)| (k.to_owned(), v)).into();
+    // No kit is on: the scene knows its files by itself.
+    scene
+        .render
+        .renderer_settings
+        .insert("moon.fast".into(), values);
+    let file = project.root().join("scenes/shot.opscene");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    operandi_core::persistence::save(&file, &scene).unwrap();
+    let moved = root.join("Moved");
+    std::fs::rename(project.root(), &moved).unwrap();
+    let back = operandi_core::persistence::load(&moved.join("scenes/shot.opscene")).unwrap();
+    let values = &back.render.renderer_settings["moon.fast"];
+    assert_eq!(values["lut"], path(&moved.join("luts/a.cube")));
+    assert_eq!(values["other"], path(&outside));
+    assert_eq!(values["name"], text("a/b"));
+    let _ = std::fs::remove_dir_all(&root);
+}

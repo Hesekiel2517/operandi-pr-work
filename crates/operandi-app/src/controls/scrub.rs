@@ -10,6 +10,7 @@
 //! - plain drag: the field's base step per point dragged (1 cm, 0.5°,
 //!   0.5 %, 0.01, or one whole step per 5 points for counts);
 //! - Shift: ten times coarser; Option: ten times finer;
+//! - a percentage snaps instead with Ctrl (5 %) or Shift (10 %), PF-12;
 //! - Escape while dragging puts the value back and ends the scrub;
 //! - a value a tool refuses stops the scrub at the last accepted value.
 //!
@@ -135,6 +136,10 @@ impl Kind {
     /// Change per point dragged with `modifiers` held.
     pub(crate) fn step(self, modifiers: Modifiers) -> f64 {
         let mut step = self.base_step();
+        // Ctrl snaps a percentage at full speed (PF-12).
+        if self == Self::Percent && modifiers.ctrl {
+            return step;
+        }
         if modifiers.shift {
             step *= 10.;
         }
@@ -145,15 +150,19 @@ impl Kind {
     }
 
     /// The grid a scrubbed change snaps to, so the field shows clean numbers.
-    /// A percentage with Ctrl or Shift held lands on whole percents or
-    /// tens (PF-12, `percent_snap.rs`).
     fn grid(self, modifiers: Modifiers) -> f64 {
         match self {
             Self::Count => 1.,
-            Self::Percent => super::percent_snap::step(modifiers.ctrl, modifiers.shift)
-                .unwrap_or_else(|| self.step(modifiers)),
             _ => self.step(modifiers),
         }
+    }
+
+    /// The multiples a percentage itself lands on with Ctrl or Shift held
+    /// (PF-12, `percent_snap.rs`).
+    fn value_snap(self, modifiers: Modifiers) -> Option<f64> {
+        (self == Self::Percent)
+            .then(|| super::percent_snap::step(modifiers.ctrl, modifiers.shift))
+            .flatten()
     }
 }
 
@@ -208,6 +217,12 @@ impl Scrub {
         let decimals = (-grid.log10()).ceil().max(0.) as i32 + 1;
         let scale = 10f64.powi(decimals);
         let tidy = |v: f64| (v * scale).round() / scale;
+        let start = self.start;
+        // PF-12: the value lands on the multiple, wherever the drag began.
+        let settle = |raw: f64| match self.kind.value_snap(modifiers) {
+            Some(every) => super::percent_snap::snap(start + raw, every) - start,
+            None => tidy((raw / grid).round() * grid),
+        };
         // UIC-54: a detent holds the value until its travel is used up;
         // the travel past it carries on from the stop.
         if let Some(held) = self.held.as_mut() {
@@ -219,7 +234,7 @@ impl Scrub {
             let stop = held.stop;
             self.held = None;
             self.raw = stop - self.start + over * step;
-            return tidy((self.raw / grid).round() * grid);
+            return settle(self.raw);
         }
         let before = self.start + self.raw;
         self.raw += f64::from(dx) * step;
@@ -237,7 +252,7 @@ impl Scrub {
                 return tidy(self.raw);
             }
         }
-        tidy((self.raw / grid).round() * grid)
+        settle(self.raw)
     }
 
     /// The tool took `tried` but shows `shown` (they differ when the tool
@@ -338,7 +353,7 @@ pub(crate) fn handle(ui: &mut Ui, rect: Rect, key: &str, active: bool) -> Respon
         .interact(rect, ui.id().with(("scrub", key)), Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeHorizontal)
         .on_hover_text(
-            "Drag to change · Shift: coarser · Option: finer · Escape: put back · click the right half to step up, the left half to step down",
+            "Drag to change · Shift: coarser · Option: finer · Ctrl: percentages in steps of 5 · Escape: put back · click the right half to step up, the left half to step down",
         );
     if ui.is_rect_visible(rect) {
         let visuals = ui.visuals();
@@ -499,12 +514,22 @@ mod tests {
         assert_eq!(Kind::for_field("ell_top", "", None), Kind::Scalar);
     }
 
-    /// PF-12: a percentage scrubbed with Ctrl moves in whole percents,
-    /// with Shift in tens.
+    /// PF-12: a percentage scrubbed with Ctrl lands on multiples of 5 %,
+    /// with Shift on tens, also when it began between two.
     #[test]
-    fn ctrl_and_shift_snap_percent_scrubs_to_ones_and_tens() {
+    fn ctrl_and_shift_snap_percent_scrubs_to_fives_and_tens() {
         let mut s = Scrub::new("sst_scale", Kind::Percent, 50., "50 %".into());
-        assert_eq!(s.advance(3., Modifiers::CTRL), 2.);
+        assert_eq!(s.advance(4., Modifiers::CTRL), 0.);
+        assert_eq!(s.advance(4., Modifiers::CTRL), 5.);
+        let mut s = Scrub::new("sst_scale", Kind::Percent, 37.423, "37.423 %".into());
+        assert!((37.423 + s.advance(1., Modifiers::CTRL) - 40.).abs() < 1e-9);
+        assert!((37.423 + s.advance(-8., Modifiers::CTRL) - 35.).abs() < 1e-9);
+        // Option too (the forms add it to Ctrl): still full speed.
+        let both = Modifiers {
+            alt: true,
+            ..Modifiers::CTRL
+        };
+        assert!((37.423 + s.advance(-10., both) - 30.).abs() < 1e-9);
         let mut s = Scrub::new("sst_scale", Kind::Percent, 50., "50 %".into());
         assert_eq!(s.advance(3., Modifiers::SHIFT), 20.);
     }

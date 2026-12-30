@@ -476,6 +476,19 @@ impl Editor {
         }
     }
 
+    /// A press that took up the last drag again (HM-02, FSD-01) and let go
+    /// without moving it leaves nothing to undo.
+    pub(crate) fn forget_unmoved_continue(&mut self) {
+        let unmoved = self.session.tweaks.undo.last().is_some_and(|start| {
+            start.transform.is_some()
+                && start.transform == self.session.last_transform_step
+                && start.scene == self.scene
+        });
+        if unmoved {
+            self.session.tweaks.undo.pop();
+        }
+    }
+
     /// A gesture ended: the next change starts a new tweak.
     pub fn end_tweak(&mut self) {
         self.session.tweak_held = false;

@@ -3,6 +3,7 @@
 //! (untangle batch 7).
 use super::pointer_press::Press;
 use super::*;
+use operandi_core::transform_repeat::DragPart;
 
 impl Operandi {
     /// What a left press that nothing claimed outright begins.
@@ -214,35 +215,7 @@ impl Operandi {
                 input::GestureKind::Blocked
             }
         } else if l.tool == Tool::SketchExtrude && modifiers.is_none() {
-            let center = l
-                .base
-                .active()
-                .and_then(|item| {
-                    l.base
-                        .selection
-                        .faces
-                        .first()
-                        .map(|&face| item.mesh.center(face as usize))
-                })
-                .unwrap_or(DVec3::ZERO);
-            let camera = self.camera.clone();
-            let normal = camera.basis().3;
-            if let Some(anchor) = Self::sketch_plane_point(&camera, r, pos, center, normal) {
-                input::GestureKind::SketchStroke(input::SketchStroke {
-                    camera,
-                    rect: r,
-                    plane_center: center,
-                    plane_normal: normal,
-                    last_sample: pos,
-                    precision: l.params.sketch_precision,
-                    samples: vec![anchor],
-                    current: anchor,
-                    started: false,
-                })
-            } else {
-                self.status = "Sketch Extrude cannot initialize its camera-facing plane".into();
-                input::GestureKind::Blocked
-            }
+            self.sketch_stroke_press(pos, r)
         } else if l.tool == Tool::PolyHaul && modifiers.shift_only() {
             // As with Extrude, keep this stage. The next haul starts at
             // zero on its result, with its own press and drag.
@@ -253,16 +226,9 @@ impl Operandi {
             // element under the pointer.
             self.begin_poly_haul(&l, pos, r)
         } else if l.tool.is_smooth_shift() && modifiers.shift && !modifiers.ctrl && !modifiers.alt {
-            self.run(Command::Continue);
-            if let Some(l) = &self.editor.session.live {
-                self.run(Command::Preview(l.params.clone()));
-            }
-            input::GestureKind::Blocked
-        } else if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
-            self.fresh_extrude_press()
-        } else if l.tool.is_smooth_shift() && !l.applied {
-            self.run(Command::Preview(l.params));
-            input::GestureKind::Blocked
+            // Keeps this step; the next drag shapes the new one. The click
+            // itself adds nothing (UIC-77).
+            self.continue_on_press()
         } else if let Some(kind) = self.select_through_press(&l, press, continues, screen_rule) {
             // Select Through: a press on something unselected selects it
             // and drags it (`select_through.rs`).
@@ -271,38 +237,6 @@ impl Operandi {
             self.copy_drag_press(&l, press, screen_rule)
         } else {
             self.live_handle_press(&l, press, continues, screen_rule)
-        }
-    }
-
-    /// A left press on an Extrude that has made nothing yet: the press
-    /// makes the extrusion in place (zero distance) and the gizmo appears;
-    /// a drag then moves it freely in the view plane, 1:1 with the pointer,
-    /// like any later drag off the gizmo (DT-Q10, measured: the first drag
-    /// extrudes). A click without moving leaves the zero extrusion.
-    fn fresh_extrude_press(&mut self) -> input::GestureKind {
-        if !self.start_fresh_extrude() {
-            return input::GestureKind::Blocked;
-        }
-        match i2_route::capture(&mut self.editor, EXTRUDE_FREE_HANDLE, false) {
-            Ok((params, ticket)) => {
-                self.i2_gesture_ticket = ticket;
-                self.clear_fields();
-                input::GestureKind::Handle(EXTRUDE_FREE_HANDLE, params, Tool::Extrude)
-            }
-            Err(e) => {
-                self.status = e;
-                input::GestureKind::Blocked
-            }
-        }
-    }
-
-    /// Makes a fresh Extrude's zero-distance extrusion, so a drag can
-    /// move it. False (the status line says why) when it can't start.
-    pub(super) fn start_fresh_extrude(&mut self) -> bool {
-        if self.editor.i2_begin_source_supported() {
-            self.run_ok(Command::BeginExtrude)
-        } else {
-            self.run_ok(Command::StartExtrude)
         }
     }
 
@@ -400,7 +334,7 @@ impl Operandi {
     }
 
     fn capture_copy_handle(&mut self, tool: Tool, axis: usize) -> input::GestureKind {
-        match i2_route::capture(&mut self.editor, axis, false) {
+        match i2_route::capture(&mut self.editor) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
                 self.clear_fields();
@@ -429,7 +363,7 @@ impl Operandi {
                 // UIC-77: this press already starts the temporary tool.
                 // Keep its selection frame and let drag samples preview geometry.
                 self.editor.session.armed = None;
-                i2_route::capture(&mut self.editor, handle, false)
+                i2_route::capture(&mut self.editor)
             } else {
                 Err(self.status.clone())
             };
@@ -453,7 +387,7 @@ impl Operandi {
     fn vertex_edge_move_press(&mut self) -> input::GestureKind {
         self.capture_vertex_edge_rays();
         let axis = ctrl_shift_drags::VERTEX_EDGE_MOVE;
-        match i2_route::capture(&mut self.editor, axis, false) {
+        match i2_route::capture(&mut self.editor) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
                 self.clear_fields();
@@ -502,6 +436,10 @@ impl Operandi {
             if super::vertex_slide_drag::is_vertex_slide_handle(axis) {
                 self.vertex_slide_press(l);
             }
+            // FSD-01: with a falloff the drags add up to one total.
+            if modifiers.is_none() && self.editor.next_drag_adds_up(drag_part(l.tool, axis)) {
+                self.run(Command::ContinueTransformStep);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag
@@ -522,7 +460,7 @@ impl Operandi {
             if Self::shift_starts_new_step(l.tool, modifiers, screen_rule) {
                 return self.shift_new_step_press(l.tool, Some(axis));
             }
-            match i2_route::capture(&mut self.editor, axis, modifiers.is_none()) {
+            match i2_route::capture(&mut self.editor) {
                 Ok((params, ticket)) => {
                     self.i2_gesture_ticket = ticket;
                     self.clear_fields();
@@ -542,7 +480,7 @@ impl Operandi {
             // continuing (HM-02) and a click keeps its old job.
             kind
         } else if l.tool == Tool::VertexBevel && modifiers.is_none() {
-            match i2_route::capture(&mut self.editor, VERTEX_BEVEL_FREE_HANDLE, false) {
+            match i2_route::capture(&mut self.editor) {
                 Ok((params, _)) => {
                     self.clear_fields();
                     input::GestureKind::Handle(VERTEX_BEVEL_FREE_HANDLE, params, Tool::VertexBevel)
@@ -555,7 +493,7 @@ impl Operandi {
         } else if l.tool == Tool::Extrude && !modifiers.shift {
             // Off the gizmo: move the extrusion freely in the
             // view plane (user correction 2026-10-30).
-            match i2_route::capture(&mut self.editor, EXTRUDE_FREE_HANDLE, false) {
+            match i2_route::capture(&mut self.editor) {
                 Ok((params, ticket)) => {
                     self.i2_gesture_ticket = ticket;
                     self.clear_fields();
@@ -574,7 +512,7 @@ impl Operandi {
             if !self.run_ok(Command::Continue) {
                 input::GestureKind::Blocked
             } else {
-                match i2_route::capture(&mut self.editor, OFF_HANDLE, false) {
+                match i2_route::capture(&mut self.editor) {
                     Ok((params, ticket)) => {
                         self.i2_gesture_ticket = ticket;
                         self.clear_fields();
@@ -629,6 +567,10 @@ impl Operandi {
             // view plane. HM-02: a Shift haul adds to the
             // continued drag where it is; the center stays.
             use operandi_core::CenterPress;
+            if !continues {
+                // FSD-20: a press off the handles keeps the drags so far.
+                self.editor.end_transform_total();
+            }
             if continues {
                 self.free_transform_drag(l.tool)
             } else if self.element_falloff().is_some() {
@@ -689,7 +631,7 @@ impl Operandi {
             if !picked {
                 input::GestureKind::Blocked
             } else {
-                match i2_route::capture(&mut self.editor, OFF_HANDLE, false) {
+                match i2_route::capture(&mut self.editor) {
                     Ok((params, ticket)) => {
                         self.i2_gesture_ticket = ticket;
                         self.clear_fields();
@@ -721,4 +663,17 @@ pub(super) fn ctrl_hauls_off_handle(tool: Tool) -> bool {
         tool,
         Tool::EdgeSlide | Tool::VertexSlide | Tool::EdgeExtend | Tool::VertexTear
     )
+}
+
+/// What a drag of handle `axis` changes with transform tool `tool`.
+fn drag_part(tool: Tool, axis: usize) -> DragPart {
+    // Transform's three arrows, rings and scale handles (`combined_handles`).
+    match (tool, axis) {
+        (Tool::Move | Tool::Transform, 0..3 | FREE_HANDLE) => DragPart::Move,
+        (Tool::Move | Tool::Transform, _) if is_plane_handle(axis) => DragPart::Move,
+        (Tool::Rotate, 0..3) | (Tool::Transform, 3..6) => DragPart::Turn,
+        (Tool::Scale, 0..=SCALE_UNIFORM_HANDLE) | (Tool::Transform, 6..9) => DragPart::Scale,
+        (Tool::Scale, _) if is_plane_handle(axis) => DragPart::Scale,
+        _ => DragPart::Other,
+    }
 }

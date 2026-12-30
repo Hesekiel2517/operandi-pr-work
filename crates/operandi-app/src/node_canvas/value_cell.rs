@@ -54,6 +54,9 @@ pub(crate) enum CellEdit {
     /// A sideways drag: `dx` points this frame, Shift and Option applied.
     Drag {
         dx: f64,
+        /// While Ctrl is held: the move with no modifier applied, which a
+        /// percentage takes instead, to snap (PF-12).
+        snap: Option<f64>,
         started: bool,
         stopped: bool,
         cancel: bool,
@@ -205,6 +208,7 @@ fn drag(ui: &Ui, hit: &Response) -> CellEdit {
     };
     CellEdit::Drag {
         dx: f64::from(hit.drag_delta().x) * rate,
+        snap: m.ctrl.then(|| f64::from(hit.drag_delta().x)),
         started: hit.drag_started(),
         stopped: hit.drag_stopped(),
         cancel: ui.input(|i| i.key_pressed(Key::Escape)),

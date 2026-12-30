@@ -1981,10 +1981,10 @@ impl Surface {
         let (o, d) = if camera.view == crate::camera::View::Perspective {
             (eye, (world - eye).normalize())
         } else {
-            // From the front of the drawn slab (`Camera::ortho_depth`), as
+            // From the front of the drawn slab (`Camera::ortho_slab`), as
             // `Camera::ray` does, so surfaces the zoomed-in eye has passed
             // still hide what lies behind them.
-            let front = (world - eye).dot(forward) + camera.ortho_depth().0;
+            let front = (world - eye).dot(forward) + camera.ortho_slab().0;
             (world - forward * front, forward)
         };
         let depth = (world - o).dot(d);

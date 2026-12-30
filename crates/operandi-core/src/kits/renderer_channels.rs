@@ -11,10 +11,12 @@ pub fn channel(renderer: &str, setting: &RendererSetting) -> String {
     format!("{renderer}/{}", setting.key)
 }
 
-/// Whether a setting's channel can hold keys: not free text, and with a key
-/// that commands can name in a list of channels.
+/// Whether a setting's channel can hold keys: not free text, not a choice
+/// whose list the kit changes (a key holds the place in the list), and with
+/// a key that commands can name in a list of channels.
 pub fn keyable(setting: &RendererSetting) -> bool {
     (setting.kind != SettingKind::String || !setting.choices.is_empty())
+        && !setting.choices_change
         && !setting
             .key
             .contains(|c: char| c.is_whitespace() || c == ',' || c == '"')
@@ -65,7 +67,7 @@ impl Scene {
 
     /// Whole numbers, switches and choices step (TK-14).
     pub(crate) fn renderer_setting_steps(&self, name: &str) -> bool {
-        find(name).is_some_and(|(_, s)| s.kind != SettingKind::Float || !s.choices.is_empty())
+        find(name).is_some_and(|(_, s)| s.kind != SettingKind::Float)
     }
 
     /// The scene renderer's settings as channel names.

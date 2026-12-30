@@ -396,7 +396,11 @@ impl OpKind {
             {
                 return Err(format!("{}: “{k}” is not implemented yet", kind.label()));
             }
-            if !map.contains_key(k) && !moved(k) {
+            // A value may be saved only once it is set; its row names it.
+            let listed = def
+                .as_ref()
+                .is_some_and(|d| d.fields().iter().any(|f| f.key == *k));
+            if !map.contains_key(k) && !moved(k) && !listed {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",

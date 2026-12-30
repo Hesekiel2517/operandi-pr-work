@@ -179,10 +179,10 @@ fn scale_center_handle_scales_uniformly() {
     );
 }
 #[test]
-fn extrude_click_starts_then_gizmo_and_free_drag() {
-    // User correction 2026-10-30: no gizmo until the first click, which
-    // creates the extrusion in place; then the arrows constrain and a drag
-    // off the gizmo moves freely.
+fn extrude_shows_its_gizmo_when_picked_and_drags_freely() {
+    // UIC-77 (Jason 2026-12-29, replaces the correction of 2026-10-30): the
+    // gizmo shows when the tool is picked and a click changes nothing; the
+    // arrows constrain and a drag off the gizmo moves freely.
     let ctx = Context::default();
     theme::install(&ctx);
     let size = vec2(1440., 900.);
@@ -203,7 +203,7 @@ fn extrude_click_starts_then_gizmo_and_free_drag() {
     a.run(Command::Activate(Tool::Extrude));
     draw(&mut a, &ctx, size, vec![]);
     let r = a.viewport_rect;
-    assert!(a.handles(r).is_empty(), "no gizmo before the first click");
+    assert!(!a.handles(r).is_empty(), "the gizmo shows when picked");
     let faces = a.editor.scene.active().unwrap().mesh.faces.len();
     let click = r.left_top() + vec2(40., 80.);
     draw(
@@ -216,10 +216,9 @@ fn extrude_click_starts_then_gizmo_and_free_drag() {
         ],
     );
     assert!(!a.handles(r).is_empty(), "{}", a.status);
-    // The click made the walls without moving the cap.
     assert_eq!(
         a.editor.scene.active().unwrap().mesh.faces.len(),
-        faces + 4,
+        faces,
         "{}",
         a.status
     );
@@ -227,12 +226,11 @@ fn extrude_click_starts_then_gizmo_and_free_drag() {
         a.editor.session.live.as_ref().unwrap().params.extent,
         DVec3::ZERO
     );
-    // Dropping right after the click keeps the in-place extrusion (one Undo).
+    // Dropping right after the click leaves nothing to undo.
     let mut dropped = a.editor.clone();
     dropped.dispatch(Command::Drop).unwrap();
-    assert_eq!(dropped.scene.active().unwrap().mesh.faces.len(), faces + 4);
-    dropped.dispatch(Command::Undo).unwrap();
     assert_eq!(dropped.scene.active().unwrap().mesh.faces.len(), faces);
+    assert!(dropped.history.undo.is_empty());
     // Free drag off the gizmo: moves along the view's right axis.
     let start = r.left_top() + vec2(60., 120.);
     assert!(a.handle_hit(start, r).is_none());
@@ -254,6 +252,11 @@ fn extrude_click_starts_then_gizmo_and_free_drag() {
         extent.normalize().dot(right) > 0.999,
         "{extent} {}",
         a.status
+    );
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.faces.len(),
+        faces + 4,
+        "the drag made the walls"
     );
     // An arrow drag afterwards still works (constrained to its axis).
     let handle = a.handles(r).into_iter().find(|h| h.0 == 1).unwrap();

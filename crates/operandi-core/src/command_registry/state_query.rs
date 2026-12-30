@@ -258,7 +258,7 @@ fn vertex_maps(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
         "morphs": e.picked_morphs,
         "colors": e.picked_color_maps,
         "item": item.map(|i| i.id),
-        "uv": item.and_then(|i| crate::uv_maps::current_map(&i.mesh)),
+        "uv": item.and_then(|i| crate::uv_maps::selected_map(&i.mesh)),
     }))
 }
 

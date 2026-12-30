@@ -18,7 +18,7 @@ use operandi_core::uv_edit::{
     AlignTo, Click, FitOptions, Grouping, IslandOp, IslandRule, RuleKind, UvAxis, gaps_to_pixels,
     pixels_to_gaps,
 };
-use operandi_core::uv_maps::{UvMapEdit, current_map};
+use operandi_core::uv_maps::{UvMapEdit, selected_map};
 
 const UV_AXES: [&str; 2] = ["U", "V"];
 const FITS: [&str; 3] = ["Entire UVs", "Per UV Polygon", "Per UV Island"];
@@ -405,7 +405,7 @@ impl Operandi {
         let (names, current) = match self.editor.scene.active() {
             Some(i) => (
                 operandi_core::vertex_map_order::ordered_uv_maps(&i.mesh),
-                current_map(&i.mesh),
+                selected_map(&i.mesh),
             ),
             None => (Vec::new(), None),
         };
@@ -472,7 +472,9 @@ impl Operandi {
                     // The clicked map becomes the selected one, unless a
                     // Ctrl-click just took it out of the pick.
                     let dropped = how == ClickHow::Toggle && !self.uv_maps_picked.contains(&key);
-                    if !dropped && let Some(name) = names.get(key) {
+                    if dropped && names.get(key) == current.as_ref() {
+                        self.run(Command::UvMap(UvMapEdit::LetGo));
+                    } else if !dropped && let Some(name) = names.get(key) {
                         self.run(Command::UvMap(UvMapEdit::Select(name.clone())));
                     }
                 }

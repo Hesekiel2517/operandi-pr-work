@@ -28,7 +28,8 @@ Operandi remembers who has seen it.
   turned the tips off. Keep it for the few big things.
 - `tryIt`: adds the **Try It** button. The choices are `TryIt` in `tip.rs`.
 - `keys`: keys drawn over the picture, centered at `at`; `"down": true` draws
-  them held.
+  them held. `"fixed": "Space"` instead of `action` draws a key that is
+  always the same. A tip about an action with no key set isn't shown.
 
 Never name another app. The test `every_tip_is_fit_to_ship` checks the names,
 the length, the keys and the picture.

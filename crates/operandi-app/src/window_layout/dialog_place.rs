@@ -25,6 +25,19 @@ pub fn modal(ctx: &Context, id: Id) -> egui::Modal {
     modal.area(area(ctx, id))
 }
 
+/// The part of a hand-built dialog that can be any length (a list of names):
+/// it takes at most this share of the window and scrolls, so the buttons
+/// under it stay in reach (#2871).
+const LONG_PART: f32 = 0.65;
+
+/// Shows such a part; one that is short takes only the height it needs.
+pub fn long_part<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::ScrollArea::vertical()
+        .max_height(ui.ctx().content_rect().height() * LONG_PART)
+        .show(ui, add)
+        .inner
+}
+
 /// What a progress window shows.
 pub struct Progress<'a> {
     pub title: &'a str,
@@ -110,6 +123,34 @@ mod tests {
                 .rect;
         });
         rect
+    }
+
+    #[test]
+    fn a_long_part_leaves_the_buttons_in_the_window() {
+        let ctx = Context::default();
+        let lay = |lines: usize| {
+            let mut button = Rect::NOTHING;
+            for _ in 0..3 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 800.))),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    modal(ctx, Id::new(("long part", lines))).show(ctx, |ui| {
+                        let text = vec!["Layer"; lines].join("\n");
+                        let top = ui.cursor().top();
+                        long_part(ui, |ui| ui.label(text));
+                        button = ui.button("Cancel").rect;
+                        button.min.y -= top;
+                        button.max.y -= top;
+                    });
+                });
+            }
+            button
+        };
+        assert!(lay(2).top() < 60., "a short one stays short");
+        let long = lay(500);
+        assert!(long.top() > 400. && long.bottom() < 700., "{long:?}");
     }
 
     #[test]

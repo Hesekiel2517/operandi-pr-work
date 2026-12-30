@@ -64,6 +64,8 @@ pub(crate) struct OrbitItems {
     /// The views' sets, made from these lists (taken while a view draws).
     pub(super) sets: super::view_item_sets::ViewSets,
     pub park_candidates: Vec<usize>,
+    /// What the shown items span, for an orthographic view's depth.
+    pub(super) depth: super::depth_span::DepthSpan,
 }
 
 impl OrbitItems {

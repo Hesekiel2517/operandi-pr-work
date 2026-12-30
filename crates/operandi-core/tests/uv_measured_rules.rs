@@ -311,6 +311,7 @@ fn drilled(cutter_map: Option<&str>) -> Mesh {
         drive: DriveMesh::Item,
         item: Some(driver),
         children: false,
+        close_holes: false,
     }))
     .unwrap();
     (*e.scene.item(id).unwrap().mesh).clone()

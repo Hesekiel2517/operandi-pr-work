@@ -302,6 +302,8 @@ fn moon(settings: serde_json::Value) -> kit_render::KitRenderer {
         renderer_displacement: false,
         command: None,
         reads_snapshot: true,
+        buttons: Vec::new(),
+        ignores: Vec::new(),
     }
 }
 
@@ -363,7 +365,8 @@ fn a_kit_renderers_choices_and_limits_key_too() {
          "choices": ["path", {"value": "pt", "label": "Photon Tracing"}]},
         {"key": "level", "label": "Level", "type": "int", "default": 4,
          "choices": [{"value": 4, "label": "Low"}, {"value": 9, "label": "High"}]},
-        {"key": "rate", "label": "Rate", "type": "float", "default": 0.5, "choices": [0.5, 2.0, 4.0]},
+        {"key": "view", "label": "View", "type": "string", "default": "std",
+         "choices": ["std", "raw"], "choices_change": true},
         {"key": "amount", "label": "Amount", "type": "float", "default": 0.5, "min": 0, "max": 1},
     ]))]);
     let mut e = editor();
@@ -371,11 +374,14 @@ fn a_kit_renderers_choices_and_limits_key_too() {
     let get = |e: &Editor, name: &str| channels::get(&e.scene, RENDER, name).unwrap();
     ok(
         &mut e,
-        "operandi.key.set channels:layer:0:moon.fast/mode,layer:0:moon.fast/level,layer:0:moon.fast/rate",
+        "operandi.key.set channels:layer:0:moon.fast/mode,layer:0:moon.fast/level",
     );
     ok(&mut e, "operandi.time.set frame:24");
     ok(&mut e, "item.channel layer:0 name:moon.fast/mode value:pt");
-    ok(&mut e, "item.channel layer:0 name:moon.fast/rate value:4");
+    // The kit may change this list, so a place in it means nothing later.
+    assert!(line(&mut e, "operandi.key.set channels:layer:0:moon.fast/view").is_err());
+    ok(&mut e, "item.channel layer:0 name:moon.fast/view value:raw");
+    assert_eq!(get(&e, "moon.fast/view"), "raw");
     ok(
         &mut e,
         "item.channel layer:0 name:moon.fast/level value:High",
@@ -383,7 +389,6 @@ fn a_kit_renderers_choices_and_limits_key_too() {
     ok(&mut e, "operandi.time.set frame:12");
     assert_eq!(get(&e, "moon.fast/mode"), "path");
     assert_eq!(get(&e, "moon.fast/level"), "4");
-    assert_eq!(get(&e, "moon.fast/rate"), "0.5");
     ok(&mut e, "operandi.time.set frame:24");
     assert_eq!(get(&e, "moon.fast/mode"), "pt");
     assert_eq!(get(&e, "moon.fast/level"), "9");

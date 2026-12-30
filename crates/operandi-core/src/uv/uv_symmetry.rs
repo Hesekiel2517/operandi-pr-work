@@ -251,7 +251,7 @@ impl crate::Editor {
         let item = self.scene.active().ok_or("Select a mesh")?;
         let id = item.id;
         let mut mesh: Mesh = (*item.mesh).clone();
-        let map = crate::uv_maps::current_map(&mesh).ok_or("The mesh has no UV map yet")?;
+        let map = crate::uv_maps::need_selected_map(&mesh)?;
         let rows = mesh.uv_maps.get_mut(&map).expect("current map");
         // Mesh point -> the corners on the line, and their mean along it.
         let mut on_line: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
@@ -304,7 +304,7 @@ impl crate::Editor {
         let item = self.scene.active().ok_or("Select a mesh")?;
         let id = item.id;
         let mut mesh: Mesh = (*item.mesh).clone();
-        let map = crate::uv_maps::current_map(&mesh).ok_or("The mesh has no UV map yet")?;
+        let map = crate::uv_maps::need_selected_map(&mesh)?;
         let line = UvSymmetry {
             axis: Some(o.mirror_axis),
             center: self.uv_symmetry.center,

@@ -278,6 +278,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         label: "Test Renderer".into(),
         outputs: vec!["combined".into(), "depth".into(), "normal".into()],
         command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(20),
@@ -286,6 +287,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     (r, snapshot, output)
 }
@@ -466,6 +468,7 @@ fn only_lines_with_known_keys_are_read() {
 #[cfg(unix)]
 const LISTING_HELPER: &str = r#"#!/bin/sh
 if [ "$1" = list ]; then
+  [ "$OPERANDI_RENDER_PREVIEWS" = 1 ] || exit 8
   echo x >> "$OPERANDI_KIT_DIR/list-calls"
   cat <<'JSON'
 {"protocol": 2, "renderers": [
