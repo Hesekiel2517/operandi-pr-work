@@ -1278,6 +1278,66 @@ fn live_falloff_shape_reapplies_scale_move_and_rotate() {
     }
 }
 
+// Greg, 2026-12-29: the Curve graph has to work like the Shape choices, on
+// the drag just made, while a key is dragged and after it is let go.
+#[test]
+fn live_falloff_curve_graph_reapplies_the_last_drag() {
+    use crate::window_layout::falloff_curve_ui::Edit;
+    use operandi_core::deformers::falloff_curve::FalloffCurve;
+    let curve = |middle| FalloffCurve::new(&[[0., 1.], [0.5, middle], [1., 0.]]).unwrap();
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate] {
+        let ctx = Context::default();
+        let mut a = app_with_live_falloff(tool, Mode::Vertex);
+        let base = a.editor.scene.active().unwrap().mesh.clone();
+        let params = drag_live_falloff_transform(&mut a, tool);
+        let mesh = |a: &Operandi| a.editor.scene.active().unwrap().mesh.clone();
+        let expected = |a: &Operandi| {
+            let mut fresh = app_with_live_falloff(tool, Mode::Vertex);
+            assert_eq!(mesh(&fresh), base);
+            fresh.run(Command::SpatialFalloff(a.editor.spatial_falloff));
+            fresh
+                .editor
+                .dispatch(Command::Preview(params.clone()))
+                .unwrap();
+            mesh(&fresh)
+        };
+        a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(FalloffCurve::LINEAR));
+        let start = mesh(&a);
+
+        let mut shown = start.clone();
+        for middle in [0.6, 0.75, 0.9] {
+            let drag = Edit::Drag {
+                value: curve(middle),
+                original: FalloffCurve::LINEAR,
+                gesture: 1,
+            };
+            a.edit_tool_falloff_curve(&ctx, 0, drag);
+            assert_ne!(mesh(&a), shown, "{tool:?} follows the key at {middle}");
+            shown = mesh(&a);
+            assert_eq!(shown, expected(&a), "{tool:?} at {middle}");
+        }
+        let finish = Edit::Finish {
+            value: curve(0.9),
+            gesture: 1,
+        };
+        a.edit_tool_falloff_curve(&ctx, 0, finish);
+        assert_eq!(mesh(&a), shown, "{tool:?} keeps what the drag showed");
+
+        a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(curve(0.2)));
+        let clicked = mesh(&a);
+        assert_eq!(clicked, expected(&a), "{tool:?} takes the next edit too");
+        a.run(Command::Undo);
+        assert_eq!(mesh(&a), shown);
+        a.run(Command::Undo);
+        assert_eq!(mesh(&a), start);
+        a.run(Command::Redo);
+        a.run(Command::Redo);
+        assert_eq!(mesh(&a), clicked);
+        a.run(Command::Cancel);
+        assert_eq!(mesh(&a), base);
+    }
+}
+
 #[test]
 fn live_falloff_reweights_the_drag_restored_by_undo_or_redo() {
     for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
@@ -1607,26 +1667,33 @@ fn falloff_shows_as_surface_shading() {
     assert!(crate::gpu_scene::falloff_tinted());
     let fill = crate::gpu_scene::fill_for_tests(a.editor.scene.active().unwrap());
     crate::gpu_scene::set_tints(Tints::default());
-    assert!(fill.iter().all(|v| v.tint.weight[3] == 255));
-    let max = Tint::falloff(tint.weights.iter().copied().fold(0., f32::max) as f64);
-    assert!(fill.iter().any(|v| v.tint.weight == max));
+    // Each corner names its point, whose weight the graphics card looks up.
+    assert!(fill.iter().all(|v| v.tint.distortion[3] == Tint::POINT));
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    for v in &fill {
+        let point = mesh.vertices[u32::from_le_bytes(v.tint.weight) as usize];
+        assert_eq!(point.as_vec3().to_array(), v.position);
+    }
     // Another item's geometry doesn't carry it.
     let mut other = a.editor.scene.active().unwrap().clone();
     other.id = id + 1_000;
     crate::gpu_scene::set_tints(a.view_tints());
     let fill = crate::gpu_scene::fill_for_tests(&other);
     crate::gpu_scene::set_tints(Tints::default());
-    assert!(fill.iter().all(|v| v.tint.weight[3] == 0));
+    assert!(fill.iter().all(|v| v.tint == Tint::default()));
     // FS-02: dots only where nothing is filled: none on a shaded box,
     // every point in a wireframe view, and points on no polygon.
+    let dots = |a: &Operandi| a.falloff_dots(&a.falloff_weights().unwrap());
     let mesh = a.editor.scene.active().unwrap().mesh.clone();
-    assert!(a.falloff_dots(&mesh).iter().all(|&d| !d));
+    assert!(dots(&a).is_empty());
     let mut loose = (*mesh).clone();
     loose.vertices.push(DVec3::ZERO);
-    assert!(*a.falloff_dots(&loose).last().unwrap());
+    a.editor.scene.active_mut().unwrap().mesh = loose.into();
+    assert_eq!(dots(&a), [n as u32]);
+    a.editor.scene.active_mut().unwrap().mesh = mesh;
     a.display
         .set_style(crate::view_display::Style::Wireframe, false);
-    assert!(a.falloff_dots(&mesh).iter().all(|&d| d));
+    assert_eq!(dots(&a).len(), n);
     // PF-01: with one point selected, only it can weigh anything.
     a.editor.scene.selection.vertices = vec![0].into();
     let tint = a.falloff_tint().unwrap();
@@ -1682,7 +1749,10 @@ fn falloff_colours_are_their_own_and_follow_mesh_and_selection() {
     crate::gpu_scene::set_tints(Tints::default());
     let [r, g, b, _] = viewport::solid().to_array();
     assert!(!fill.is_empty());
-    assert!(fill.iter().all(|v| v.tint.distortion == [r, g, b, 0]));
+    assert!(
+        fill.iter()
+            .all(|v| v.tint.distortion == [r, g, b, Tint::POINT])
+    );
 }
 
 /// PF-07: the Falloff menu's types end with Coplanar; Invert isn't one of

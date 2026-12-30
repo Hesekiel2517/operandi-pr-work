@@ -6,7 +6,7 @@
 [kit]
 id = "snapshot_preview"
 name = "Snapshot Preview (example)"
-version = "1.0.0"
+version = "1.1.0"
 api_version = 3
 licence = "GPL-3.0-or-later"
 authors = ["The Operandi contributors"]
@@ -19,6 +19,8 @@ label = "Snapshot Preview"
 outputs = ["depth", "normal"]
 timeout_seconds = 600
 cancel_grace_seconds = 5
+# The helper's `list` names the renderer and its settings.
+discover = true
 
 # One helper per platform; build-kit.sh puts this machine's there.
 [renderer.helper]

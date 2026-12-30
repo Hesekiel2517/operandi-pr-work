@@ -41,7 +41,8 @@ use crate::panel_dot::LayoutLocks;
 use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
-    DockPanel, EMPTY, Frame, Pane, Slot, ToolboxState, UV_VIEW, VIEW_3D, WindowLayout,
+    DockPanel, EMPTY, Frame, Pane, Slot, TimelineState, ToolboxState, UV_VIEW, VIEW_3D,
+    WindowLayout,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -175,6 +176,39 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
     }
 }
 
+/// Each view's camera and look, or UV navigation, as its slot saved them.
+#[allow(clippy::type_complexity)]
+fn view_states(
+    slots: &BTreeMap<u32, Slot>,
+) -> (
+    BTreeMap<u32, Camera>,
+    BTreeMap<u32, view_display::ViewDisplay>,
+    BTreeMap<u32, uv_view::UvView>,
+) {
+    let mut cameras = BTreeMap::new();
+    let mut displays = BTreeMap::new();
+    let mut uv_views = BTreeMap::new();
+    for (&key, slot) in slots {
+        if slot.kind == UV_VIEW {
+            uv_views.insert(key, uv_view_from_slot(slot));
+        } else if slot.kind == VIEW_3D {
+            cameras.insert(key, camera_from_slot(slot));
+            if let Ok(settings) =
+                serde_json::from_value::<view_display::Settings>(slot.settings["display"].clone())
+            {
+                displays.insert(
+                    key,
+                    view_display::ViewDisplay {
+                        settings,
+                        applied: None,
+                    },
+                );
+            }
+        }
+    }
+    (cameras, displays, uv_views)
+}
+
 /// At launch a saved 3D view opens at the default look for its type, not
 /// where it was left (view_home.rs).
 pub(super) fn views_open_at_home(frame: &mut Frame) {
@@ -230,6 +264,14 @@ impl Entry {
     pub fn name(&self) -> &str {
         &self.doc().name
     }
+    /// Whether its built-in looks shade every mesh. A copy the user saved
+    /// before the shipped layout did follows the shipped one.
+    fn shades_every_mesh(&self) -> bool {
+        [&self.user, &self.shipped]
+            .into_iter()
+            .flatten()
+            .any(|doc| doc.shade_every_mesh)
+    }
 }
 
 /// A layout's live state while another one shows (LAY-33).
@@ -246,6 +288,9 @@ pub(super) struct Live {
     category: toolbox::Category,
     tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip (UIC-195), and as the open command left it.
+    timeline: TimelineState,
+    timeline_default: TimelineState,
     uv_tab: bool,
     side: (f32, f32),
     tool_split: f32,
@@ -317,6 +362,8 @@ pub(super) struct Layouts {
     pub uv_tab: bool,
     pub tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip as the open command left it.
+    pub(super) timeline_default: TimelineState,
     /// The side columns' widths as fractions of the window width.
     pub side: (f32, f32),
     /// `side` waits to be applied to the panels next frame.
@@ -573,6 +620,7 @@ impl Layouts {
             uv_tab: false,
             tool_set: ToolSet::Model,
             toolbox_default: MODEL_TOOLS,
+            timeline_default: crate::timeline::Timeline::hidden(),
             side: (
                 layout::LEFT_DEFAULT / window_state::DEFAULT_SIZE[0],
                 layout::RIGHT_DEFAULT / window_state::DEFAULT_SIZE[0],
@@ -616,6 +664,12 @@ impl Layouts {
         self.list
             .iter()
             .find(|e| e.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Whether the open layout's built-in viewport looks shade every mesh.
+    pub(crate) fn shades_every_mesh(&self) -> bool {
+        self.find(&self.current)
+            .is_some_and(Entry::shades_every_mesh)
     }
 
     pub(super) fn find_mut(&mut self, name: &str) -> Option<&mut Entry> {
@@ -933,7 +987,7 @@ impl Operandi {
         let scrolling = ctx.input(|i| {
             i.smooth_scroll_delta != egui::Vec2::ZERO || i.raw_scroll_delta != egui::Vec2::ZERO
         });
-        if self.navigation.is_some() || scrolling {
+        if self.navigation.is_some() || scrolling || self.timeline.resizing() {
             ctx.request_repaint();
             return;
         }
@@ -1115,6 +1169,8 @@ impl Operandi {
             tab: self.tab_key(tab),
             uv_tab,
         });
+        let timeline = self.timeline.state();
+        let timeline = (timeline != self.layouts.timeline_default).then_some(timeline);
         let mut views = self.views.clone();
         // Viewport zones are kept per layout on their own (window_pie.rs).
         self.strip_zones(&mut views);
@@ -1155,6 +1211,7 @@ impl Operandi {
                 frame,
                 windows,
                 toolbox,
+                timeline,
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1184,6 +1241,7 @@ impl Operandi {
             frame,
             windows,
             toolbox,
+            timeline,
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1205,6 +1263,21 @@ impl Operandi {
                 _ => None,
             })
             .max()
+    }
+
+    /// Put an edited copy of the open layout on the window, without its
+    /// open command: the toolbox tab and the timeline stay as they are.
+    pub(super) fn apply_edited_layout(
+        &mut self,
+        mut doc: WindowLayout,
+    ) -> std::result::Result<(), String> {
+        doc.open_command = None;
+        doc.timeline = Some(self.timeline.state());
+        // The file keeps its open command, so it still compares with that.
+        let default = self.layouts.timeline_default;
+        let result = self.apply_layout_doc(&doc);
+        self.layouts.timeline_default = default;
+        result
     }
 
     /// Put a layout file on the window: everything is checked before
@@ -1299,27 +1372,7 @@ impl Operandi {
             .find(|s| kind_named(&s.kind) == Some(PanelKind::Items))
             .and_then(|s| serde_json::from_value::<ListFilter>(s.settings["filter"].clone()).ok())
             .unwrap_or_default();
-        let mut cameras = BTreeMap::new();
-        let mut displays = BTreeMap::new();
-        let mut uv_views = BTreeMap::new();
-        for (&key, slot) in &built.slots {
-            if slot.kind == UV_VIEW {
-                uv_views.insert(key, uv_view_from_slot(slot));
-            } else if slot.kind == VIEW_3D {
-                cameras.insert(key, camera_from_slot(slot));
-                if let Ok(settings) = serde_json::from_value::<view_display::Settings>(
-                    slot.settings["display"].clone(),
-                ) {
-                    displays.insert(
-                        key,
-                        view_display::ViewDisplay {
-                            settings,
-                            applied: None,
-                        },
-                    );
-                }
-            }
-        }
+        let (cameras, displays, uv_views) = view_states(&built.slots);
         // The window's views are replaced: their state goes with them.
         for key in self.views.views() {
             self.cameras.remove(&key);
@@ -1359,6 +1412,10 @@ impl Operandi {
             uv_tab: false,
             tool_set: ToolSet::Model,
             toolbox_default: MODEL_TOOLS,
+            // Hidden unless this layout shows it: the last one's doesn't
+            // stay (UIC-195).
+            timeline: crate::timeline::Timeline::hidden(),
+            timeline_default: crate::timeline::Timeline::hidden(),
             side,
             tool_split: tool_split.clamp(0., 1.),
             scene_fraction: scene_fraction.clamp(0.25, 0.65),
@@ -1375,6 +1432,13 @@ impl Operandi {
             ),
         });
         self.note_layout_windows();
+        self.open_layout_tools(doc);
+        Ok(())
+    }
+
+    /// The end of `apply_layout_doc`: the layout's open command, then the
+    /// toolbox tab it was left on.
+    fn open_layout_tools(&mut self, doc: &WindowLayout) {
         if let Some(line) = doc.open_command.as_deref().map(str::trim)
             && !line.is_empty()
         {
@@ -1382,6 +1446,10 @@ impl Operandi {
             self.execute(line);
         }
         self.layouts.toolbox_default = self.toolbox_selection();
+        self.layouts.timeline_default = self.timeline.state();
+        if let Some(saved) = doc.timeline {
+            self.timeline.set_state(saved);
+        }
         if let Some(saved) = &doc.toolbox
             && let Some(set) = ToolSet::named(&saved.set)
             && let Some(tab) = Category::named(&saved.tab)
@@ -1395,7 +1463,6 @@ impl Operandi {
             };
             self.layouts.uv_tab = saved.uv_tab;
         }
-        Ok(())
     }
 
     fn toolbox_selection(&self) -> ToolboxSelection {
@@ -1425,6 +1492,8 @@ impl Operandi {
             uv_tab: self.layouts.uv_tab,
             tool_set: self.layouts.tool_set,
             toolbox_default: self.layouts.toolbox_default,
+            timeline: self.timeline.state(),
+            timeline_default: self.layouts.timeline_default,
             side: self.layouts.side,
             tool_split: self.tool_split,
             scene_fraction: self.scene_fraction,
@@ -1457,6 +1526,8 @@ impl Operandi {
         self.layouts.uv_tab = live.uv_tab;
         self.layouts.tool_set = live.tool_set;
         self.layouts.toolbox_default = live.toolbox_default;
+        self.timeline.set_state(live.timeline);
+        self.layouts.timeline_default = live.timeline_default;
         self.layouts.side = live.side;
         self.layouts.side_pending = true;
         self.tool_split = live.tool_split;
@@ -1567,29 +1638,27 @@ impl Operandi {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
-                self.status = format!("layout.restore: {e}");
+                self.refuse(&format!("layout.restore: {e}"));
                 return;
             }
         };
         let name = match operandi_core::command_args::bind("layout.restore", &args, &["name"]) {
             Ok(b) => b[0].map(str::to_owned),
             Err(e) => {
-                self.status = e.to_string();
+                self.refuse(&e.to_string());
                 return;
             }
         };
         match name {
             Some(name) => {
                 if let Err(e) = self.restore_layout(&name) {
-                    self.status = e;
+                    self.refuse(&e);
                 }
             }
-            None => {
-                self.status = format!(
-                    "layout.restore needs a layout name: {}",
-                    self.layouts.names().join(", ")
-                )
-            }
+            None => self.refuse(&format!(
+                "layout.restore needs a layout name: {}",
+                self.layouts.names().join(", ")
+            )),
         }
     }
 

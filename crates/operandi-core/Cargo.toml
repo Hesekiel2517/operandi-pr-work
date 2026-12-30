@@ -66,7 +66,7 @@ operandi-remesh = { path = "../operandi-remesh" }
 # Booleans (boolean.rs): Manifold is the engine, boolmesh the second
 # opinion, robust the exact predicates of the pre-flight check. Manifold's
 # thread pool (TBB) is off so its C++ build stays plain on every platform.
-manifold-csg = { version = "0.4.1", default-features = false }
+manifold3d = { version = "0.5.1", default-features = false }
 boolmesh = { version = "0.2.2", default-features = false }
 robust = "1"
 # MeshBlend tidy (meshblend/tidy.rs): constrained Delaunay triangulation

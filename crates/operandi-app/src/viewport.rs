@@ -13,7 +13,9 @@ mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod depth_span;
 mod drag_feel;
+mod edge_on_polygons;
 mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
@@ -68,10 +70,12 @@ mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
+pub(crate) use bend_ring_shading::RingReachMemo;
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
 };
+pub(crate) use falloff_weights::FalloffWeightsMemo;
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
@@ -87,6 +91,9 @@ pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
+pub(crate) mod bend_box_home;
+pub(crate) mod bend_box_view;
+pub(crate) mod bend_ring_shading;
 pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;
@@ -95,9 +102,11 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+mod deform_box_view;
 mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+pub(crate) mod falloff_weights;
 #[cfg(test)]
 mod fill_between_click_tests;
 #[cfg(test)]
@@ -128,6 +137,8 @@ pub(crate) mod ring_depth;
 mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
+#[cfg(test)]
+mod sketch_extrude_stroke_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;

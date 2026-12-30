@@ -44,7 +44,8 @@ and feedback are credited by name.
 - Lukasz Pazera, author of Auto Character System 3 (MIT), which Operandi's
   Auto Rig is ported from.
 - Dmytro Holub, author of h3d_propagate_tools (MIT), which Convert to
-  Instancer's best-fit placement is ported from.
+  Instancer's best-fit placement, Propagate and Replace with Instance are
+  ported from.
 - Yoshiaki Tazaki ([tazee](https://github.com/tazee)), author of the Smart
   Inset, SelectConditional, AutoPartByDistance, RandomFalloff,
   PartActionCenter, laplacian and SelectWithinSelection kits (GPL-3.0 and

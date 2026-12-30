@@ -10,7 +10,9 @@
 //!
 //! * Corner maps: a donor corner is copied; a blended corner blends UV
 //!   coordinates inside its one source polygon ([`blend_uv`]); any other
-//!   new corner is refused when the map has values anywhere.
+//!   new corner is refused when the map has values anywhere. A tool that
+//!   asks for [`CornerMaps::Blend`] (Boolean) has every corner map blended
+//!   the way UVs are.
 //! * UV identity: a donor corner keeps its record id (`KeepId`); a blended
 //!   corner with a UV gets an id of its own (`FreshId`; MC-Q8).
 //! * Point data on a [`PointOrigin::Average`] point: the equal-weight
@@ -37,6 +39,15 @@ pub(crate) struct OutFace {
     pub(crate) vertices: Vec<u32>,
     pub(crate) donors: Vec<Option<(usize, usize)>>,
     pub(crate) blends: Vec<Option<CornerBlend>>,
+}
+
+/// What a corner map other than UVs does at a new corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CornerMaps {
+    /// The tool has no rule: a map with values refuses the change.
+    Refuse,
+    /// The value of that place on the source polygon (BOOL-13, BTY-50).
+    Blend,
 }
 
 /// Weighted source corners `((face, corner), weight)`; weights sum to 1.
@@ -122,6 +133,31 @@ pub(crate) fn rebuilt(
     rebuilt_with_face_uv(source, vertices, faces, points, what, |_| None)
 }
 
+/// As [`rebuilt`], with every corner map and the legacy per-polygon UVs
+/// blended at new corners.
+pub(crate) fn rebuilt_blending(
+    source: &Mesh,
+    vertices: Vec<DVec3>,
+    faces: Vec<OutFace>,
+    points: &(impl NewPoints + ?Sized),
+    what: &str,
+) -> Result<Mesh> {
+    let legacy_uv = |f: &OutFace| {
+        let uv = source.faces[f.template].uv.as_ref()?;
+        (f.donors.iter().enumerate())
+            .map(|(c, donor)| match (donor, f.blends.get(c)) {
+                (Some((_, corner)), _) => uv.get(*corner).copied(),
+                (None, Some(Some(blend))) => {
+                    (blend.iter()).try_fold(DVec2::ZERO, |sum, b| Some(sum + *uv.get(b.0.1)? * b.1))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let maps = CornerMaps::Blend;
+    rebuilt_as(source, vertices, faces, points, what, maps, legacy_uv)
+}
+
 /// As [`rebuilt`], with the caller supplying legacy UVs for each output
 /// polygon.
 pub(crate) fn rebuilt_with_face_uv(
@@ -132,12 +168,30 @@ pub(crate) fn rebuilt_with_face_uv(
     what: &str,
     legacy_uv: impl Fn(&OutFace) -> Option<Vec<DVec2>>,
 ) -> Result<Mesh> {
+    let maps = CornerMaps::Refuse;
+    rebuilt_as(source, vertices, faces, points, what, maps, legacy_uv)
+}
+
+fn rebuilt_as(
+    source: &Mesh,
+    vertices: Vec<DVec3>,
+    faces: Vec<OutFace>,
+    points: &(impl NewPoints + ?Sized),
+    what: &str,
+    maps: CornerMaps,
+    legacy_uv: impl Fn(&OutFace) -> Option<Vec<DVec2>>,
+) -> Result<Mesh> {
     let uv_maps: BTreeMap<String, UvRows> = source
         .uv_maps
         .iter()
         .map(|(name, rows)| Ok((name.clone(), remap_uv_rows(rows, &faces, what)?)))
         .collect::<Result<_>>()?;
-    let mut attributes = carried_attributes(&source.attributes, &uv_maps, &faces, points, what)?;
+    let target = Target {
+        faces: &faces,
+        maps,
+        what,
+    };
+    let mut attributes = carried_attributes(&source.attributes, &uv_maps, target, points)?;
     if !attributes.relative_morphs.is_empty() {
         let averages: Vec<(u32, &[u32])> = averages(points).collect();
         super::morph_carry::average_morphs(&mut attributes, &averages, &source.vertices);
@@ -171,6 +225,15 @@ pub(crate) fn rebuilt_with_face_uv(
 
 type UvRows = Vec<Vec<Option<DVec2>>>;
 
+/// What the corner maps are remapped to: the new polygons, the rule at
+/// their new corners and the tool's name for a refusal.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    faces: &'a [OutFace],
+    maps: CornerMaps,
+    what: &'a str,
+}
+
 /// A new polygon: its corners, legacy UVs from the caller, the rest from
 /// its template polygon.
 fn carried_face(
@@ -202,10 +265,10 @@ fn carried_face(
 fn carried_attributes(
     a: &MeshAttributes,
     uv_maps: &BTreeMap<String, UvRows>,
-    faces: &[OutFace],
+    target: Target<'_>,
     points: &(impl NewPoints + ?Sized),
-    what: &str,
 ) -> Result<MeshAttributes> {
+    let Target { faces, what, .. } = target;
     let MeshAttributes {
         typed_maps,
         vertex_sets,
@@ -244,15 +307,15 @@ fn carried_attributes(
             Ok((name.clone(), remap_record_rows(rows, uvs, faces, what)?))
         })
         .collect::<Result<_>>()?;
-    let corner_weights = remap_named(corner_weights, faces, what)?;
-    let corner_colors = remap_named(corner_colors, faces, what)?;
+    let corner_weights = remap_named(corner_weights, target)?;
+    let corner_colors = remap_named(corner_colors, target)?;
     let corner_normals = corner_normals
         .iter()
-        .map(|(name, rows)| Ok((name.clone(), remap_normals(rows, faces, what)?)))
+        .map(|(name, rows)| Ok((name.clone(), remap_normals(rows, target)?)))
         .collect::<Result<_>>()?;
     let typed_maps = typed_maps
         .iter()
-        .map(|(name, m)| Ok((name.clone(), carried_typed_map(m, faces, what)?)))
+        .map(|(name, m)| Ok((name.clone(), carried_typed_map(m, target)?)))
         .collect::<Result<_>>()?;
     let follow = |set: &BTreeSet<u32>| -> BTreeSet<u32> {
         faces
@@ -314,7 +377,7 @@ fn by_template<T: Clone>(items: &[T], faces: &[OutFace]) -> Vec<T> {
 
 /// A typed map's corner rows follow the donors (an empty corner list stays
 /// empty); its point values are carried with the other point data.
-fn carried_typed_map(m: &TypedMap, faces: &[OutFace], what: &str) -> Result<TypedMap> {
+fn carried_typed_map(m: &TypedMap, target: Target<'_>) -> Result<TypedMap> {
     let TypedMap {
         kind,
         dimension,
@@ -330,25 +393,28 @@ fn carried_typed_map(m: &TypedMap, faces: &[OutFace], what: &str) -> Result<Type
         corners: if corners.is_empty() {
             Vec::new()
         } else {
-            remap_rows(corners, faces, what)?
+            remap_rows(corners, target, blend_values)?
         },
     })
 }
 
 /// Named per-corner maps, each remapped.
-fn remap_named<T: Clone>(
+fn remap_named<T: Blended>(
     maps: &BTreeMap<String, Vec<Vec<Option<T>>>>,
-    faces: &[OutFace],
-    what: &str,
+    target: Target<'_>,
 ) -> Result<BTreeMap<String, Vec<Vec<Option<T>>>>> {
     maps.iter()
-        .map(|(name, rows)| Ok((name.clone(), remap_rows(rows, faces, what)?)))
+        .map(|(name, rows)| Ok((name.clone(), remap_rows(rows, target, blend_corners)?)))
         .collect()
 }
 
 /// A normal map, remapped as plain rows.
-fn remap_normals(rows: &[NormalRow], faces: &[OutFace], what: &str) -> Result<Vec<NormalRow>> {
-    let rows = remap_rows(&crate::normal_rows_to_options(rows), faces, what)?;
+/// A blended normal is one again: of length 1.
+fn remap_normals(rows: &[NormalRow], target: Target<'_>) -> Result<Vec<NormalRow>> {
+    let blend = |rows: &[Vec<Option<DVec3>>], blend: &CornerBlend| {
+        blend_corners(rows, blend).and_then(DVec3::try_normalize)
+    };
+    let rows = remap_rows(&crate::normal_rows_to_options(rows), target, blend)?;
     Ok(crate::normal_rows_from_options(rows))
 }
 
@@ -421,24 +487,79 @@ fn remap_record_rows(
     Ok(out)
 }
 
-/// Corner rows for `faces`: donors copy; any other new corner is refused
-/// when the map has values (blends are for UVs only).
+/// A value that can be taken between corners.
+pub(crate) trait Blended:
+    Copy + PartialEq + std::ops::Add<Output = Self> + std::ops::Mul<f64, Output = Self>
+{
+}
+impl<T> Blended for T where
+    T: Copy + PartialEq + std::ops::Add<Output = T> + std::ops::Mul<f64, Output = T>
+{
+}
+
+/// The weighted sum of `values`, or none when one is missing. Where they
+/// are all the same it is that value to the last digit.
+pub(crate) fn weighted<T: Blended>(values: impl Iterator<Item = (Option<T>, f64)>) -> Option<T> {
+    let mut first = None;
+    let mut sum = None;
+    let mut same = true;
+    for (value, weight) in values {
+        let value = value?;
+        same &= *first.get_or_insert(value) == value;
+        sum = Some(sum.map_or(value * weight, |s| s + value * weight));
+    }
+    if same { first } else { sum }
+}
+
+/// The value of a corner map at `blend`; none if a corner there has none.
+fn blend_corners<T: Blended>(rows: &[Vec<Option<T>>], blend: &CornerBlend) -> Option<T> {
+    let value = |f: usize, c: usize| rows.get(f)?.get(c).copied().flatten();
+    weighted(blend.iter().map(|&((f, c), w)| (value(f, c), w)))
+}
+
+/// As [`blend_corners`] for a typed map's rows of numbers.
+fn blend_values(rows: &[Vec<Option<Vec<f64>>>], blend: &CornerBlend) -> Option<Vec<f64>> {
+    let value = |&((f, c), w): &((usize, usize), f64)| {
+        rows.get(f).and_then(|r| r.get(c)?.as_ref()).map(|v| (v, w))
+    };
+    weighted_values(blend.iter().map(value))
+}
+
+/// As [`weighted`] for rows of numbers, which must be of one length.
+pub(crate) fn weighted_values<'a>(
+    values: impl Iterator<Item = Option<(&'a Vec<f64>, f64)>>,
+) -> Option<Vec<f64>> {
+    let values: Vec<(&Vec<f64>, f64)> = values.collect::<Option<_>>()?;
+    let len = values.first()?.0.len();
+    if values.iter().any(|(v, _)| v.len() != len) {
+        return None;
+    }
+    (0..len)
+        .map(|i| weighted(values.iter().map(|(v, w)| (Some(v[i]), *w))))
+        .collect()
+}
+
+/// Corner rows for the new polygons: donors copy, and any other new corner
+/// follows the target's rule: `blend`, or refused when the map has values.
 fn remap_rows<T: Clone>(
     rows: &[Vec<Option<T>>],
-    faces: &[OutFace],
-    what: &str,
+    target: Target<'_>,
+    blend: impl Fn(&[Vec<Option<T>>], &CornerBlend) -> Option<T>,
 ) -> Result<Vec<Vec<Option<T>>>> {
+    let Target { faces, maps, what } = target;
     let assigned = rows.iter().flatten().any(Option::is_some);
     let mut out = Vec::with_capacity(faces.len());
     for f in faces {
         let mut row = Vec::with_capacity(f.donors.len());
-        for donor in &f.donors {
-            match donor {
-                Some((sf, sc)) => {
+        for (c, donor) in f.donors.iter().enumerate() {
+            let from = f.blends.get(c).and_then(Option::as_ref);
+            match (donor, from) {
+                (Some((sf, sc)), _) => {
                     row.push(rows.get(*sf).and_then(|r| r.get(*sc)).cloned().flatten())
                 }
-                None if assigned => return Err(no_rule(what)),
-                None => row.push(None),
+                (None, _) if !assigned => row.push(None),
+                (None, Some(from)) if maps == CornerMaps::Blend => row.push(blend(rows, from)),
+                (None, _) => return Err(no_rule(what)),
             }
         }
         out.push(row);

@@ -222,13 +222,13 @@ fn ng462_pulling_a_steps_chain_wire_unplugs_it_and_the_chain_closes() {
         &format!("op:{}", ops0[0]),
         &format!("op:{}", ops0[2])
     ));
-    // Result's chain wire stays.
+    // The wire into the stack's output stays (NG-467a).
     assert!(
         refused(
             &mut e,
             &format!("operandi.graph.disconnect level:stack:{id} to:result.mesh")
         )
-        .contains("chain")
+        .contains("always wired")
     );
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(ops(&e, id).iter().map(|o| o.id).collect::<Vec<_>>(), ops0);

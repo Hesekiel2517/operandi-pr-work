@@ -396,9 +396,10 @@ fn thicken_on_live_tool_state_save_recall_reset_then_cancel() {
     let history = labels(&a.editor.history.undo);
     assert!(a.editor.surface_states.is_empty(), "isolated session store");
 
-    // First ordinary viewport click starts the live stage.
-    let at = a.viewport_rect.left_top() + vec2(60., 60.);
-    click_at(&mut a, &ctx, at);
+    // Show the tool live at its values (a click alone changes nothing).
+    let values = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(values));
+    frame(&mut a, &ctx, vec![]);
     let stage_a = assert_stage(&a, &source, state_a(), "live A");
     assert_ne!(stage_a, source);
     expand_tool_states(&mut a, &ctx);
@@ -677,8 +678,9 @@ fn thicken_on_live_tool_state_rename_delete_then_default_reset_and_cancel() {
     let selected = |a: &Operandi| a.editor.surface_state.get("Thicken").cloned();
 
     // Live stage A, then save A and the sentinel C through the panel.
-    let at = a.viewport_rect.left_top() + vec2(60., 60.);
-    click_at(&mut a, &ctx, at);
+    let values = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(values));
+    frame(&mut a, &ctx, vec![]);
     let stage_a = assert_stage(&a, &source, p_a, "live A");
     expand_tool_states(&mut a, &ctx);
     type_state_name(&mut a, &ctx, &name_a);

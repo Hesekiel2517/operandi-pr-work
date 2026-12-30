@@ -63,8 +63,11 @@ pub struct WorldVertex {
 /// 255 for a falloff's weight; -; 255 where the mesh has the map), coloured
 /// per pixel in the shader (`TINT_WGSL`); `distortion` = the polygon's UV
 /// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied,
-/// or under a falloff the polygon's unselected colour, with alpha 0 so it
-/// never shows as distortion.
+/// or under a falloff the polygon's unselected colour. A falloff's corner
+/// holds no weight: `weight` is its point's or polygon's number, and
+/// `distortion`'s alpha says which (`of_point`, `of_polygon`); the vertex
+/// stage looks the weight up (gpu/point_values.rs) and sets that alpha to 0,
+/// so it never shows as distortion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -76,10 +79,32 @@ impl Tint {
         let w = if w.is_finite() { w.clamp(-1., 1.) } else { 0. };
         [((w + 1.) * 127.).round() as u8, 0, 0, 255]
     }
-    /// A falloff's weight (0 to 1), which has colours of its own.
+    /// A falloff's weight (0 to 1), which has colours of its own, as the
+    /// card spells it once looked up (gpu/point_values.wgsl).
+    #[cfg(test)]
     pub fn falloff(w: f64) -> [u8; 4] {
         let [w, _, b, a] = Self::weight(w);
         [w, 255, b, a]
+    }
+    /// `distortion`'s alpha when `weight` is a point's number, and a
+    /// polygon's. The distortion colours' own alpha is far above both.
+    pub const POINT: u8 = 1;
+    pub const POLYGON: u8 = 2;
+    /// A corner whose weight the graphics card looks up for point `point`,
+    /// on a polygon of colour `own`.
+    fn of_point(point: u32, own: Color32) -> Tint {
+        Self::numbered(point, own, Self::POINT)
+    }
+    /// The same for polygon `f`'s average (subdivided pieces and patches).
+    fn of_polygon(f: usize, own: Color32) -> Tint {
+        Self::numbered(f as u32, own, Self::POLYGON)
+    }
+    fn numbered(number: u32, own: Color32, kind: u8) -> Tint {
+        let [r, g, b, _] = own.to_array();
+        Tint {
+            weight: number.to_le_bytes(),
+            distortion: [r, g, b, kind],
+        }
     }
     /// A Color32 (premultiplied) as unpremultiplied RGBA8.
     pub fn colour(c: Color32) -> [u8; 4] {
@@ -164,15 +189,17 @@ pub struct Tints {
     /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
     /// plain fills differed only there (2026-12-04).
     pub checker: bool,
-    /// FS-01: the active falloff's weight on each point of one item,
-    /// shown in the Falloff Range colours in place of the falloff dots.
-    pub falloff: Option<FalloffTint>,
+    /// FS-01: the item the active falloff shades, in the Falloff Range
+    /// colours. Its corners only name their points: the weights go to the
+    /// card as a list of their own (gpu/point_values.rs), so a changed
+    /// weight builds nothing again.
+    pub falloff: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
     /// to its own item, so a falloff drag never rebuilds the others.
     fn for_item(mut self, id: u64) -> Tints {
-        if self.falloff.as_ref().is_some_and(|f| f.item != id) {
+        if self.falloff.is_some_and(|item| item != id) {
             self.falloff = None;
         }
         self
@@ -183,10 +210,19 @@ impl Tints {
 /// point number. The views draw it over the surface: the mesh's own colour
 /// where the falloff leaves a point alone, the selection's where it moves it
 /// fully (Preferences > Display > Colors > Falloff Range changes both).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FalloffTint {
     pub item: u64,
     pub weights: std::sync::Arc<[f32]>,
+}
+impl PartialEq for FalloffTint {
+    /// The same list first: every item and view asks every frame, and a big
+    /// mesh's weights are a million numbers.
+    fn eq(&self, other: &Self) -> bool {
+        self.item == other.item
+            && (std::sync::Arc::ptr_eq(&self.weights, &other.weights)
+                || self.weights == other.weights)
+    }
 }
 
 /// Whether this frame's geometry carries a falloff tint (FS-01), so the
@@ -1624,6 +1660,15 @@ impl KeyMesh {
             Self::Packed(_) => None,
         }
     }
+    /// Whether `item`'s mesh numbers its points and polygons as this one:
+    /// the same mesh, or one whose points only moved.
+    fn numbered_as(&self, item: &Item) -> bool {
+        self.cache_id() == item.mesh.cache_id()
+            || !item.mesh.has_packed()
+                && self
+                    .open()
+                    .is_some_and(|mesh| Shared::same(&mesh.faces, &item.mesh.faces))
+    }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
         match self {
@@ -2087,6 +2132,16 @@ impl MaterialLooks {
             None => [0.5, 0.5, 0.5, if textures { 1. } else { 0. }],
         }
     }
+    /// How the programs draw image `id`: from its texture, or as its
+    /// average once the graphics card's slots are taken.
+    fn picture(&self, id: u64) -> operandi_core::shader_wgsl::Picture {
+        use operandi_core::shader_wgsl::Picture;
+        let slot = self.programs.lock().slot_of(id);
+        slot.map_or_else(
+            || Picture::Flat(self.image_average(id, true)),
+            Picture::Slot,
+        )
+    }
     /// The material program drawing a polygon context per pixel: where the
     /// winning shader shows textures and the colour reads an image that
     /// the GPU can draw (`shader_wgsl::translate`). `None` keeps the
@@ -2133,8 +2188,7 @@ impl MaterialLooks {
         let program = if !textures || base.constant().is_some() {
             None
         } else {
-            let table = &self.programs;
-            operandi_core::shader_wgsl::translate(&base, &mut |id| table.lock().slot_of(id))
+            operandi_core::shader_wgsl::translate(&base, &mut |id| self.picture(id))
                 .filter(|p| p.per_pixel())
         };
         let clear = self.clear_of(&surface, textures);
@@ -2275,9 +2329,8 @@ impl MaterialLooks {
         if p.displacement.is_none() && items.iter().all(|(e, _)| e.constant().is_some()) {
             return None;
         }
-        let table = &self.programs;
         let displaced = p.displacement.is_some();
-        operandi_core::shader_wgsl::translate_list(&items, &mut |id| table.lock().slot_of(id))
+        operandi_core::shader_wgsl::translate_list(&items, &mut |id| self.picture(id))
             .filter(|l| displaced || l.per_pixel())
     }
     /// A patterned surface's colour at one world point.
@@ -2973,6 +3026,7 @@ impl ProgramTable {
                 shadow: rows.shadow.clone(),
                 params: rows.params.clone(),
                 images: rows.images.clone(),
+                image_slots: rows.image_slots,
                 version: 0,
             }),
         })
@@ -3014,6 +3068,15 @@ pub(crate) const MATERIAL_CURVATURE: u32 = 1 << 31;
 
 /// An opaque instance's `Programs::clear` row.
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
+/// How many images get a texture slot (material_gpu.rs `image_slots`): as
+/// few as any graphics card has until the viewport says.
+#[derive(Clone, Copy)]
+struct ImageSlots(usize);
+impl Default for ImageSlots {
+    fn default() -> Self {
+        Self(crate::material_gpu::LEAST_IMAGES)
+    }
+}
 #[derive(Default)]
 struct Programs {
     diffuse_slots: HashMap<String, u32>,
@@ -3038,6 +3101,7 @@ struct Programs {
     params: Vec<[f32; 4]>,
     /// Texture slot → image id.
     images: Vec<u64>,
+    image_slots: ImageSlots,
     /// Bumped on every change, so the GPU side rewrites its buffers.
     version: u64,
 }
@@ -3046,7 +3110,7 @@ impl Programs {
         if let Some(k) = self.images.iter().position(|&i| i == id) {
             return Some(k as u32);
         }
-        if self.images.len() >= operandi_core::shader_wgsl::MAX_IMAGES {
+        if self.images.len() >= self.image_slots.0 {
             return None;
         }
         self.images.push(id);
@@ -3365,6 +3429,7 @@ pub struct Resident {
     dots: operandi_core::fxhash::FxHashMap<u64, DotEntry>,
     seams: operandi_core::fxhash::FxHashMap<u64, SeamEntry>,
     next_generation: u64,
+    image_slots: ImageSlots,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
     /// Items kept through a material edit (`carry_looks`).
@@ -3412,6 +3477,8 @@ pub struct Resident {
     /// Changed rectangles waiting to be written into the views' painted
     /// textures: (picture key, texture rectangle, its RGBA8 rows).
     painted_patches: Vec<(u64, PixelRect, Vec<u8>)>,
+    /// The value per point last sent (`point_values`).
+    point_values: crate::gpu::point_values::PointValuesMemo,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
     gpu_materials: Option<(u64, u64, Arc<GpuMaterials>)>,
@@ -3836,6 +3903,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
+            looks.programs.lock().image_slots = self.image_slots;
             looks.carry_graph_views(&self.materials);
             looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
@@ -3877,6 +3945,11 @@ impl Resident {
     #[cfg(test)]
     pub fn looks_carried(&self) -> u64 {
         self.looks_carried
+    }
+    /// How many images the graphics card has texture slots for
+    /// (material_gpu.rs `image_slots`), for the looks set from now on.
+    pub fn set_image_slots(&mut self, slots: usize) {
+        self.image_slots = ImageSlots(slots);
     }
     /// Reload Image (shader layer menu §7): read `path` again next fold.
     pub fn reload_image(&mut self, path: &str) {
@@ -4208,6 +4281,30 @@ impl Resident {
         };
         self.drawn_at(item, origin, key, &inputs, false, true)
             .map(|drawn| placed(drawn, matrix))
+    }
+
+    /// The value per point the card looks up while `falloff` shades its
+    /// item, drawn as the item given.
+    ///
+    /// A giant mesh whose polygons just changed still shows as it was while
+    /// it is built behind the frames (`built_behind`). Its corners then name
+    /// the old mesh's points, so the list made for that one stays too.
+    pub(crate) fn point_values(
+        &mut self,
+        falloff: Option<(&FalloffTint, &Item)>,
+    ) -> Option<crate::gpu::point_values::PointValues> {
+        let Some((tint, item)) = falloff else {
+            self.point_values.clear();
+            return None;
+        };
+        let drawn = self.items.get(&item.id).map(|e| &e.key);
+        if drawn.is_some_and(|key| !key.mesh.numbered_as(item))
+            && let Some(last) = self.point_values.last()
+        {
+            return Some(last);
+        }
+        let cage = drawn.is_some_and(|key| key.subdivision.is_some());
+        Some(self.point_values.falloff(tint, cage.then_some(item)))
     }
 
     /// What `item`'s geometry depends on (`Key`).
@@ -5995,11 +6092,9 @@ struct FaceLook {
     program_id: u32,
     /// World normals back into the item's own space.
     to_local_normal: glam::DMat3,
-    /// The polygon fills as selected, and with a highlight colour.
-    selected: bool,
-    highlight: bool,
-    /// The highlight is only the locked colour (`LOCKED_MARK`).
-    locked_only: bool,
+    /// The vertex-map alpha that tells the shader what the polygon is
+    /// marked as (`Source::mark`).
+    mark: u8,
 }
 
 /// One triangle's corners added to `fill`, wound for the item's placement.
@@ -6123,9 +6218,8 @@ struct Source<'a> {
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
-    /// FS-01: the falloff's weight on each point, which wins over the
-    /// weight map while a falloff shows.
-    falloff: Option<std::sync::Arc<[f32]>>,
+    /// FS-01: a falloff shades the item, which wins over the weight map.
+    falloff: bool,
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
@@ -6243,8 +6337,32 @@ fn tints() -> Tints {
     TINTS.with(|c| c.borrow().clone())
 }
 thread_local! {
+    /// FS-01: the falloff's weights the views show, set each frame beside the
+    /// tints, which only say that they show.
+    static FALLOFF: std::cell::RefCell<Option<FalloffTint>> =
+        const { std::cell::RefCell::new(None) };
+}
+pub fn set_falloff(falloff: Option<FalloffTint>) {
+    FALLOFF.with(|c| *c.borrow_mut() = falloff);
+}
+pub fn falloff() -> Option<FalloffTint> {
+    FALLOFF.with(|c| c.borrow().clone())
+}
+thread_local! {
     /// LCK-25: the viewport's Show Locked Mesh Items, set each frame.
     static SHOW_LOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+#[cfg(test)]
+thread_local! {
+    /// Tests: a falloff's corners carry these weights themselves, as they did
+    /// before the card looked them up (gpu/point_values_tests.rs compares
+    /// the two pictures).
+    static BAKED_FALLOFF: std::cell::RefCell<Option<std::sync::Arc<[f32]>>> =
+        const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub fn set_baked_falloff(weights: Option<std::sync::Arc<[f32]>>) {
+    BAKED_FALLOFF.with(|c| *c.borrow_mut() = weights);
 }
 #[cfg(test)]
 thread_local! {
@@ -6310,34 +6428,29 @@ pub fn set_show_locked(on: bool) {
 fn show_locked() -> bool {
     SHOW_LOCKED.with(std::cell::Cell::get)
 }
+/// The weight `at` gives polygon `f`'s point `point`, or its points' average.
+fn weight_at(mesh: &Mesh, f: usize, point: Option<u32>, at: impl Fn(u32) -> f64) -> f64 {
+    point.map_or_else(
+        || {
+            let v = &mesh.faces[f].vertices;
+            v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
+        },
+        &at,
+    )
+}
 impl<'a> Source<'a> {
     /// Polygon `f`'s tints at its point `point` (`None`: the polygon's
     /// average weight, for subdivision pieces and patches). Points missing
     /// from the weight map count as 0 (HT-5).
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
-        let mesh = &self.item.mesh;
-        // The weight at polygon `f`'s point, or its points' average.
-        let weight_of = |at: &dyn Fn(u32) -> f64| match point {
-            Some(v) => at(v),
-            None => {
-                let v = &mesh.faces[f].vertices;
-                v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
-            }
-        };
-        // FS-01: points the falloff doesn't list (a tool that adds points)
-        // count as 0. The corner brings the polygon's unselected colour,
-        // for the falloff to start from where the fill is a highlight's (a
-        // whole selected item turns into one in the shader).
-        if let Some(weights) = &self.falloff {
-            let at = |v: u32| weights.get(v as usize).copied().unwrap_or(0.) as f64;
-            let [r, g, b, _] = self.own_colour(f).to_array();
-            return Tint {
-                weight: Tint::falloff(weight_of(&at)),
-                distortion: [r, g, b, 0],
-            };
+        if self.falloff {
+            return self.falloff_tint(f, point);
         }
+        let mesh = &self.item.mesh;
         let weight = self.weights.map_or([0; 4], |map| {
-            Tint::weight(weight_of(&|v| map.get(&v).copied().unwrap_or(0.)))
+            Tint::weight(weight_at(mesh, f, point, |v| {
+                map.get(&v).copied().unwrap_or(0.)
+            }))
         });
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
@@ -6351,6 +6464,28 @@ impl<'a> Source<'a> {
             all.get(f).copied().unwrap_or([0; 4])
         });
         Tint { weight, distortion }
+    }
+    /// FS-01: `tint` under a falloff. The corner names its point, whose
+    /// weight the card looks up. It brings the polygon's unselected colour,
+    /// for the falloff to start from where the fill is a highlight's (a whole
+    /// selected item turns into one in the shader).
+    ///
+    /// Out of `tint`'s way: a 491,401-point mesh without a falloff rebuilt
+    /// about 3% slower with this inside, 1% with it here (M1 Max).
+    #[cold]
+    #[inline(never)]
+    fn falloff_tint(&self, f: usize, point: Option<u32>) -> Tint {
+        let own = self.own_colour(f);
+        #[cfg(test)]
+        if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
+            let [r, g, b, _] = own.to_array();
+            let at = |v: u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
+            return Tint {
+                weight: Tint::falloff(weight_at(&self.item.mesh, f, point, at)),
+                distortion: [r, g, b, 0],
+            };
+        }
+        point.map_or_else(|| Tint::of_polygon(f, own), |v| Tint::of_point(v, own))
     }
     /// Corner `c`'s UVs in the selected map on `m`'s polygon `f`, for the
     /// Checker; `NO_UV` without.
@@ -6461,15 +6596,10 @@ impl<'a> Source<'a> {
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
             checker: false,
             weights: None,
-            falloff: None,
+            falloff: shown.falloff == Some(item.id),
             distortion: None,
         };
         source.checker = shown.checker;
-        source.falloff = shown
-            .falloff
-            .as_ref()
-            .filter(|f| f.item == item.id)
-            .map(|f| f.weights.clone());
         source.weights = shown
             .weights
             .as_ref()
@@ -6718,13 +6848,7 @@ impl<'a> Source<'a> {
             pattern,
             // The item's own point and normal (`frames` are in item space).
             to_local_normal: glam::DMat3::from_mat4(self.matrix).transpose(),
-            // Selected polygons tint their vertex-map colors (Vertex Map
-            // style has no other fill to show the selection). A polygon
-            // whose fill is a highlight colour is marked for the shader
-            // (`marked`).
-            selected: self.filled(f).0,
-            highlight: self.highlighted(f),
-            locked_only: self.locked(f) && self.filled(f) == (false, false),
+            mark: self.mark(f),
         }
     }
 
@@ -6756,22 +6880,6 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// A vertex-map colour as the polygon shows it: tinted towards the
-    /// fill where the polygon is selected, and marked where its fill is a
-    /// highlight colour.
-    fn face_map(&self, look: &FaceLook, map: Color32) -> Color32 {
-        let map = match look.lit_base {
-            Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
-            _ => map,
-        };
-        let mark = marked(map, look.highlight);
-        if look.locked_only {
-            let [r, g, b, _] = mark.to_array();
-            return Color32::from_rgba_premultiplied(r, g, b, LOCKED_MARK);
-        }
-        mark
-    }
-
     /// A polygon drawn as patches on the graphics card: the look the patch
     /// shader reads, or (a highlight) its sides along the patches.
     fn face_patched(
@@ -6800,7 +6908,7 @@ impl<'a> Source<'a> {
             f,
             [
                 u32::from_le_bytes(base.to_array()),
-                u32::from_le_bytes(self.face_map(look, self.average_map(f)).to_array()),
+                u32::from_le_bytes(marked(self.average_map(f), look.mark).to_array()),
                 if faceted { PATCH_FACETED } else { 0 },
                 look.program_id,
                 u32::from_le_bytes(shade.weight),
@@ -6838,7 +6946,7 @@ impl<'a> Source<'a> {
     ) {
         let mesh = &self.item.mesh;
         // Pieces show their cage polygon's average map color.
-        let map = self.face_map(look, self.average_map(f));
+        let map = marked(self.average_map(f), look.mark);
         // Pieces take their cage polygon's average weight (provisional).
         let shade = self.tint(f, None);
         // One buffer for every piece (a drag rewrites thousands).
@@ -6938,7 +7046,7 @@ impl<'a> Source<'a> {
                 (
                     points[c],
                     n,
-                    self.face_map(look, self.map.color(mesh, f, c)),
+                    marked(self.map.color(mesh, f, c), look.mark),
                     self.corner_colour(look, local, shading, uv, base),
                     vertex_uv,
                     self.tint(f, Some(vertices[c])),
@@ -7051,10 +7159,6 @@ impl<'a> Source<'a> {
         out
     }
 
-    fn whole_selected(&self) -> bool {
-        matches!(self.selection, Some((true, _, _)))
-    }
-
     fn average_map(&self, f: usize) -> Color32 {
         let mesh = &self.item.mesh;
         let n = mesh.faces[f].vertices.len().max(1);
@@ -7073,11 +7177,23 @@ impl<'a> Source<'a> {
         )
     }
 
-    /// Whether polygon `f` fills with a highlight colour (selection,
-    /// symmetry selection or locked; see `base`).
-    fn highlighted(&self, f: usize) -> bool {
-        let (selected, mirrored) = self.filled(f);
-        selected || mirrored || self.locked(f)
+    /// Whether polygon `f`'s colour is a whole selected item's fill (Item
+    /// mode), which covers its surface. Polygons selected one by one keep
+    /// their surface and get dots over it (gpu/selection_dots.rs).
+    fn covered(&self, f: usize) -> bool {
+        matches!(self.selection, Some((true, _, _))) && self.filled(f).0
+    }
+
+    /// What the shader does with polygon `f` (its corners' vertex-map
+    /// alpha): nothing special, dots over it, or its colour as a highlight.
+    fn mark(&self, f: usize) -> u8 {
+        let locked = self.locked(f);
+        match self.filled(f) {
+            _ if self.covered(f) => HIGHLIGHT_MARK,
+            (true, mirrored) => crate::gpu::selection_dots::mark(mirrored, locked),
+            _ if locked => LOCKED_MARK,
+            _ => NO_MARK,
+        }
     }
 
     /// `state` for the fill: whether polygon `f` fills as selected and as
@@ -7098,31 +7214,25 @@ impl<'a> Source<'a> {
     }
 
     fn base(&self, f: usize) -> Color32 {
-        // A selection fill under full opacity mixes with the colour the
-        // polygon has unselected (images and patterns show as their base
-        // colour while it is selected).
-        let under = || {
-            if self.locked(f) {
-                palette::locked()
-            } else {
-                self.own_colour(f)
-            }
+        let under = if self.locked(f) {
+            palette::locked()
+        } else {
+            self.own_colour(f)
         };
+        // A whole selected item's fill under full opacity mixes with the
+        // colour the polygon has unselected (images and patterns show as
+        // their base colour there).
         match self.filled(f) {
-            (_, true) => palette::selection_fill_over(palette::mirror_selection(), under()),
-            (true, _) => palette::selection_fill_over(palette::selection_fill(), under()),
-            _ => under(),
+            _ if !self.covered(f) => under,
+            (_, true) => palette::selection_fill_over(palette::mirror_selection(), under),
+            _ => palette::selection_fill_over(palette::selection_fill(), under),
         }
     }
 
-    /// A polygon's procedural colour expression, unless it is selected
-    /// (the selection fill wins) or has none.
+    /// A polygon's procedural colour expression, unless a whole selected
+    /// item's fill covers it or it has none.
     fn pattern(&self, f: usize) -> Option<operandi_core::shader_eval::Expr> {
-        if self.diffuse_tag.is_some() {
-            return None;
-        }
-        let (selected, mirrored) = self.filled(f);
-        if selected || mirrored {
+        if self.diffuse_tag.is_some() || self.covered(f) {
             return None;
         }
         let key = self.look_key(f);
@@ -7136,11 +7246,10 @@ impl<'a> Source<'a> {
             .clone()
     }
 
-    /// A polygon's material program, unless it is selected or locked (the
-    /// selection and locked fills win) or its colour reads no image.
+    /// A polygon's material program, unless a whole selected item's or the
+    /// locked fill covers it or its colour reads no image.
     fn program(&self, f: usize) -> Option<Arc<Instance>> {
-        let (selected, mirrored) = self.filled(f);
-        if selected || mirrored || self.locked(f) {
+        if self.covered(f) || self.locked(f) {
             return None;
         }
         self.material_program(f)
@@ -8156,13 +8265,17 @@ pub fn selection_op_marks(
 /// diagonal (MSS-90 marks points; Operandi's own size).
 const POINT_MARK_FRACTION: f64 = 0.01;
 
-/// A vertex-map colour with its alpha as the shader's highlight mark: 0
-/// when the polygon's colour is a highlight (selection, locked, rollover)
-/// that goes on top of the display style (display_shading.rs
-/// `shade_marked`), else opaque.
-fn marked(map: Color32, highlight: bool) -> Color32 {
+/// The vertex-map alpha of a polygon whose colour is a highlight (a whole
+/// selected item, the rollover) that goes on top of the display style
+/// (display_shading.rs `shade_marked`), and of one without a mark. Locked
+/// polygons have `LOCKED_MARK`, selected ones gpu/selection_dots.rs `mark`.
+const HIGHLIGHT_MARK: u8 = 0;
+const NO_MARK: u8 = 255;
+
+/// A vertex-map colour with its alpha as the shader's mark.
+fn marked(map: Color32, mark: u8) -> Color32 {
     let [r, g, b, _] = map.to_array();
-    Color32::from_rgba_premultiplied(r, g, b, if highlight { 0 } else { 255 })
+    Color32::from_rgba_premultiplied(r, g, b, mark)
 }
 
 /// A rollover corner: flat-shaded (no normal of its own), and the rollover
@@ -8172,7 +8285,7 @@ fn rollover_corner(p: DVec3, color: Color32) -> WorldVertex {
         position: p.as_vec3().to_array(),
         normal: [0.; 3],
         color,
-        map: marked(color, true),
+        map: marked(color, HIGHLIGHT_MARK),
         uv: crate::uv_checker::NO_UV,
         program: 0,
         tint: Tint::default(),
@@ -9358,9 +9471,9 @@ mod tests {
         }
     }
 
-    /// Selected polygons fill with the selection colour and carry the
-    /// highlight mark (map alpha 0) so the shader puts it on top of the
-    /// display style; the others carry none.
+    /// Selected polygons keep their own colour and carry the mark that has
+    /// the shader dot them; the others carry none, and the rollover the
+    /// highlight's (map alpha 0).
     #[test]
     fn selected_polygons_are_marked_for_the_shader() {
         let scene = tagged_scene();
@@ -9377,10 +9490,11 @@ mod tests {
             )
             .0;
         let face = |f: usize| &g.fill[g.fill_ranges[f].clone()];
+        let dotted = crate::gpu::selection_dots::mark(false, false);
         assert!(
             face(1)
                 .iter()
-                .all(|v| v.color == palette::selection_fill() && v.map.a() == 0)
+                .all(|v| v.color == face(2)[0].color && v.map.a() == dotted)
         );
         assert!(face(2).iter().all(|v| v.map.a() == 255));
         // The rollover overlay is a highlight too.
@@ -9411,11 +9525,12 @@ mod tests {
         assert!(resident.picked_sets.is_empty());
     }
 
-    /// Selection Fill Opacity mixes the selection fill with the polygon's
-    /// own colour; Wires Only (0) leaves it unfilled and unmarked, so the
-    /// material shows, while the wire highlight stays.
+    /// A selected polygon keeps its material's colour (#2832) whatever the
+    /// Selection Fill Opacity, which is how strong its dots are; Wires Only
+    /// (0) leaves it unmarked too, while the wire highlight stays. A whole
+    /// selected item's fill mixes with that colour.
     #[test]
-    fn selection_fill_opacity_mixes_and_wires_only_leaves_the_material() {
+    fn selected_polygons_keep_the_material_and_wires_only_leaves_the_dots_out() {
         let scene = tagged_scene();
         let build = |selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>| {
             let mut resident = Resident::default();
@@ -9438,8 +9553,16 @@ mod tests {
         crate::theme::set_selection_fill(50);
         let half = build(picked());
         let v = colour(&half);
+        assert_eq!(v.color, red, "the material's own colour");
+        assert_eq!(
+            v.map.a(),
+            crate::gpu::selection_dots::mark(false, false),
+            "still dotted"
+        );
+        let whole = build(Some((true, BTreeSet::new(), BTreeSet::new())));
+        let v = colour(&whole);
         assert_eq!(v.color, red.lerp_to_gamma(palette::selection_fill(), 0.5));
-        assert_eq!(v.map.a(), 0, "still a highlight");
+        assert_eq!(v.map.a(), 0, "a highlight");
 
         crate::theme::set_selection_fill(0);
         let wires = build(picked());
@@ -9451,7 +9574,7 @@ mod tests {
             "the selected polygon's wire still draws in the selection colour"
         );
         crate::theme::set_selection_fill(100);
-        assert_eq!(colour(&build(picked())).color, palette::selection_fill());
+        assert_eq!(colour(&build(picked())).color, red);
     }
 
     /// A linear colour as the gamma-encoded vertex colour.
@@ -10195,8 +10318,10 @@ mod tests {
                 normalize: true,
                 out,
             };
-            let p =
-                operandi_core::shader_wgsl::translate(&Expr::func(f, args), &mut |_| None).unwrap();
+            let p = operandi_core::shader_wgsl::translate(&Expr::func(f, args), &mut |_| {
+                operandi_core::shader_wgsl::Picture::Flat([0.; 4])
+            })
+            .unwrap();
             assert!(p.per_pixel() && p.body.contains("op_g_voronoi"));
             bodies.push(p.body);
         }
@@ -10303,7 +10428,7 @@ mod tests {
         assert_ne!(delta, glam::Mat4::IDENTITY);
         assert_eq!(resident.gpu_materials().unwrap().generation, m.generation);
         assert_eq!(resident.image_reads(), 1);
-        // A selected polygon shows the selection fill, not the image.
+        // A selected polygon keeps its image: dots go over it (#2832).
         let picked = Some((false, BTreeSet::from([1u32]), BTreeSet::new()));
         let g = resident
             .item(&item, DMat4::IDENTITY, picked, None, &smoothing)
@@ -10311,7 +10436,8 @@ mod tests {
         assert!(
             g.fill[g.fill_ranges[1].clone()]
                 .iter()
-                .all(|v| v.program == 0)
+                .all(|v| v.program != 0
+                    && v.map.a() == crate::gpu::selection_dots::mark(false, false))
         );
         // Reload Image reads the file again and uploads a new texture.
         resident.reload_image(path.to_str().unwrap());

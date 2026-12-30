@@ -163,6 +163,10 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
+#[path = "bend_box_step.rs"]
+mod bend_box_step;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -182,6 +186,10 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_close_holes.rs"]
+mod boolean_close_holes;
+#[path = "boolean_hard_cases.rs"]
+mod boolean_hard_cases;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -196,6 +204,8 @@ mod box_haul;
 mod bridge_clean_spec;
 #[path = "bridge_edges.rs"]
 mod bridge_edges;
+#[path = "bridge_falloff.rs"]
+mod bridge_falloff;
 #[path = "bridge_kind.rs"]
 mod bridge_kind;
 #[path = "bridge_parity_spec.rs"]
@@ -260,6 +270,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "convert_edges_to_polygons.rs"]
+mod convert_edges_to_polygons;
 #[path = "copy_deformed.rs"]
 mod copy_deformed;
 #[path = "copy_pick.rs"]
@@ -429,6 +441,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_split.rs"]
 mod edge_split;
+#[path = "edge_weight_falloff.rs"]
+mod edge_weight_falloff;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
@@ -467,6 +481,8 @@ mod eval_drivers;
 mod eval_graph;
 #[path = "eval_probe.rs"]
 mod eval_probe;
+#[path = "every_tool_falloff.rs"]
+mod every_tool_falloff;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
 #[cfg(operandi_specs)]
@@ -630,6 +646,8 @@ mod item_transforms_measured;
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
+#[path = "kit_command_renderers.rs"]
+mod kit_command_renderers;
 #[path = "kit_commands.rs"]
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
@@ -648,6 +666,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_live_commands.rs"]
+mod kit_live_commands;
 #[path = "kit_material_nodes.rs"]
 mod kit_material_nodes;
 #[path = "kit_materials.rs"]
@@ -664,6 +684,8 @@ mod kit_partial;
 mod kit_reach;
 #[path = "kit_reference.rs"]
 mod kit_reference;
+#[path = "kit_renderer_setting_hints.rs"]
+mod kit_renderer_setting_hints;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
 #[path = "kit_selection_steps.rs"]
@@ -824,6 +846,8 @@ mod meshop_bevel_options;
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
 mod meshop_bridge;
+#[path = "meshop_bridge_polygons.rs"]
+mod meshop_bridge_polygons;
 #[path = "meshop_cable_geometry.rs"]
 mod meshop_cable_geometry;
 #[path = "meshop_cable_grow.rs"]
@@ -1007,6 +1031,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1271,6 +1297,8 @@ mod point_stream;
 mod poly_flip_clean_spec;
 #[path = "poly_haul_clean_spec.rs"]
 mod poly_haul_clean_spec;
+#[path = "poly_haul_falloff.rs"]
+mod poly_haul_falloff;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
@@ -1360,6 +1388,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "propagate_kit.rs"]
+mod propagate_kit;
 #[path = "push_apart.rs"]
 mod push_apart;
 #[cfg(operandi_specs)]
@@ -1707,6 +1737,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1739,6 +1771,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]

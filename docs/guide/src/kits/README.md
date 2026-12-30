@@ -97,6 +97,7 @@ Knowing this before you start saves an afternoon:
 | [`random_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
 | [`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
+| [`dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render) | A renderer without a helper program: Python renders each frame. Start here to drive a renderer that runs on its own (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 
 ## Licence for your kit

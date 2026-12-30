@@ -69,7 +69,8 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
 }
 
 /// `operandi.scene.snapshot [geometry:<ids>|all] [maps:all|<names>]
-/// [time:<s>] [lxo:true] [matrices:all|none|<ids>] [transforms:true]`.
+/// [time:<s>] [lxo:true] [matrices:all|none|<ids>] [transforms:true]
+/// [job:<id>]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -78,11 +79,18 @@ pub fn answer(
     if name != "operandi.scene.snapshot" {
         return None;
     }
+    // `job:<id>`: the scene a kit's render was started with, whatever
+    // happened to the document since (kit_render_job.rs).
+    let kept = match job_scene(a) {
+        Ok(kept) => kept,
+        Err(err) => return Some(Err(err)),
+    };
+    let document = kept.as_deref().unwrap_or(&e.scene);
     // `transforms:true`: only where things are, read from the document
     // without evaluating it, cheap enough to ask on every tick of a live
     // link while a light or the camera is dragged.
     match flag(a.get("transforms")) {
-        Some(true) => return Some(Ok(transforms(&e.scene).to_string())),
+        Some(true) => return Some(Ok(transforms(document).to_string())),
         Some(false) => {}
         None => {
             return Some(Err(format!(
@@ -106,14 +114,21 @@ pub fn answer(
         },
     };
     let posed = time
-        .filter(|t| *t != e.scene.time.current)
-        .map(|t| (t, crate::animation::evaluate_at(&e.scene, t)));
+        .filter(|t| *t != document.time.current)
+        .map(|t| (t, crate::animation::evaluate_at(document, t)));
     let scene = match &posed {
         Some((t, p)) => crate::evaluate::evaluate(
             p,
             &e.mesh_stack,
             &e.eval,
             *t,
+            crate::evaluate::Purpose::Final,
+        ),
+        None if kept.is_some() => crate::evaluate::evaluate(
+            document,
+            &e.mesh_stack,
+            &e.eval,
+            document.time.current,
             crate::evaluate::Purpose::Final,
         ),
         None => e.evaluated(crate::evaluate::Purpose::Final),
@@ -135,12 +150,12 @@ pub fn answer(
         let mut answer = snapshot(&scene, &g, &maps_wanted);
         // Always a short summary, so a kit polling the scene knows when to
         // ask for the records themselves (a new file opened).
-        if !e.scene.lxo_kept.is_empty() {
+        if !document.lxo_kept.is_empty() {
             answer.insert(
                 "lxo_kept".into(),
                 json!({
-                    "source": e.scene.lxo_kept.source,
-                    "items": e.scene.lxo_kept.items.len(),
+                    "source": document.lxo_kept.source,
+                    "items": document.lxo_kept.items.len(),
                 }),
             );
         }
@@ -149,7 +164,7 @@ pub fn answer(
         if lxo {
             answer.insert(
                 "lxo".into(),
-                serde_json::to_value(&e.scene.lxo_kept).unwrap_or(Value::Null),
+                serde_json::to_value(&document.lxo_kept).unwrap_or(Value::Null),
             );
         }
         let scatters = scatters
@@ -171,6 +186,17 @@ pub fn answer(
         })
         .map_err(|err| err.to_string())
     }))
+}
+
+/// The scene `job:` names, when it does.
+fn job_scene(a: &Map<String, Value>) -> Result<Option<std::sync::Arc<crate::Scene>>, String> {
+    match a.get("job") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let id = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            crate::kits::kit_render_job::frozen_scene(id.trim()).map(Some)
+        }
+    }
 }
 
 /// A true-or-false argument: absent is false, None when it is neither.

@@ -8,11 +8,11 @@ use eframe::egui::{Key, Pos2, pos2, vec2};
 use operandi_core::rigging::schematic_elbows::stack_elbows_line;
 use operandi_core::stack_level;
 
-/// The elbow key of the wire into Result.
+/// The elbow key of the wire into the stack's output.
 fn wire(rig: &Rig, item: u64) -> String {
     let g = stack_level::build(&rig.s.a.editor, item).unwrap();
     let w = g.wires.iter().find(|w| w.to == "result");
-    w.expect("a wire into Result").elbow_key()
+    w.expect("a wire into the output").elbow_key()
 }
 
 fn elbows(rig: &Rig, item: u64) -> Vec<[f32; 2]> {
@@ -97,7 +97,7 @@ fn level_event(rig: &mut Rig, id: u64, event: CanvasEvent) {
 fn ng130c_the_stack_level_adds_moves_and_clears_elbows_with_their_wire() {
     let (mut rig, id) = rig();
     let g = stack_level::build(&rig.s.a.editor, id).unwrap();
-    let w = g.wires.iter().find(|w| w.to == "result").unwrap();
+    let w = g.wires.iter().find(|w| w.from == "base").unwrap();
     let canvas_id = super::stack_add::wire_id(w);
     let on_wire = Hits {
         wire: Some(canvas_id.clone()),

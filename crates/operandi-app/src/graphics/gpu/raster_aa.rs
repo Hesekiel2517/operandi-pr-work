@@ -143,6 +143,24 @@ impl ViewportGpu {
         }
     }
 
+    /// Makes the active raster's pipelines that use the scene layout again.
+    pub(super) fn remake_raster_pipelines(&mut self) {
+        self.raster.world = world_pipelines(
+            &self.state.device,
+            self.raster.samples,
+            [
+                &self.camera_layout,
+                &self.look_layout,
+                &self.shadow_sample_layout,
+                &self.placement_layout,
+            ],
+            crate::graphics::wire_pull::supported(&self.state.adapter, &self.state.device),
+        );
+        if self.raster.peel.is_some() {
+            self.raster.peel = Some(depth_peel::Pipelines::new(self));
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn view_sample_count(&self, view: u32) -> u32 {
         self.targets[&view].depth.sample_count()

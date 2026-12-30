@@ -5,19 +5,20 @@
 //! left; a thin divider, then the button column on the right starting at
 //! the top: OK (Ret), Cancel (Esc), then any extra buttons (UIC-83/84).
 //! There is no heading, description, icon, group box or bottom bar; help
-//! is in each row's tooltip (UIC-82).
+//! is in each row's tooltip (UIC-82). A form taller than the window scrolls
+//! beside the buttons.
 //!
 //! Keys (UIC-85): Return is OK and Escape is Cancel wherever focus is.
 //! While typing in a field, one Return takes the typed value and is OK. The
 //! Return that opened the dialog (from the command
 //! line) is ignored.
-use super::layout::{self, RowSize, dialog::*};
+use super::layout::{self, DialogLayout, RowSize, dialog::*};
 use super::widgets::{self, Fields};
 use super::{Kind, Row, Values};
 use crate::theme;
 use eframe::egui::{
-    self, Align2, Context, CornerRadius, Frame, Id, Key, Rect, Sense, Stroke, TextStyle, UiBuilder,
-    pos2, vec2,
+    self, Align2, Context, CornerRadius, Frame, Id, Key, Pos2, Rect, Sense, Stroke, TextStyle,
+    UiBuilder, pos2, vec2,
 };
 
 /// What the dialog's buttons and keys asked for this frame.
@@ -374,13 +375,28 @@ impl Dialog {
                 },
                 f32::max,
             );
-        let layout = layout::dialog_layout_with(&sizes, buttons.len(), button_width);
+        // UIC-81: never taller than the window, or the title and buttons
+        // would be out of reach (#2871).
+        let room = ui.ctx().content_rect().height() - 2. * WINDOW_MARGIN - TITLE_HEIGHT;
+        let layout = layout::dialog_layout_with(&sizes, buttons.len(), button_width)
+            .fit_height(room, layout::scroll_bar_room(ui));
         let (whole, _) = ui.allocate_exact_size(
             vec2(layout.width, TITLE_HEIGHT + layout.height),
             Sense::hover(),
         );
-        // The title bar (UIC-81): the command's name, nothing else.
         let title = Rect::from_min_size(whole.min, vec2(whole.width(), TITLE_HEIGHT));
+        self.title_bar(ui, title);
+        let origin = pos2(whole.left(), title.bottom());
+        if layout.scrolls() {
+            self.scrolled_rows(ui, origin, &layout, &sizes);
+        } else {
+            self.draw_rows(ui, origin, &layout, &sizes);
+        }
+        self.button_column(ui, origin, &layout, &buttons, button_width)
+    }
+
+    /// The title bar (UIC-81): the command's name, nothing else.
+    fn title_bar(&self, ui: &egui::Ui, title: Rect) {
         let painter = ui.painter();
         painter.rect_filled(
             title,
@@ -406,7 +422,42 @@ impl Dialog {
         );
         ui.interact(title, ui.id().with("title"), Sense::hover())
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.title));
-        let origin = pos2(whole.left(), title.bottom());
+    }
+
+    /// The form of a dialog too tall for the window: it scrolls, up to the
+    /// divider, and the title and buttons stay where they are.
+    fn scrolled_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        origin: Pos2,
+        layout: &DialogLayout,
+        sizes: &[RowSize],
+    ) {
+        let view = Rect::from_min_size(origin, vec2(layout.divider_x, layout.height));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(view).id_salt("form-scroll"));
+        // egui lets scrolled content show a little past its area, which would
+        // be over the title bar here.
+        child.set_clip_rect(child.clip_rect().intersect(view));
+        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if self.p.frames == 1 {
+            // egui remembers the place by title; a new dialog starts at the top.
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        scroll.show(&mut child, |ui| {
+            let (form, _) =
+                ui.allocate_exact_size(vec2(view.width(), layout.form_height), Sense::hover());
+            self.draw_rows(ui, form.min, layout, sizes);
+        });
+    }
+
+    /// The form: every row's label and field, from `origin` down.
+    fn draw_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        origin: Pos2,
+        layout: &DialogLayout,
+        sizes: &[RowSize],
+    ) {
         let mut rects = Vec::with_capacity(self.rows.len());
         let at =
             |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(origin + vec2(x, y), vec2(w, h));
@@ -422,7 +473,8 @@ impl Dialog {
             };
             let why = self.values.why_disabled(row, &self.rows);
             let enabled = why.is_none();
-            let row_rect = at(PADDING, top, layout.divider_x - PADDING, height);
+            let form_right = layout.field_x + layout.field_width + DIVIDER_GAP;
+            let row_rect = at(PADDING, top, form_right - PADDING, height);
             let mut child = ui.new_child(
                 UiBuilder::new()
                     .max_rect(row_rect)
@@ -481,7 +533,19 @@ impl Dialog {
             }
         }
         self.p.rects = rects;
-        // UIC-83: a thin divider, then the buttons.
+    }
+
+    /// UIC-83: a thin divider, then the buttons.
+    fn button_column(
+        &self,
+        ui: &mut egui::Ui,
+        origin: Pos2,
+        layout: &DialogLayout,
+        buttons: &[(String, Option<String>)],
+        button_width: f32,
+    ) -> Option<Outcome> {
+        let at =
+            |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(origin + vec2(x, y), vec2(w, h));
         ui.painter().vline(
             origin.x + layout.divider_x + 0.5,
             (origin.y + PADDING)..=(origin.y + layout.height - PADDING),
@@ -532,7 +596,7 @@ impl Dialog {
 mod tests {
     use super::*;
     use crate::form::{Unit, Value, When};
-    use eframe::egui::{Event, Modifiers, Pos2, RawInput, accesskit::Role};
+    use eframe::egui::{Event, Modifiers, RawInput, accesskit::Role};
 
     fn rows() -> Vec<Row> {
         vec![
@@ -1030,6 +1094,54 @@ mod tests {
                 .iter()
                 .any(|x| x.role() == Role::Button && x.label() == Some("Cancel"))
         );
+    }
+
+    #[test]
+    fn a_text_longer_than_the_window_scrolls_beside_the_buttons() {
+        // Leo, 2026-12-29 (#2871): a kit with hundreds of menu entries made
+        // a dialog taller than the window, with its buttons out of reach.
+        let ctx = context();
+        let window = Rect::from_min_size(Pos2::ZERO, vec2(1000., 700.));
+        let text = vec!["Kits > Example > Add Node > Noise"; 400].join(", ");
+        let make = || Dialog::confirm("Install Kit", &text).extras(&["Install Only"]);
+        let mut d = make();
+        for _ in 0..3 {
+            frame(&ctx, &mut d, vec![]);
+        }
+        let (_, nodes) = frame(&ctx, &mut d, vec![]);
+        for name in ["OK", "Cancel", "Install Only"] {
+            let button = rect(find(&nodes, Role::Button, name));
+            assert!(window.contains_rect(button), "{name}: {button:?}");
+        }
+        let title = rect(find(&nodes, Role::Label, "Install Kit"));
+        assert!(window.contains_rect(title), "{title:?}");
+        let ok = rect(find(&nodes, Role::Button, "OK"));
+        let top = d.row_rects()[0].field;
+        assert!(top.height() > window.height(), "the text is long: {top:?}");
+        assert!(top.top() >= title.bottom(), "it starts at the top: {top:?}");
+
+        // The wheel over the text reaches its end; the buttons stay.
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -100_000.),
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut d, vec![Event::PointerMoved(pos2(400., 350.))]);
+        frame(&ctx, &mut d, vec![wheel]);
+        for _ in 0..60 {
+            frame(&ctx, &mut d, vec![]);
+        }
+        let (_, nodes) = frame(&ctx, &mut d, vec![]);
+        let end = d.row_rects()[0].field;
+        assert!(end.bottom() <= window.bottom(), "the end shows: {end:?}");
+        assert_eq!(rect(find(&nodes, Role::Button, "OK")), ok);
+        assert_eq!(click(&ctx, &mut d, ok.center()), Outcome::Ok);
+
+        // The next dialog of that name starts at the top again.
+        let mut next = make();
+        frame(&ctx, &mut next, vec![]);
+        frame(&ctx, &mut next, vec![]);
+        assert_eq!(next.row_rects()[0].field.top(), top.top());
     }
 
     #[test]

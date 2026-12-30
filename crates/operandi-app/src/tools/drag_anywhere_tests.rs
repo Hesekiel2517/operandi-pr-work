@@ -183,13 +183,6 @@ fn smooth_shift_offsets_right_and_ignores_up() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::SmoothShift);
     let corner = rig.corner();
-    // The first click starts it, as before.
-    rig.drag(corner, vec2(0., 0.));
-    assert!(
-        rig.a.editor.session.live.as_ref().unwrap().applied,
-        "{}",
-        rig.a.status
-    );
     // DT-17: up/down drives nothing; sideways drives Shift.
     let base = rig.params();
     rig.drag(corner, vec2(0., -50.));
@@ -749,7 +742,7 @@ fn every_press_moves_the_move_widget_to_the_press() {
 
 /// DT-Q10 (measured): a fresh Extrude's first left drag, away from the
 /// handles, makes the extrusion and moves it 1:1 with the pointer in the
-/// view plane; a click alone still makes it at zero distance.
+/// view plane; a click alone changes nothing (UIC-77).
 #[test]
 fn fresh_extrude_first_left_drag_moves_the_extrusion() {
     let mut rig = Rig::new(Mode::Polygon);
@@ -764,8 +757,9 @@ fn fresh_extrude_first_left_drag_moves_the_extrusion() {
 
     let mut rig = Rig::new(Mode::Polygon);
     rig.activate(Tool::Extrude);
+    let before = counts(&rig);
     rig.drag(corner, vec2(0., 0.));
-    assert_eq!(counts(&rig), ONE, "{}", rig.a.status);
+    assert_eq!(counts(&rig), before, "{}", rig.a.status);
     assert_eq!(rig.params().extent, DVec3::ZERO);
 }
 

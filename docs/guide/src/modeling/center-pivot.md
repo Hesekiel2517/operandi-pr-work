@@ -11,6 +11,8 @@ Edit a mesh's origin or the point it turns around while its geometry stays in pl
 
 On an independent base mesh, a center edit leaves mesh points and children in their world positions, with one exception described below. Moving a locator, camera or light's center moves the item itself. If you moved the item's pivot before, it goes along when you move the center. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Turning an item doesn't turn its pivot. Scale always follows the item's own axes, even with a turned pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
 
+A mesh that has Mesh Instances can have its center edited too. The mesh stays where it is, and each instance's shape moves or turns the other way, so the new center sits where the instance's center was. To leave the instances where they are instead, select the mesh and turn on **Keep Copies in Place** in its **Mesh** tab before you edit the center; the row shows once the mesh has instances, and it is off to start with. The instances' children stay put either way. An instance's own center can't be edited, because that would move its source's points; edit the source's center instead. A mesh with a Mesh Stack, multiresolution levels or a Solid Sketch keeps its center as it is.
+
 The exception is a center you turn while its pivot is somewhere else: the mesh slides over without turning. With **Rotate** or **Transform**, the children stay and the pivot moves. With **Setup > Set > Rotation…**, **Match** or **Set to Work Plane**, the pivot stays, and the center and the children move along with the mesh. To keep everything still, put the pivot back on the center first.
 
 With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
@@ -34,6 +36,12 @@ You can't click these marks. To edit one, choose **Center** or **Pivot** mode.
 1. Select the meshes you want to change.
 2. Open **Edit > Center to Bounding Box** or **Edit > Pivot to Bounding Box**.
 3. Choose **Center** or the face of the world-aligned box. Each mesh uses its own box.
+
+In **Center** or **Pivot** mode, you can also hold **Space** and click a side in
+the [Dynamic Toolbox](../interface/form-editor.md#the-center-and-pivot-tools).
+
+To give one of these a key, run it once, right-click it in the **History** tab of
+the **Command History** and choose **Map Command to Key…**.
 
 ## Set or match a frame
 

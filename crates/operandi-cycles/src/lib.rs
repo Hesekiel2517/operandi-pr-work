@@ -22,6 +22,7 @@ pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
 mod overlaps;
+pub mod quit;
 pub mod render_card;
 pub mod render_device;
 mod section_cut;
@@ -2655,7 +2656,8 @@ pub struct Progress {
 pub struct RenderControl {
     card_watch: std::sync::OnceLock<Option<std::sync::mpsc::Sender<render_card::DeviceRequest>>>,
     /// 0 run, 1 pause, 2 finish, 3 cancel (`OC_*` in operandi_cycles.h).
-    command: std::sync::atomic::AtomicU32,
+    /// Shared with `quit.rs`, which cancels every render when the app quits.
+    command: std::sync::Arc<std::sync::atomic::AtomicU32>,
     live: std::sync::Mutex<Live>,
 }
 
@@ -2678,6 +2680,12 @@ const RUN: u32 = 0;
 const PAUSE: u32 = 1;
 const FINISH: u32 = 2;
 const CANCEL: u32 = 3;
+/// Tests only: Cycles throws once, as a failure inside it would, while it
+/// takes in the scene or once there are samples (`OC_TEST_THROW_*`).
+#[cfg(all(test, feature = "cycles"))]
+const TEST_THROW_PREPARING: u32 = 100;
+#[cfg(all(test, feature = "cycles"))]
+const TEST_THROW_SAMPLING: u32 = 101;
 
 impl RenderControl {
     fn command(&self) -> u32 {
@@ -4542,7 +4550,9 @@ mod abi {
     /// in renders, physics stage 7).
     /// v52: OcVolume fire_core_color, fire_core, fire_core_low, fire_core_high (Flame Core).
     /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
-    pub const OC_ABI_VERSION: u32 = 53;
+    /// v54: an error thrown on Cycles' render thread ends the render with a
+    /// message instead of closing the app; OC_TEST_THROW_* commands.
+    pub const OC_ABI_VERSION: u32 = 54;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -6178,6 +6188,7 @@ mod ffi {
         control: &RenderControl,
         session: Option<&mut RawSession>,
     ) -> Result<Image> {
+        let _running = crate::quit::running(control)?;
         let mut out = Outputs::default();
         let (status, report, error) =
             with_c_scene(meshes, geometry_keys, s, &mut out, |raw, settings| {
@@ -10281,6 +10292,8 @@ mod caustics_tests;
 
 #[cfg(test)]
 mod emission_units_tests;
+#[cfg(all(test, feature = "cycles"))]
+mod render_error_tests;
 #[cfg(all(test, feature = "cycles"))]
 mod render_fixes_tests;
 

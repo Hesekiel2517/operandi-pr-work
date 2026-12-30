@@ -81,11 +81,19 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/materials/shader_tree/layers.rs", "pub enum NodeKind"),
     },
     Sight {
+        state: "Images",
+        read: "image.list",
+        hear: &[],
+        change: "operandi.clip.rename",
+        gap: "No event. Which image is picked in the Images panel can't be read.",
+        anchor: ("crates/operandi-core/src/materials/image_query.rs", "\"image.list\""),
+    },
+    Sight {
         state: "Shader Tree's selected layer",
         read: "shader_selection()",
         hear: &["shader_selection_changed"],
         change: "",
-        gap: "The window owns selection. No setter. A Material button can request material_context at click time for the displayed layer, group and tag.",
+        gap: "The window owns selection. operandi.render.showItem selects the Render item; no setter for the layers. A Material button can request material_context at click time for the displayed layer, group and tag.",
         anchor: ("crates/operandi-app/src/materials/shading_panel.rs", "pub(crate) selected: Vec<NodeId>"),
     },
     Sight {
@@ -267,7 +275,7 @@ const SIGHT: &[Sight] = &[
         read: "",
         hear: &[],
         change: "",
-        gap: "The window owns the picked tabs, like the panel's layout.",
+        gap: "The window owns the picked tabs, like the panel's layout. operandi.render.showItem picks one of the Render item's.",
         anchor: (
             "crates/operandi-app/src/window_layout/property_pages.rs",
             "pub(crate) struct PropertyPages",
@@ -300,9 +308,9 @@ const SIGHT: &[Sight] = &[
     Sight {
         state: "Render settings",
         read: "render_settings_get()",
-        hear: &[],
+        hear: &["render_settings_changed"],
         change: "render_settings_set()",
-        gap: "No event.",
+        gap: "",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
     },
     Sight {

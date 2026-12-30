@@ -2,6 +2,9 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod convert_ui;
+#[cfg(test)]
+pub(crate) mod convert_ui_tests;
 pub(crate) mod lasso;
 #[cfg(test)]
 pub(crate) mod lasso_ui_tests;

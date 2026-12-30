@@ -56,7 +56,7 @@ fn stand_in(dir: &Path) -> KitRenderer {
     let helper = kit.join("render.sh");
     std::fs::write(
         &helper,
-        "#!/bin/sh\n[ -f \"$2/scene.json\" ] || exit 4\necho 'status: Tracing'\necho 'progress: 0.5'\necho 'note: Hello from the kit'\ncp \"$OPERANDI_KIT_DIR/picture.png\" \"$3/combined.png\"\n",
+        "#!/bin/sh\n[ -f \"$2/scene.json\" ] || exit 4\necho 'status: Tracing'\necho 'progress: 0.5'\necho \"note: Hello from the kit, previews=$OPERANDI_RENDER_PREVIEWS\"\ncp \"$OPERANDI_KIT_DIR/picture.png\" \"$3/combined.png\"\n",
     )
     .unwrap();
     #[cfg(unix)]
@@ -74,6 +74,10 @@ fn stand_in(dir: &Path) -> KitRenderer {
         kit_dir: kit,
         label: "Stand-in".into(),
         outputs: vec!["combined".into(), "depth".into()],
+        command: None,
+        live_command: None,
+        ignores: Vec::new(),
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
@@ -81,6 +85,7 @@ fn stand_in(dir: &Path) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -150,6 +155,43 @@ fn a_kit_renderer_renders_through_its_helper_like_an_mcp_render() {
     let right = 7 * 4;
     assert!(p.rgba[right + 2] > 0.1 && (p.rgba[right + 3] - 0.5).abs() < 0.01);
     assert!(out.is_file(), "saved through the usual path");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_interactive_renders_request_intermediate_pictures() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("previews");
+    let renderer = stand_in(&dir);
+    let (mut a, ctx) = app();
+    a.render.set_renderer(
+        |_, _, _, _| Err("Cycles must not run for a kit renderer".into()),
+        dir.join("renders"),
+    );
+    a.execute("operandi.render.renderer name:standin.r");
+    let (w, h, _) = a.render_frame(1.0).unwrap();
+    image::RgbaImage::new(w, h)
+        .save(renderer.kit_dir.join("picture.png"))
+        .unwrap();
+    kit_render::set_kit_renderers(vec![renderer]);
+    // F9, a frame with an output path (as in a range), then F9 again.
+    let frame = RenderOverrides {
+        path: Some(dir.join("frame.png")),
+        ..Default::default()
+    };
+    for (overrides, note) in [
+        (None, "previews=1"),
+        (Some(frame), "previews=0"),
+        (None, "previews=1"),
+    ] {
+        a.render.overrides = overrides;
+        a.begin_render(1.0, false);
+        assert!(a.render.busy(), "{}", a.status);
+        wait(&mut a, &ctx);
+        assert!(a.status.contains(note), "{}", a.status);
+    }
+    kit_render::set_kit_renderers(Vec::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -7,21 +7,7 @@ use super::*;
 use crate::Falloff;
 
 impl Editor {
-    /// The first press of an Extrude outside the I2 stage: the walls in
-    /// place, at zero distance.
-    fn start_extrude(&mut self) -> Result<()> {
-        let live = self
-            .session
-            .live
-            .as_ref()
-            .filter(|l| l.tool == Tool::Extrude && !l.applied)
-            .ok_or("Activate Extrude first")?;
-        let mut p = live.params.clone();
-        p.extent = DVec3::ZERO;
-        self.preview(p, true)
-    }
-
-    /// The tool sessions' commands: Extrude's start, Smooth Shift, Bridge,
+    /// The tool sessions' commands: Smooth Shift, Bridge,
     /// Spike, Reduction, the numeric primitives, the action context.
     /// A command that isn't one of these goes on to the next group.
     pub(super) fn run_tool_session_command(
@@ -67,7 +53,6 @@ impl Editor {
                 unreachable!("Solid Sketch is handled before session routing")
             }
             Command::BeginExtrude => unreachable!("handled by I2 boundary"),
-            Command::StartExtrude => self.start_extrude()?,
             cmd @ (Command::ConfigureSmoothShift(_)
             | Command::ResetSmoothShift
             | Command::CloneSmoothShift
@@ -410,6 +395,7 @@ impl Editor {
                 p.bend = crate::bend::reset(p.bend, self.bend_axes(&self.scene));
                 self.dispatch(Command::Preview(p))?;
             }
+            Command::FitDeformBox => self.refit_deform_box()?,
             Command::ResetVertexMerge => {
                 let live = self
                     .session
@@ -613,6 +599,7 @@ impl Editor {
             | Command::MeshOpStash { .. }
             | Command::MeshStackPlace { .. }
             | Command::MeshStackUnplug { .. }
+            | Command::MeshStackEnd { .. }
             | Command::MeshOpEditBase { .. }
             | Command::SolidDrill(_)
             | Command::AxisDrill(_)

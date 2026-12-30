@@ -90,7 +90,7 @@ impl Operandi {
             _ => return false,
         };
         if let Err(e) = self.file_command(name, &args[1..]) {
-            self.status = e;
+            self.refuse(&e);
         }
         true
     }

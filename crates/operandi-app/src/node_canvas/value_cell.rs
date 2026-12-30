@@ -7,7 +7,6 @@
 //! The cell knows nothing of channels: the level hands it what to show
 //! and turns the [`CellEdit`] into its own command.
 use super::canvas::BoxFrame;
-use super::paint_fan::FAN_TEXT;
 use crate::*;
 
 /// Below this zoom a value is plain text and doesn't edit (the material
@@ -54,6 +53,9 @@ pub(crate) enum CellEdit {
     /// A sideways drag: `dx` points this frame, Shift and Option applied.
     Drag {
         dx: f64,
+        /// While Ctrl is held: the move with no modifier applied, which a
+        /// percentage takes instead, to snap (PF-12).
+        snap: Option<f64>,
         started: bool,
         stopped: bool,
         cancel: bool,
@@ -78,8 +80,7 @@ impl ValueCell {
     pub(crate) fn show(&self, ui: &mut Ui, f: &BoxFrame, id: Id) -> Option<CellEdit> {
         let zoom = f.transform.zoom;
         let rect = self.rect(f);
-        // Never bigger on screen than a compact node's port labels.
-        let font = FontId::proportional((TEXT * zoom).min(FAN_TEXT));
+        let font = FontId::proportional(TEXT * zoom);
         let live = zoom >= MIN_ZOOM && f.panel.contains_rect(rect);
         if let Some(why) = &self.locked {
             self.write(f, rect, &font, theme::weak_text());
@@ -205,6 +206,7 @@ fn drag(ui: &Ui, hit: &Response) -> CellEdit {
     };
     CellEdit::Drag {
         dx: f64::from(hit.drag_delta().x) * rate,
+        snap: m.ctrl.then(|| f64::from(hit.drag_delta().x)),
         started: hit.drag_started(),
         stopped: hit.drag_stopped(),
         cancel: ui.input(|i| i.key_pressed(Key::Escape)),

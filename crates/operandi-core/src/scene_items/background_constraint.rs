@@ -23,8 +23,11 @@
 //! Provisional readings (docs/SPECIFICATION_QUESTIONS.md, BG-Q1..Q10):
 //! Screen Axis searches the whole line of sight through the point and takes the
 //! hit nearest the viewer, so a point drawn on the work plane inside the
-//! base mesh still lands on its front (Q4/Q6); Offset follows the surface
-//! normal toward the viewer's side (Q7).
+//! base mesh still lands on its front (Q4/Q6).
+//!
+//! Measured (CTO v1, 2026-12-29): Vector lands on the first place the move
+//! itself meets (Q9), and Offset goes out of the background's front along
+//! the triangle landed on (Q7).
 use crate::{Mode, Result, Scene};
 use glam::{DMat4, DVec3};
 use std::sync::{Arc, Mutex};
@@ -38,7 +41,7 @@ pub enum GeometryConstraint {
     /// the line from the eye through the point).
     #[default]
     ScreenAxis,
-    /// Along the direction the tool moved the point.
+    /// Where the point's own move first meets the background.
     Vector,
     /// To the nearest point of the background surface.
     Point,
@@ -76,8 +79,8 @@ impl GeometryConstraint {
 #[serde(default)]
 pub struct BackgroundConstraint {
     pub mode: GeometryConstraint,
-    /// Distance off the surface, in metres, along its normal toward the
-    /// side the search came from.
+    /// Distance off the surface, in metres, out of its front (CTO-02),
+    /// whichever side the point came from.
     pub offset: f64,
     /// Lets `offset` go below zero (points sit under the surface). On by
     /// default: it only unlocks negative values (MC-06).
@@ -171,6 +174,8 @@ impl PartialEq for LastView {
 #[derive(Clone, Copy, Debug)]
 struct Tri {
     v: [u32; 3],
+    /// A piece of a smooth surface: Offset follows `n`, not the triangle.
+    smooth: bool,
     n: DVec3,
 }
 
@@ -205,6 +210,10 @@ pub struct Hit {
 }
 
 const LEAF: usize = 4;
+
+/// How far off the background, per metre of size, a point still counts as
+/// resting on it.
+const RESTING_SLACK: f64 = 1e-9;
 
 impl Background {
     /// The shown, inactive meshes of `scene`, minus their hidden polygons.
@@ -261,7 +270,11 @@ impl Background {
         let tris = triangles.into_iter().map(|v| {
             let [a, b, c] = v.map(|k| points[k as usize]);
             let n = (b - a).cross(c - a).normalize_or_zero();
-            Tri { v, n }
+            Tri {
+                v,
+                smooth: false,
+                n,
+            }
         });
         let tris = tris.collect();
         Self::build(points, tris)
@@ -330,8 +343,21 @@ impl Background {
     /// (distances above zero). With `double_sided` off only polygons
     /// facing against `dir` count.
     pub fn ray(&self, origin: DVec3, dir: DVec3, double_sided: bool) -> Option<(f64, Hit)> {
+        let (d, tri) = self.ray_to_triangle(origin, dir, double_sided)?;
+        let n = self.tris[tri].n;
+        let normal = if n.dot(dir) > 0. { -n } else { n };
+        let point = origin + dir * d;
+        Some((d, Hit { point, normal }))
+    }
+    /// `ray`, as the distance and the triangle hit.
+    fn ray_to_triangle(
+        &self,
+        origin: DVec3,
+        dir: DVec3,
+        double_sided: bool,
+    ) -> Option<(f64, usize)> {
         let inv = dir.recip();
-        let mut best: Option<(f64, Hit)> = None;
+        let mut best: Option<(f64, usize)> = None;
         let mut stack = vec![0usize];
         if self.nodes.is_empty() {
             return None;
@@ -348,23 +374,14 @@ impl Background {
                 continue;
             }
             for &t in &self.order[node.first as usize..(node.first + node.count) as usize] {
-                let tri = self.tris[t as usize];
-                let facing = tri.n.dot(dir);
-                if !double_sided && facing >= 0. {
+                if !double_sided && self.tris[t as usize].n.dot(dir) >= 0. {
                     continue;
                 }
                 let (a, b, c) = self.corners(t as usize);
                 if let Some(d) = ray_triangle(origin, dir, a, b, c)
                     && d < best.map_or(f64::INFINITY, |b| b.0)
                 {
-                    let normal = if facing > 0. { -tri.n } else { tri.n };
-                    best = Some((
-                        d,
-                        Hit {
-                            point: origin + dir * d,
-                            normal,
-                        },
-                    ));
+                    best = Some((d, t as usize));
                 }
             }
         }
@@ -435,7 +452,7 @@ impl Background {
         start: Option<DVec3>,
         moved: DVec3,
     ) -> Option<DVec3> {
-        let hit = match c.mode {
+        let (tri, point) = match c.mode {
             GeometryConstraint::Off => return None,
             GeometryConstraint::ScreenAxis => {
                 let dir = view.through(moved);
@@ -443,31 +460,47 @@ impl Background {
                     Some(eye) => eye,
                     None => self.line_start(moved, dir)?,
                 };
-                self.ray(origin, dir, c.double_sided)?.1
+                let (d, tri) = self.ray_to_triangle(origin, dir, c.double_sided)?;
+                (tri, origin + dir * d)
             }
             GeometryConstraint::Vector => {
-                // Along the point's own motion, on the whole line through
-                // it; the hit nearest where the tool put it (BG-Q9).
-                let dir = (moved - start?).try_normalize()?;
-                let origin = self.line_start(moved, dir)?;
-                let mut from = origin;
-                let mut nearest: Option<Hit> = None;
-                while let Some((d, hit)) = self.ray(from, dir, c.double_sided) {
-                    if nearest.is_none_or(|n| {
-                        (hit.point - moved).length_squared() < (n.point - moved).length_squared()
-                    }) {
-                        nearest = Some(hit);
-                    }
-                    if (hit.point - origin).dot(dir) > (moved - origin).dot(dir) {
-                        break;
-                    }
-                    from += dir * (d + 1e-9);
+                // The first place the move itself meets, from where the
+                // point started to where the tool put it (CTO-10).
+                let motion = moved - start?;
+                let dir = motion.try_normalize()?;
+                // A point resting on the background is a hair off it once
+                // rounded: start and stop that much outside the move.
+                let slack = (1. + moved.length() + motion.length()) * RESTING_SLACK;
+                let origin = start? - dir * slack;
+                let (d, tri) = self.ray_to_triangle(origin, dir, c.double_sided)?;
+                if d > motion.length() + 2. * slack {
+                    return None;
                 }
-                nearest?
+                (tri, origin + dir * d)
             }
-            GeometryConstraint::Point => self.nearest(moved)?,
+            GeometryConstraint::Point => self.nearest_triangle(moved)?,
         };
-        Some(hit.point + hit.normal * c.applied_offset())
+        Some(self.offset_from(tri, point, c))
+    }
+    /// `point` on triangle `tri`, moved out of the background's front by the
+    /// Offset (CTO-01..04).
+    fn offset_from(&self, tri: usize, point: DVec3, c: &BackgroundConstraint) -> DVec3 {
+        point + self.offset_direction(tri) * c.applied_offset()
+    }
+    /// The way Offset goes on triangle `tri`: its own normal, on the side
+    /// its polygon faces (CTO-03). A smooth piece keeps the normal it's
+    /// drawn with.
+    fn offset_direction(&self, tri: usize) -> DVec3 {
+        let Tri { n, smooth, .. } = self.tris[tri];
+        if smooth {
+            return n;
+        }
+        let (a, b, c) = self.corners(tri);
+        match (b - a).cross(c - a).try_normalize() {
+            Some(own) if own.dot(n) < 0. => -own,
+            Some(own) => own,
+            None => n,
+        }
     }
     /// A point on the line through `p` along `dir`, before the background
     /// and before `p`.
@@ -763,6 +796,7 @@ fn add_mesh(
             for i in 1..v.len().saturating_sub(1) {
                 tris.push(Tri {
                     v: [v[0], v[i], v[i + 1]].map(|k| base + k),
+                    smooth: true,
                     n,
                 });
             }
@@ -786,6 +820,7 @@ fn add_mesh(
         for [i, j, k] in corners {
             tris.push(Tri {
                 v: [face[i], face[j], face[k]].map(|p| base + p),
+                smooth: false,
                 n,
             });
         }
@@ -1035,10 +1070,10 @@ impl crate::Editor {
         let mut guess = point + flat * length;
         let mut landed = guess;
         for _ in 0..4 {
-            let Some(hit) = background.nearest(guess) else {
+            let Some((tri, on)) = background.nearest_triangle(guess) else {
                 return Ok(fallback());
             };
-            landed = hit.point + hit.normal * c.applied_offset();
+            landed = background.offset_from(tri, on, &c);
             let along = (landed - point).normalize_or_zero();
             if along == DVec3::ZERO {
                 break;
@@ -1064,10 +1099,12 @@ mod tests {
             vec![
                 Tri {
                     v: [0, 1, 2],
+                    smooth: false,
                     n: DVec3::Z,
                 },
                 Tri {
                     v: [0, 2, 3],
+                    smooth: false,
                     n: DVec3::Z,
                 },
             ],
@@ -1109,11 +1146,12 @@ mod tests {
             offset: 0.1,
             ..c
         };
-        // Double Sided: the back counts, and Offset goes toward the viewer.
+        // Double Sided: the back counts, and Offset still goes out of the
+        // front, away from this viewer (CTO-02).
         let p = bg
             .constrain(&both, &back, None, DVec3::new(0.1, 0.1, 2.))
             .unwrap();
-        assert!((p - DVec3::new(0.1, 0.1, -0.1)).length() < 1e-12, "{p}");
+        assert!((p - DVec3::new(0.1, 0.1, 0.1)).length() < 1e-12, "{p}");
     }
 
     #[test]
@@ -1150,6 +1188,7 @@ mod tests {
                 points.extend([a, b, c]);
                 tris.push(Tri {
                     v: [at, at + 1, at + 2],
+                    smooth: false,
                     n: (b - a).cross(c - a).normalize(),
                 });
                 corners.push((a, b, c));
@@ -1199,6 +1238,7 @@ mod tests {
                     let [a, b, c] = v.map(|k| points[k as usize]);
                     tris.push(Tri {
                         v,
+                        smooth: false,
                         n: (b - a).cross(c - a).normalize(),
                     });
                 }

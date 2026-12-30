@@ -861,12 +861,14 @@ impl Operandi {
         picture: Option<ViewportPicture>,
         mut triangles: Vec<crate::gpu::Vertex>,
     ) -> (Option<ViewportPicture>, Vec<crate::gpu::Vertex>) {
-        let storm = self.storm_on(self.drawing_view);
+        // A picture without distances needs Operandi's surfaces for its depth.
+        let raster_depth = picture.as_ref().is_some_and(|frame| frame.depth.is_none());
+        let storm = self.storm_on(self.drawing_view) && !raster_depth;
         if storm {
             triangles.clear();
         }
         if let Some(world) = world {
-            if storm || picture.as_ref().is_some_and(|frame| frame.depth.is_none()) {
+            if storm || raster_depth {
                 self.wire_group_over_picture(&mut world.looks);
             }
             if storm {
@@ -878,7 +880,7 @@ impl Operandi {
                     storm_raster_look(look);
                 }
                 world.shadows = false;
-            } else if picture.as_ref().is_some_and(|frame| frame.depth.is_none()) {
+            } else if raster_depth {
                 for look in &mut world.looks {
                     // Raster surfaces supply depth under the Cycles colour and mesh wire.
                     cycles_raster_look(look);

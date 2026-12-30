@@ -177,6 +177,8 @@ impl Editor {
     /// selected weight map's values (WX-90).
     pub(super) fn preview_edge_crease(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Edge Weight")?;
+        let weights = self.falloff_weights(scene, item.id)?;
+        let share = crate::weight_map_values::FalloffShare(weights.as_deref());
         if let Some(name) = self.weight_tool_map() {
             let chosen = scene.selection.points(&item.mesh);
             let mut mesh = (*item.mesh).clone();
@@ -186,6 +188,7 @@ impl Editor {
                 &chosen,
                 p.shift,
                 p.edge_weight_additive,
+                share,
             )?;
             scene.active_mut().unwrap().mesh = mesh.into();
             return Ok(());
@@ -198,11 +201,12 @@ impl Editor {
             } else {
                 scene.selection.vertices.to_vec()
             };
-            let mesh = crate::vertex_weight_geometry(
+            let mesh = crate::edge_crease::vertex_weight_weighted(
                 &item.mesh,
                 &points,
                 p.shift,
                 p.edge_weight_additive,
+                share,
             )?;
             scene.active_mut().unwrap().mesh = mesh.into();
             return Ok(());
@@ -213,8 +217,9 @@ impl Editor {
         } else {
             scene.selection.edges.to_vec()
         };
+        let additive = p.edge_weight_additive;
         let mesh =
-            crate::edge_crease_geometry(&item.mesh, &edges, p.shift, p.edge_weight_additive)?;
+            crate::edge_crease::edge_crease_weighted(&item.mesh, &edges, p.shift, additive, share)?;
         scene.active_mut().unwrap().mesh = mesh.into();
         Ok(())
     }

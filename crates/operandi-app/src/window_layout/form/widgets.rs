@@ -426,7 +426,7 @@ fn number(
         fields.scrub = Some(crate::scrub::Scrub::new(
             &row.key,
             unit.scrub(),
-            *value,
+            *value / unit.scrub_scale(),
             unit.format(*value),
         ));
     }
@@ -434,12 +434,16 @@ fn number(
         && let Some(scrub) = fields.scrub.as_mut().filter(|s| s.key == row.key)
     {
         // F1: the physical Ctrl key (never Cmd) makes a drag finer, like
-        // Option; Shift coarser.
+        // Option; Shift coarser. A percentage snaps with Ctrl (PF-12),
+        // whatever kind of field shows it.
         let mut modifiers = ui.input(|i| i.modifiers);
         modifiers.alt |= modifiers.ctrl;
-        let change = scrub.advance(drag.drag_delta().x, modifiers) * unit.scrub_scale();
-        let v = (scrub.start + change).clamp(min, max);
-        scrub.accept(change, (v - scrub.start) / unit.scrub_scale());
+        scrub.kind = unit.scrub_with(modifiers);
+        // The scrub runs in the numbers the field shows.
+        let scale = unit.scrub_scale();
+        let change = scrub.advance(drag.drag_delta().x, modifiers);
+        let v = ((scrub.start + change) * scale).clamp(min, max);
+        scrub.accept(change, v / scale - scrub.start);
         if v != *value {
             *value = v;
             changed = true;

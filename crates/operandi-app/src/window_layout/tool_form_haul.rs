@@ -106,6 +106,7 @@ pub(crate) fn haulable<P>(field: &Field<P>) -> bool {
 /// `viewport/handle_drag.rs`, whose comments give the sources (DT-02,
 /// DT-12, DT-17, DT-18 ...).
 const OWN_DRAGS: &[(Tool, &str, Axis)] = &[
+    (Tool::BendBox, "strength", Axis::Sideways),
     (Tool::Bevel, "inset", Axis::Sideways),
     (Tool::Bevel, "shift", Axis::Up),
     (Tool::Chamfer, "chamfer_offset", Axis::Sideways),

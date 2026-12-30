@@ -52,6 +52,7 @@ These choose what comes back:
 | `time=2.5` | Reads the scene at that many seconds, without moving the timeline. |
 | `transforms=True` | Only where the camera, lights and meshes are. Small enough to ask for many times a second. |
 | `matrices="none"` | Leaves out the position of every scattered copy. |
+| `job="4"` | The scene as it was when that render started. A kit that [renders with a command](renderers.md#render-with-a-command) gets it from `job.scene_snapshot()`. |
 
 ## Follow scene changes from a render bridge
 

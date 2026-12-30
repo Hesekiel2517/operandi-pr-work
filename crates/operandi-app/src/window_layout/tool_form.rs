@@ -1796,7 +1796,7 @@ impl Operandi {
             }
             (Bind::Check { get, set }, _) => {
                 let mut on = get(p);
-                let response = option_row::check(ui, label, &mut on);
+                let response = crate::form::rows::check_with_key(ui, key, label, &mut on);
                 let changed = response.changed();
                 if !f.row.tooltip.is_empty() {
                     response.on_hover_text(&f.row.tooltip);
@@ -2174,6 +2174,7 @@ mod tests {
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
+            | Tool::BendBox
             | Tool::LoopSlice
             | Tool::EdgeSlice
             | Tool::PolygonSlice
@@ -2206,7 +2207,7 @@ mod tests {
         }
     }
 
-    const LIVE_TOOLS: [Tool; 65] = [
+    const LIVE_TOOLS: [Tool; 66] = [
         Tool::Inset,
         Tool::Shift,
         Tool::SmartInset,
@@ -2247,6 +2248,7 @@ mod tests {
         Tool::RadialAlign,
         Tool::LinearAlign,
         Tool::Bend,
+        Tool::BendBox,
         Tool::LoopSlice,
         Tool::EdgeSlice,
         Tool::PolygonSlice,

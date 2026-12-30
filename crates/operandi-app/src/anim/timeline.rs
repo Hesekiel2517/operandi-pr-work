@@ -18,6 +18,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::{self, AutoKey, ChannelKey, EndBehavior, MarkerShape, TimeDisplay};
 use operandi_core::time_tick::Tick;
+use operandi_layout::TimelineState;
 use std::time::Instant;
 
 const LABEL_W: f32 = 120.;
@@ -134,6 +135,35 @@ impl Default for Timeline {
 }
 
 impl Timeline {
+    /// Whether and how high the strip shows: each layout has its own
+    /// (UIC-195).
+    pub(crate) fn state(&self) -> TimelineState {
+        TimelineState {
+            open: self.open,
+            height: self.height,
+        }
+    }
+
+    pub(crate) fn set_state(&mut self, state: TimelineState) {
+        self.open = state.open;
+        // A damaged layout file's height is no reason for a broken strip.
+        self.height = if state.height.is_finite() {
+            state.height.clamp(SHORT, 600.)
+        } else {
+            SHORT
+        };
+    }
+
+    /// The strip of a layout that says nothing about it: hidden.
+    pub(crate) fn hidden() -> TimelineState {
+        Self::default().state()
+    }
+
+    /// Its top edge is being dragged.
+    pub(crate) fn resizing(&self) -> bool {
+        matches!(self.drag, Some(Drag::Height { .. }))
+    }
+
     /// TL-01: the Animate layout's tall strip with markers and tracks.
     pub(crate) fn open_tall(&mut self) {
         self.open = true;

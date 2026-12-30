@@ -17,7 +17,23 @@ use operandi_kit_worker::api::mesh_packet::{MAIN, Packet, stream};
 /// is one for the whole program.
 const BOX: &str = include_str!("../../../../examples/kits/box_falloff/kit.toml");
 
-pub(crate) fn turn_on(kit: &str) -> (KitFalloffs, String) {
+/// The table of kit falloffs is one per process, and the Falloff menu has a
+/// row for each: a test that turns one on, or clicks rows below them, holds
+/// this meanwhile.
+static MENU_ROWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn menu_turn() -> std::sync::MutexGuard<'static, ()> {
+    MENU_ROWS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A kit's falloffs while they are on. They go off before the turn ends.
+pub(crate) struct KitOn {
+    _falloffs: KitFalloffs,
+    _turn: std::sync::MutexGuard<'static, ()>,
+}
+
+pub(crate) fn turn_on(kit: &str) -> (KitOn, String) {
+    let turn = menu_turn();
     let manifest = BOX
         .replace("[runtime]\npython = \"box.py\"\n", "")
         .replace("\"box_falloff\"", &format!("\"{kit}\""));
@@ -31,11 +47,15 @@ pub(crate) fn turn_on(kit: &str) -> (KitFalloffs, String) {
     // Every point halfway.
     let half = move |call: &WeightsCall| Ok(0.5_f64.to_le_bytes().repeat(points(call)?));
     let falloffs = KitFalloffs::register(&contract.kit, &contract.falloffs, Box::new(half));
-    (falloffs, format!("falloff.kit.{kit}.box"))
+    let on = KitOn {
+        _falloffs: falloffs,
+        _turn: turn,
+    };
+    (on, format!("falloff.kit.{kit}.box"))
 }
 
 /// Move is live on a grid's polygon, under the kit's falloff.
-fn started(kit: &str) -> (Rig, KitFalloffs, String) {
+fn started(kit: &str) -> (Rig, KitOn, String) {
     let (kit, name) = turn_on(kit);
     let mut rig = Rig::new(Mode::Polygon);
     rig.a.execute(&format!("Falloff {name}"));

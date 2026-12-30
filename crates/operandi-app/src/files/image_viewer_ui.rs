@@ -879,6 +879,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, id, position);
         ctx.show_viewport_immediate(id, builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -898,7 +899,8 @@ impl Operandi {
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| self.render_window_panels(ui));
             self.save_image_dialog(ctx);
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
+            let at = place.now(ctx);
             let v = &mut self.render.viewer;
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
@@ -907,12 +909,9 @@ impl Operandi {
                     v.mark();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != v.saved.position {
-                    v.saved.position = at;
-                    v.mark();
-                }
+            if at.is_some() && at != v.saved.position {
+                v.saved.position = at;
+                v.mark();
             }
             // Write the layout once the pointer lets go (not every
             // frame of a resize).
@@ -1630,14 +1629,17 @@ impl Operandi {
                 "—".into()
             };
             render.push(("Estimated Remaining".into(), remaining));
-            render.push((
-                "Samples".into(),
-                format!(
-                    "{} of {}",
-                    p.samples_done,
-                    p.samples_total.max(job.samples_total)
-                ),
-            ));
+            // None when the renderer doesn't use the Render item's samples.
+            if job.samples_total > 0 {
+                render.push((
+                    "Samples".into(),
+                    format!(
+                        "{} of {}",
+                        p.samples_done,
+                        p.samples_total.max(job.samples_total)
+                    ),
+                ));
+            }
             if let Some(pic) = &self.render.picture {
                 picture.push((
                     "Resolution".into(),
@@ -1672,7 +1674,9 @@ impl Operandi {
                     if s.finished_early {
                         samples.push_str(" (finished early)");
                     }
-                    render.push(("Samples".into(), samples));
+                    if s.samples_total > 0 {
+                        render.push(("Samples".into(), samples));
+                    }
                     picture.push(("Camera".into(), s.camera.clone()));
                     picture.push((
                         "Polygons (after subdivision)".into(),

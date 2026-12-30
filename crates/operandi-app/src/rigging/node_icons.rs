@@ -113,7 +113,14 @@ pub(crate) fn add_stack_icons(
         let Some(n) = nodes.iter().find(|n| n.key == b.id.0) else {
             continue;
         };
-        b.icon = stack_node_icon(scene, n)
-            .and_then(|icon| box_art(ui, icon, zoom, !n.enabled || n.unplugged, n.role == "step"));
+        b.icon = stack_node_icon(scene, n).and_then(|icon| {
+            box_art(
+                ui,
+                icon,
+                zoom,
+                !n.enabled || n.unplugged || n.past_end,
+                n.role == "step",
+            )
+        });
     }
 }

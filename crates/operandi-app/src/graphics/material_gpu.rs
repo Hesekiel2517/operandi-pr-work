@@ -20,6 +20,25 @@ pub const FIRST_SAMPLER: u32 = 5;
 pub const SAMPLERS: [&str; 6] = ["n_r", "n_m", "n_c", "l_r", "l_m", "l_c"];
 pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 
+/// Image slots every graphics card has room for: WebGPU's 16 textures a
+/// shader stage, less [`OTHER_TEXTURES`].
+pub const LEAST_IMAGES: usize = 12;
+/// The scene group's textures that aren't image layers: the shadow map,
+/// the matcaps, the environment and what shows behind glass.
+const OTHER_TEXTURES: u32 = 4;
+/// Textures a shader stage may read, as the app asks for them: room for
+/// [`MAX_IMAGES`] image layers.
+pub const WANTED_TEXTURES: u32 = MAX_IMAGES as u32 + OTHER_TEXTURES;
+
+/// How many image layers' pictures a graphics card with these limits is
+/// given slots for; the pictures past them draw as their average colour.
+pub fn image_slots(limits: &wgpu::Limits) -> usize {
+    let room = limits
+        .max_sampled_textures_per_shader_stage
+        .saturating_sub(OTHER_TEXTURES) as usize;
+    room.clamp(LEAST_IMAGES, MAX_IMAGES)
+}
+
 /// A resident shader module's fill pipelines: the solid fill, then the
 /// see-through passes of viewport transparency (gpu.rs `glass_pipelines`:
 /// far side tint, far side light, near side tint, near side light).
@@ -43,8 +62,9 @@ pub struct FillPipelines {
 /// Fill pipelines kept by generated source (a few, for undo and redo).
 const KEEP_PIPELINES: usize = 6;
 
-/// The WGSL declarations of the material resources in group 2.
-pub fn bindings() -> String {
+/// The WGSL declarations of the material resources in group 2, with the
+/// images the generated code `materials` reads.
+pub fn bindings(materials: &str) -> String {
     let mut out = format!(
         "@group(2) @binding({PARAMS}) var<storage, read> op_params: array<vec4<f32>>;\n\
          @group(2) @binding({INSTANCES}) var<storage, read> op_instances: array<vec4<u32>>;\n"
@@ -55,7 +75,7 @@ pub fn bindings() -> String {
             FIRST_SAMPLER + k as u32
         );
     }
-    for k in 0..MAX_IMAGES {
+    for k in (0..MAX_IMAGES).filter(|k| materials.contains(&format!("op_img{k},"))) {
         out += &format!(
             "@group(2) @binding({}) var op_img{k}: texture_2d<f32>;\n",
             FIRST_IMAGE + k as u32
@@ -64,10 +84,23 @@ pub fn bindings() -> String {
     out
 }
 
+/// How many slots to give materials that read `images` pictures, on a card
+/// with room for `most`: [`LEAST_IMAGES`], doubled until they fit. Every
+/// draw pays for every slot, used or not: 64 for all scenes turned views of
+/// many items 20 to 30% slower (Mac, 2026-12-30).
+pub fn room_for(images: usize, most: usize) -> usize {
+    let mut room = LEAST_IMAGES;
+    while room < images {
+        room *= 2;
+    }
+    room.min(most)
+}
+
 /// The scene bind group layout's material entries.
 /// `vertex`: the vertex stage reads them too (the fill's and the
-/// patches' displacement, VM-Q11).
-pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
+/// patches' displacement, VM-Q11). `images`: how many slots the scene
+/// has now ([`room_for`]).
+pub fn layout_entries(vertex: bool, images: usize) -> Vec<wgpu::BindGroupLayoutEntry> {
     let stages = if vertex {
         wgpu::ShaderStages::VERTEX_FRAGMENT
     } else {
@@ -92,7 +125,7 @@ pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
             count: None,
         }),
     );
-    out.extend((0..MAX_IMAGES as u32).map(|k| wgpu::BindGroupLayoutEntry {
+    out.extend((0..images as u32).map(|k| wgpu::BindGroupLayoutEntry {
         binding: FIRST_IMAGE + k,
         visibility: stages,
         ty: wgpu::BindingType::Texture {
@@ -125,6 +158,8 @@ pub struct MaterialGpu {
     textures: HashMap<u64, wgpu::TextureView>,
     /// The image key in each slot.
     slots: Vec<u64>,
+    /// How many slots the scene group has now ([`room_for`]).
+    pub room: usize,
     /// Compiled fill pipelines by generated source, most recent last.
     pipelines: Vec<(String, Arc<FillSet>)>,
     /// The pipeline the current materials draw with (`None`: the plain
@@ -223,6 +258,7 @@ impl MaterialGpu {
             blank,
             textures: HashMap::new(),
             slots: Vec::new(),
+            room: LEAST_IMAGES,
             pipelines: Vec::new(),
             current: None,
             compiles: 0,
@@ -439,6 +475,24 @@ impl MaterialGpu {
         true
     }
 
+    /// Gives the scene group the slots `materials` need. True when their
+    /// number changed: the caller then makes the scene layouts and every
+    /// pipeline using them again, and the ones kept here are dropped.
+    pub fn make_room(&mut self, device: &wgpu::Device, materials: &GpuMaterials) -> bool {
+        let room = room_for(materials.images.len(), image_slots(&device.limits()));
+        if room == self.room {
+            return false;
+        }
+        self.room = room;
+        self.pipelines.clear();
+        self.current = None;
+        self.pending = None;
+        // `sync` must go through everything, not only changed rows.
+        self.generation = 0;
+        self.snapshot = None;
+        true
+    }
+
     /// Bring the GPU side up to `materials`. Returns true when the scene
     /// bind group must be rebuilt (buffers or textures changed). `compile`
     /// makes the fill pipeline for a generated module.
@@ -616,7 +670,7 @@ impl MaterialGpu {
                     resource: wgpu::BindingResource::Sampler(s),
                 }),
         );
-        out.extend((0..MAX_IMAGES).map(|k| {
+        out.extend((0..self.room).map(|k| {
             let view = self
                 .slots
                 .get(k)

@@ -70,6 +70,10 @@ fn renderer(kit: &Path) -> KitRenderer {
         kit_dir: kit.to_path_buf(),
         label: "Stand-in".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        live_command: None,
+        ignores: Vec::new(),
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(300),
         cancel_grace: Duration::from_secs(2),
@@ -77,6 +81,7 @@ fn renderer(kit: &Path) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 

@@ -1120,11 +1120,12 @@ impl crate::Operandi {
     }
 
     pub(crate) fn pick_surface(&self) -> std::sync::Arc<Surface> {
-        // A picked Mesh Stack selection row shows the op's input even in
-        // Item mode (#1920). Use that displayed scene directly, since
-        // running the stack on its own input level again would change it.
+        // Use the isolated stack level directly in Item mode (#1920, #2922).
+        // Running the stack again on that geometry would change it.
         if self.editor.scene.selection.mode == operandi_core::Mode::Item
-            && self.editor.picked_sel_row().is_some()
+            && self.editor.scene.selection.item.is_some_and(|item| {
+                self.editor.base_edit != Some(item) && self.editor.stack_ghosted(item)
+            })
         {
             let shown = self
                 .editor
@@ -1981,14 +1982,22 @@ impl Surface {
         let (o, d) = if camera.view == crate::camera::View::Perspective {
             (eye, (world - eye).normalize())
         } else {
-            // From the front of the drawn slab (`Camera::ortho_depth`), as
+            // From the front of the drawn slab (`Camera::ortho_slab`), as
             // `Camera::ray` does, so surfaces the zoomed-in eye has passed
             // still hide what lies behind them.
-            let front = (world - eye).dot(forward) + camera.ortho_depth().0;
+            let front = (world - eye).dot(forward) + camera.ortho_slab().0;
             (world - forward * front, forward)
         };
         let depth = (world - o).dot(d);
-        let tolerance = 1e-5_f64.max(depth.abs() * 1e-6);
+        // Orthographic rays start a kilometre out whatever the zoom, so
+        // there the view and the point's own size set it instead: a
+        // millionth of the ray let points show through a 1 mm wall.
+        let span = if camera.view == crate::camera::View::Perspective {
+            depth.abs()
+        } else {
+            camera.distance.max(world.abs().max_element())
+        };
+        let tolerance = 1e-5_f64.max(span * 1e-6);
         self.query_in(o, d, only)
             .0
             .is_none_or(|(item, face, t)| own == Some((item, face)) || t + tolerance >= depth)
