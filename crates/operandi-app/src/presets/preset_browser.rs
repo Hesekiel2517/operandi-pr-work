@@ -1277,6 +1277,15 @@ pub(crate) enum Target {
     Drop(Pos2),
 }
 
+/// A typed true or false; anything else is `None`.
+fn typed_flag(v: Option<&str>) -> Option<bool> {
+    match v?.to_ascii_lowercase().as_str() {
+        "true" | "1" | "on" | "yes" => Some(true),
+        "false" | "0" | "off" | "no" => Some(false),
+        _ => None,
+    }
+}
+
 impl Operandi {
     /// The browser's state file.
     fn browser_file(&self) -> PathBuf {
@@ -2500,180 +2509,7 @@ impl Operandi {
             self.status = (*help).into();
             return true;
         }
-        let rest = &args[1..];
-        let bind = |names: &[&str]| operandi_core::command_args::bind(&args[0], rest, names);
-        let flag = |v: Option<&str>| -> Option<bool> {
-            match v?.to_ascii_lowercase().as_str() {
-                "true" | "1" | "on" | "yes" => Some(true),
-                "false" | "0" | "off" | "no" => Some(false),
-                _ => None,
-            }
-        };
-        let result: std::result::Result<(), String> = (|| {
-            match first.as_str() {
-                "layout.window" => {
-                    // Every palette (LAY-50, palettes.rs); the Preset
-                    // Browser is hash:presetBrowser.
-                    let b = bind(&["hash", "open"])?;
-                    let open = match b[1] {
-                        None => None,
-                        Some(v) => Some(flag(Some(v)).ok_or("open: is true or false")?),
-                    };
-                    self.palette_window_line(b[0], open)?;
-                }
-                "pbview.basepathadd" => {
-                    let b = bind(&["path", "basePathKey", "set"])?;
-                    let path = PathBuf::from(b[0].ok_or("pbview.basePathAdd needs path:<folder>")?);
-                    if !path.is_dir() {
-                        return Err(format!("No folder at {}", path.display()));
-                    }
-                    self.status = self.preset_browser.add_root(path, b[1].map(str::to_owned));
-                }
-                "pbview.basepathremove" => {
-                    let b = bind(&["path", "basePathKey"])?;
-                    let path = match (b[0], b[1]) {
-                        (Some(p), _) => PathBuf::from(p),
-                        (None, Some(label)) => self
-                            .preset_browser
-                            .roots
-                            .iter()
-                            .find(|r| r.label.as_deref() == Some(label))
-                            .map(|r| r.path.clone())
-                            .ok_or(format!("No root labelled {label}"))?,
-                        _ => return Err("pbview.basePathRemove needs path:<folder>".into()),
-                    };
-                    if self.preset_browser.read_only(&path) {
-                        return Err(format!("{READ_ONLY_NOTE}; they can't be removed"));
-                    }
-                    if !self.preset_browser.remove_root(&path) {
-                        return Err(format!("{} isn't a Preset Browser root", path.display()));
-                    }
-                    self.status = format!(
-                        "Removed {} from the Preset Browser; its files are untouched",
-                        path.display()
-                    );
-                }
-                "pbview.refresh" => {
-                    bind(&[])?;
-                    self.preset_browser.refresh(None);
-                    self.status = "Preset Browser refreshed".into();
-                }
-                "pbview.mode" => {
-                    let b = bind(&["mode"])?;
-                    let v = b[0].ok_or("pbview.mode needs mode:<vertical|list|horizontal>")?;
-                    if v == "?" {
-                        self.status = self.preset_browser.view.script_name().into();
-                    } else {
-                        self.preset_browser.view = ViewMode::from_script(v).ok_or(
-                            "pbview.mode: mode is vertical (0), list (1) or horizontal (2)",
-                        )?;
-                    }
-                }
-                "pbview.sortmode" => {
-                    let b = bind(&["mode"])?;
-                    let v = b[0].ok_or("pbview.sortMode needs mode:<name|type|modified|size>")?;
-                    self.preset_browser.sort = match v.parse::<usize>() {
-                        Ok(n) => *SortBy::ALL.get(n).ok_or("pbview.sortMode: 0 to 3")?,
-                        Err(_) => SortBy::from_script_name(v)
-                            .ok_or("pbview.sortMode: name, type, modified or size")?,
-                    };
-                }
-                "pbview.filterstring" => {
-                    let b = bind(&["filter"])?;
-                    self.preset_browser.search = b[0].unwrap_or("").to_owned();
-                    self.preset_browser.search_open = true;
-                    self.preset_browser.search_changed();
-                }
-                "pbview.filterstringenable" => {
-                    let b = bind(&["state"])?;
-                    self.preset_browser.search_open = match b[0] {
-                        None => !self.preset_browser.search_open,
-                        Some(v) => flag(Some(v)).ok_or("state: is true or false")?,
-                    };
-                    self.preset_browser.search_changed();
-                }
-                "operandi.pbview.kindfilter" => {
-                    let b = bind(&["kind"])?;
-                    let v = b[0].ok_or(
-                        "operandi.pbview.kindFilter needs kind:<all|meshes|materials|environments|images|scenes>",
-                    )?;
-                    if v == "?" {
-                        self.status = self.preset_browser.kind_filter.script_name().into();
-                    } else {
-                        let bucket = Bucket::from_script(v).ok_or(
-                            "operandi.pbview.kindFilter: kind is all (0), meshes (1), materials (2), environments (3), images (4) or scenes (5)",
-                        )?;
-                        self.preset_browser.set_kind_filter(bucket);
-                    }
-                }
-                "operandi.pbview.onlyusable" => {
-                    let b = bind(&["state"])?;
-                    if b[0] == Some("?") {
-                        self.status = self.preset_browser.only_usable.to_string();
-                    } else {
-                        let on = match b[0] {
-                            None => !self.preset_browser.only_usable,
-                            Some(v) => flag(Some(v)).ok_or("state: is true or false")?,
-                        };
-                        self.preset_browser.set_only_usable(on);
-                    }
-                }
-                "dircache.copy" => {
-                    let b = bind(&["source", "dest", "overwrite"])?;
-                    let source = PathBuf::from(b[0].ok_or("dircache.copy needs source:<folder>")?);
-                    let dest = match b[1] {
-                        Some(d) => PathBuf::from(d),
-                        None => self
-                            .preset_browser
-                            .library
-                            .clone()
-                            .ok_or("dircache.copy needs dest:<folder>")?,
-                    };
-                    let overwrite = match b[2] {
-                        None => false,
-                        Some(v) => flag(Some(v)).ok_or("overwrite: is true or false")?,
-                    };
-                    std::fs::create_dir_all(&dest)
-                        .map_err(|e| format!("Can't make {}: {e}", dest.display()))?;
-                    self.status = self.preset_browser.start_copy(&source, &dest, overwrite)?;
-                }
-                "operandi.pbview.libraryget" => {
-                    let b = bind(&["url"])?;
-                    self.browser_get_library(b[0].unwrap_or(LIBRARY_URL))?;
-                }
-                "operandi.pbview.thumbnailsize" => {
-                    let b = bind(&["size"])?;
-                    let size: f32 = b[0]
-                        .ok_or("operandi.pbview.thumbnailSize needs size:<points>")?
-                        .parse()
-                        .map_err(|_| "size: is a number of points")?;
-                    self.preset_browser.thumb_size = size.clamp(THUMB_MIN, THUMB_MAX);
-                }
-                "file.rename" | "file.duplicate" => {
-                    let b = bind(&["newName", "path"])?;
-                    let name = b[0].ok_or(format!("{} needs newName:<name>", args[0]))?;
-                    let path = self.browser_command_path(b[1])?;
-                    let ok = if first == "file.rename" {
-                        self.browser_rename(&path, name)
-                    } else {
-                        self.browser_duplicate(&path, name)
-                    };
-                    if !ok {
-                        return Err(std::mem::take(&mut self.status));
-                    }
-                }
-                "file.delete" => {
-                    let b = bind(&["path"])?;
-                    let path = self.browser_command_path(b[0])?;
-                    if !self.browser_delete(&path) {
-                        return Err(std::mem::take(&mut self.status));
-                    }
-                }
-                _ => return Err(String::new()),
-            }
-            Ok(())
-        })();
-        match result {
+        match self.preset_browser_line(&args) {
             Ok(()) => true,
             Err(e) if e.is_empty() => false,
             Err(e) => {
@@ -2681,6 +2517,183 @@ impl Operandi {
                 true
             }
         }
+    }
+
+    /// One browser line's work; an empty error means it isn't one.
+    fn preset_browser_line(&mut self, args: &[String]) -> std::result::Result<(), String> {
+        let first = args[0].to_ascii_lowercase();
+        let bind = |names: &[&str]| operandi_core::command_args::bind(&args[0], &args[1..], names);
+        match first.as_str() {
+            "layout.window" => {
+                // Every palette (LAY-50, palettes.rs); the Preset
+                // Browser is hash:presetBrowser.
+                let b = bind(&["hash", "open"])?;
+                let open = match b[1] {
+                    None => None,
+                    Some(v) => Some(typed_flag(Some(v)).ok_or("open: is true or false")?),
+                };
+                self.palette_window_line(b[0], open)?;
+            }
+            "pbview.basepathadd" => {
+                let b = bind(&["path", "basePathKey", "set"])?;
+                let path = PathBuf::from(b[0].ok_or("pbview.basePathAdd needs path:<folder>")?);
+                if !path.is_dir() {
+                    return Err(format!("No folder at {}", path.display()));
+                }
+                self.status = self.preset_browser.add_root(path, b[1].map(str::to_owned));
+            }
+            "pbview.basepathremove" => {
+                let b = bind(&["path", "basePathKey"])?;
+                let path = match (b[0], b[1]) {
+                    (Some(p), _) => PathBuf::from(p),
+                    (None, Some(label)) => self
+                        .preset_browser
+                        .roots
+                        .iter()
+                        .find(|r| r.label.as_deref() == Some(label))
+                        .map(|r| r.path.clone())
+                        .ok_or(format!("No root labelled {label}"))?,
+                    _ => return Err("pbview.basePathRemove needs path:<folder>".into()),
+                };
+                if self.preset_browser.read_only(&path) {
+                    return Err(format!("{READ_ONLY_NOTE}; they can't be removed"));
+                }
+                if !self.preset_browser.remove_root(&path) {
+                    return Err(format!("{} isn't a Preset Browser root", path.display()));
+                }
+                self.status = format!(
+                    "Removed {} from the Preset Browser; its files are untouched",
+                    path.display()
+                );
+            }
+            "pbview.refresh" => {
+                bind(&[])?;
+                self.preset_browser.refresh(None);
+                self.status = "Preset Browser refreshed".into();
+            }
+            "pbview.mode" => {
+                let b = bind(&["mode"])?;
+                let v = b[0].ok_or("pbview.mode needs mode:<vertical|list|horizontal>")?;
+                if v == "?" {
+                    self.status = self.preset_browser.view.script_name().into();
+                } else {
+                    self.preset_browser.view = ViewMode::from_script(v)
+                        .ok_or("pbview.mode: mode is vertical (0), list (1) or horizontal (2)")?;
+                }
+            }
+            "pbview.sortmode" => {
+                let b = bind(&["mode"])?;
+                let v = b[0].ok_or("pbview.sortMode needs mode:<name|type|modified|size>")?;
+                self.preset_browser.sort = match v.parse::<usize>() {
+                    Ok(n) => *SortBy::ALL.get(n).ok_or("pbview.sortMode: 0 to 3")?,
+                    Err(_) => SortBy::from_script_name(v)
+                        .ok_or("pbview.sortMode: name, type, modified or size")?,
+                };
+            }
+            "pbview.filterstring" => {
+                let b = bind(&["filter"])?;
+                self.preset_browser.search = b[0].unwrap_or("").to_owned();
+                self.preset_browser.search_open = true;
+                self.preset_browser.search_changed();
+            }
+            "pbview.filterstringenable" => {
+                let b = bind(&["state"])?;
+                self.preset_browser.search_open = match b[0] {
+                    None => !self.preset_browser.search_open,
+                    Some(v) => typed_flag(Some(v)).ok_or("state: is true or false")?,
+                };
+                self.preset_browser.search_changed();
+            }
+            "operandi.pbview.kindfilter" => {
+                let b = bind(&["kind"])?;
+                let v = b[0].ok_or(
+                    "operandi.pbview.kindFilter needs kind:<all|meshes|materials|environments|images|scenes>",
+                )?;
+                if v == "?" {
+                    self.status = self.preset_browser.kind_filter.script_name().into();
+                } else {
+                    let bucket = Bucket::from_script(v).ok_or(
+                        "operandi.pbview.kindFilter: kind is all (0), meshes (1), materials (2), environments (3), images (4) or scenes (5)",
+                    )?;
+                    self.preset_browser.set_kind_filter(bucket);
+                }
+            }
+            "operandi.pbview.onlyusable" => {
+                let b = bind(&["state"])?;
+                if b[0] == Some("?") {
+                    self.status = self.preset_browser.only_usable.to_string();
+                } else {
+                    let on = match b[0] {
+                        None => !self.preset_browser.only_usable,
+                        Some(v) => typed_flag(Some(v)).ok_or("state: is true or false")?,
+                    };
+                    self.preset_browser.set_only_usable(on);
+                }
+            }
+            "operandi.pbview.libraryget" => {
+                let b = bind(&["url"])?;
+                self.browser_get_library(b[0].unwrap_or(LIBRARY_URL))?;
+            }
+            "operandi.pbview.thumbnailsize" => {
+                let b = bind(&["size"])?;
+                let size: f32 = b[0]
+                    .ok_or("operandi.pbview.thumbnailSize needs size:<points>")?
+                    .parse()
+                    .map_err(|_| "size: is a number of points")?;
+                self.preset_browser.thumb_size = size.clamp(THUMB_MIN, THUMB_MAX);
+            }
+            _ => return self.preset_browser_file_line(args),
+        }
+        Ok(())
+    }
+
+    /// `dircache.copy` and the `file.*` lines, on files on disk.
+    fn preset_browser_file_line(&mut self, args: &[String]) -> std::result::Result<(), String> {
+        let first = args[0].to_ascii_lowercase();
+        let bind = |names: &[&str]| operandi_core::command_args::bind(&args[0], &args[1..], names);
+        match first.as_str() {
+            "dircache.copy" => {
+                let b = bind(&["source", "dest", "overwrite"])?;
+                let source = PathBuf::from(b[0].ok_or("dircache.copy needs source:<folder>")?);
+                let dest = match b[1] {
+                    Some(d) => PathBuf::from(d),
+                    None => self
+                        .preset_browser
+                        .library
+                        .clone()
+                        .ok_or("dircache.copy needs dest:<folder>")?,
+                };
+                let overwrite = match b[2] {
+                    None => false,
+                    Some(v) => typed_flag(Some(v)).ok_or("overwrite: is true or false")?,
+                };
+                std::fs::create_dir_all(&dest)
+                    .map_err(|e| format!("Can't make {}: {e}", dest.display()))?;
+                self.status = self.preset_browser.start_copy(&source, &dest, overwrite)?;
+            }
+            "file.rename" | "file.duplicate" => {
+                let b = bind(&["newName", "path"])?;
+                let name = b[0].ok_or(format!("{} needs newName:<name>", args[0]))?;
+                let path = self.browser_command_path(b[1])?;
+                let ok = if first == "file.rename" {
+                    self.browser_rename(&path, name)
+                } else {
+                    self.browser_duplicate(&path, name)
+                };
+                if !ok {
+                    return Err(std::mem::take(&mut self.status));
+                }
+            }
+            "file.delete" => {
+                let b = bind(&["path"])?;
+                let path = self.browser_command_path(b[0])?;
+                if !self.browser_delete(&path) {
+                    return Err(std::mem::take(&mut self.status));
+                }
+            }
+            _ => return Err(String::new()),
+        }
+        Ok(())
     }
 
     /// `path:` given, else the highlighted entry.
