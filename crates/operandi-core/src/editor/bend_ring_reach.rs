@@ -40,6 +40,7 @@ impl Editor {
         if live.tool != Tool::BendBox || self.is_armed() {
             return None;
         }
+        let symmetry = self.active_symmetry();
         let item = live.base.item(self.scene.active()?.id)?;
         Some(RingReachKey {
             item: item.id,
@@ -47,8 +48,13 @@ impl Editor {
             world: live.base.world_matrix(item.id).ok()?,
             selection: live.base.selection.clone(),
             elements: item.elements.clone(),
-            symmetry: self.active_symmetry(),
-            primary: self.symmetry_primary(&live.base),
+            symmetry,
+            // Finding the side goes over the points: only when it counts.
+            primary: if symmetry.axis.is_some() {
+                self.symmetry_primary(&live.base)
+            } else {
+                crate::Side::Negative
+            },
             options: live.params.bend_box.for_reach(),
         })
     }

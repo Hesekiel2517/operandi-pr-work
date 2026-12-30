@@ -547,8 +547,11 @@ mod tests {
         for y in [-1., 0., 1.5, 1.7, 2., 3.] {
             assert!(at(&o, y).abs() < 1e-9, "{y}: {}", at(&o, y));
         }
-        assert!(at(&o, 0.5) > 0.3 && at(&o, 0.5) < 0.7);
-        assert!(at(&o, 0.8) > at(&o, 0.6));
+        // Rising all the way to the ring, falling after it.
+        let up = [0., 0.25, 0.5, 0.75, 1.].map(|y| at(&o, y));
+        assert!(up.windows(2).all(|w| w[0] < w[1]), "{up:?}");
+        let down = [1., 1.1, 1.25, 1.4, 1.5].map(|y| at(&o, y));
+        assert!(down.windows(2).all(|w| w[0] > w[1]), "{down:?}");
         // The far end's ring carries on past it; the start's doesn't.
         o.rings.current = 3;
         assert_eq!(at(&o, 3.), 1.);

@@ -150,11 +150,14 @@ impl Operandi {
     /// no falloff shows, FO-06 Show Falloffs is off, or FO-47 Show Vertex
     /// is off. Without a falloff, Bend++'s current ring shades its reach.
     pub(crate) fn falloff_tint(&self) -> Option<crate::gpu_scene::FalloffTint> {
-        if self.shown_falloff().is_none() {
+        // Asked first: with no falloff it lets go of its last mesh.
+        let shown = self.falloff_weights();
+        let Some(field) = self.shown_falloff() else {
             return self.ring_reach_tint();
-        }
-        let shown = self.falloff_weights()?;
-        let (show_vertex, _) = shows(self.shown_falloff()?);
+        };
+        self.ring_reach_memo.release();
+        let shown = shown?;
+        let (show_vertex, _) = shows(field);
         show_vertex.then(|| crate::gpu_scene::FalloffTint {
             item: shown.item,
             weights: shown.weights.clone(),

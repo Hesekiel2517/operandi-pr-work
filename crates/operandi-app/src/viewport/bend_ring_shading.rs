@@ -9,6 +9,12 @@ use operandi_core::bend_ring_reach::RingReachKey;
 /// The last shading, with what it was worked out from.
 #[derive(Default)]
 pub(crate) struct RingReachMemo(std::cell::RefCell<Option<(RingReachKey, FalloffTint)>>);
+impl RingReachMemo {
+    /// Lets go of the mesh the shading was worked out from.
+    pub fn release(&self) {
+        self.0.take();
+    }
+}
 
 impl Operandi {
     /// The current ring's reach as surface shading; `None` when Bend++ isn't
@@ -19,8 +25,7 @@ impl Operandi {
             .flatten()
             .filter(|key| key.points() <= falloff_weights::FALLOFF_TINT_POINTS);
         let Some(key) = key else {
-            // Lets go of the mesh it was worked out from.
-            memo.take();
+            self.ring_reach_memo.release();
             return None;
         };
         if let Some((from, shown)) = &*memo.borrow()
