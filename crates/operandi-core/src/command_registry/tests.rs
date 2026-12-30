@@ -109,7 +109,8 @@ fn map_names() -> BTreeSet<String> {
 /// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
 /// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
 /// the rename.* commands by COMMANDS 2026-12-30;
-/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30.
+/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30;
+/// the poly.pcr* and item.pcr* commands by CONTROLS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -124,6 +125,16 @@ const RECORDED: &[&str] = &[
     "history.max",
     "history.resultsMax",
     "item.addDeformer",
+    "item.pcrClear",
+    "item.pcrSelect",
+    "poly.pcrAdd",
+    "poly.pcrAssign",
+    "poly.pcrClear",
+    "poly.pcrColor",
+    "poly.pcrCommand",
+    "poly.pcrItemToSelect",
+    "poly.pcrName",
+    "poly.pcrSelect",
     "rename.addNumericSuffix",
     "rename.addPrefixSuffix",
     "rename.removeWhitespace",
