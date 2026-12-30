@@ -294,8 +294,9 @@ fn ctrl_constrains_move_and_steps_rotate() {
     drag(
         &mut a,
         &ctx,
-        c + vec2(100., 0.),
-        c + vec2(80., -45.),
+        // On the ring, which follows the pointer round (ROS-02).
+        c + vec2(58., 0.),
+        c + vec2(46., -26.),
         Modifiers::CTRL,
     );
     let angle = step(&a).delta.z;

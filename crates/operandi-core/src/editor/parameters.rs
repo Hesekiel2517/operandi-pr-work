@@ -166,6 +166,8 @@ pub struct Parameters {
     pub linear_align: crate::LinearAlignOptions,
     /// Bend's options.
     pub bend: crate::BendOptions,
+    /// Bend++'s options.
+    pub bend_box: crate::BendBoxOptions,
     /// The Symmetry Tool's options.
     pub symmetry_fix: crate::symmetry_fix::SymmetryFix,
     /// Loop Slice, Edge Slice and Polygon Slice options and cuts.
@@ -290,6 +292,7 @@ impl Default for Parameters {
             radial_align: Default::default(),
             linear_align: Default::default(),
             bend: Default::default(),
+            bend_box: Default::default(),
             symmetry_fix: Default::default(),
             slice: Default::default(),
             contour: Default::default(),

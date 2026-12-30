@@ -240,7 +240,7 @@ fn selection_layers(data: &UvData, sel: &operandi_core::Selection) -> Arc<Layer>
             Mode::Item | Mode::Center | Mode::Pivot => SelectedComponents::Item,
         },
         colours: [
-            palette::uv_selection_fill(),
+            palette::uv_selection_dots(),
             palette::selection(),
             palette::uv_seam_partner(),
         ],
@@ -294,7 +294,7 @@ fn draw_selection(
                 }
             }
         }
-        return f.finish();
+        return f.finish_dots();
     }
     let points = if sel.mode == Mode::Vertex {
         data.point_copies()

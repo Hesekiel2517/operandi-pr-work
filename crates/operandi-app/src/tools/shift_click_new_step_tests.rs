@@ -50,8 +50,7 @@ fn extrude_shift_drag_stacks_a_second_extrusion() {
 }
 
 /// Shift+click alone keeps the extrusion and starts the next at zero,
-/// as a fresh Extrude's first click does (DT-Q10); a plain drag then
-/// shapes it.
+/// adding nothing yet (UIC-77); a plain drag then shapes it.
 #[test]
 fn extrude_shift_click_then_drag_stacks_a_second_extrusion() {
     let mut rig = Rig::new(Mode::Polygon);
@@ -61,6 +60,7 @@ fn extrude_shift_click_then_drag_stacks_a_second_extrusion() {
     let first_cap = cap_z(&rig);
     click(&mut rig, corner, Modifiers::SHIFT);
     assert_eq!(rig.params().extent, DVec3::ZERO, "values reset");
+    assert_eq!(counts(&rig), ONE, "the click adds nothing");
     rig.drag(corner, FIRST);
     assert_eq!(counts(&rig), TWO, "{}", rig.a.status);
     assert!(cap_z(&rig) >= first_cap - 1e-9);
@@ -118,13 +118,12 @@ fn creation_tools_shift_drag_start_a_new_step() {
 }
 
 /// The new step's amounts start at zero ("reset tool"), so a Shift+click
-/// alone adds nothing for the tools that need an amount. (Inset and
-/// Extrude make their zero-size step on a click, as their first click
-/// does.)
+/// alone adds nothing (UIC-77).
 #[test]
 fn shift_click_alone_resets_the_amounts() {
     for (tool, mode) in [
         (Tool::Bevel, Mode::Polygon),
+        (Tool::Inset, Mode::Polygon),
         (Tool::VertexExtrude, Mode::Vertex),
     ] {
         let mut rig = Rig::new(mode);

@@ -166,6 +166,11 @@ impl Operandi {
             out.add(row);
         }
         out.add(row(
+            "Reset Falloff",
+            "Falloff".into(),
+            "Reset Falloff".into(),
+        ));
+        out.add(row(
             "Clear Falloffs",
             "Falloff".into(),
             "Falloff none".into(),

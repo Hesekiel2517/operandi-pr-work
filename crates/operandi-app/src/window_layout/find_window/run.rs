@@ -102,7 +102,7 @@ impl Operandi {
 
     /// Shows the list the picked row is in: to the front of its tabs, and
     /// opened as the Window menu does when it is closed.
-    fn bring_to_front(&mut self, panel: PanelKind) {
+    pub(crate) fn bring_to_front(&mut self, panel: PanelKind) {
         // Undocked side columns (no `mixed_dock` yet) hide as one.
         let hidden = !self.layouts.mixed_dock && self.layouts.right_collapsed;
         if (hidden || !self.front_panel(panel))
@@ -127,7 +127,7 @@ impl Operandi {
             let from = self.editor.scene.selection.mode;
             let made = self.editor.conversion_to(to);
             if made.selected > 0 && made.made == 0 {
-                self.status = super::results::gives_nothing(from, to);
+                self.status = crate::selections::convert_ui::gives_nothing(from, to).into();
                 return;
             }
             self.execute(TO_POLYGONS);

@@ -365,6 +365,7 @@ impl Operandi {
                 started,
                 stopped,
                 cancel,
+                ..
             } => {
                 if started && let Some(v) = rows::number(level, input) {
                     self.material_drag_start(input, v);

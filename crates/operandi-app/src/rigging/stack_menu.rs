@@ -180,10 +180,13 @@ fn menu_entries(
                 return true;
             }
             ui.separator();
-            let (label, tip) = if n.enabled {
+            let (label, tip) = if turned_on(n) {
                 ("Turn Off", "Pass the mesh through unchanged")
             } else {
-                ("Turn On", "Work on the mesh again")
+                (
+                    "Turn On",
+                    "Work on the mesh again; the stack then ends no earlier than this step",
+                )
             };
             if ui
                 .button(label)
@@ -246,6 +249,12 @@ pub(super) fn freeze_all(g: &StackGraph) -> Option<String> {
     (end != BASE).then(|| freeze_line(g.item, end))
 }
 
+/// Whether step `n` is on, as its eye in the list shows it: one past the
+/// stack's end isn't (NG-467a).
+fn turned_on(n: &StackNode) -> bool {
+    n.enabled && !n.past_end
+}
+
 /// Turns step `n` off, or on when it is off, and every other selected step
 /// with it when it is selected.
 pub(super) fn enable_lines(
@@ -256,10 +265,16 @@ pub(super) fn enable_lines(
     let all = selected.contains(&n.key);
     g.nodes
         .iter()
-        .filter(|s| s.role == "step" && s.enabled == n.enabled)
+        .filter(|s| s.role == "step" && turned_on(s) == turned_on(n))
         .filter(|s| s.key == n.key || (all && selected.contains(&s.key)))
         .filter_map(|s| s.key.strip_prefix("op:"))
-        .map(|op| format!("{ENABLE} deformer:op:{}:{op} enable:{}", g.item, !n.enabled))
+        .map(|op| {
+            format!(
+                "{ENABLE} deformer:op:{}:{op} enable:{}",
+                g.item,
+                !turned_on(n)
+            )
+        })
         .collect()
 }
 

@@ -444,12 +444,19 @@ second view of that stack.
   - Those steps are drawn dimmed, with a grey number, and so are the
     selections and falloffs that feed only them, and the wires into them.
     The Mesh Stack list dims them in their place and marks them "off".
-    Their own eye doesn't change.
+    Their eye shows off, and their own setting is kept.
+  - **Turning one of them on**, with its eye in the list or Turn On in its
+    menu, ends the stack at it: it runs, with the steps before it (Jason's
+    review, 2026-12-29).
   - **A step added** in that wire, or on top of the stack, goes right after
     the step wired to the output and becomes the end, before the ones that
     are off. With none after it, no other node moves; in the tab the view
     moves just enough that the right column doesn't cover the new node.
-    A step dropped on that wire (NG-461) goes there the same way.
+    A step dropped on that wire (NG-461) goes there the same way. A step
+    added **after one that is off**, from the list or the graph, runs too:
+    the stack ends at it.
+  - **Freeze** on a step that is off this way is refused, with the reason:
+    it doesn't run, so nothing of it would be baked.
   - **Moving a step** along the chain, it runs or not as the steps around
     its new place; the others don't change. Deleting or unplugging the step
     wired to the output wires the one before it.

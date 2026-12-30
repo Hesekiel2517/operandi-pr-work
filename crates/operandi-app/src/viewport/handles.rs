@@ -162,14 +162,6 @@ impl Operandi {
         if l.tool == Tool::Box && !l.applied {
             return Vec::new();
         }
-        if l.tool.is_smooth_shift() && !l.applied {
-            return Vec::new();
-        }
-        // User correction 2026-10-30: Extrude shows no gizmo until the first
-        // viewport click starts the extrusion.
-        if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
-            return Vec::new();
-        }
         let origin = self.live_handle_origin(l);
         let s = s_at(origin);
         self.handle_origin.set(Some(origin));

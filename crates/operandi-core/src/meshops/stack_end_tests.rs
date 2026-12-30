@@ -109,7 +109,7 @@ fn ng467a_a_step_added_at_the_end_runs_and_the_later_ones_stay_off() {
     let new = graph(&e, item).next_id - 1;
     assert_eq!(order(&e, item), [ops[0], ops[1], new, ops[2], ops[3]]);
     assert_eq!(running(&e, item), [ops[0], ops[1], new]);
-    // One added after a step that is off is off too.
+    // One added after a step that is off runs too: the stack ends at it.
     run(
         &mut e,
         &format!(
@@ -118,8 +118,9 @@ fn ng467a_a_step_added_at_the_end_runs_and_the_later_ones_stay_off() {
         ),
     )
     .unwrap();
-    assert_eq!(running(&e, item), [ops[0], ops[1], new]);
-    assert_eq!(order(&e, item).len(), 6);
+    let last = new + 1;
+    assert_eq!(running(&e, item), [ops[0], ops[1], new, ops[2], last]);
+    assert_eq!(order(&e, item), [ops[0], ops[1], new, ops[2], last, ops[3]]);
 }
 
 #[test]
@@ -217,4 +218,90 @@ fn ng467a_moving_the_top_step_down_turns_nothing_off() {
     )
     .unwrap();
     assert_eq!(running(&e, item), [ops[3], ops[0], ops[1], ops[2]]);
+}
+
+#[test]
+fn ng467a_turning_a_later_step_on_ends_the_stack_at_it() {
+    let (mut e, item, ops) = four();
+    let enable = |e: &mut Editor, op: u64, on: bool| {
+        run(
+            e,
+            &format!("deformer.enable deformer:op:{item}:{op} enable:{on}"),
+        )
+        .unwrap();
+    };
+    wire(&mut e, item, &format!("op:{}", ops[1]), "result").unwrap();
+    assert!(!stack(&e, item).ops[2].eye());
+    let mark = e.history_mark();
+    enable(&mut e, ops[2], true);
+    assert_eq!(e.steps_since(mark), 1);
+    assert_eq!(running(&e, item), ops[..3]);
+    assert_eq!(polygons(&e, item), 18);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(running(&e, item), ops[..2]);
+    // Off and on again, as the review did: the steps before it run too.
+    enable(&mut e, ops[3], false);
+    assert_eq!(running(&e, item), ops[..2]);
+    enable(&mut e, ops[3], true);
+    assert_eq!(running(&e, item), ops);
+    // One that already runs doesn't move the end.
+    wire(&mut e, item, &format!("op:{}", ops[2]), "result").unwrap();
+    let mark = e.history_mark();
+    enable(&mut e, ops[0], true);
+    assert_eq!(e.steps_since(mark), 0);
+    enable(&mut e, ops[0], false);
+    enable(&mut e, ops[0], true);
+    assert_eq!(running(&e, item), ops[..3]);
+}
+
+#[test]
+fn ng467a_add_operator_on_a_later_step_adds_one_that_runs() {
+    let (mut e, item, ops) = four();
+    wire(&mut e, item, &format!("op:{}", ops[1]), "result").unwrap();
+    run(&mut e, &format!("select.item item:op:{item}:{}", ops[3])).unwrap();
+    let mark = e.history_mark();
+    e.dispatch(Command::MeshOpCreate("prim.cube.item".into()))
+        .unwrap();
+    assert_eq!(e.steps_since(mark), 1);
+    assert_eq!(order(&e, item).len(), 5);
+    assert_eq!(running(&e, item), order(&e, item));
+    assert_eq!(polygons(&e, item), 30);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(running(&e, item), ops[..2]);
+}
+
+#[test]
+fn ng467a_freeze_refuses_a_step_past_the_end() {
+    let (mut e, item, ops) = four();
+    wire(&mut e, item, &format!("op:{}", ops[1]), "result").unwrap();
+    let freeze = |e: &mut Editor, op: u64, more: &str| {
+        run(e, &format!("deformer.freeze deformer:op:{item}:{op}{more}"))
+    };
+    let mark = e.history_mark();
+    for more in ["", " duplicate:true"] {
+        let why = freeze(&mut e, ops[3], more).unwrap_err();
+        assert!(why.contains("after the step the stack ends at"), "{why}");
+    }
+    assert_eq!(e.steps_since(mark), 0);
+    assert_eq!(order(&e, item), ops);
+    // An unplugged one above them would take them along: refused too.
+    let unplug = format!("operandi.meshStack.unplug deformer:op:{item}:{}", ops[3]);
+    run(&mut e, &unplug).unwrap();
+    assert!(freeze(&mut e, ops[3], "").is_err());
+    // The one the stack ends at freezes, and the later ones stay.
+    freeze(&mut e, ops[1], "").unwrap();
+    assert_eq!(order(&e, item), ops[2..]);
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn ng467a_an_ocean_past_the_end_floats_nothing() {
+    use crate::physics::physics_ocean::{OCEAN_OP_ID, ocean_of};
+    let (mut e, item, ops) = four();
+    e.dispatch(Command::MeshOpCreate(OCEAN_OP_ID.into()))
+        .unwrap();
+    let floats = |e: &Editor| ocean_of(&e.scene, e.scene.item(item).unwrap(), item).is_some();
+    assert!(floats(&e));
+    wire(&mut e, item, &format!("op:{}", ops[1]), "result").unwrap();
+    assert!(!floats(&e));
 }

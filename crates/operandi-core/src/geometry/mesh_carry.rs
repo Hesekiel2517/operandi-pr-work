@@ -27,7 +27,7 @@ mod subset;
 pub(crate) use append::append;
 pub(crate) use rebuilt::{
     CornerBlend, NO_NEW_POINTS, NewPoints, OutFace, PointOrigin, blend_uv, rebuilt,
-    rebuilt_with_face_uv,
+    rebuilt_blending, rebuilt_with_face_uv,
 };
 pub(crate) use subset::{KeptFace, PartialPolygonRecords, subset};
 

@@ -82,6 +82,7 @@ The app sets these for the programs it starts. See the kit pages in the guide.
 | `OPERANDI_KIT_OPTIONS` | File with an importer's options. |
 | `OPERANDI_KIT_RENDERER` | Which of a helper's renderers a render is for. |
 | `OPERANDI_RENDER_FRAME` | Frame number being rendered. |
+| `OPERANDI_RENDER_PREVIEWS` | On list, 1 means per-frame preview requests are supported. On render, 1 requests intermediate pictures and 0 prefers final output only. |
 | `OPERANDI_RESTARTED_AFTER_GPU_RESET` | Marks a copy relaunched after a graphics driver reset. |
 
 ## Offscreen captures (QA builds)

@@ -75,10 +75,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("row", TEXT, N), arg("from", TEXT, N)])
         .undo()
         .example("operandi.statistics.paste polygons.set:Top from:polygons.set:Front"),
-    script("operandi.statistics.clear", Selection, "Sets every value of a vertex map to zero; the map stays.")
+    script("operandi.statistics.clear", Selection, "Removes a vertex map's values from the selected points, edges or polygons, or all of them when nothing is selected; the map stays.")
         .operandi()
         .on_editor(
-            "Clear a vertex map's values to zero (the map stays), one undo step.",
+            "Remove a vertex map's values from the current mode's selection, or every value when nothing is selected. Cleared points and corners have no value (not 0) and the map stays. One undo step.",
             STATS_ROW_ARGS,
             crate::statistics_edit::run_command,
         )

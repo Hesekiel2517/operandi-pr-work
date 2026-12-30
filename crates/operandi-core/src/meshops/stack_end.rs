@@ -47,9 +47,29 @@ impl MeshStack {
         self.ops.insert(at, op);
     }
 
+    /// Turns the step at `at` on or off with its eye. Turning on one past
+    /// the end moves the end to it, so it runs. Whether anything changed.
+    pub(crate) fn set_eye(&mut self, at: usize, on: bool) -> bool {
+        let op = &mut self.ops[at];
+        let mut changed = op.enabled != on;
+        op.enabled = on;
+        if on && op.past_end && !op.unplugged {
+            let id = op.id;
+            changed |= self.set_end(Some(id));
+        }
+        changed
+    }
+
+    /// The first step up to `at` that baking there would lose: past the
+    /// end, it doesn't run, so nothing of it would be in the baked mesh.
+    pub(crate) fn lost_by_freezing(&self, at: usize) -> Option<&MeshOp> {
+        let mut baked = self.ops[..=at].iter();
+        baked.find(|o| o.past_end && !o.unplugged)
+    }
+
     /// Ends the stack at step `op` (`None`: at Base Mesh). Whether anything
     /// changed.
-    fn set_end(&mut self, op: Option<u64>) -> bool {
+    pub(crate) fn set_end(&mut self, op: Option<u64>) -> bool {
         let mut past = op.is_none();
         let mut changed = false;
         for o in self.ops.iter_mut().filter(|o| !o.unplugged) {

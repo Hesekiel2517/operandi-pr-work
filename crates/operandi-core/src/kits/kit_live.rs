@@ -26,14 +26,21 @@
 //! announced and unchanged after the read; a newer picture replaces an
 //! older one not yet shown, so the view never falls behind.
 //!
+//! A renderer of a kit that has no helper runs the kit's `live_command`
+//! instead: the same lines, both ways, through files of the session's
+//! folder (`kit_live_command`).
+//!
 //! The helper is its own process: if it crashes the session says so
 //! ([`LiveState::Exited`]) and Operandi carries on; a new session starts
 //! it again.
 
 use super::helper_start::StartHelper;
+use super::kit_live_command::CommandLink;
+use super::kit_render_job::{FrozenScene, all_settings};
 use crate::Result;
 use crate::kit_render::{KitRenderer, RENDERER_ENV};
 use crate::live_delta::{self, Edit};
+use crate::render_settings::RenderSettings;
 use crate::render_snapshot::{self, Snapshot};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -47,6 +54,8 @@ pub const FRAMES_HEADER: u64 = 4096;
 /// Slot headers start here, 64 bytes each.
 const SLOT_HEADERS: u64 = 32;
 const SLOT_HEADER_BYTES: u64 = 64;
+/// Where a slot's header says that its picture has no distances.
+const SLOT_NO_DEPTH: usize = 44;
 /// Most stderr lines shown when the helper stops.
 const ERROR_LINES: usize = 5;
 
@@ -85,7 +94,8 @@ pub struct LiveFrame {
     /// The renderer says nothing more will come for this state.
     pub converged: bool,
     pub rgba: Vec<u8>,
-    /// Little-endian `f32` per pixel, as uploaded.
+    /// Little-endian `f32` per pixel, as uploaded. Empty when the renderer
+    /// gave no distances.
     pub depth: Vec<u8>,
 }
 
@@ -100,7 +110,7 @@ impl LiveFrame {
             self.rgba[i + 3],
         ]
     }
-    /// The distance at pixel (`x`, `y`).
+    /// The distance at pixel (`x`, `y`) of a picture that has them.
     pub fn distance(&self, x: u32, y: u32) -> f32 {
         let i = ((y * self.width + x) * 4) as usize;
         f32::from_le_bytes([
@@ -125,7 +135,7 @@ pub enum LiveState {
 
 /// What the stdout reader shares with the session.
 #[derive(Default)]
-struct Shared {
+pub(super) struct Shared {
     frames: Option<std::fs::File>,
     latest: Option<LiveFrame>,
     /// The newest picture handed out, so an older one never replaces it.
@@ -136,13 +146,25 @@ struct Shared {
     errors: Vec<String>,
     last_error: Option<String>,
     applied: u64,
+    /// A command's session is over: why (a helper's is when it exits).
+    pub(super) ended: Option<String>,
+}
+
+/// What draws a session.
+enum Drawer {
+    /// The renderer's helper program.
+    Helper {
+        child: Child,
+        stdin: Option<ChildStdin>,
+    },
+    /// The kit's `live_command`.
+    Command(CommandLink),
 }
 
 /// A running live helper for one view.
 pub struct LiveSession {
     label: String,
-    child: Child,
-    stdin: Option<ChildStdin>,
+    drawer: Drawer,
     folder: PathBuf,
     shared: Arc<Mutex<Shared>>,
     next_seq: u64,
@@ -153,9 +175,58 @@ pub struct LiveSession {
     /// Edit folders not yet read by the helper: (seq, folder).
     pending: Vec<(u64, PathBuf)>,
     exited: Option<String>,
+    /// The scene kept for a command that reads it itself.
+    frozen: Option<FrozenScene>,
 }
 
 impl LiveSession {
+    /// Start a session with `renderer`'s helper, or with its kit's
+    /// `live_command`, which `run` asks the app to run on a session folder.
+    pub fn open(renderer: &KitRenderer, run: &dyn Fn(&Path)) -> Result<Self> {
+        if renderer.live_command.is_none() {
+            return Self::start(renderer);
+        }
+        let folder = render_snapshot::scratch_folder("live")?;
+        let frozen = (!renderer.reads_snapshot).then(FrozenScene::empty);
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let link = CommandLink::start(
+            renderer,
+            &folder,
+            frozen.as_ref().map(FrozenScene::id),
+            &shared,
+        )?;
+        run(&folder);
+        Ok(Self::new(
+            renderer,
+            Drawer::Command(link),
+            folder,
+            shared,
+            frozen,
+        ))
+    }
+
+    fn new(
+        renderer: &KitRenderer,
+        drawer: Drawer,
+        folder: PathBuf,
+        shared: Arc<Mutex<Shared>>,
+        frozen: Option<FrozenScene>,
+    ) -> Self {
+        Self {
+            label: renderer.label.clone(),
+            drawer,
+            folder,
+            shared,
+            next_seq: 1,
+            sent_view: None,
+            view_seq: 0,
+            sent: None,
+            pending: Vec::new(),
+            exited: None,
+            frozen,
+        }
+    }
+
     /// Start `renderer`'s helper in live mode.
     pub fn start(renderer: &KitRenderer) -> Result<Self> {
         let who = &renderer.label;
@@ -209,19 +280,9 @@ impl LiveSession {
                 })
                 .map_err(|e| format!("{who}: can't start: {e}"))?;
         }
-        Ok(Self {
-            label: who,
-            stdin: child.stdin.take(),
-            child,
-            folder,
-            shared,
-            next_seq: 1,
-            sent_view: None,
-            view_seq: 0,
-            sent: None,
-            pending: Vec::new(),
-            exited: None,
-        })
+        let stdin = child.stdin.take();
+        let drawer = Drawer::Helper { child, stdin };
+        Ok(Self::new(renderer, drawer, folder, shared, None))
     }
 
     /// The renderer's name.
@@ -234,7 +295,15 @@ impl LiveSession {
         if let Some(why) = &self.exited {
             return LiveState::Exited(why.clone());
         }
-        if let Some(status) = self.child.try_wait().ok().flatten() {
+        let ended = lock(&self.shared).ended.clone();
+        if let Some(why) = ended {
+            let why = format!("{}: {why}", self.label);
+            self.exited = Some(why.clone());
+            return LiveState::Exited(why);
+        }
+        if let Drawer::Helper { child, stdin } = &mut self.drawer
+            && let Some(status) = child.try_wait().ok().flatten()
+        {
             let how = match status.code() {
                 Some(0) => "it stopped".to_owned(),
                 Some(c) => format!("exit code {c}"),
@@ -250,7 +319,7 @@ impl LiveSession {
                 format!("{}: the helper stopped ({how}):\n{tail}", self.label)
             };
             self.exited = Some(why.clone());
-            self.stdin = None;
+            *stdin = None;
             return LiveState::Exited(why);
         }
         if lock(&self.shared).any_frame {
@@ -363,6 +432,27 @@ impl LiveSession {
         Ok(edit)
     }
 
+    /// The renderer's settings in `render`, for a command to get with the
+    /// next scene. A helper reads them from the snapshot.
+    pub fn set_settings(&mut self, renderer: &KitRenderer, render: &RenderSettings) {
+        if let Drawer::Command(link) = &mut self.drawer {
+            link.settings = all_settings(renderer, render);
+        }
+    }
+
+    /// Bring a command that reads the scene itself (`snapshot = "none"`) to
+    /// `scene`, the document as the view shows it. It reads what is kept
+    /// here with `operandi.scene.snapshot job:<id>`, always the newest.
+    pub fn send_document(&mut self, scene: crate::Scene) {
+        let Some(frozen) = &self.frozen else {
+            return;
+        };
+        frozen.replace(scene);
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.send(&serde_json::json!({ "cmd": "scene", "seq": seq, "snapshot": "" }));
+    }
+
     /// The newest picture not yet taken, if one came.
     pub fn take_frame(&self) -> Option<LiveFrame> {
         lock(&self.shared).latest.take()
@@ -389,7 +479,11 @@ impl LiveSession {
     }
 
     fn send(&mut self, line: &serde_json::Value) {
-        let Some(stdin) = self.stdin.as_mut() else {
+        let helper_stdin = match &mut self.drawer {
+            Drawer::Command(link) => return link.send(line),
+            Drawer::Helper { stdin, .. } => stdin,
+        };
+        let Some(stdin) = helper_stdin.as_mut() else {
             return;
         };
         // A helper that has gone shows in `state`; the write just fails.
@@ -397,7 +491,7 @@ impl LiveSession {
             .and_then(|()| stdin.flush())
             .is_err()
         {
-            self.stdin = None;
+            *helper_stdin = None;
         }
     }
 
@@ -417,18 +511,12 @@ impl LiveSession {
 impl Drop for LiveSession {
     fn drop(&mut self) {
         self.send(&serde_json::json!({ "cmd": "quit" }));
-        self.stdin = None;
-        // Give it a moment to leave on its own, then stop it.
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
-        while std::time::Instant::now() < until {
-            if self.child.try_wait().ok().flatten().is_some() {
-                break;
+        match &mut self.drawer {
+            Drawer::Helper { child, stdin } => {
+                *stdin = None;
+                stop_helper(child);
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        if self.child.try_wait().ok().flatten().is_none() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+            Drawer::Command(link) => link.stop(&self.shared),
         }
         if !crate::kit_render::keep_folders() {
             let _ = std::fs::remove_dir_all(&self.folder);
@@ -436,12 +524,35 @@ impl Drop for LiveSession {
     }
 }
 
-fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
+/// Give a helper told to quit a moment to leave on its own, then stop it.
+fn stop_helper(child: &mut Child) {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    while std::time::Instant::now() < until {
+        if child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+pub(super) fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A picture read from a file, in place of the pictures file.
+pub(super) fn show(shared: &Mutex<Shared>, mut frame: LiveFrame) {
+    let mut s = lock(shared);
+    // Even, as the pictures file's are.
+    frame.sequence = s.shown + 2;
+    s.shown = frame.sequence;
+    s.any_frame = true;
+    s.latest = Some(frame);
+}
+
 /// One stdout line from the helper.
-fn read_line(shared: &Mutex<Shared>, line: &str) {
+pub(super) fn read_line(shared: &Mutex<Shared>, line: &str) {
     let Some((key, rest)) = line.split_once(':') else {
         return;
     };
@@ -553,8 +664,9 @@ pub fn read_frame(
         return Ok(None);
     }
     let data = u64_at(&sh, 32);
+    let no_depth = u32_at(&sh, SLOT_NO_DEPTH) == 1;
     let mut rgba = vec![0u8; (pixels * 4) as usize];
-    let mut depth = vec![0u8; (pixels * 4) as usize];
+    let mut depth = vec![0u8; if no_depth { 0 } else { rgba.len() }];
     read_at(file, &mut rgba, data)?;
     read_at(file, &mut depth, data + pixels * 4)?;
     let mut after = [0u8; 8];

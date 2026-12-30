@@ -338,6 +338,7 @@ fn ng95_a_presets_values_edit_in_their_cells_one_step_each() {
     let (before, shown) = (value(&key), cell(&app, &id, &node, &key).text);
     let drag = |dx, started, stopped, cancel| CellEdit::Drag {
         dx,
+        snap: None,
         started,
         stopped,
         cancel,

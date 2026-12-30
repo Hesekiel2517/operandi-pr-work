@@ -215,11 +215,10 @@ enum Drag {
         start: f64,
         from: Pos2,
     },
-    /// A falloff handle in UV (UVT-132): what it moves, the falloff at
-    /// the press and where the press was.
+    /// A falloff handle in UV (UVT-132): what it moves, its falloff at the
+    /// press and where the press was.
     FalloffHandle {
-        kind: crate::handle_ids::FalloffHandle,
-        start: operandi_core::Falloff,
+        grip: uv_falloff::UvFalloffGrip,
         from: Pos2,
     },
     /// Bend's ring, spine end or centre in UV (uv_bend.rs): the part, the
@@ -259,6 +258,9 @@ pub(super) enum Handle {
 /// Handle lengths in screen points.
 const ARROW: f32 = 80.;
 pub(crate) const RING: f32 = 58.;
+/// Degrees Rotate turns the UVs per point of a sideways drag that starts
+/// off its ring (ROS-02).
+const UV_FREE_ROTATE_DEG_PER_PX: f64 = 0.1;
 const SCALE_BOX: f32 = 44.;
 const GRAB: f32 = 7.;
 
@@ -727,7 +729,10 @@ impl Operandi {
             .as_ref()
             .filter(|live| live.tool == Tool::UvRelax)
             .and_then(|live| live.params.uv_relax.uv_map.as_deref());
-        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, relax_map))
+        match relax_map {
+            Some(map) => (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, Some(map))),
+            None => operandi_core::uv_maps::selected_map(mesh),
+        }
     }
 
     /// A/Shift+A in a UV view: frame all UVs or the selection's. Returns
@@ -993,9 +998,9 @@ impl Operandi {
             } else {
                 Drag::Pan { last: at }
             }
-        } else if let Some((kind, start)) = self.uv_falloff_hit(r, uv, at) {
+        } else if let Some(grip) = self.uv_falloff_hit(r, uv, at) {
             // UVT-132: the falloff's handles before the tool's.
-            self.uv_begin_falloff_drag(kind, start, at)
+            self.uv_begin_falloff_drag(grip, at)
         } else if !self.uv_start_armed_tool(r, uv, at) {
             Drag::Nothing
         } else if self.uv_tool_is(Tool::Bend) {
@@ -1236,9 +1241,7 @@ impl Operandi {
                 }
                 uv.drag = Some(Drag::Lasso { path });
             }
-            Some(Drag::FalloffHandle { kind, start, from }) => {
-                self.uv_falloff_drag(r, uv, kind, start, from, p)
-            }
+            Some(Drag::FalloffHandle { grip, from }) => self.uv_falloff_drag(r, uv, grip, from, p),
             Some(Drag::Bend { part, base, start }) => {
                 let ctrl = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
                 self.uv_bend_drag(r, uv, part, &base, start, p, ctrl)
@@ -1485,14 +1488,14 @@ impl Operandi {
         if let Some(space) = out.uv.as_mut() {
             space.grid_snap = self.snapping.enabled.then_some(0.1);
         }
-        let turning = matches!(
-            (tool, handle),
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring)
-        );
-        let swept = if turning {
-            self.swept_turn(a - centre, b - centre)
-        } else {
-            0.
+        let turned = match (tool, handle) {
+            (Tool::Rotate | Tool::Transform, Handle::Ring) => {
+                self.swept_turn(a - centre, b - centre)
+            }
+            // ROS-02: off the ring only left and right count, and right
+            // turns clockwise.
+            (Tool::Rotate, _) => -f64::from(p.x - start.x) * UV_FREE_ROTATE_DEG_PER_PX,
+            _ => 0.,
         };
         let turn = |out: &mut operandi_core::Parameters, degrees: f64| {
             let degrees = if step {
@@ -1540,7 +1543,7 @@ impl Operandi {
             }
             (Tool::Move | Tool::Transform, Handle::MoveU) => out.delta.x = base.delta.x + offset.x,
             (Tool::Move | Tool::Transform, Handle::MoveV) => out.delta.y = base.delta.y + offset.y,
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, swept),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, turned),
             (Tool::Scale | Tool::Transform, Handle::ScaleU) => {
                 scale_by(&mut out, DVec2::new(ratio(0), 1.))
             }
@@ -1892,6 +1895,10 @@ impl Operandi {
             return;
         };
         let Some(map) = self.uv_view_map(uv) else {
+            // CUM-30: only the grid while no map is selected.
+            if !item.mesh.uv_maps.is_empty() {
+                return;
+            }
             painter.text(
                 r.center_top() + vec2(0., 40.),
                 Align2::CENTER_TOP,
@@ -2416,6 +2423,15 @@ impl Operandi {
                 crate::controls::dropdown::ComboBox::from_id_salt(("uv-map", self.drawing_view))
                     .selected_text(title)
                     .show_ui(ui, |ui| {
+                        // CUM-27: lets go of the map.
+                        if !maps.is_empty()
+                            && ui
+                                .add(egui::Button::selectable(shown.is_none(), "(none)"))
+                                .on_hover_text("Select no UV map; the maps stay")
+                                .clicked()
+                        {
+                            pick = Some(UvMapEdit::LetGo);
+                        }
                         for m in &maps {
                             if ui
                                 .add(egui::Button::selectable(shown.as_deref() == Some(m), m))

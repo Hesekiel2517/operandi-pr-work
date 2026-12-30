@@ -372,6 +372,7 @@ fn selected_items_are_not_drivers_and_a_specific_item_is() {
         drive: DriveMesh::Item,
         item: Some(ids[1]),
         children: false,
+        close_holes: false,
     }))
     .unwrap();
     assert!(close(volume(mesh(&e, ids[0])), 7.));
@@ -595,6 +596,7 @@ fn a_cut_bent_polygon_takes_another_cut() {
             drive: DriveMesh::Item,
             item: Some(*driver),
             children: false,
+            close_holes: false,
         }))
         .unwrap();
         let m = mesh(&e, ids[0]);

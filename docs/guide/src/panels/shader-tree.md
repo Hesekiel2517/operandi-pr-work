@@ -209,6 +209,10 @@ Set a view's shading to **Performance** or **Quality** to see the layers on the 
 **Noise**) are drawn pixel by pixel, so a pattern shows on a mesh with few
 polygons too, and on subdivision surfaces.
 
+Most graphics cards show up to 64 different pictures in a scene at once,
+the simplest ones 12. Pictures past that show as one colour, their average,
+in the place they cover. Renders always use the whole picture.
+
 ## Related
 
 - [Materials basics](../materials/basics.md)

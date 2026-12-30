@@ -255,8 +255,11 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   other way. The steps after it stay where they are, in the same order and
   still wired, but they're turned off: faded here, and marked "off" in
   the Mesh Stack panel. Wire the last step to the output to turn them all
-  on again. A step you add into that last wire goes right after the step
-  wired to the output. It's one undo step, and it's saved with the scene.
+  on again. To turn on just some of them, click a step's eye in the Mesh
+  Stack panel: the stack then ends at that step. A step you add into that
+  last wire goes right after the step wired to the output. A step you add
+  after one that's off, there or with **Add Operator**, runs too: the
+  stack then ends at it. It's one undo step, and it's saved with the scene.
 - **Skip steps:** wire a step's (or the Base Mesh's) output into a later
   step's input. The steps in between come off the chain
   and stay where they are, unplugged: with A → B → C → D, wiring B into
@@ -360,14 +363,15 @@ Right-click a step for its menu:
 - **Turn Off** passes the mesh through the step unchanged, and **Turn On**
   brings it back: the same as its eye in the Mesh Stack panel. When the
   step is one of several selected, they all change together, as one undo
-  step.
+  step. Turning on a step that comes after the stack's end moves the end
+  to that step.
 - **Delete** deletes the step.
 
 Right-click **Base Mesh** and pick **Freeze All** to bake the whole stack:
 the mesh keeps its shape with no steps left, and the Schematic goes
 back to the page you came from. If the stack ends before its last step,
 the steps after the end stay, still turned off. A step that failed can't be
-frozen; the status line says why.
+frozen, and neither can one after the stack's end; the status line says why.
 
 Right-clicking a selection or falloff node offers **Unlink**.
 

@@ -523,7 +523,6 @@ impl Scene {
             .iter()
             .flat_map(|&i| members[i].iter().copied())
             .collect();
-        let selected_edges: BTreeSet<_> = self.selection.edges.iter().copied().collect();
         let result = match target {
             Mode::Vertex => vertices.iter().map(|&v| v as usize).collect(),
             Mode::Edge => edges
@@ -547,11 +546,9 @@ impl Scene {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, f)| {
-                    let include = if mode == Mode::Edge {
-                        face_edges(&f.vertices)
-                            .iter()
-                            .all(|e| selected_edges.contains(e))
-                    } else if mode == Mode::Polygon {
+                    // CVS-01, 02, 05: every corner selected, or on some
+                    // selected edge; the polygon's own edges needn't be.
+                    let include = if mode == Mode::Polygon {
                         selected.contains(&i)
                     } else {
                         f.vertices.iter().all(|v| vertices.contains(v))
