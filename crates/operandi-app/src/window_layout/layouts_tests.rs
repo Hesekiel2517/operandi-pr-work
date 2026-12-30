@@ -1463,8 +1463,8 @@ fn camera_drag_writes_the_layout_once_it_ends() {
     let mut a = launch(&root, &ctx);
     a.camera.view = crate::camera::View::Perspective;
     frames(&mut a, &ctx, 2);
-    let name = a.layouts.current.clone();
-    let path = a.layout_file(&name).expect("a layout file path");
+    // Where a shipped layout's views are remembered (LSW-63).
+    let path = root.join("layout-views.json");
     let read = || std::fs::read_to_string(&path).unwrap_or_default();
     let before = read();
     let c = a.viewport_rect.center();
@@ -1505,8 +1505,8 @@ fn wheel_zoom_writes_the_layout_once_it_settles() {
     let mut a = launch(&root, &ctx);
     a.camera.view = crate::camera::View::Perspective;
     frames(&mut a, &ctx, 2);
-    let name = a.layouts.current.clone();
-    let path = a.layout_file(&name).expect("a layout file path");
+    // Where a shipped layout's views are remembered (LSW-63).
+    let path = root.join("layout-views.json");
     let read = || std::fs::read_to_string(&path).unwrap_or_default();
     let before = read();
     let distance = a.camera.distance;
