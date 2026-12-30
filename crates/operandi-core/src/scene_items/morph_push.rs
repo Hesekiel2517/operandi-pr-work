@@ -1,7 +1,7 @@
 //! Morph Push (`morph.push`, MORPH-PUSH.md MCG-01..05): moves the picked
 //! morph's points along the base mesh's normals.
 use crate::morph_maps;
-use crate::{Editor, Mesh, Result};
+use crate::{Editor, Mesh, Result, Scene};
 use glam::DVec3;
 
 /// Morph Push's rows. All off and 0 at the start.
@@ -115,6 +115,22 @@ impl Editor {
     /// one picked (MCG-04). One step.
     pub(super) fn push_morph(&mut self, how: MorphPush) -> Result<()> {
         self.require_idle()?;
+        let before = self.scene.clone();
+        self.push_picked(how)?;
+        if self.scene != before {
+            self.record("Morph Push".into(), before);
+        }
+        Ok(())
+    }
+
+    /// The scene as Morph Push would leave `from`, with no undo step: what
+    /// a drag shows until it is let go (MCG-12).
+    pub fn preview_morph_push(&mut self, from: &Scene, how: MorphPush) -> Result<()> {
+        self.scene = from.clone();
+        self.push_picked(how)
+    }
+
+    fn push_picked(&mut self, how: MorphPush) -> Result<()> {
         if !how.distance.is_finite() {
             return Err("The distance must be a number".into());
         }
@@ -128,14 +144,10 @@ impl Editor {
             item.is_some_and(|i| i.mesh.attributes.relative_morphs.contains_key(&name))
         });
         let points = crate::new_map_points::new_map_points(&self.scene, &meshes);
-        let before = self.scene.clone();
         for (id, points) in points {
             if let Some(item) = self.scene.item_mut(id).filter(|_| !points.is_empty()) {
                 push(&mut item.mesh, &name, &points, how);
             }
-        }
-        if self.scene != before {
-            self.record("Morph Push".into(), before);
         }
         Ok(())
     }

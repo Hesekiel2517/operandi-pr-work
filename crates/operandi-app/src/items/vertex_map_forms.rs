@@ -401,6 +401,11 @@ impl Operandi {
                     let push = self.vertex_maps.drafts.push;
                     self.run_ok(Command::PushMorph(push));
                 }
+                let tip = "Morph Push · drag left or right in the view instead of typing";
+                if ui.button("Drag in View").on_hover_text(tip).clicked() {
+                    self.execute("Morph Push");
+                    ui.close();
+                }
             });
         r.on_hover_text("morph.push · push the picked morph outward along the mesh's normals: the selected points, or all of them");
     }

@@ -955,6 +955,8 @@ operandi_state! {
     select_dialog: Option<select_tools_ui::SelectDialog>,
     /// Heat Weight / Auto Part by Distance (Taz' kits).
     kit_dialog: Option<taz_kits_dialog::KitDialog>,
+    /// The scene as it was when a Morph Push drag began (morph_push_tool.rs).
+    morph_push_from: Option<Scene>,
     /// Retopo Sketch's stroke so far (world points on the background).
     retopo_stroke: Vec<DVec3>,
     /// Mesh Paint's click or stroke in progress (mesh_paint_ui.rs).

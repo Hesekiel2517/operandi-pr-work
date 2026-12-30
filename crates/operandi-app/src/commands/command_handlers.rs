@@ -549,7 +549,7 @@ fn create_answers(r: &mut Commands) {
     }
     r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
         .unwrap_or_else(|e| panic!("{e}"));
-    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
+    for name in ["Ruler", "Protractor", "Retopo Sketch", "Morph Push"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -2331,6 +2331,7 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         |a, c| a.utility_by_name(&c.lowered()),
     );
     on(r, &["guides"], |a, _| a.utility_by_name("guides"));
+    on(r, &["morph push"], |a, _| a.utility_by_name("morph push"));
     on(r, &["retopo sketch"], |a, _| {
         a.utility_by_name("retopo sketch")
     });
