@@ -48,6 +48,9 @@ pub(crate) mod channels_list_user_tests;
 pub(crate) mod channels_list_v11_tests;
 pub(crate) mod channels_list_values;
 pub(crate) mod clip_picker;
+#[cfg(test)]
+pub(crate) mod curve_drag_frames_tests;
+pub(crate) mod drag_pace;
 pub(crate) mod driven_actions_menu;
 #[cfg(test)]
 pub(crate) mod morph_frames_tests;

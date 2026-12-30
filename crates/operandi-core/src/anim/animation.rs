@@ -1461,6 +1461,9 @@ pub struct AnimSession {
     pub(crate) refused: Option<Closed>,
     /// The held Channel Haul drag, if any (channel_haul_drag.rs).
     pub channel_haul_drag: Option<crate::anim::channel_haul_drag::ChannelDrag>,
+    /// The held curve drag's preview, if any (curve_drag_preview.rs).
+    /// Boxed: the app state is near the stack limit.
+    pub(crate) curve_preview: Option<Box<crate::anim::curve_drag_preview::CurvePreview>>,
     /// RG-24: the Compensation hint was shown this session.
     pub warned_compensation: bool,
 }

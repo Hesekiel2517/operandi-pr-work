@@ -37,7 +37,7 @@ The Graph Editor and the timeline share one key selection, so keys you pick here
 
 ## Move keys
 
-1. Press on a key and drag. It moves in time and value; the key is selected first if it wasn't. The curve reshapes as you drag, showing what you get when you let go.
+1. Press on a key and drag. It moves in time and value; the key is selected first if it wasn't. The curve reshapes as you drag, showing what you get when you let go. The 3D view follows too: the item shows where the new curve puts it at the current frame.
 2. Release to keep the move as one undo step, or press Esc to cancel.
 
 In **Normalised** and **Stacked** views, a key drag changes time only. With **Link Related** on, related keys at the same frame follow the time change.
@@ -48,6 +48,8 @@ For exact numbers, type in the toolbar's **Frame** or **Value** field and press 
 
 **Ctrl+Shift+drag** a selected key to drop copies where you let go; the originals stay.
 
+The 3D view shows one moment, the current frame, so a change to a part of the curve far from it doesn't move anything there. Put the orange line where you want to watch, or play the animation while you drag. In a heavy scene the 3D view updates less often than the curve, so the drag stays smooth.
+
 ## Add and delete keys
 
 - **Middle-click** (or **Ctrl+Alt+click**) on the graph adds a key to the nearest curve at that frame. On the curve, the key keeps the curve's value; off it, the key takes the value under the pointer.
@@ -56,7 +58,7 @@ For exact numbers, type in the toolbar's **Frame** or **Value** field and press 
 
 ## Shape the curve
 
-Select a key to see its handles, then drag a handle end to change the slope. A longer handle pulls the curve further. The curve follows the handle while you drag. Release to keep the change or press Esc to cancel.
+Select a key to see its handles, then drag a handle end to change the slope. A longer handle pulls the curve further. The curve and the 3D view follow the handle while you drag. Release to keep the change or press Esc to cancel.
 
 - **Slope buttons**: **Auto**, **Manual**, **Smooth Flat**, **Auto Flat**, **Flat**, **Linear**, **Stepped**. Right-click **Linear** for **Linear In** or **Linear Out**.
 - **Break Handles** lets each side of a key move on its own (the key turns magenta). **Unify Handles** joins them into one straight line again.

@@ -53,6 +53,9 @@ animation graph editor (curves over time).
 - `materialx_ui.rs`: File > Import/Export MaterialX.
 - `graph_editor.rs`: the graph editor (GE-01..93). It lives here because
   it is a node-style editor, though its data is in core's `anim/`.
+  While a key or handle is dragged the scene holds the dragged curves (core
+  `anim/curve_drag_preview.rs`), except while the graph itself draws; how
+  often the 3D view follows is `anim/drag_pace.rs`.
 
 ## Testing
 

@@ -161,6 +161,14 @@ pub(crate) struct GraphEditor {
     /// #716: the curves as the key or handle drag under way would leave
     /// them, worked out each frame before the curves draw.
     pub(crate) preview: Vec<DragPreview>,
+    /// Where the drag under way was started: with the graph open in a
+    /// window and in a panel at once, only that one moves the scene.
+    drag_in: Option<egui::LayerId>,
+    /// The graph holding the drag drew since `end_lost_curve_drag` last
+    /// looked.
+    drag_drew: bool,
+    /// How often the drag under way moves the 3D view.
+    pub(crate) drag_pace: crate::anim::drag_pace::DragPace,
     /// The toolbar's Frame and Value fields while typed in.
     frame_text: Option<String>,
     value_text: Option<String>,
@@ -531,6 +539,9 @@ impl Operandi {
     /// for more than it was given, so the window never grows by itself and
     /// a resize sticks.
     pub(crate) fn graph_editor_ui(&mut self, ui: &mut Ui) {
+        // The graph works on the curves as they were at the press; what the
+        // drag under way makes of them is put back below.
+        self.editor.curve_preview_aside();
         // The shown channels, worked out once a frame (GE-X7).
         self.graph.shown_keys = self.graph_shown().iter().map(|s| s.key.text()).collect();
         let full = ui.available_rect_before_wrap();
@@ -576,8 +587,52 @@ impl Operandi {
         );
         row.set_clip_rect(bottom.intersect(ui.clip_rect()));
         self.graph_bottom_bar(&mut row);
+        self.show_dragged_curves(ui);
         // Claim exactly the space given, no more.
         ui.allocate_rect(full, Sense::hover());
+    }
+
+    /// The 3D view follows a key or handle drag (GE-45): the scene holds
+    /// the previewed curves until the drag is let go or cancelled.
+    fn show_dragged_curves(&mut self, ui: &Ui) {
+        if self.graph.drag.is_some() && self.graph.drag_in != Some(ui.layer_id()) {
+            // Another graph is being dragged in; it shows its own.
+            self.editor.curve_preview_back();
+            return;
+        }
+        self.graph.drag_drew = true;
+        let curves = self
+            .graph
+            .preview
+            .iter()
+            .map(|p| (p.channel.clone(), p.curve.clone()))
+            .collect();
+        let now = std::time::Instant::now();
+        if self.editor.curve_preview_is(&curves) {
+            self.graph.drag_pace.rest(now);
+            self.editor.curve_preview_back();
+            return;
+        }
+        // Let go or cancelled, the scene goes back at once.
+        if self.graph.drag.is_none() || self.graph.drag_pace.may_move(now) {
+            self.editor.show_curve_preview(curves);
+        } else {
+            self.editor.curve_preview_back();
+        }
+        // The 3D view may be in another window, or drawn already.
+        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        ui.ctx().request_repaint();
+    }
+
+    /// Ends a drag whose graph went away before the release (its window or
+    /// panel closed), as Esc would: nothing else would put the scene back.
+    pub(crate) fn end_lost_curve_drag(&mut self) {
+        let drew = std::mem::take(&mut self.graph.drag_drew);
+        if self.editor.curve_preview_held() && !drew {
+            self.graph.drag = None;
+            self.graph.preview.clear();
+            self.editor.cancel_curve_preview();
+        }
     }
 
     fn graph_map(&mut self, rect: Rect, shown: &[Shown]) -> Map {
@@ -1029,6 +1084,8 @@ impl Operandi {
             && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(pointer)
         {
             self.graph.drag = Some(self.graph_drag_start(&response, p, map, mods, mode, &hits));
+            self.graph.drag_in = Some(ui.layer_id());
+            self.graph.drag_pace = Default::default();
         }
         let editing = matches!(
             self.graph.drag,
