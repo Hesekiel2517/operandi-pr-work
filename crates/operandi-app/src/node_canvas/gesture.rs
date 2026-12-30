@@ -182,6 +182,7 @@ pub(crate) enum Preview {
     },
     Wire {
         from: PortRef,
+        lifted: Option<PortRef>,
         at: Pos2,
     },
     BoxZoom(Rect),
@@ -220,6 +221,11 @@ pub(crate) struct CanvasState {
     pub(crate) marks: super::paint_fan::FanMarks,
     /// The boxes the last drag moved, drawn on top (NG-76b, `lift.rs`).
     pub(super) lifted: std::collections::BTreeSet<BoxId>,
+    /// Why the last wire was refused, and where, while that shows
+    /// (`refusal.rs`).
+    pub(super) refused: Option<(Pos2, String)>,
+    /// Where the pointer was over the canvas last.
+    pub(super) pointer: Option<Pos2>,
 }
 
 impl CanvasState {
@@ -327,8 +333,9 @@ impl CanvasState {
                 id: id.clone(),
                 to: *now,
             },
-            Gesture::DrawWire { from, at, .. } => Preview::Wire {
+            Gesture::DrawWire { from, lifted, at } => Preview::Wire {
                 from: from.clone(),
+                lifted: lifted.clone(),
                 at: *at,
             },
             Gesture::Navigate {

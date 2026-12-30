@@ -361,8 +361,8 @@ holds a copy) and **Clear Stash**: see
 
 A step can't read another step of its own stack: the list couldn't show
 that branch, so the wire is refused. Wire in another mesh item instead.
-A wire between two different types is refused too, and the status line
-says which types they are.
+A wire between two different types is refused too. Over a port that can't
+take the wire, the wire turns red and the reason shows by the pointer.
 
 New selections and falloffs are added in the Mesh Stack panel; the graph
 shows them once a step uses them.

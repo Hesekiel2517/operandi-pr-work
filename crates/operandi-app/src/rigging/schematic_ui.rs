@@ -177,9 +177,9 @@ pub(crate) struct SchematicView {
     /// A modifier just added from Add ▾: it is put on the page in the
     /// middle of the view once it exists.
     place_new_piece: bool,
-    /// Lines being folded into one undo step: the history mark before
-    /// the first and the step's name (`schematic_select::folded`).
-    fold: Option<(u64, String)>,
+    /// The lines being folded into one undo step
+    /// (`schematic_select::folded`).
+    fold: Option<Fold>,
     /// The node expanded on a compact page (NG-76a), for the session.
     pub(crate) expanded: Option<String>,
     /// Each open group's frame as last drawn, on the page (NG-127f).
@@ -309,6 +309,17 @@ fn page_name(page: PageId) -> &'static str {
         PageId::Unplaced => "Unplaced",
         _ => "Workspace",
     }
+}
+
+/// Lines being folded into one undo step.
+struct Fold {
+    /// The history mark before the first.
+    mark: u64,
+    /// The step's name.
+    label: String,
+    /// The editor before the first, to go back to when one is refused.
+    before: Box<Editor>,
+    failed: bool,
 }
 
 impl Operandi {
@@ -757,20 +768,40 @@ impl Operandi {
     fn schematic_run_one(&mut self, l: &str) {
         // Lines between the fold marks are one undo step (step 5B).
         if let Some(label) = l.strip_prefix(super::schematic_select::FOLD_BEGIN) {
-            self.schematic.fold = Some((self.editor.history_mark(), label.to_owned()));
+            self.schematic.fold = Some(Fold {
+                mark: self.editor.history_mark(),
+                label: label.to_owned(),
+                before: Box::new(self.editor.clone()),
+                failed: false,
+            });
             return;
         }
         if l == super::schematic_select::FOLD_END {
-            if let Some((mark, label)) = self.schematic.fold.take()
-                && self.editor.steps_since(mark) > 0
+            if let Some(f) = self.schematic.fold.take()
+                && !f.failed
+                && self.editor.steps_since(f.mark) > 0
             {
-                operandi_core::command_exec::fold_steps(&mut self.editor, mark, &label);
+                operandi_core::command_exec::fold_steps(&mut self.editor, f.mark, &f.label);
             }
+            return;
+        }
+        // One of the step's lines was refused: the rest don't run.
+        if self.schematic.fold.as_ref().is_some_and(|f| f.failed) {
             return;
         }
         let before = self.editor.scene.animation.rig.workspaces.len();
         let pieces = self.editor.scene.animation.rig.pieces.len();
-        self.schematic_execute_counted(l);
+        if let Err(why) = self.schematic_execute_counted(l)
+            && super::schematic_wire_refusal::makes_wire(l)
+        {
+            // NG-34: a refusal changes nothing, so what the step's lines
+            // before this one did goes too.
+            if let Some(f) = &mut self.schematic.fold {
+                f.failed = true;
+                self.editor.clone_from(&f.before);
+            }
+            self.schematic.canvas.refuse(why);
+        }
         // A modifier from Add ▾: onto this page, mid-view.
         if l.starts_with("operandi.rig.modifierAdd")
             && std::mem::take(&mut self.schematic.place_new_piece)

@@ -401,8 +401,8 @@ impl Operandi {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
         }
         // NG-221: a rig node picked on the Schematic, over the items.
-        if self.shown_rig_node().is_some() {
-            return vec![crate::rigging::rig_node_props::RIG_NODE_TAB];
+        if let Some(tab) = self.rig_node_tab() {
+            return vec![tab];
         }
         // #279: a light picked in the Shader Tree shows its own tabs.
         if self.shader_properties_active() {

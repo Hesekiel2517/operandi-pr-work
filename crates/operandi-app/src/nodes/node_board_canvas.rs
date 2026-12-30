@@ -6,7 +6,9 @@
 //! into the same `BoardAction`s the board made before (NE-01..NE-17).
 //! The gestures, menus and commands are unchanged; the step 3 plan's
 //! decisions D1-D8 name the canvas options that keep them so.
-use crate::node_canvas::canvas::{BoxFrame, CanvasInput, CanvasOutput, show_with_box_extras};
+use crate::node_canvas::canvas::{
+    BoxFrame, CanvasInput, CanvasOutput, SAME_SIDE, show_with_box_extras,
+};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::marking::CanvasTool;
 use crate::node_canvas::model::{
@@ -161,11 +163,14 @@ pub(crate) fn board_canvas(
     };
     let fit = (!view.fitted).then(|| fit_bounds(&model));
     let accepts = |from: &PortRef, to: &PortRef| accepts(board, tree, group, from, to);
+    let refuses =
+        |from: &PortRef, to: &PortRef| (!accepts(from, to)).then(|| why_not(board, from, to));
     let input = CanvasInput {
         model: &model,
         style: &style,
         nav: &SimpleNav,
         accepts: &accepts,
+        refuses: Some(&refuses),
         tool: w.board.cut_armed.then_some(CanvasTool::Cut),
         outside_wire: None,
         pinned: None,
@@ -746,6 +751,14 @@ fn part_refusal(board: &Board, from: &PortRef, to: &PortRef) -> Option<String> {
         .or_else(|| board.output_part_refusal(&from.node.0, &from.port))
 }
 
+/// The words for a wire `accepts` refuses.
+fn why_not(board: &Board, a: &PortRef, b: &PortRef) -> String {
+    let Some((from, to)) = output_first(a, b) else {
+        return SAME_SIDE.into();
+    };
+    part_refusal(board, from, to).unwrap_or_else(|| TYPES_DONT_FIT.into())
+}
+
 /// The board's actions for this frame's canvas events.
 fn act_on_events(
     board: &Board,
@@ -903,12 +916,7 @@ pub(crate) fn wire_action(
                 to: target(input)?,
             }))
         }
-        WireDrop::Incompatible { to } => {
-            let why = output_first(from, to).and_then(|(o, i)| part_refusal(board, o, i));
-            Some(BoardAction::Refused(
-                why.unwrap_or_else(|| TYPES_DONT_FIT.into()),
-            ))
-        }
+        WireDrop::Incompatible { to } => Some(BoardAction::Refused(why_not(board, from, to))),
         WireDrop::Empty => Some(BoardAction::Edit(NodeEdit::Disconnect(target(lifted?)?))),
         WireDrop::Unchanged | WireDrop::Cancelled(_) => None,
     }

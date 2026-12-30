@@ -104,6 +104,9 @@ pub(crate) mod schematic_unmap_tests;
 #[cfg(test)]
 pub(crate) mod schematic_values_tests;
 pub(crate) mod schematic_values_ui;
+pub(crate) mod schematic_wire_refusal;
+#[cfg(test)]
+mod schematic_wire_refusal_tests;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;

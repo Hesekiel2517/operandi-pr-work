@@ -154,9 +154,8 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     p.card = Some(crate::node_canvas::schematic_look::card());
     p.wire_width = WIRE_WIDTH;
     p.accent = accent;
-    // Nothing is refused while drawing: a drop on a port that can't take
-    // the wire says why in the status line instead.
-    p.refused = accent;
+    // Over a port that can't take the wire (NG-34).
+    p.refused = crate::theme::error();
     p.stub = accent;
     p.stub_ring = StubRing::AroundPort {
         extra: STUB_RING_EXTRA,
@@ -547,11 +546,22 @@ impl Operandi {
         let menu = self.schematic.menu_wire.as_ref().map(|w| &w.from);
         let accepts =
             |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, menu, a, b);
+        let scene = &self.editor.scene;
+        let closed = |g: u64| super::schematic_group_wire::is_closed(scene, page, g);
+        let wires = super::schematic_wire_refusal::RigWires {
+            scene,
+            model: &view.schematic,
+            frames,
+            menu,
+            closed: &closed,
+        };
+        let refuses = |a: &PortRef, b: &PortRef| wires.refusal(a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            refuses: Some(&refuses),
             tool: Some(self.schematic_tool()),
             outside_wire: menu.cloned(),
             // NG-126: the inside bars keep to the panel's edges at the view
@@ -944,6 +954,10 @@ impl Operandi {
             }
             match event {
                 CanvasEvent::Refused(why) => self.status = why.clone(),
+                CanvasEvent::WireDropped {
+                    drop: WireDrop::Incompatible { .. },
+                    ..
+                } => self.status = shown.refused.clone().unwrap_or_default(),
                 CanvasEvent::MoveEnded {
                     id,
                     to,

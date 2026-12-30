@@ -525,11 +525,14 @@ impl Operandi {
         // A selected node drags the rest of the selection (NG-210).
         style.group_moves = true;
         let accepts = |a: &PortRef, b: &PortRef| columns.accepts(&g, a, b);
+        let lifted = state.shell.canvas.wire_lifted();
+        let refuses = |a: &PortRef, b: &PortRef| columns.refusal(&g, (a, b), lifted);
         let input = CanvasInput {
             model: &model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            refuses: Some(&refuses),
             tool: Some(state.shell.tool(self.ui_preferences.graph_lasso)),
             outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
             pinned: Some(super::stack_columns::pin(ui.available_rect_before_wrap())),
@@ -588,13 +591,24 @@ impl Operandi {
     }
 
     /// Runs one gesture's lines as one undo step (a linked wire moved to
-    /// another input unlinks it there and links it here).
+    /// another input unlinks it there and links it here). When the wire
+    /// it makes is refused, none of them count (NG-34).
     pub(super) fn stack_run(&mut self, lines: Vec<String>) {
         let aside = self.graph_tool_aside(&lines);
         let mark = self.editor.history_mark();
+        let before = (lines.len() > 1).then(|| self.editor.clone());
         for line in &lines {
-            self.execute(line);
-            if self.last_failure.is_some() {
+            if let Err(why) = self.execute_reporting(self.history.ui_source, line)
+                && super::schematic_wire_refusal::makes_wire(line)
+            {
+                if let Some(before) = before {
+                    self.editor = before;
+                }
+                // In a frame on a rig page, the page's canvas says why.
+                match self.schematic.stack.columns {
+                    Some(_) => self.schematic.stack.shell.canvas.refuse(why),
+                    None => self.schematic.canvas.refuse(why),
+                }
                 break;
             }
         }
@@ -693,6 +707,12 @@ impl Operandi {
             return;
         };
         match event {
+            // Refused as it was drawn: nothing runs (NG-34).
+            CanvasEvent::WireDropped {
+                from,
+                drop: WireDrop::Incompatible { to },
+                ..
+            } if let Some(why) = super::stack_ports::refusal(g, &from, &to) => self.status = why,
             CanvasEvent::WireDropped {
                 from,
                 drop: WireDrop::Compatible { to } | WireDrop::Incompatible { to },

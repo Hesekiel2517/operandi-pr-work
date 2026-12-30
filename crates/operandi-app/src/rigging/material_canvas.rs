@@ -28,7 +28,6 @@ use operandi_core::nodes::graph_layer_edit::{Gesture, GraphEdit};
 use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
 use operandi_core::schematic_layout::ADD;
 use operandi_core::shader_tree::{NodeKind, ShaderTreeEdit};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -147,13 +146,8 @@ impl Operandi {
             level,
             checks: &checks,
         };
-        let refused = RefCell::new(Vec::new());
-        let accepts = |a: &PortRef, b: &PortRef| {
-            let why = wires.refusal(&on_level(a), &on_level(b));
-            let takes = why.is_none();
-            refused.borrow_mut().extend(why.map(|why| (b.clone(), why)));
-            takes
-        };
+        let refuses = |a: &PortRef, b: &PortRef| wires.refusal(&on_level(a), &on_level(b));
+        let accepts = |a: &PortRef, b: &PortRef| refuses(a, b).is_none();
         let shell = &mut self.graph_window.level.shell;
         let pinned = pin(ui.available_rect_before_wrap());
         let input = CanvasInput {
@@ -161,6 +155,7 @@ impl Operandi {
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            refuses: Some(&refuses),
             tool: Some(tool),
             outside_wire: None,
             pinned: Some(pinned.clone()),
@@ -169,20 +164,6 @@ impl Operandi {
             |ui: &mut Ui, f: BoxFrame| material_values::show_fields(ui, &f, &fields, edits);
         let out = shell.show(ui, &input, &mut extras);
         self.graph_window.level_view_out();
-        // Why the port under the dragged wire can't take it (NG-180).
-        let refused = refused.into_inner();
-        let under = refused
-            .iter()
-            .find(|(p, _)| Some(p) == out.hover.port.as_ref());
-        if let Some((_, why)) = under {
-            egui::Tooltip::always_open(
-                ui.ctx().clone(),
-                ui.layer_id(),
-                egui::Id::new("material-wire-refused"),
-                egui::PopupAnchor::Pointer,
-            )
-            .show(|ui| ui.label(why));
-        }
         let banks = model.boxes.iter().find(|b| b.id.0 == COLUMNS);
         let banks = banks.and_then(|b| b.banks);
         let pointer = self.graph_window.level.shell.pointer;

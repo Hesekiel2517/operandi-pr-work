@@ -420,7 +420,10 @@ the two.
   wires; it never keeps its own list.
 - **NG-34** Every refused connect gives a **reason** the user can read
   ("Those types don't fit", "Wire constraints from Animate > Constrain",
-  "That would make X depend on itself"). A refusal changes nothing.
+  "That would make X depend on itself"). A refusal changes nothing: when
+  a gesture makes a wire and something with it (a nodegraph port's
+  instance, the old wire it replaces), a refused wire takes the whole
+  gesture back (Sylvain, 2026-12-30).
 - **NG-35** **Wires between levels** (a rig channel driving a material
   input, a procedural output feeding a deformer) follow the rules of
   rig → mesh (page 05, NG-288b) (Jason, 2026-12-13, Q6; built after One Schematic steps 4 to 6):

@@ -71,6 +71,11 @@ impl Operandi {
         current.then_some(pick.piece)
     }
 
+    /// The Properties tab of the picked rig node, while there is one.
+    pub(crate) fn rig_node_tab(&self) -> Option<&'static str> {
+        self.shown_rig_node().map(|_| RIG_NODE_TAB)
+    }
+
     /// The rows of a rig node's tab.
     pub(crate) fn rig_node_properties(&mut self, ui: &mut Ui, id: u64) {
         let Some(piece) = self.editor.scene.animation.rig.piece(id).cloned() else {

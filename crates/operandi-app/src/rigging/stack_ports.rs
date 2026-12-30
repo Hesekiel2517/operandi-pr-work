@@ -89,29 +89,40 @@ pub(super) fn keep_wired(scene: &Scene, rig: &RigView, g: &StackGraph, model: &m
 /// on another node's "+" (its menu then opens, NG-178d), or a connection
 /// the stack takes.
 pub(super) fn accepts(g: &StackGraph, a: &PortRef, b: &PortRef) -> bool {
-    if a.side == b.side || a.node == b.node {
-        return false;
+    refusal(g, a, b).is_none()
+}
+
+/// Why a wire can't join `a` and `b` (`accepts`), in the connect
+/// command's words where it has any.
+pub(super) fn refusal(g: &StackGraph, a: &PortRef, b: &PortRef) -> Option<String> {
+    if a.side == b.side {
+        return Some(crate::node_canvas::canvas::SAME_SIDE.into());
+    }
+    if a.node == b.node {
+        return Some("A node can't feed itself".into());
     }
     let (out, into) = if a.side == Side::Input {
         (b, a)
     } else {
         (a, b)
     };
-    let value = |p: &PortRef| {
-        g.node(&p.node.0)
+    let only_values = |p: &PortRef| {
+        let value = g
+            .node(&p.node.0)
             .and_then(|n| match p.side {
                 Side::Input => n.input(&p.port),
                 Side::Output => n.output(&p.port),
             })
-            .is_some_and(stack_values::is_value)
+            .is_some_and(stack_values::is_value);
+        (!value).then(|| "A + takes only values: numbers, switches and the like".to_owned())
     };
     match (out.port == ADD, into.port == ADD) {
-        (true, true) => false,
-        (true, false) => value(into),
-        (false, true) => value(out),
+        (true, true) => Some("Pick the value on one of the two nodes first".into()),
+        (true, false) => only_values(into),
+        (false, true) => only_values(out),
         (false, false) => {
             let end = |p: &PortRef| format!("{}.{}", p.node.0, p.port);
-            stack_level::connect(g, &end(out), &end(into)).is_ok()
+            stack_level::connect(g, &end(out), &end(into)).err()
         }
     }
 }
@@ -369,6 +380,11 @@ impl Operandi {
         let Some(wire) = wire.filter(|_| on_column || !over_menu) else {
             return false;
         };
+        if let Some(why) = wire.refused {
+            self.schematic.stack.shell.canvas.refuse(why.clone());
+            self.status = why;
+            return false;
+        }
         let Some(item) = self.schematic.stack.item else {
             return false;
         };

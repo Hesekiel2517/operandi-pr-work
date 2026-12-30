@@ -32,6 +32,10 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-143** **A refused gesture changes nothing and says why** (NG-34):
   the reason appears next to the pointer while dragging, and in the status
   bar after a refused drop or command. Refusals are never silent.
+  A dragged wire works the same on every graph (Sylvain, 2026-12-30): over
+  a port that can't take it, it turns to the error colour and the reason
+  shows by the pointer. After a drop there, the reason stays by the
+  pointer until the pointer moves away or a button is pressed.
 - **NG-144** **The same gesture means the same thing on every level.**
   A level may refuse a gesture (a read-only level, a locked node), but it
   never gives it another meaning.
@@ -388,6 +392,9 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   change is one undo step, layout only.
 - **NG-185** **Loops** (NG-32) are refused while dragging, with the
   reason "This would make a loop through Math, Clamp", not after the drop.
+  On the rig, a loop goes through channels, so an item is named with its
+  channel ("Ball scl.Y, Math Multi"): another channel of the same item is
+  no loop.
 - **NG-186** **Composed ports and components** (NG-29):
   - a drop on a **composed port's row** connects the whole port;
   - a drop on a **component row** connects that component;

@@ -145,8 +145,8 @@ fn ng95_a_modifiers_free_inputs_edit_and_its_wired_one_shows_its_number() {
     };
     model.wires.push(Wire {
         id: "0".into(),
-        from: PortRef::new(&format!("item:{}", rig.s.ids[0]), "pos.X", Side::Output),
-        to: PortRef::new(&format!("piece:{id}"), "In", Side::Input),
+        from: PortRef::new(format!("item:{}", rig.s.ids[0]), "pos.X", Side::Output),
+        to: PortRef::new(format!("piece:{id}"), "In", Side::Input),
         ..Wire::default()
     });
     let cells = rig.s.a.value_cells(&model, None);

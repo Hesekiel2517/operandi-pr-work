@@ -820,3 +820,36 @@ fn ng458_a_wire_that_carries_no_mesh_takes_no_step() {
     assert_eq!(app.schematic.stack.add_to, None);
     assert!(app.schematic.stack.shell.no_add.is_some());
 }
+
+#[test]
+fn ng34_a_refused_wire_on_the_stack_runs_nothing_and_says_why() {
+    let (mut app, id, ops) = stacked(2);
+    let undo = app.editor.history.undo.len();
+    let records = app.history.log.records.len();
+    let step = format!("op:{}", ops[0]);
+    let drop = WireDrop::Incompatible {
+        to: port(&step, Side::Input),
+    };
+    let e = CanvasEvent::WireDropped {
+        from: port(&step, Side::Output),
+        lifted: None,
+        drop,
+    };
+    event(&mut app, id, e);
+    assert_eq!(app.status, "A node can't feed itself");
+    assert_eq!(app.editor.history.undo.len(), undo);
+    assert_eq!(app.history.log.records.len(), records, "no command ran");
+}
+
+#[test]
+fn ng34_a_stack_step_with_a_refused_line_changes_nothing() {
+    let (mut app, id, ops) = stacked(2);
+    let before = app.editor.scene.item(id).unwrap().mesh_stack.clone();
+    let undo = app.editor.history.undo.len();
+    app.stack_run(vec![
+        format!("deformer.enable deformer:op:{id}:{} enable:false", ops[0]),
+        "operandi.graph.connect level:stack:0 from:no.mesh to:no.mesh".into(),
+    ]);
+    assert_eq!(app.editor.scene.item(id).unwrap().mesh_stack, before);
+    assert_eq!(app.editor.history.undo.len(), undo);
+}

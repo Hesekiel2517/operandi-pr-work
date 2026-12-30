@@ -20,6 +20,8 @@ tab and the Schematic window. Core is
   `node_canvas/value_cell.rs`.
 - `rig_node_props.rs`: the Properties tab of the rig node picked on the
   Schematic (NG-221), from the node's own channels.
+- `schematic_wire_refusal.rs`: why a wire being drawn on the rig can't end
+  on a port (NG-34, NG-185), in the words the drop would give.
 - `material_add.rs`: new nodes on a Node Material's graph (NG-311e, #2726): the Add browser on empty space, from a wire and into a wire
 - `material_arrange.rs`: Arrange on that graph (NG-212)
 - `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
