@@ -145,3 +145,57 @@ fn falloff_big_mesh_frames() {
         }
     }
 }
+
+/// What a falloff's shading costs in graphics memory: a big mesh being
+/// edited among 60 others, with no falloff, then with one: the mesh's bytes
+/// on the card and how many meshes the memory watch shows as boxes.
+/// OPERANDI_GPU_BUDGET_MB pretends to a smaller card.
+#[test]
+#[ignore = "opt-in; needs a graphics card, run in release with --nocapture"]
+fn falloff_memory_among_other_meshes() {
+    const OTHERS: u32 = 60;
+    let state = crate::performance_tests::headless_gpu().expect("graphics device");
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let b = Bench {
+        ctx,
+        device: state.device.clone(),
+        size: vec2(1440., 900.),
+    };
+    let mut a = Operandi::empty();
+    a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state.clone()));
+    a.camera.view = crate::camera::View::Perspective;
+    for k in 0..OTHERS {
+        a.editor.scene.new_mesh().unwrap();
+        let item = a.editor.scene.active_mut().unwrap();
+        item.mesh = grid(200).into();
+        item.transform.translation = DVec3::new(f64::from(k % 10) - 5., 0.2, f64::from(k / 10));
+    }
+    a.editor.scene.new_mesh().unwrap();
+    let big = a.editor.scene.active_mut().unwrap();
+    big.mesh = grid(1000).into();
+    let id = big.id;
+    a.run(Command::Mode(Mode::Polygon));
+    for on in [false, true] {
+        if on {
+            a.run(Command::SpatialFalloff(Some(linear(0.5))));
+        }
+        b.frame(&mut a, vec![]);
+        built(&b, &mut a);
+        // Long enough for the memory watch's readings to settle.
+        let start = std::time::Instant::now();
+        while start.elapsed().as_secs() < 8 {
+            b.frame(&mut a, vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let used = crate::gpu_memory::sample(&state).map(|s| (s.used >> 20, s.budget >> 20));
+        println!(
+            "PERF memory/falloff_{on} big_mesh_mib={:?} boxes={} used_and_budget_mib={used:?}",
+            (a.viewport_gpu.as_ref().unwrap())
+                .mesh_bytes(id)
+                .map(|bytes| bytes >> 20),
+            a.gpu_memory.stand_ins.len(),
+        );
+    }
+}
