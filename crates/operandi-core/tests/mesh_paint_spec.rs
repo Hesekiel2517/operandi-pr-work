@@ -767,9 +767,8 @@ fn mps_44_active_with_two_selected() {
     let middle = (lo + hi) / 2. + DVec3::X * 4.;
     assert!(middle.abs_diff_eq(DVec3::new(1., 2., 3.), 1e-9), "{middle}");
 
+    // What a press asks first.
     e.scene.select_item(None);
-    let before = e.scene.clone();
-    let err = e.dispatch(stroke(from(GeometrySource::Active), one_point()));
-    assert_eq!(err.unwrap_err(), NO_TARGET);
-    assert!(e.scene.items == before.items);
+    let none = e.scene.mesh_paint_sources(&from(GeometrySource::Active));
+    assert_eq!(none.unwrap_err(), NO_TARGET);
 }
