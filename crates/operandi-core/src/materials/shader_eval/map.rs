@@ -219,3 +219,59 @@ impl Principled {
         }
     }
 }
+
+impl Surface {
+    /// This surface with every picture it reads named by `id_of`, given the
+    /// picture's id and whether the read is a number (a number effect, a
+    /// mask, a normal map: data) rather than a colour. Renders tell the
+    /// two apart the same way (`operandi-cycles` `emit`); the viewport
+    /// takes the pixels as numbers or colours by it.
+    ///
+    /// Graph layers' own pictures ([`Expr::Func`]) are left alone, and so
+    /// is what only renders read (`stack`, `baked`).
+    pub fn with_image_ids(mut self, id_of: &dyn Fn(u64, bool) -> u64) -> Surface {
+        let named = |e: &mut Expr, number: bool| {
+            let mut images = Vec::new();
+            e.images(&mut images);
+            if !images.is_empty() {
+                *e = with_ids(e, number, id_of);
+            }
+        };
+        for (ch, e) in Ch::ALL.iter().zip(&mut self.channels) {
+            named(e, !ch.is_color() || *ch == Ch::NormalMap);
+        }
+        if let Some(mask) = &mut self.shader_mask {
+            named(mask, true);
+        }
+        if let Some(cover) = &mut self.cover {
+            named(&mut cover.any, true);
+            named(&mut cover.materials, true);
+        }
+        for n in self.under.iter_mut().chain(&mut self.node) {
+            named(&mut n.coverage, true);
+            // A number a layer drives comes through Luma.
+            for (_, e) in &mut n.drivers {
+                named(e, false);
+            }
+        }
+        self
+    }
+}
+
+/// `e` with its pictures' ids from `id_of`. What comes through a Luma is a
+/// number whatever `e` drives: a mask or an amount folded into a colour.
+fn with_ids(e: &Expr, number: bool, id_of: &dyn Fn(u64, bool) -> u64) -> Expr {
+    let renamed = |l: &ImageLookup| {
+        Box::new(ImageLookup {
+            image: id_of(l.image, number),
+            vector: with_ids(&l.vector, number, id_of),
+            ..l.clone()
+        })
+    };
+    e.map(&mut |part| match part {
+        Expr::Luma(a) if !number => Some(Expr::Luma(Box::new(with_ids(a, true, id_of)))),
+        Expr::ImageColor(l) => Some(Expr::ImageColor(renamed(l))),
+        Expr::ImageAlpha(l) => Some(Expr::ImageAlpha(renamed(l))),
+        _ => None,
+    })
+}

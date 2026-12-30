@@ -197,8 +197,7 @@ renders read the picture:
   maps.
 
 The setting belongs to the picture, so every Image Map showing it changes
-together. It changes renders (Cycles); the 3D view draws the picture as
-before. Scripts use `item.channel layer:<id> name:colorspace value:raw`
+together. Renders (Cycles) and the 3D view both follow it. Scripts use `item.channel layer:<id> name:colorspace value:raw`
 (`default`, `srgb`, `linear` or `raw`; `?` reads it).
 
 ## In the 3D view
