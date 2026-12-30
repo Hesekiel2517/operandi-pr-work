@@ -102,6 +102,12 @@ impl Operandi {
         if options == self.vertex_normal_tools.prefs.options || options.validate().is_err() {
             return;
         }
+        // The angle only decides what Harden By Angle takes, so a new one
+        // leaves the normal map alone.
+        let only_the_angle = NormalOptions {
+            angle: options.angle,
+            ..self.vertex_normal_tools.prefs.options.clone()
+        } == options;
         self.vertex_normal_tools.prefs.options = options;
         if let Err(e) = self
             .vertex_normal_tools
@@ -112,6 +118,9 @@ impl Operandi {
         }
         // VN-2: Recalculate re-runs whenever an option changes, on meshes
         // that have a normal map.
+        if only_the_angle {
+            return;
+        }
         let has_map = self
             .editor
             .scene
@@ -120,6 +129,22 @@ impl Operandi {
         if has_map {
             self.execute("Recalculate Vertex Normals");
         }
+    }
+
+    /// The Game set's Angle row under Harden (escape hatch
+    /// `normals.hardenAngle`): the palette's own Angle option (VN-6).
+    pub(crate) fn harden_angle_field(&mut self, ui: &mut Ui) {
+        let mut options = self.normal_options();
+        crate::form::rows::number_d(
+            ui,
+            "Angle",
+            &mut options.angle,
+            NormalOptions::default().angle,
+            crate::form::Unit::Angle,
+            0.0..=180.,
+            "Harden by Angle hardens edges sharper than this. The same setting as Angle in Vertex Normal Tools",
+        );
+        self.set_normal_options(options);
     }
 
     /// Runs one request with the current options as one undo step.
@@ -626,5 +651,49 @@ mod tests {
             VertexNormalPreferences::load(&a.environment.paths().vertex_normal_preferences());
         assert_eq!(back.options, o);
         assert!(!back.options.area_weighting, "linked to Full Weighting");
+    }
+
+    /// VN-6: the Game set's Angle row is the palette's Angle, and
+    /// Harden By Angle follows it.
+    #[test]
+    fn the_game_set_angle_row_drives_harden_by_angle() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut a = cube_app();
+        a.layouts.tool_set = crate::toolbox::ToolSet::Game;
+        a.category = crate::toolbox::Category::GameVertexMap;
+        crate::tests::draw(&mut a, &ctx, vec2(1440., 2200.), vec![]);
+        let rects = crate::ui_inventory::take_rects();
+        assert!(rects.contains_key("Angle"), "no Angle row in the Game set");
+        let hard = |a: &Operandi| {
+            let mesh = a.editor.scene.active().unwrap().mesh.to_owned_value();
+            operandi_core::vertex_normals::hard_edges(&mesh).len()
+        };
+        let mut options = a.normal_options();
+        assert_eq!(options.angle, 40.);
+        options.angle = 100.;
+        a.set_normal_options(options.clone());
+        a.execute("Harden Vertex Normals mode:angle");
+        assert_eq!(hard(&a), 0, "a cube's edges turn 90 degrees");
+        options.angle = 40.;
+        a.set_normal_options(options);
+        a.execute("Harden Vertex Normals mode:angle");
+        assert_eq!(hard(&a), 12);
+    }
+
+    /// A new angle changes no normals, so it adds no undo step even on a
+    /// mesh with a normal map; the options that shape the map still do.
+    #[test]
+    fn a_new_angle_adds_no_undo_step() {
+        let mut a = cube_app();
+        a.execute("Harden Vertex Normals mode:angle");
+        let steps = a.editor.history.history_serial;
+        let mut options = a.normal_options();
+        options.angle = 25.;
+        a.set_normal_options(options.clone());
+        assert_eq!(a.editor.history.history_serial, steps);
+        options.harden_edges = false;
+        a.set_normal_options(options);
+        assert_ne!(a.editor.history.history_serial, steps);
     }
 }
