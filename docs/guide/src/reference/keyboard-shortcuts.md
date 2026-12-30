@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_shortcuts_tests.rs from the factory key map. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_shortcuts -->
 # Keyboard shortcuts
 
-These are the keys Operandi starts with. You can change any of them in the **Input Map** (**System > Input Map…**, or **Input Map…** under **Input** in **Edit > Preferences…**); the list there also shows every action without a key.
+These are the keys Operandi starts with. You can change any of them in the **Input Map** (**System > Input Map…**, or **Input Map…** under **Input** in **Preferences**); the list there also shows every action without a key.
 
 - **Ctrl** is the **Cmd** key on a Mac, as everywhere in this guide.
 - **Control** is the Control key on every system, a Mac's too.
