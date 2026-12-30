@@ -40,7 +40,9 @@ pub(super) type Comb = Vec<(u32, f64)>;
 pub(super) enum Def {
     /// `t` of the way from `v` to `s` along an edge.
     Edge { v: u32, s: u32, t: f64 },
-    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`).
+    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`). A point
+    /// pushed off the unselected edge `v`–`b` is a corner of the polygon
+    /// across that edge too: `across` is how that one sees it.
     Inside {
         face: usize,
         v: u32,
@@ -48,6 +50,7 @@ pub(super) enum Def {
         b: u32,
         ta: f64,
         tb: f64,
+        across: Option<Seen>,
     },
     /// Off the unselected edge `v`–`s` that splits a flat surface, seen from
     /// both polygons on it, the one the point lies in first: `v` +
@@ -179,6 +182,7 @@ fn value_in<T: CornerValue>(
             b,
             ta,
             tb,
+            across,
         }) => {
             if f != face {
                 // A point placed inside one polygon that lands on one of
@@ -191,16 +195,14 @@ fn value_in<T: CornerValue>(
                 } else if ta.abs() < ON {
                     mix(get(face, v), get(face, b), tb)
                 } else {
-                    None
+                    in_corner(get, v, b, across.filter(|x| x.face == face)?)
                 };
             }
             let (o, pa, pb) = (get(f, v)?, get(f, a)?, get(f, b)?);
             Some(o + (pa - o) * ta + (pb - o) * tb)
         }
         Some(&Def::OffSplit { v, s, seen }) => {
-            let Seen { a, ta, tb, .. } = seen.into_iter().find(|x| x.face == face)?;
-            let (o, pa, ps) = (get(face, v)?, get(face, a)?, get(face, s)?);
-            Some(o + (pa - o) * ta + (ps - o) * tb)
+            in_corner(get, v, s, seen.into_iter().find(|x| x.face == face)?)
         }
         Some(&Def::Row { first, last, t }) => mix(
             value_in(get, defs, face, first),
@@ -211,6 +213,14 @@ fn value_in<T: CornerValue>(
             Some(sum + value_in(get, defs, face, id)? * w)
         }),
     }
+}
+
+/// The value of a point seen from a polygon's corner at `v`, whose edge
+/// there toward `s` isn't selected.
+fn in_corner<T: CornerValue>(get: Lookup<T>, v: u32, s: u32, seen: Seen) -> Option<T> {
+    let Seen { face, a, ta, tb } = seen;
+    let (o, pa, ps) = (get(face, v)?, get(face, a)?, get(face, s)?);
+    Some(o + (pa - o) * ta + (ps - o) * tb)
 }
 
 /// UV of a point on a new strip or end polygon: its value in a source
@@ -1875,28 +1885,35 @@ impl<'a> Strips<'a> {
         // The point in a polygon's frame (for UVs): v + ta·(o − v) + tb·(s − v),
         // in f1's, or f2's where (v, s) runs in line with f1's edge (the
         // tester's rounded hole), else along that edge alone.
-        let frame = |face: usize, o: u32| {
-            let (ta, tb) = in_frame(p(o) - p(v), p(s) - p(v), x)?;
-            Some(Def::Inside {
-                face,
-                v,
-                a: o,
-                b: s,
-                ta,
-                tb,
-            })
+        let frame = |face: usize, a: u32| {
+            let (ta, tb) = in_frame(p(a) - p(v), p(s) - p(v), x)?;
+            Some(Seen { face, a, ta, tb })
         };
-        let def = frame(f1, o1).or_else(|| frame(f2, o2)).unwrap_or_else(|| {
-            let ea = p(o1) - p(v);
-            Def::Inside {
-                face: f1,
-                v,
-                a: o1,
-                b: s,
-                ta: x.dot(ea) / ea.length_squared().max(1e-300),
+        let along = |face: usize, a: u32| {
+            let ea = p(a) - p(v);
+            let ta = x.dot(ea) / ea.length_squared().max(1e-300);
+            Seen {
+                face,
+                a,
+                ta,
                 tb: 0.,
             }
-        });
+        };
+        let (home, across) = match (frame(f1, o1), frame(f2, o2)) {
+            (Some(one), two) => (one, two.unwrap_or_else(|| along(f2, o2))),
+            (None, Some(two)) => (two, along(f1, o1)),
+            (None, None) => (along(f1, o1), along(f2, o2)),
+        };
+        let Seen { face, a, ta, tb } = home;
+        let def = Def::Inside {
+            face,
+            v,
+            a,
+            b: s,
+            ta,
+            tb,
+            across: Some(across),
+        };
         Some((q, def))
     }
     /// How the point `x` away from `v` is made where unselected (v, s) splits
@@ -2234,6 +2251,7 @@ fn mitre_points(facts: &Strips, build: &mut Build) -> Result<()> {
                         b: s2,
                         ta: (x.dot(ea) * b2 - x.dot(eb) * ab) / det,
                         tb: (x.dot(eb) * aa - x.dot(ea) * ab) / det,
+                        across: None,
                     },
                 );
                 for &s in &between {
@@ -2566,6 +2584,7 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
             b: c.next,
             ta: sa / la,
             tb: sb / lb,
+            across: None,
         },
     );
     inside.insert((c.face, v), id);
@@ -2725,6 +2744,7 @@ impl Cove {
             b,
             ta,
             tb,
+            across: None,
         })
     }
 }

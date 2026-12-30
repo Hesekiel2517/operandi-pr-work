@@ -388,6 +388,8 @@ mod edge_bevel_options;
 mod edge_bevel_packed_points;
 #[path = "edge_bevel_pleat.rs"]
 mod edge_bevel_pleat;
+#[path = "edge_bevel_pushed_corner_uv.rs"]
+mod edge_bevel_pushed_corner_uv;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
 #[path = "edge_bevel_smooth_corner.rs"]
