@@ -103,6 +103,9 @@ impl Editor {
         if let Command::RenameMaterial { old, new } = &cmd {
             return self.rename_material(old, new).map(|()| None);
         }
+        if let Command::RenameTool(edit) = &cmd {
+            return self.rename_tool(edit).map(|()| None);
+        }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
         }

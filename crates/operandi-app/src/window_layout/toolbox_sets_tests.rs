@@ -51,7 +51,8 @@ fn every_tab_of_every_set_draws_its_form() {
             // A strip only for sets with more than one tab.
             let strip = a.toolbox_rects.keys().any(|k| k.starts_with("Category "));
             assert_eq!(strip, tabs.len() > 1, "{set:?} {tab:?}");
-            if tab != Category::Workbench {
+            // Rename's fields are a widget, and its Utilities start closed.
+            if !matches!(tab, Category::Workbench | Category::Rename) {
                 assert!(!a.form_rects.is_empty(), "{set:?} {tab:?} drew no buttons");
             }
         }

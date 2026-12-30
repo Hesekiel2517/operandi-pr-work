@@ -260,6 +260,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ItemTransform { .. }
             | Command::Rename { .. }
             | Command::RenameItems { .. }
+            | Command::RenameTool(_)
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

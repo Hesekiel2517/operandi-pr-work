@@ -32,6 +32,7 @@ mod pies;
 mod polygon_uv;
 mod presets_layouts;
 mod remesh_bake;
+mod rename_tools;
 mod render_app;
 mod render_passes;
 mod rigs;
@@ -128,6 +129,7 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
+    rename_tools::COMMANDS,
     action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,
