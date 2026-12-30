@@ -153,7 +153,7 @@ fn a_lattice_fits_the_mesh() {
         .iter()
         .map(|p| (*p - (low + high) / 2.) / (high - low) * size + middle)
         .collect();
-    mesh.vertices = points.clone().into();
+    mesh.vertices = points.clone();
     let (mut e, id) = with_base(mesh);
     lift(&mut e, id, DVec3::X * 5.);
     run(&mut e, "deform.lattice.create").unwrap();
