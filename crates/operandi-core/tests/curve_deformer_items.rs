@@ -429,7 +429,7 @@ fn an_older_curve_constraint_keeps_its_result() {
             text = text.replace(&format!(",\"{new}\":{value}"), "");
         }
     }
-    let mut old = Editor {
+    let old = Editor {
         scene: serde_json::from_str(&text).unwrap(),
         ..Editor::default()
     };
