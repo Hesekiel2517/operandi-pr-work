@@ -168,3 +168,13 @@ fn lists_are_kept_and_polygons_averaged() {
     assert_ne!(cage.generation, plain.generation);
     assert_eq!(cage.polygons[..], [Tint::weight(0.5)[0]]);
 }
+
+/// On DirectX 12 wgpu answers `textureNumLayers` with the number of mip
+/// levels (naga 27): asking it left subdivided meshes with no shading there
+/// (WinDev, 2026-12-30). No viewport shader may ask.
+#[test]
+fn no_viewport_shader_asks_for_a_layer_count() {
+    let shader = world_shader_for_tests("");
+    let code = shader.lines().filter(|l| !l.trim_start().starts_with("//"));
+    assert!(code.into_iter().all(|l| !l.contains("textureNumLayers")));
+}

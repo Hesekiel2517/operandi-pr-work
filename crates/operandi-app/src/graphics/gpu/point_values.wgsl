@@ -12,7 +12,9 @@ fn op_point_tint(tw: vec4<f32>, td: vec4<f32>) -> OpTints {
   let size = textureDimensions(op_point_values);
   let at = vec2<u32>(number % size.x, number / size.x);
   var value = {none} / 255.0;
-  if (at.y < size.y && kind <= textureNumLayers(op_point_values)) {
+  // Not `textureNumLayers`: on DirectX 12 wgpu gives the number of mip levels
+  // for it (naga 27), so the polygons' layer always looked missing.
+  if (at.y < size.y) {
     value = textureLoad(op_point_values, at, kind - 1u, 0).r;
   }
   // As `Tint::falloff` spells a falloff's weight.
