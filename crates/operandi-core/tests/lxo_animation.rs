@@ -918,7 +918,14 @@ fn lcs_channel_sets_come_in_with_order_members_and_the_current_set() {
             link("itemGroups", 2),
         ],
     );
-    group(&mut f, "Keys", 31, "keyset", &[member(10, "pos.Z", 0)]);
+    // KYS-20: a key set is written the same way, and holds whole items.
+    group(
+        &mut f,
+        "Keys",
+        31,
+        "keyset",
+        &[member(10, "pos.Z", 0), link("itemGroups", 2)],
+    );
     group(&mut f, "Empty", 32, "chanset", &[]);
     // The key set is current for its kind, the second channel set for
     // channel sets (LCS-12).
@@ -939,7 +946,12 @@ fn lcs_channel_sets_come_in_with_order_members_and_the_current_set() {
     let id = |n: &str| s.items.iter().find(|i| i.name == n).unwrap().id;
     let sets = &s.animation.channel_sets;
     let names: Vec<&str> = sets.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["Rig", "Empty"], "the key set is left out");
+    assert_eq!(names, ["Rig", "Empty"], "the key set is not one of them");
+    let keys = s.current_key_set().expect("the key set is current");
+    assert_eq!(keys.name, "Keys");
+    let z = operandi_core::animation::ChannelKey::new(id("LocA"), "pos.Z");
+    assert_eq!(keys.channels, [z]);
+    assert!(keys.items.iter().eq([&id("LocB")]));
     let rig: Vec<(u64, &str)> = sets[0]
         .members
         .iter()

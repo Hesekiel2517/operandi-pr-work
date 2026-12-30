@@ -284,6 +284,7 @@ pub fn apply(
         curves += 1;
     }
     super::channel_set_import::apply(scene, items, extras, pieces, report);
+    super::channel_set_import::apply_key_sets(scene, items, extras, pieces, report);
     // Modo's dynamics setup as Operandi physics, then a simulation Modo
     // cached with the scene as keys on its bodies.
     let cached = extras.sim_cache.plays_back();

@@ -31,6 +31,9 @@ pub(crate) fn forget_steps(scene: &mut Scene, item: u64, ops: &[u64]) {
     for set in &mut a.channel_sets {
         set.members.retain(|k| !gone(k));
     }
+    for set in &mut a.key_sets {
+        set.channels.retain(|k| !gone(k));
+    }
     let maps = &mut a.rig.node_maps;
     for m in maps.iter_mut().filter(|m| m.item == item) {
         m.inputs.retain(|c| !of_step(c, ops));

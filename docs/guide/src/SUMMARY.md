@@ -229,6 +229,7 @@
 - [Animation](animation/basics.md)
     - [Actors, actions and poses](animation/actors-and-actions.md)
     - [Channel panel](animation/channel-panel.md)
+    - [Key sets](animation/key-sets.md)
     - [Channel status lights](animation/channel-status-lights.md)
     - [Channel Haul](animation/channel-haul.md)
     - [Graph Editor](animation/graph-editor.md)

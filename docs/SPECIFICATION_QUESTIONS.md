@@ -11896,7 +11896,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Setup Value entries and Assign Channel as Input/Output are left out
   (Operandi has none of those features); Add Channel to Schematic puts the
   channels on the Schematic's current page, making a first page when there
-  is none. CHL-83: Key Set is left out (no key sets).
+  is none. CHL-83: Key Set is in since
+  2026-12-30 (docs/questions/key-sets.md).
 - CHL-87 (provisional): Bake runs the current range with no range dialog and
   no ellipsis in its label.
 - CHL-91 (provisional): Input Items are the targets of the piece that

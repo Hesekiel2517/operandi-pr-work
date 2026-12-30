@@ -1857,6 +1857,28 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.keySet.new`** — Make a key set, empty or from the selected channels or items, one undo step. It becomes the current one and the channel selection is cleared.
+  - `name` (string): Its name (default Key Set).
+  - `from` (string): empty, channels or items (default empty, or what channels: or items: gives).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+- **`operandi.keySet.add`** — Add channels, or whole items, to a key set, one undo step. An error when it has them already, or when no set is current and none is named.
+  - `set` (integer): Key set id (default the current one).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3: whole items instead of channels.
+- **`operandi.keySet.remove`** — Take channels, or whole items, out of a key set, one undo step.
+  - `set` (integer): Key set id (default the current one).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3: whole items instead of channels.
+- **`operandi.keySet.rename`** — Rename a key set, one undo step.
+  - `set` (integer): Key set id (default the current one).
+  - `name` (string, required): New name.
+- **`operandi.keySet.delete`** — Delete a key set, one undo step. No other set becomes current.
+  - `set` (integer): Key set id (default the current one).
+- **`operandi.keySet.current`** — Pick the key set the Key button keys, or none; not an undo step.
+  - `set` (string, required): Key set id, or none.
+- **`operandi.keySet.key`** — Key every channel of a key set at the key time, whatever is selected, one undo step. Whole items in the set are passed by.
+  - `set` (integer): Key set id (default the current one).
 - **`operandi.drivenAction.set`** — Give an action a channel named Driver that plays it, one undo step: 0 is its first key and 1 its last. Nothing changes until the driver has two keys. Refused on an action that is driven already.
   - `action` (integer): Action id (default the current actor's active action).
 - **`operandi.drivenAction.remove`** — Delete every driver of an action with its keys, one undo step.

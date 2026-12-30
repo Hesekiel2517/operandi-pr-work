@@ -19,6 +19,7 @@ mod graph_editor;
 mod instancer;
 mod item_transforms;
 mod items;
+mod key_sets;
 mod kit_drivers;
 mod kits;
 mod libraries;
@@ -131,6 +132,7 @@ const SECTIONS: &[&[Entry]] = &[
     action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,
+    key_sets::COMMANDS,
     driven_actions::COMMANDS,
     onion_skins::COMMANDS,
     timeline_audio::COMMANDS,
