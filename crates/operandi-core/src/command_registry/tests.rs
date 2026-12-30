@@ -107,7 +107,9 @@ fn map_names() -> BTreeSet<String> {
 /// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
 /// the three select.item* instance commands by instance-select-2026-12-21
 /// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
-/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62).
+/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
+/// the rename.* commands by COMMANDS 2026-12-30;
+/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -115,11 +117,24 @@ const RECORDED: &[&str] = &[
     "layout.restore",
     "cmds.batch",
     "cmds.undoTo",
+    "deform.bezier.create",
+    "deform.lattice.create",
+    "deform.spline.create",
+    "deform.wrap.create",
     "hardedge.select",
     "hardedge.set",
     "history.clear",
     "history.max",
     "history.resultsMax",
+    "item.addDeformer",
+    "rename.addNumericSuffix",
+    "rename.addPrefixSuffix",
+    "rename.removeWhitespace",
+    "rename.rename",
+    "rename.searchAndReplace",
+    "rename.stripCharacters",
+    "rename.toLower",
+    "rename.toUpper",
     "select.itemInstances",
     "select.itemSource",
     "select.itemSourceSelected",
@@ -135,6 +150,7 @@ const RECORDED: &[&str] = &[
     "stitchPtGen.remDouble",
     "stitchPtGen.remEyes",
     "stitchPtGen.remV",
+    "weightMap.addDeformer",
 ];
 
 /// UIC-165: every command is a Modo name (or a phrase whose Modo
