@@ -1,4 +1,4 @@
-<!-- help-ids: Bend++, operandi.bendBox ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: Bend++, operandi.bendBox, deform.bendBox.item ; template: tool ; since: 0.1.0 -->
 # Bend++
 
 **Bend++** bends, tapers, bulges and twists the selection inside a box that fits itself round it. A curve runs up the middle of the box, with a **ring** at each end; you can add more rings between them. Every part has its own handle.
@@ -76,6 +76,22 @@ Size is the same in both directions across the box, so a flat plank gets thicker
 Bend too tightly for how wide the mesh is and its inner side goes through itself. Tool Properties warns you when that may happen, and doesn't stop you.
 
 A falloff works as with the other Deform tools: each point goes its share of the way.
+
+## Bend++ in the Mesh Stack
+
+To keep a bend you can change or animate later, add **Bend++** from the **Deformers** folder of the [Mesh Stack](../panels/mesh-stack-tool-steps.md#deformer-steps) instead. The mesh itself stays as it was, and the step bends whatever comes out of the steps below it.
+
+1. Select the mesh, click **Add Operator…** and pick **Deformers > Bend++**. The box fits itself round the mesh.
+2. With the step picked and no tool on, the same handles show in the view. Drag them as with the tool; double-click the curve to add a ring.
+3. Away from the handles the same drags work too: the left button bends, the middle and right ones do the rings. Press **Q** to turn those off and select things again; the handles stay.
+
+The step's values are the ones above, under **Properties**: the ring rows show the **Current Ring**. What is different:
+
+- The box is in the mesh's own space, so the bend moves, turns and scales with the mesh.
+- To bend only part of the mesh, use the step's **Influence** (a weight map, selection set, material or part) or a falloff. A click on the mesh doesn't move the start; drag the red squares.
+- **Fit to Mesh** puts the box back round the mesh as the step gets it.
+- Every number can hold keys. A ring's **Position**, **Size**, **Bend**, **Turn**, **Twist** and **Falloff** are keyed for that ring, and stay with it when you add or remove others.
+- The view isn't shaded where a ring acts.
 
 ## Related
 

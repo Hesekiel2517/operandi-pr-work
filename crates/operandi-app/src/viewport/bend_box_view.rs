@@ -17,9 +17,14 @@
 //!   that spot on the mesh (Jason, 2026-12-30; an exception to UIC-77), and
 //!   in empty space does nothing. On a ring it makes that ring the current
 //!   one.
+//!
+//! The Bend++ step picked in the Mesh Stack has the same handles
+//! (`bend_box_home.rs`); off them its drags are the drag table's
+//! (`items/mesh_op_drag.rs`), and a click starts nothing (MSH-17).
 use super::deform_box_view::outline;
 use super::*;
 use crate::controls::percent_snap;
+use crate::viewport::bend_box_home::{BendHome, ShownBend};
 use operandi_core::{BendBoxOptions, BendRings};
 
 /// A ring's least radius on screen at Handle Scale 1: Bend's.
@@ -80,10 +85,10 @@ impl BoxPart {
     }
 }
 
-/// What a Bend++ press drags, from the parameters at the press.
+/// What a Bend++ press drags, from the bend at the press.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BoxDrag {
-    pub base: Parameters,
+    pub base: ShownBend,
     pub part: BoxPart,
 }
 
@@ -123,42 +128,34 @@ fn current_first(rings: &BendRings) -> impl Iterator<Item = usize> + '_ {
 }
 
 impl Operandi {
-    pub(crate) fn bend_box_params(&self) -> Option<Parameters> {
-        self.editor
-            .session
-            .live
-            .as_ref()
-            .filter(|l| l.tool == Tool::BendBox && !self.editor.is_armed())
-            .map(|l| l.params.clone())
-    }
-
     fn on_screen(&self, at: DVec3, r: Rect) -> Option<Pos2> {
         self.camera.project(at, r).map(|(p, _)| p)
     }
 
     /// Ring `index`'s radius in the scene at 100 %: round the box, within
     /// what is easy to grab.
-    fn bend_ring_radius(&self, o: &BendBoxOptions, index: usize, r: Rect) -> Option<f64> {
-        let at = o.on_curve(o.rings.list[index].at, DVec3::ZERO);
-        let metre = self.metres_per_point_at(at, r)?;
-        let least = RING_PIXELS * self.handle_scale_at(at) as f64;
+    fn bend_ring_radius(&self, b: &ShownBend, index: usize, r: Rect) -> Option<f64> {
+        let o = &b.options;
+        let metre = self.metres_per_point_at(b.ring_middle(index), r)? / b.scale();
+        let least = RING_PIXELS * self.handle_scale_at(b.ring_middle(index)) as f64;
         let most = (r.width().min(r.height()) as f64 * RING_VIEW_SHARE).max(least);
         let corner = o.area.at(0., 1., 1.) - o.area.center;
         Some(corner.length().clamp(least * metre, most * metre))
     }
 
     /// Ring `index` as a screen polyline, closed.
-    pub(crate) fn bend_box_ring(&self, o: &BendBoxOptions, index: usize, r: Rect) -> Vec<Pos2> {
-        let Some(radius) = self.bend_ring_radius(o, index, r) else {
+    pub(crate) fn bend_box_ring(&self, b: &ShownBend, index: usize, r: Rect) -> Vec<Pos2> {
+        let Some(radius) = self.bend_ring_radius(b, index, r) else {
             return Vec::new();
         };
+        let o = &b.options;
         let ring = o.rings.list[index];
         let placer = o.placer();
         (0..=RING_SEGMENTS)
             .filter_map(|i| {
                 let degrees = i as f64 * 360. / RING_SEGMENTS as f64;
                 let out = o.area.direction(degrees) * (radius * ring.size);
-                self.on_screen(placer.on_curve(ring.at, out), r)
+                self.on_screen(b.in_view(placer.on_curve(ring.at, out)), r)
             })
             .collect()
     }
@@ -166,14 +163,15 @@ impl Operandi {
     /// The way ring `index`'s green square lies from its middle, one ring
     /// radius long at 100 %: a quarter turn from the arrow, or half a turn
     /// where that points at the camera.
-    fn bend_size_direction(&self, o: &BendBoxOptions, index: usize, r: Rect) -> Option<DVec3> {
-        let radius = self.bend_ring_radius(o, index, r)?;
+    fn bend_size_direction(&self, b: &ShownBend, index: usize, r: Rect) -> Option<DVec3> {
+        let o = &b.options;
+        let radius = self.bend_ring_radius(b, index, r)?;
         let at = o.rings.list[index].at;
-        let middle = self.on_screen(o.on_curve(at, DVec3::ZERO), r)?;
-        let metre = self.metres_per_point_at(o.on_curve(at, DVec3::ZERO), r)?;
+        let middle = self.on_screen(b.ring_middle(index), r)?;
+        let metre = self.metres_per_point_at(b.ring_middle(index), r)? / b.scale();
         let out = |turn: f64| o.area.direction(arrow_degrees(o, index) + turn) * radius;
         let quarter = out(90.);
-        let shown = self.on_screen(o.on_curve(at, quarter), r)?.distance(middle);
+        let shown = self.on_screen(b.on_curve(at, quarter), r)?.distance(middle);
         Some(if shown < (radius / metre) as f32 * SIZE_EDGE_ON {
             out(180.)
         } else {
@@ -182,37 +180,32 @@ impl Operandi {
     }
 
     /// Ring `index`'s green square in the scene.
-    pub(crate) fn bend_size_square(
-        &self,
-        o: &BendBoxOptions,
-        index: usize,
-        r: Rect,
-    ) -> Option<DVec3> {
-        let ring = o.rings.list[index];
-        let out = self.bend_size_direction(o, index, r)?;
-        let metre = self.metres_per_point_at(o.on_curve(ring.at, DVec3::ZERO), r)?;
+    pub(crate) fn bend_size_square(&self, b: &ShownBend, index: usize, r: Rect) -> Option<DVec3> {
+        let ring = b.options.rings.list[index];
+        let out = self.bend_size_direction(b, index, r)?;
+        let metre = self.metres_per_point_at(b.ring_middle(index), r)? / b.scale();
         let least = SIZE_LEAST_PIXELS * metre / out.length();
-        Some(o.on_curve(ring.at, out * ring.size.max(least)))
+        Some(b.on_curve(ring.at, out * ring.size.max(least)))
     }
 
     /// The curve up the middle as screen points with their shares of the
     /// box's length.
-    fn bend_curve(&self, o: &BendBoxOptions, r: Rect) -> Vec<(f64, Pos2)> {
-        let placer = o.placer();
+    fn bend_curve(&self, b: &ShownBend, r: Rect) -> Vec<(f64, Pos2)> {
+        let placer = b.options.placer();
         (0..=CURVE_SEGMENTS)
             .filter_map(|i| {
                 let share = i as f64 / CURVE_SEGMENTS as f64;
                 Some((
                     share,
-                    self.on_screen(placer.on_curve(share, DVec3::ZERO), r)?,
+                    self.on_screen(b.in_view(placer.on_curve(share, DVec3::ZERO)), r)?,
                 ))
             })
             .collect()
     }
 
     /// Where on the curve `pos` is, as a share of the box's length.
-    fn bend_curve_hit(&self, o: &BendBoxOptions, pos: Pos2, r: Rect) -> Option<f64> {
-        let curve = self.bend_curve(o, r);
+    fn bend_curve_hit(&self, b: &ShownBend, pos: Pos2, r: Rect) -> Option<f64> {
+        let curve = self.bend_curve(b, r);
         let (piece, distance) = curve
             .windows(2)
             .map(|s| (s, input::segment_distance(pos, s[0].1, s[1].1)))
@@ -225,53 +218,55 @@ impl Operandi {
 
     /// The Strength ball's place in the scene: past the moving end, bent
     /// along with it.
-    pub(crate) fn bend_box_ball(&self, o: &BendBoxOptions, r: Rect) -> Option<DVec3> {
+    pub(crate) fn bend_box_ball(&self, b: &ShownBend, r: Rect) -> Option<DVec3> {
+        let o = &b.options;
         let top = o.moving_end_is_top();
         let share = if top { 1. } else { 0. };
-        let end = o.on_curve(share, DVec3::ZERO);
+        let end = b.on_curve(share, DVec3::ZERO);
         let past = self.metres_per_point_at(end, r)?
             * BALL_OFFSET_PIXELS
             * self.handle_scale_at(end) as f64
-            / o.area.length();
+            / (o.area.length() * b.scale());
         let share = if top { share + past } else { share - past };
-        Some(o.on_curve(share, DVec3::ZERO))
+        Some(b.on_curve(share, DVec3::ZERO))
     }
 
     /// Which handle is under `pos`; `None` off them all.
     pub(crate) fn bend_box_hit(&self, pos: Pos2, r: Rect) -> Option<BoxPart> {
-        let o = self.bend_box_params()?.bend_box;
+        let b = self.shown_bend()?;
+        let o = &b.options;
         let grab = (self.handle_preferences.point_hit_size / 2.).max(BALL_RADIUS + 2.);
         let on = |at: DVec3| {
             self.on_screen(at, r)
                 .is_some_and(|p| p.distance(pos) <= grab)
         };
-        if self.bend_box_ball(&o, r).is_some_and(on) {
+        if self.bend_box_ball(&b, r).is_some_and(on) {
             return Some(BoxPart::Strength);
         }
         let rings = || current_first(&o.rings);
-        let size = |&i: &usize| self.bend_size_square(&o, i, r).is_some_and(on);
+        let size = |&i: &usize| self.bend_size_square(&b, i, r).is_some_and(on);
         if let Some(i) = rings().find(size) {
             return Some(BoxPart::Size(i));
         }
-        let middle = |&i: &usize| on(o.on_curve(o.rings.list[i].at, DVec3::ZERO));
+        let middle = |&i: &usize| on(b.ring_middle(i));
         if let Some(i) = rings().find(middle) {
             return Some(BoxPart::Middle(i));
         }
         let line = |&i: &usize| {
-            self.bend_box_ring(&o, i, r)
+            self.bend_box_ring(&b, i, r)
                 .windows(2)
                 .any(|s| input::segment_distance(pos, s[0], s[1]) <= RING_GRAB)
         };
         if let Some(i) = rings().find(line) {
             return Some(BoxPart::Turn(i));
         }
-        self.bend_curve_hit(&o, pos, r).map(BoxPart::Curve)
+        self.bend_curve_hit(&b, pos, r).map(BoxPart::Curve)
     }
 
     /// UIC-05: what dragging the handle under the pointer does.
     pub(crate) fn bend_box_tooltip(&self, pos: Pos2, r: Rect) -> Option<&'static str> {
         let part = self.bend_box_hit(pos, r)?;
-        let o = self.bend_box_params()?.bend_box;
+        let o = self.shown_bend()?.options;
         Some(match part {
             BoxPart::Strength => {
                 "Strength: drag to bend. Ctrl-drag: turn in steps of Rotation Snap Angle."
@@ -312,7 +307,7 @@ impl Operandi {
         now: f64,
         delay: f64,
     ) -> Option<input::GestureKind> {
-        let mut params = self.bend_box_params()?;
+        let mut b = self.shown_bend()?;
         let Some(BoxPart::Curve(share)) = self.bend_box_hit(pos, r).filter(|_| mods.is_none())
         else {
             self.last_curve_press = None;
@@ -324,36 +319,35 @@ impl Operandi {
         }
         // A third press starts over.
         self.last_curve_press = None;
-        if let Err(why) = params.bend_box.add_ring(share) {
+        if let Err(why) = b.options.add_ring(share) {
             self.status = why.to_string();
             return Some(input::GestureKind::Blocked);
         }
-        let added = params.bend_box.rings.current;
-        if !self.run_ok(Command::Preview(params.clone())) {
+        let added = b.options.rings.current;
+        if !self.set_bend(b.home, b.options.clone()) {
             return Some(input::GestureKind::Blocked);
         }
-        self.clear_fields();
-        self.status = ring_status(&params.bend_box);
+        self.status = ring_status(&b.options);
         Some(input::GestureKind::DeformBox(BoxDrag {
-            base: params,
+            base: b,
             part: BoxPart::Middle(added),
         }))
     }
 
-    /// A plain or Ctrl press with Bend++ live. The mesh doesn't change until
+    /// A plain or Ctrl press with Bend++'s handles on. The mesh doesn't change until
     /// it moves; a press on a ring makes it current.
     pub(crate) fn begin_bend_box(&mut self, pos: Pos2, r: Rect) -> input::GestureKind {
-        let Some(mut base) = self.bend_box_params() else {
+        let Some(mut base) = self.shown_bend() else {
             return input::GestureKind::Blocked;
         };
         self.clear_fields();
         let part = self.bend_box_hit(pos, r).unwrap_or(BoxPart::Off);
         if let Some(ring) = part.ring()
-            && ring != base.bend_box.rings.current
+            && ring != base.options.rings.current
         {
-            base.bend_box.rings.current = ring;
-            if self.run_ok(Command::Preview(base.clone())) {
-                self.status = ring_status(&base.bend_box);
+            base.options.rings.current = ring;
+            if self.set_bend(base.home, base.options.clone()) {
+                self.status = ring_status(&base.options);
             }
         }
         input::GestureKind::DeformBox(BoxDrag { base, part })
@@ -367,9 +361,9 @@ impl Operandi {
         r: Rect,
         ctrl: bool,
     ) {
-        let mut params = drag.base.clone();
-        let base = &drag.base.bend_box;
-        let o = &mut params.bend_box;
+        let b = &drag.base;
+        let base = &b.options;
+        let mut o = base.clone();
         let turned = |degrees: f64| {
             if ctrl {
                 self.handle_preferences.round_to_snap_angle(degrees)
@@ -379,20 +373,20 @@ impl Operandi {
         };
         match drag.part {
             BoxPart::Strength => {
-                o.strength = turned(o.strength + self.ball_degrees(base, start, pos, r));
+                o.strength = turned(o.strength + self.ball_degrees(b, start, pos, r));
             }
             BoxPart::Off => {
                 o.strength = turned(o.strength + sideways_degrees(start, pos));
             }
             BoxPart::Curve(share) => {
-                let at = base.on_curve(share, DVec3::ZERO);
+                let at = b.on_curve(share, DVec3::ZERO);
                 let Some(by) = self.travel_across_view(at, start, pos, r) else {
                     return;
                 };
-                o.area.center += by;
+                o.area.center += b.world.inverse().transform_vector3(by);
             }
             BoxPart::Turn(i) => {
-                let by = self.ring_degrees(base, i, start, pos, r);
+                let by = self.ring_degrees(b, i, start, pos, r);
                 let degrees = match turning(base, i) {
                     Turning::Direction => &mut o.direction,
                     Turning::FromHere => &mut o.rings.list[i].turn,
@@ -401,7 +395,7 @@ impl Operandi {
                 *degrees = turned(*degrees + by);
             }
             BoxPart::Size(i) => {
-                let mut size = base.rings.list[i].size + self.size_travel(base, i, start, pos, r);
+                let mut size = base.rings.list[i].size + self.size_travel(b, i, start, pos, r);
                 if ctrl {
                     size = percent_snap::snap_ctrl(size, 0.01);
                 }
@@ -409,9 +403,10 @@ impl Operandi {
             }
             BoxPart::Middle(i) => {
                 let share = base.rings.list[i].at;
-                let at = base.on_curve(share, DVec3::ZERO);
-                let along = base.curve_direction(share);
-                let Some(by) = self.travel_along(at, along, start, pos, r) else {
+                let along = b.world.transform_vector3(base.curve_direction(share));
+                let metre = along.length();
+                let travel = self.travel_along(b.ring_middle(i), along / metre, start, pos, r);
+                let Some(by) = travel.map(|by| by / metre) else {
                     self.status =
                         "The box points at you here; orbit a little to drag along it".into();
                     return;
@@ -428,7 +423,7 @@ impl Operandi {
             BoxPart::Middle(_) => !base.rings.is_end(i),
             _ => true,
         }) {
-            ring_status(o)
+            ring_status(&o)
         } else {
             format!(
                 "Bend++: Strength {:.1}°, Direction {:.1}°, box {}",
@@ -442,8 +437,7 @@ impl Operandi {
         } else {
             ""
         };
-        if self.run_ok(Command::Preview(params)) {
-            self.clear_fields();
+        if self.set_bend(b.home, o) {
             self.status = status + folds;
         }
     }
@@ -452,7 +446,10 @@ impl Operandi {
     /// handles, the bend starts at that spot on the mesh. The bend so far is
     /// kept and follows.
     pub(super) fn bend_box_click(&mut self, drag: &BoxDrag, pos: Pos2, r: Rect) {
-        if drag.part != BoxPart::Off || self.surface_point_at(pos, r).is_none() {
+        if drag.base.home != BendHome::Tool
+            || drag.part != BoxPart::Off
+            || self.surface_point_at(pos, r).is_none()
+        {
             return;
         }
         // CS-10: on a snap target when snapping finds one.
@@ -462,10 +459,9 @@ impl Operandi {
         match self.editor.bend_box_started_at(at) {
             Ok(started) => {
                 // From the press: the hand's shake isn't a bend.
-                let mut params = drag.base.clone();
-                params.bend_box.area = started.area;
-                if self.run_ok(Command::Preview(params)) {
-                    self.clear_fields();
+                let mut o = drag.base.options.clone();
+                o.area = started.area;
+                if self.set_bend(BendHome::Tool, o) {
                     self.status = "Bend++: the bend starts here; drag to bend".into();
                 }
             }
@@ -477,11 +473,12 @@ impl Operandi {
     /// adds, so it keeps up with the pointer at first. Looking along that,
     /// left and right do it; so too when rings turn the bend back on itself
     /// and the end hardly goes anywhere.
-    fn ball_degrees(&self, o: &BendBoxOptions, start: Pos2, pos: Pos2, r: Rect) -> f64 {
-        let at = o.area.end(o.moving_end_is_top());
-        let way = o.end_travel();
+    fn ball_degrees(&self, b: &ShownBend, start: Pos2, pos: Pos2, r: Rect) -> f64 {
+        let o = &b.options;
+        let at = b.in_view(o.area.end(o.moving_end_is_top()));
+        let way = b.world.transform_vector3(o.end_travel());
         let rate = way.length();
-        let travel = (rate > o.area.length() * BALL_LEAST_TRAVEL)
+        let travel = (rate > o.area.length() * b.scale() * BALL_LEAST_TRAVEL)
             .then(|| self.travel_along(at, way / rate, start, pos, r))
             .flatten();
         travel.map_or_else(
@@ -492,49 +489,35 @@ impl Operandi {
 
     /// A turn from a drag of ring `index`: how far the pointer went the way
     /// the ring runs where it was grabbed.
-    fn ring_degrees(
-        &self,
-        o: &BendBoxOptions,
-        index: usize,
-        start: Pos2,
-        pos: Pos2,
-        r: Rect,
-    ) -> f64 {
-        let ring = self.bend_box_ring(o, index, r);
+    fn ring_degrees(&self, b: &ShownBend, index: usize, start: Pos2, pos: Pos2, r: Rect) -> f64 {
+        let ring = self.bend_box_ring(b, index, r);
         let Some(piece) = ring.windows(2).min_by(|a, b| {
             let near = |s: &[Pos2]| input::segment_distance(start, s[0], s[1]);
             near(a).total_cmp(&near(b))
         }) else {
             return 0.;
         };
-        let at = o.on_curve(o.rings.list[index].at, DVec3::ZERO);
         let (Some(radius), Some(metre)) = (
-            self.bend_ring_radius(o, index, r),
-            self.metres_per_point_at(at, r),
+            self.bend_ring_radius(b, index, r),
+            self.metres_per_point_at(b.ring_middle(index), r),
         ) else {
             return 0.;
         };
         // A small ring turns no faster than the least one would.
-        let shown = (radius * o.rings.list[index].size / metre).max(RING_PIXELS);
+        let shown =
+            (radius * b.scale() * b.options.rings.list[index].size / metre).max(RING_PIXELS);
         let along = (piece[1] - piece[0]).normalized();
         ((pos - start).dot(along) as f64 / shown).to_degrees()
     }
 
     /// How much ring `index`'s Size changes when its green square goes from
     /// `start` to `pos`: the square keeps up with the pointer.
-    fn size_travel(
-        &self,
-        o: &BendBoxOptions,
-        index: usize,
-        start: Pos2,
-        pos: Pos2,
-        r: Rect,
-    ) -> f64 {
-        let at = o.rings.list[index].at;
-        let ends = self.bend_size_direction(o, index, r).and_then(|out| {
+    fn size_travel(&self, b: &ShownBend, index: usize, start: Pos2, pos: Pos2, r: Rect) -> f64 {
+        let at = b.options.rings.list[index].at;
+        let ends = self.bend_size_direction(b, index, r).and_then(|out| {
             Some((
-                self.on_screen(o.on_curve(at, DVec3::ZERO), r)?,
-                self.on_screen(o.on_curve(at, out), r)?,
+                self.on_screen(b.ring_middle(index), r)?,
+                self.on_screen(b.on_curve(at, out), r)?,
             ))
         });
         let Some((middle, full)) = ends else {
@@ -553,7 +536,7 @@ impl Operandi {
     /// 2026-12-30).
     fn ring_pointed_at(
         &self,
-        o: &BendBoxOptions,
+        b: &ShownBend,
         r: Rect,
         hover: Option<Pos2>,
         lit: Option<BoxPart>,
@@ -567,15 +550,17 @@ impl Operandi {
             return on;
         };
         let last = self.bend_ring_pointed.get();
-        let kept = last.filter(|&i| i < o.rings.list.len()).filter(|&i| {
-            // Another ring's line may cross the way to the green square.
-            let crossing = matches!(lit, Some(BoxPart::Turn(other)) if other != i);
-            if crossing {
-                self.on_size_arm(o, i, at, r)
-            } else {
-                on.is_none() && near_ring(&self.bend_box_ring(o, i, r), at)
-            }
-        });
+        let kept = last
+            .filter(|&i| i < b.options.rings.list.len())
+            .filter(|&i| {
+                // Another ring's line may cross the way to the green square.
+                let crossing = matches!(lit, Some(BoxPart::Turn(other)) if other != i);
+                if crossing {
+                    self.on_size_arm(b, i, at, r)
+                } else {
+                    on.is_none() && near_ring(&self.bend_box_ring(b, i, r), at)
+                }
+            });
         let pointed = kept.or(on);
         self.bend_ring_pointed.set(pointed);
         pointed
@@ -583,26 +568,26 @@ impl Operandi {
 
     /// Whether `pos` is on the line from ring `index`'s middle to its green
     /// square.
-    fn on_size_arm(&self, o: &BendBoxOptions, index: usize, pos: Pos2, r: Rect) -> bool {
-        let middle = o.on_curve(o.rings.list[index].at, DVec3::ZERO);
-        let ends = self.on_screen(middle, r).zip(
-            self.bend_size_square(o, index, r)
+    fn on_size_arm(&self, b: &ShownBend, index: usize, pos: Pos2, r: Rect) -> bool {
+        let ends = self.on_screen(b.ring_middle(index), r).zip(
+            self.bend_size_square(b, index, r)
                 .and_then(|p| self.on_screen(p, r)),
         );
         ends.is_some_and(|(a, b)| input::segment_distance(pos, a, b) <= RING_GRAB)
     }
 
     pub(crate) fn draw_bend_box(&self, painter: &Painter, r: Rect, hover: Option<Pos2>) {
-        let Some(o) = self.bend_box_params().map(|p| p.bend_box) else {
+        let Some(b) = self.shown_bend() else {
             return;
         };
+        let o = &b.options;
         let dragging = self.navigation.as_ref().and_then(|g| match &g.kind {
             input::GestureKind::DeformBox(drag) => Some(drag.part),
             _ => None,
         });
         let lit = dragging.or_else(|| hover.and_then(|h| self.bend_box_hit(h, r)));
         if o.show_box {
-            self.draw_bend_outline(painter, r, &o);
+            self.draw_bend_outline(painter, r, &b);
         }
         let [_, ball_colour, _] = palette::handles();
         let colour = |on: bool, normal: Color32| {
@@ -612,22 +597,22 @@ impl Operandi {
         let width = self.handle_preferences.line_width;
         let on_curve = matches!(lit, Some(BoxPart::Curve(_)));
         let curve = Stroke::new(width, colour(on_curve, ball_colour));
-        let points = self.bend_curve(&o, r).into_iter().map(|(_, p)| p);
+        let points = self.bend_curve(&b, r).into_iter().map(|(_, p)| p);
         painter.add(Shape::line(points.collect(), curve));
         // The current ring draws last, on top of any it overlaps.
         let mut rings: Vec<usize> = current_first(&o.rings).collect();
         rings.reverse();
-        let pointed = self.ring_pointed_at(&o, r, hover, lit);
+        let pointed = self.ring_pointed_at(&b, r, hover, lit);
         for index in rings {
             let handles = index == o.rings.current || pointed == Some(index);
-            self.draw_bend_ring(painter, r, &o, index, lit, handles);
+            self.draw_bend_ring(painter, r, &b, index, lit, handles);
         }
-        if let Some(ball) = self.bend_box_ball(&o, r)
+        if let Some(ball) = self.bend_box_ball(&b, r)
             && let Some(at) = self.on_screen(ball, r)
         {
             let paint = colour(lit == Some(BoxPart::Strength), ball_colour);
             let end = if o.moving_end_is_top() { 1. } else { 0. };
-            if let Some(end) = self.on_screen(o.on_curve(end, DVec3::ZERO), r) {
+            if let Some(end) = self.on_screen(b.on_curve(end, DVec3::ZERO), r) {
                 painter.line_segment([end, at], Stroke::new(width, paint));
             }
             painter.circle_filled(at, BALL_RADIUS * self.handle_scale_at(ball), paint);
@@ -635,10 +620,10 @@ impl Operandi {
     }
 
     /// The box in its new shape.
-    fn draw_bend_outline(&self, painter: &Painter, r: Rect, o: &BendBoxOptions) {
+    fn draw_bend_outline(&self, painter: &Painter, r: Rect, b: &ShownBend) {
         let [_, _, line] = palette::handles();
-        let placer = o.placer();
-        for edge in outline(&o.area, |p| placer.place_on_box(p)) {
+        let placer = b.options.placer();
+        for edge in outline(&b.options.area, |p| b.in_view(placer.place_on_box(p))) {
             self.draw_world_line(painter, r, &edge, Stroke::new(1_f32, line));
         }
     }
@@ -650,11 +635,12 @@ impl Operandi {
         &self,
         painter: &Painter,
         r: Rect,
-        o: &BendBoxOptions,
+        b: &ShownBend,
         index: usize,
         lit: Option<BoxPart>,
         handles: bool,
     ) {
+        let o = &b.options;
         let [middle_colour, size_colour, ring_colour] = palette::handles();
         let current = index == o.rings.current;
         let colour = |part: BoxPart, normal: Color32| {
@@ -668,15 +654,15 @@ impl Operandi {
         };
         let width = self.handle_preferences.line_width * if current { 1.5 } else { 1. };
         let ring = o.rings.list[index];
-        let middle = o.on_curve(ring.at, DVec3::ZERO);
+        let middle = b.ring_middle(index);
         let line = Stroke::new(width, colour(BoxPart::Turn(index), ring_colour));
-        painter.add(Shape::line(self.bend_box_ring(o, index, r), line));
+        painter.add(Shape::line(self.bend_box_ring(b, index, r), line));
         let Some(from) = self.on_screen(middle, r) else {
             return;
         };
-        if handles && let Some(radius) = self.bend_ring_radius(o, index, r) {
+        if handles && let Some(radius) = self.bend_ring_radius(b, index, r) {
             let out = o.area.direction(arrow_degrees(o, index)) * (radius * ring.size);
-            if let Some(to) = self.on_screen(o.on_curve(ring.at, out), r) {
+            if let Some(to) = self.on_screen(b.on_curve(ring.at, out), r) {
                 painter.arrow(from, to - from, line);
             }
         }
@@ -690,7 +676,7 @@ impl Operandi {
         };
         if handles
             && let Some(at) = self
-                .bend_size_square(o, index, r)
+                .bend_size_square(b, index, r)
                 .and_then(|p| self.on_screen(p, r))
         {
             let paint = colour(BoxPart::Size(index), size_colour);

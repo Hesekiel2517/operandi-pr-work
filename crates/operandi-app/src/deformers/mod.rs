@@ -5,6 +5,9 @@
 #[cfg(test)]
 mod always_raycast_tests;
 pub(crate) mod bend_box_panel;
+pub(crate) mod bend_box_step_panel;
+#[cfg(test)]
+mod bend_box_step_tests;
 #[cfg(test)]
 mod bend_box_tests;
 pub(crate) mod deform_panel;

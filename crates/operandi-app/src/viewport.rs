@@ -90,6 +90,7 @@ pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
+pub(crate) mod bend_box_home;
 pub(crate) mod bend_box_view;
 pub(crate) mod bend_ring_shading;
 pub(crate) mod bend_view;

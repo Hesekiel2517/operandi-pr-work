@@ -4,16 +4,10 @@ use crate::form::Unit;
 use crate::live_fields::pick;
 use crate::tool_form::{self as tf, ToolForm};
 use crate::*;
-use operandi_core::deformers::bend_rings::MOST_RINGS;
+use operandi_core::deformers::bend_rings::{
+    END_RING_STAYS, END_RING_TURN, FAR_RING_BEND, MIDDLE_FALLOFF, MOST_RINGS, TOO_MANY_RINGS,
+};
 use operandi_core::{BendMode, BendOrigin, RingBlend};
-
-const END_RING_STAYS: &str = "The rings on the box's ends stay there";
-const FAR_RING_BEND: &str = "Nothing bends past this ring; pick the one before it";
-const END_RING_TURN: &str =
-    "Only a ring between the ends turns the bend; Direction above turns all of it";
-const MIDDLE_FALLOFF: &str =
-    "Only the bottom and the top ring have a falloff: how softly the bend starts and stops";
-const TOO_MANY_RINGS: &str = "There is no room for another ring";
 
 pub(crate) fn bend_box_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     f.field(
