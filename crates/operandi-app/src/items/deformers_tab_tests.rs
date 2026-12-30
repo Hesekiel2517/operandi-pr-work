@@ -68,3 +68,26 @@ fn wrap_asks_for_the_cage_and_makes_the_step() {
     assert_eq!(op.kind.type_id(), "deform.meshWrap.item", "{}", a.status);
     assert!(crate::cage_ui::binder(op.kind.type_id()).is_some());
 }
+
+#[test]
+fn spline_opens_its_window_and_makes_draggable_nodes() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Item));
+    let mesh = a.editor.scene.selection.item.unwrap();
+    let items = a.editor.scene.items.len();
+    a.execute(SPLINE);
+    let form = a.spline_dialog.take().unwrap();
+    let line = spline_line(&form.values);
+    assert!(line.starts_with("deform.spline.create number:3 axis:"));
+    a.execute(&line);
+    assert_eq!(a.editor.scene.items.len(), items + 3, "{}", a.status);
+    // Its curve shows with the mesh or a node selected, not otherwise.
+    assert_eq!(a.shown_spline_nodes().len(), 1);
+    let node = a.shown_spline_nodes()[0][1];
+    a.run(Command::SelectItem(Some(node)));
+    assert_eq!(a.shown_spline_nodes().len(), 1);
+    a.run(Command::SelectItem(None));
+    assert!(a.shown_spline_nodes().is_empty());
+    a.run(Command::SelectItem(Some(mesh)));
+    assert_eq!(state(&a, SPLINE).unavailable, None);
+}

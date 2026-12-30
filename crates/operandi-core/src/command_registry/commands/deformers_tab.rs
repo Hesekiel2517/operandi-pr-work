@@ -1,8 +1,8 @@
 //! The Deformers tab's commands (DEFORMERS.md, DFT-01..14).
 use super::*;
 use crate::Command;
-use crate::add_deformer::{LatticeParent, LatticeSetup, TabDeformer};
-use crate::command_exec::{opt_bool, opt_str, opt_u64, req_str};
+use crate::add_deformer::{LatticeParent, LatticeSetup, SplineSetup, TabDeformer};
+use crate::command_exec::{opt_bool, opt_str, opt_u64, req_num, req_str};
 use serde_json::{Map, Value};
 
 const TYPES: ArgType = ArgType::Choice(&[
@@ -66,6 +66,26 @@ fn wrap(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
     Ok(Some(Command::AddMeshWrap(cage)))
 }
 
+fn spline(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
+    if opt_bool(a, "restMesh")?.unwrap_or(false) {
+        return Err("Use Mesh As Setup isn't supported yet".into());
+    }
+    if opt_str(a, "mesh")?.is_some_and(|m| !m.trim().is_empty()) {
+        return Err("Select the mesh to deform instead of naming it".into());
+    }
+    if opt_bool(a, "useMesh")?.unwrap_or(false) {
+        return Ok(Some(Command::AddSplineNodes(SplineSetup::MeshCurve)));
+    }
+    let word = req_str(a, "axis")?.trim().to_ascii_lowercase();
+    let axis = ["x", "y", "z"].iter().position(|w| *w == word);
+    let number = opt_u64(a, "number")?.ok_or("number is missing")?;
+    Ok(Some(Command::AddSplineNodes(SplineSetup::Along {
+        number: u32::try_from(number).unwrap_or(u32::MAX),
+        axis: axis.ok_or("axis must be x, y or z")?,
+        length: req_num(a, "length")?,
+    })))
+}
+
 pub(super) const COMMANDS: &[Entry] = &[
     script("item.addDeformer", Modeling, "Adds a deformer to every selected mesh, with one effector item that moves them all.")
         .undo()
@@ -126,4 +146,27 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[opt("cage", TEXT, N, None), opt("level", INT, N, None)])
         .example("deform.wrap.create 3"),
+    script("deform.spline.create", Modeling, "Bends the selected mesh along a row of draggable nodes; bare opens the Spline dialog.")
+        .undo()
+        .on_editor(
+            "Add a Spline Nodes step on top of the selected mesh's Mesh Stack, with a row of node items around the world's origin. Moving a node bends the mesh; in Setup mode it moves the node's setup place instead.",
+            &[
+                jopt("useMesh", "boolean", "True: a node on each point of the selected mesh's first curve; number, axis and length aren't used."),
+                jopt("restMesh", "boolean", "Not supported yet."),
+                jopt("number", "integer", "How many nodes, 2 to 100."),
+                jopt("axis", "string", "x, y or z: the world axis they are laid out on."),
+                jopt("length", "number", "From the first node to the last, in meters."),
+                jopt("mesh", "string", "Not supported: select the mesh instead."),
+            ],
+            |_, _, a| spline(a),
+        )
+        .args(&[
+            opt("useMesh", BOOL, N, None),
+            opt("restMesh", BOOL, N, None),
+            opt("number", INT, N, None),
+            opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None),
+            opt("length", FLOAT, Unit::Distance, None),
+            opt("mesh", TEXT, N, None),
+        ])
+        .example("deform.spline.create number:3 axis:x length:1"),
 ];

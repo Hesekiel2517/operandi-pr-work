@@ -24,6 +24,11 @@
       "tooltip": "Turn the mesh with an effector item; a selected weight map limits it · item.addDeformer rotation"
     },
     {
+      "command": "deform.spline.create",
+      "label": "Spline…",
+      "tooltip": "Bend the mesh along a row of nodes you can drag · deform.spline.create"
+    },
+    {
       "command": "item.addDeformer deform.bend",
       "label": "Bend",
       "tooltip": "Bend the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.bend"

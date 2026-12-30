@@ -112,6 +112,9 @@ impl Editor {
         if let Command::AddLattice(setup) = cmd {
             return self.add_lattice(setup).map(|()| None);
         }
+        if let Command::AddSplineNodes(setup) = cmd {
+            return self.add_spline_nodes(setup).map(|()| None);
+        }
         if let Command::AddMeshWrap(cage) = cmd {
             return self.add_mesh_wrap(cage).map(|()| None);
         }

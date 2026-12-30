@@ -1168,6 +1168,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`deform.wrap.create`** — Add a Mesh Wrap step on top of the selected mesh's Mesh Stack: moving the points of the cage mesh bends the mesh inside it. The cage must be a closed mesh whose polygons all face the same way, and it is fitted as it is now.
   - `cage` (string, required): The cage mesh item, by id.
   - `level` (integer): 1 to 6. Accepted and not used: the result is always exact.
+- **`deform.spline.create`** — Add a Spline Nodes step on top of the selected mesh's Mesh Stack, with a row of node items around the world's origin. Moving a node bends the mesh; in Setup mode it moves the node's setup place instead.
+  - `useMesh` (boolean): True: a node on each point of the selected mesh's first curve; number, axis and length aren't used.
+  - `restMesh` (boolean): Not supported yet.
+  - `number` (integer): How many nodes, 2 to 100.
+  - `axis` (string): x, y or z: the world axis they are laid out on.
+  - `length` (number): From the first node to the last, in meters.
+  - `mesh` (string): Not supported: select the mesh instead.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).

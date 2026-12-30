@@ -264,6 +264,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::AddDeformer(_)
             | Command::AddLattice(_)
             | Command::AddMeshWrap(_)
+            | Command::AddSplineNodes(_)
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

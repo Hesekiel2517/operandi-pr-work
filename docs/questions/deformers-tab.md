@@ -1,11 +1,15 @@
 # Deformers tab: open questions
 
-The rules are DEFORMERS.md (DFT-01..29).
+The rules are DEFORMERS.md (DFT-01..29) and SPLINE-BEZIER.md (SPB-01..21).
 
-- **DFT-Q1 Spline, Bezier and Curve Constraint.** The reference makes an
-  effector with node items (DFT-12, DFT-13, DFT-19). Ours follow a curve drawn
-  in a mesh. Until it is decided how the buttons should work they are left out;
-  the steps are in the Mesh Ops list.
+- **DFT-Q1 Bezier and Curve Constraint.** Being measured, so there are no
+  buttons yet; the older steps that follow a drawn curve are in the Mesh Ops list.
+- **DFT-Q7 The rest of Spline (SPB-20, SPB-21).** A node turned or scaled, Use
+  Twist, Use Scale, Slide, Mirror, Curve Axis, Align To Spline and Use Mesh As
+  Setup aren't measured yet and are left out. A turned node does nothing for now.
+- **DFT-Q8 A bent setup curve moved out of its own plane (SPB-18).** The
+  reference rolls the mesh 4 to 14 degrees further past the bend. No rule is
+  known; ours goes without.
 - **DFT-Q2 Wrap: three cages without a known rule (DFT-29).** A point in a dent
   of the cage, an open cage, and a cage with a polygon facing the other way.
   Ours: such a point stays, and such a cage gets a message and bends nothing.
