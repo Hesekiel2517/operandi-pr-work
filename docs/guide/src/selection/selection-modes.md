@@ -63,7 +63,7 @@ the tool.
 ### Space for the selection modes
 
 To switch modes with the space bar, put **Select Next Mode** on **Space** in
-**Edit > Input Map…** and give **Mini Properties** another key. Then:
+**System > Input Map…** and give **Mini Properties** another key. Then:
 
 - **With a tool on**, a tap of **Space** drops the tool. The selection and
   the selection mode stay as they are.
@@ -87,7 +87,7 @@ bottom of the view offers to set the keys for you:
   **Ctrl+Shift+Space** instead.
 - **Keep Mini Properties** leaves the keys as they are.
 
-The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
+The note goes by itself after a few seconds and doesn't come back. Change the keys later in **System > Input Map…**.
 
 If you had set **Space Bar** to **Drop Tool and Change Mode** in
 **Preferences**, Operandi moves your keys the same way the first time it

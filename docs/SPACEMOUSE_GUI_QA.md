@@ -11,7 +11,7 @@ at its defaults to keep it simple.
 To log what the driver sends (for SM-Q05), start the app from Terminal:
 `OPERANDI_SPACEMOUSE_LOG=~/Desktop/spacemouse.txt "<app>/Contents/MacOS/<exe>"`
 
-1. Edit > Preferences > Input > 3D Mouse: Device says
+1. Preferences > Input > 3D Mouse: Device says
    "SpaceMouse Compact connected" (or why not).
 2. Open a scene with a mesh. Pointer over the view, twist the cap: the view
    orbits about its centre, smoothly, and stops when you let go.

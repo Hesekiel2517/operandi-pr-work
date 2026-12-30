@@ -52,7 +52,7 @@ pub(crate) fn action_line(index: u32) -> Option<String> {
     lines.list.get(index as usize).cloned()
 }
 /// The line the macOS app menu's Preferences… entry runs (#67): the same
-/// as Edit > Preferences… and the input map's Preferences action.
+/// as the menus' Preferences… and the input map's Preferences action.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const PREFERENCES_LINE: &str = "Preferences";
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -319,6 +319,19 @@ impl Operandi {
     /// menu, or the offscreen QA harness standing in for it.
     pub(crate) fn menus_in_system_bar(&self) -> bool {
         self.menus_in_system_bar || native_menu::installed()
+    }
+
+    /// Whether the menus are where `operandi.menuBar.is place` names:
+    /// `system` or `window` (#3001: Preferences sits in Edit on a Mac, in
+    /// System elsewhere).
+    pub(crate) fn menu_bar_is(&self, place: &str) -> bool {
+        let place = place.trim().trim_start_matches("place:");
+        let here = if self.menus_in_system_bar() {
+            "system"
+        } else {
+            "window"
+        };
+        place.eq_ignore_ascii_case(here)
     }
 
     /// UIC-10: Windows and Linux use flat titles above the form menus.

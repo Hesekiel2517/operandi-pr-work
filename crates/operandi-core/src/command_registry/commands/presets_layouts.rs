@@ -276,6 +276,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")
         .quiet(),
+    script("operandi.menuBar.is", View, "Available only while the menus are in the system's own menu bar (system, as on a Mac) or in Operandi's window (window, as on Windows and Linux); a menu form's showWhen names it. Running it says which one is on.")
+        .operandi()
+        .args(&[arg("place", ArgType::Choice(&["system", "window"]), N)])
+        .example("operandi.menuBar.is window")
+        .quiet(),
     script("operandi.notBuilt", View, "A placeholder for a command Operandi doesn't have yet (name:, e.g. \"Shortest Path\"); does nothing but say so.")
         .operandi()
         .args(&[arg("name", TEXT, N)])
