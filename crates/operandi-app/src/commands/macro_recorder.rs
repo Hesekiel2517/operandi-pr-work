@@ -6,7 +6,7 @@
 //! and quiet lines never join. Undo takes the undone lines out again and
 //! Redo puts them back: each line remembers the undo step that holds it.
 use crate::{ActionContext, Falloff, MixMode, Symmetry};
-use operandi_core::{CommandClass, CommandRecord, Editor, command_registry};
+use operandi_core::{Checkpoint, CommandClass, CommandRecord, Editor, Selection, command_registry};
 
 /// How lines that only change the interface are recorded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +60,10 @@ pub(crate) struct Recorder {
     seen: u64,
     /// The tool settings when it last looked: their menus run no line.
     settings: Option<Settings>,
+    /// The selection when it last looked: a click has no line.
+    selection: Selection,
+    /// The undo step on top when it last looked.
+    newest: Option<u64>,
     /// The line that runs now joined the recording.
     took: bool,
     /// Undo steps that no line made, by name: the recording lacks them.
@@ -73,6 +77,8 @@ impl Recorder {
         self.missed.clear();
         self.seen = editor.history_mark();
         self.settings = Some(Settings::of(editor));
+        self.selection = editor.scene.selection.clone();
+        self.newest = editor.history.undo.last().map(|step| step.mark);
     }
 
     /// Undo while it records takes lines out (MAC-13); from here on the
@@ -125,6 +131,7 @@ impl Recorder {
             let line = self.line_of(off, editor);
             self.lines.push(line);
         }
+        self.selection = editor.scene.selection.clone();
     }
 
     fn takes(&self, record: &CommandRecord) -> bool {
@@ -185,10 +192,12 @@ impl Recorder {
         }
         self.keep_newest(editor);
         self.seen = editor.history_mark();
+        self.newest = step;
         // A recorded line's own settings come with it; those of a line that
         // isn't recorded (`Symmetry x` counts as interface) don't.
         if std::mem::take(&mut self.took) || undone {
             self.settings = Some(Settings::of(editor));
+            self.selection = editor.scene.selection.clone();
         }
     }
 
@@ -213,18 +222,43 @@ impl Recorder {
         }
     }
 
+    /// What was clicked, lassoed or picked since it last looked. A drag that
+    /// still selects, and an open tool, are waited for.
+    fn note_selection(&mut self, editor: &Editor) {
+        let busy = editor.selection_start.is_some() || editor.session.has_active_task();
+        if busy || self.selection == editor.scene.selection {
+            return;
+        }
+        let was = std::mem::replace(&mut self.selection, editor.scene.selection.clone());
+        let newest = editor.history.undo.last();
+        if newest.map(|step| step.mark) != self.newest && !editor.recorded_since(self.seen) {
+            return; // Undo or Redo: the lines go and come with their steps.
+        }
+        let step = newest.filter(|step| step.mark > self.seen && step.records.0.is_empty());
+        let place = step.map_or(Place::Free, |step| Place::Step(step.mark));
+        match super::macro_selection::lines(&was, &editor.scene) {
+            Some(lines) => self.lines.extend(lines.into_iter().map(|text| Line {
+                text,
+                time: f64::NAN,
+                place,
+            })),
+            None => self.missed.push((0, "Selection".into())),
+        }
+    }
+
     /// Undo steps that came without a line since the recorder last looked:
     /// (mark, label).
     pub(crate) fn note_missed(&mut self, editor: &Editor) {
         if self.on {
             self.note_settings(editor);
+            self.note_selection(editor);
         }
         if !self.on || !editor.recorded_since(self.seen) {
             return;
         }
         let new = editor.history.undo.iter().rev();
         let new = new.take_while(|step| step.mark > self.seen);
-        let missed = new.filter(|step| step.records.0.is_empty());
+        let missed = new.filter(|step| step.records.0.is_empty() && !only_selects(step));
         self.missed
             .extend(missed.map(|step| (step.mark, step.label.clone())));
         self.seen = editor.history_mark();
@@ -323,6 +357,13 @@ const RECORDER_LINES: &[&str] = &[
 fn moves_undo(line: &str) -> bool {
     let name = command_registry::find_line(line).map_or("", |(e, _)| e.name);
     matches!(name, "app.undo" | "app.redo" | "cmds.undoTo")
+}
+
+/// Whether the step changed only what is selected.
+fn only_selects(step: &Checkpoint) -> bool {
+    let mut before = step.before.clone();
+    before.selection = step.after.selection.clone();
+    before == step.after
 }
 
 /// Whether the undo step `mark` is done. One the undo limit dropped is.

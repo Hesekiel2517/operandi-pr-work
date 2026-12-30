@@ -17,6 +17,7 @@ commands, menus and the User Guide together.
 - `default_key_commands.rs`: the commands behind the reference's default
   keys that had none (parenting, Add Locator, channel selection, handle
   keys, repeat).
+- `macro_selection.rs`: what was selected during a recording, as lines.
 - `macro_recorder.rs`: which lines join a macro recording and which Undo
   takes out. `macro_run.rs`: runs a macro, over several frames when it is
   long. `macro_store.rs`: the Macros folder. `macro_ui.rs`: the `macro.*`
