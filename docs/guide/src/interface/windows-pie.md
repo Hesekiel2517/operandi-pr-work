@@ -55,7 +55,7 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
 
-**Move**, **Rotate**, **Scale** and **Transform** stay on when you switch, and a half-drawn **Pen** polygon goes on where you left it. Other tools ask you to drop them first.
+**Move**, **Rotate**, **Scale**, **Transform**, **Cube**, **Bevel**, **Edge Bevel** and **Loop Slice** stay on when you switch, and a half-drawn **Pen** polygon goes on where you left it. Other tools may ask you to drop them first.
 
 In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
 

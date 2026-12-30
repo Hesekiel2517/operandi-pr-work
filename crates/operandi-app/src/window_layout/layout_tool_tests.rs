@@ -1,7 +1,11 @@
-//! LSW-20 to LSW-22, LSW-64: switching layouts with a tool on.
+//! LSW-20 to LSW-27, LSW-64: switching layouts with a tool on.
+use crate::layouts::stays_on_across_a_switch;
 use crate::layouts_tests::{data_root, frames, launch};
+use crate::tests::{draw, pointer};
 use crate::tool_speed_guard_tests::{drag_step, grid};
 use crate::*;
+
+const SIZE: Vec2 = vec2(1440., 900.);
 
 fn switch(a: &mut Operandi, ctx: &Context, name: &str) {
     a.execute(&format!("layout.restore {name}"));
@@ -40,6 +44,20 @@ fn with_tool(ctx: &Context, tool: Tool) -> Option<Operandi> {
     Some(a)
 }
 
+/// Hover, press, drag to `to` over two frames, release.
+fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
+    for events in [
+        vec![Event::PointerMoved(from)],
+        vec![pointer(from, true, Modifiers::NONE)],
+        vec![Event::PointerMoved(from + (to - from) / 2.)],
+        vec![Event::PointerMoved(to)],
+        vec![pointer(to, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        draw(a, ctx, SIZE, events);
+    }
+}
+
 /// The tool, its amounts, the mesh, the selection and the undo steps.
 fn state(a: &Operandi) -> impl PartialEq + use<> {
     let live = a.editor.session.live.as_ref();
@@ -51,12 +69,12 @@ fn state(a: &Operandi) -> impl PartialEq + use<> {
     )
 }
 
-/// LSW-20: a transform tool stays on, with what was dragged so far, through
-/// every shipped layout and back; the switch is no undo step. No other tool
-/// was measured (LSW-Q3), so those still ask to be dropped first and nothing
-/// changes.
+/// LSW-20, LSW-25: a measured tool stays on, with what was dragged so far,
+/// through every shipped layout and back; the switch is no undo step and
+/// the next change edits the same result. The others weren't measured
+/// (LSW-Q3): they still ask to be dropped first and nothing changes.
 #[test]
-fn lsw20_transform_tools_stay_on_and_others_ask_first() {
+fn lsw25_measured_tools_stay_on_and_others_ask_first() {
     crate::layouts::ship_paint_layout_in_tests();
     let ctx = Context::default();
     theme::install(&ctx);
@@ -67,7 +85,7 @@ fn lsw20_transform_tools_stay_on_and_others_ask_first() {
             continue;
         };
         let before = state(&a);
-        if !tool.is_transform() {
+        if !stays_on_across_a_switch(tool) {
             refused += 1;
             a.execute("layout.restore UV");
             frames(&mut a, &ctx, 2);
@@ -84,9 +102,24 @@ fn lsw20_transform_tools_stay_on_and_others_ask_first() {
                 break;
             }
         }
+        // Tweak has no value to change; it goes on with a press in the view.
+        if let Some((_, step)) = drag_step(tool).filter(|_| tool != Tool::Tweak) {
+            let undo = a.editor.history.undo.len();
+            let live = a.editor.session.live.clone().unwrap();
+            let mut params = live.params.clone();
+            step(&mut params, 2.);
+            let went_on = a.run_ok(Command::Preview(params));
+            let now = a.editor.session.live.as_ref();
+            if !went_on
+                || now.is_none_or(|now| now.tool != tool || now.base != live.base)
+                || a.editor.history.undo.len() != undo
+            {
+                failures.push(format!("{tool:?} didn't go on: {}", a.status));
+            }
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(kept >= 3 && refused > 30, "{kept} kept, {refused} refused");
+    assert!(kept >= 7 && refused > 30, "{kept} kept, {refused} refused");
 }
 
 fn pen_points(a: &Operandi) -> usize {
@@ -147,4 +180,57 @@ fn lsw22_a_layout_that_changes_the_mode_ends_the_pen_polygon() {
     switch(&mut a, &ctx, "Model");
     assert_eq!(a.editor.scene.selection.mode, Mode::Item);
     assert_eq!(faces(&a), 1);
+}
+
+/// LSW-25: a Cube drawn flat gets its height from the next drag, also with
+/// a switch in between.
+#[test]
+fn lsw25_a_flat_cube_gets_its_height_after_a_switch() {
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    frames(&mut a, &ctx, 3);
+    a.activate(Tool::Box);
+    frames(&mut a, &ctx, 1);
+    let c = a.viewport_rect.center();
+    drag(&mut a, &ctx, c, c + vec2(80., 60.));
+    let flat = a.editor.session.live.clone().expect("the tool stays on");
+    let drawn = a.editor.scene.clone();
+    assert_ne!(drawn, flat.base, "drew a base");
+    switch(&mut a, &ctx, "UV");
+    switch(&mut a, &ctx, "Model");
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.editor.scene, drawn);
+    let from = a.viewport_rect.center() + vec2(40., 30.);
+    drag(&mut a, &ctx, from, from - vec2(0., 80.));
+    let live = a.editor.session.live.as_ref().expect("the tool stays on");
+    assert_eq!((live.tool, &live.base), (Tool::Box, &flat.base));
+    let flat_axes = |size: DVec3| size.to_array().iter().filter(|s| **s == 0.).count();
+    assert_eq!(flat_axes(flat.params.size), 1);
+    assert_eq!(flat_axes(live.params.size), 0, "{}", a.status);
+}
+
+/// LSW-26, LSW-27: a layout that opens in Items does to the tool what
+/// choosing Items by hand does, and keeps the result. (Ours then drops the
+/// tool, by hand too: LSW-Q1.)
+#[test]
+fn lsw27_a_layout_that_sets_items_acts_like_choosing_items() {
+    let ctx = Context::default();
+    for tool in [Tool::Bevel, Tool::EdgeBevel, Tool::LoopSlice, Tool::Move] {
+        let mut by_hand = with_tool(&ctx, tool).unwrap();
+        let result = by_hand.editor.scene.active().unwrap().mesh.clone();
+        by_hand.execute("Items");
+        let mut a = with_tool(&ctx, tool).unwrap();
+        a.layouts
+            .find_mut("UV")
+            .and_then(|entry| entry.shipped.as_mut())
+            .unwrap()
+            .open_command = Some("Items".into());
+        switch(&mut a, &ctx, "UV");
+        assert_eq!(a.editor.scene.selection.mode, Mode::Item, "{}", a.status);
+        assert!(state(&a) == state(&by_hand), "{tool:?}: {}", a.status);
+        assert!(
+            a.editor.scene.active().unwrap().mesh == result,
+            "{tool:?} lost its result"
+        );
+    }
 }
