@@ -17,6 +17,7 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
    - **The red squares** on the two ends: drag them along the box to set where the bend starts and stops.
    - **The curve**: drag it to move the whole box across the view, to change what the bend, the sizes and the twists turn round. Dragging moves it flat to the view, so check from the front and the side.
 4. Click a spot on the mesh to start the bend there. The far end of the box stays where it is, and a bend you already made follows.
+   Whatever is past the start, below the bottom ring, stays exactly as it was, even when you size or twist that ring. For a soft start leave the bottom ring at 100 % and size the next one.
 5. Double-click the curve to add a ring there. Drag its red square to slide it along the curve.
 6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or adds and removes them (up or down), and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
 7. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.

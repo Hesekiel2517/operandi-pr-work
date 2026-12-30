@@ -31,6 +31,9 @@ const SHARE_CHECKS: i32 = 48;
 const SHARE_REACH: i32 = 1;
 /// The start stays this share of the box's length short of the far end.
 const START_ROOM: f64 = 0.01;
+/// How far past an end ring a point still counts as level with it, as a
+/// share of the box's length: only for rounding.
+const LEVEL_WITH_RING: f64 = 1e-6;
 
 /// What happens to points outside the box.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -300,9 +303,25 @@ impl BendPlacer<'_> {
         };
         let from = p - self.bottom;
         let height = from.dot(self.up);
+        if self.stays(height) {
+            return p;
+        }
         let along = self.up * height;
         let side = rings.place(height / self.length, from - along, self.up);
         self.options.curl(self.bottom + along + side)
+    }
+
+    /// Whether a point `height` up from the bottom end is past the end the
+    /// bend starts from, where that end's ring doesn't reach either (Jason,
+    /// 2026-12-30). Points level with the ring are the ring's.
+    fn stays(&self, height: f64) -> bool {
+        let slack = self.length * LEVEL_WITH_RING;
+        self.options.mode == BendMode::Limited
+            && match self.options.origin {
+                BendOrigin::Bottom => height < -slack,
+                BendOrigin::Top => height > self.length + slack,
+                BendOrigin::CenterC | BendOrigin::CenterS => false,
+            }
     }
 }
 
@@ -473,6 +492,30 @@ mod tests {
         o.origin = BendOrigin::Top;
         near(o.curve_direction(1.), DVec3::Y);
         near(o.curve_direction(0.), DVec3::new(-1., 0., 0.));
+    }
+
+    #[test]
+    fn past_the_start_nothing_changes_whatever_its_ring_does() {
+        for strength in [0., 70.] {
+            let mut o = standing(strength);
+            for ring in &mut o.rings.list {
+                (ring.size, ring.twist) = (0.4, 30.);
+            }
+            let below = DVec3::new(0.5, -0.1, 0.3);
+            let level = DVec3::new(0.5, 0., 0.);
+            near(o.place(below), below);
+            assert!((o.place(level).length() - 0.2).abs() < 1e-9);
+            // Past the far end it follows, as wide as the ring there.
+            let wide = o.place(DVec3::new(0.5, 3., 0.)) - o.place(DVec3::Y * 3.);
+            assert!((wide.length() - 0.2).abs() < 1e-9);
+            o.origin = BendOrigin::Top;
+            let above = DVec3::new(0.5, 2.1, 0.3);
+            near(o.place(above), above);
+            assert!((o.place(below) - below).length() > 0.1);
+            // Unlimited has no such end.
+            o.mode = BendMode::Unlimited;
+            assert!((o.place(above) - above).length() > 0.1);
+        }
     }
 
     #[test]

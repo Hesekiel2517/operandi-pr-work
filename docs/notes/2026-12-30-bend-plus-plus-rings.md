@@ -8,7 +8,7 @@
 - Bend++ rings (Jason, 2026-12-30), on top of the pilot (#2958).
   `deformers/bend_rings.rs`: rings and the blend between them (a monotone
   cubic, so it never goes past a ring's value); `BendBoxOptions::placer`
-  shapes first, then bends. The app half of `deform_box_view.rs` that was
+  shapes first, then bends. Past the start nothing changes (Limited mode). The app half of `deform_box_view.rs` that was
   Bend++'s own is now `bend_box_view.rs`. Middle and right drags are in
   `factory-hauls.toml`. Rings and their values start fresh each time, Blend
   is remembered. Tests: `bend_rings`, `bend_box`, `bend_box_tests`.
