@@ -482,8 +482,10 @@ mod tests {
             o.direction = 25.;
             o.rings.list[1].size = 0.7;
             o.rings.list[1].twist = 40.;
-            // A point on the side, 0.5 m up before the bend.
-            let p = o.place(DVec3::new(0.5, 0.5, 0.2));
+            // A point near the middle line, 0.5 m up before the bend. Not on
+            // the side: 300 degrees folds the box there, and a point where
+            // two parts of the mesh meet has no one height.
+            let p = o.place(DVec3::new(0.2, 0.5, 0.1));
             let moved = o.started_at(p, None).unwrap();
             near(moved.start(), DVec3::Y * 0.5);
             near(moved.area.end(true), DVec3::Y * 2.);
