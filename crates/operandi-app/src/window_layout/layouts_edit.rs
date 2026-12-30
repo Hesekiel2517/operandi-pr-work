@@ -410,6 +410,7 @@ impl Operandi {
             .unwrap_or(0)
             .saturating_add(1);
         doc.starred = false;
+        doc.own_arrangement = false;
         if !copy {
             // Provisional (LAY-Q11): the side columns stay; the view area
             // is one empty panel to build from (LAY-74).
@@ -424,6 +425,7 @@ impl Operandi {
         self.layouts.list.push(Entry {
             shipped: None,
             user: Some(doc),
+            looks: None,
         });
         self.restore_layout(&name)?;
         self.status = format!("{name} layout made");
@@ -435,7 +437,10 @@ impl Operandi {
         self.layouts.requests.clear();
         self.write_current_layout_now();
         let name = self.layouts.current.clone();
-        let changed = self.layouts.find(&name).is_some_and(|e| e.user.is_some());
+        let changed = self
+            .layouts
+            .find(&name)
+            .is_some_and(|e| e.user.is_some() || e.looks.is_some());
         self.status = if changed {
             format!("{name} layout saved")
         } else {
@@ -697,25 +702,23 @@ impl Operandi {
             if name == current {
                 continue;
             }
-            let Some(entry) = self.layouts.find(&name) else {
+            let Some(entry) = self.layouts.find_mut(&name) else {
                 continue;
             };
-            let mut doc = entry.doc().clone();
-            let shipped = entry.shipped.clone();
+            let mut doc = entry.doc_as_left();
             if !apply_piece_to_doc(&mut doc, piece) {
                 continue;
             }
-            let same = shipped.as_ref().is_some_and(|s| s.same_as(&doc));
-            if same {
-                self.remove_user_layout_file(&name);
-            } else {
-                let _ = self.write_user_layout(&doc);
-            }
-            if let Some(entry) = self.layouts.find_mut(&name) {
-                entry.user = (!same).then_some(doc);
+            entry.remember(doc, false);
+            match entry.user.clone() {
+                Some(copy) => {
+                    let _ = self.write_user_layout(&copy);
+                }
+                None => self.remove_user_layout_file(&name),
             }
             self.drop_stash(&name);
         }
+        self.write_layout_views();
         // This window: panels showing it take its slot again.
         self.refresh_piece_here(piece);
     }

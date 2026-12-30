@@ -41,8 +41,8 @@ use crate::panel_dot::LayoutLocks;
 use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
-    CollapsedSides, DockPanel, EMPTY, Frame, Pane, Slot, TimelineState, ToolboxState, UV_VIEW,
-    VIEW_3D, WindowLayout,
+    CollapsedSides, DockPanel, EMPTY, Frame, LayoutLooks, Pane, Slot, TimelineState, ToolboxState,
+    UV_VIEW, VIEW_3D, WindowLayout,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -223,6 +223,13 @@ pub(super) fn views_open_at_home(frame: &mut Frame) {
     });
 }
 
+fn layout_opens_at_home(doc: &mut WindowLayout) {
+    views_open_at_home(&mut doc.frame);
+    for window in &mut doc.windows {
+        views_open_at_home(&mut window.frame);
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct UvNavigation {
     center: glam::DVec2,
@@ -251,6 +258,9 @@ pub(super) struct Entry {
     pub shipped: Option<WindowLayout>,
     /// The user's copy (a changed shipped layout, or their own).
     pub user: Option<WindowLayout>,
+    /// Without a copy: how the views were left, when that isn't as shipped
+    /// (LSW-63). Kept in layout-views.json, apart from the arrangement.
+    pub looks: Option<LayoutLooks>,
 }
 
 impl Entry {
@@ -260,6 +270,48 @@ impl Entry {
             .as_ref()
             .or(self.shipped.as_ref())
             .expect("an entry has a file")
+    }
+    /// `doc`, with the views as they were left.
+    pub fn doc_as_left(&self) -> WindowLayout {
+        let doc = self.doc();
+        self.looks
+            .as_ref()
+            .filter(|_| self.user.is_none())
+            .and_then(|looks| doc.with_looks(looks))
+            .unwrap_or_else(|| doc.clone())
+    }
+    /// Remember `doc` as how this layout is now. A shipped one gets a copy
+    /// of its own only for another arrangement, never for turned views
+    /// (LAY-41, LSW-63), so changes to the shipped layout still reach
+    /// everyone who only looked around in it.
+    ///
+    /// `by_window`: the window has just been resized, or this layout just
+    /// opened in it, so other panel shares are the window's doing.
+    pub fn remember(&mut self, mut doc: WindowLayout, by_window: bool) {
+        let known = self.looks.take();
+        let Some(shipped) = &self.shipped else {
+            self.user = Some(doc);
+            return;
+        };
+        // An older build's copy stays until it is the shipped one, views
+        // and all: whether looking around made it can't be told.
+        let older_copy = self.user.as_ref().is_some_and(|u| !u.own_arrangement);
+        let as_shipped = if older_copy {
+            shipped.same_as(&doc)
+        } else {
+            shipped.same_arrangement(&doc)
+        };
+        if as_shipped {
+            self.looks = Some(doc.looks()).filter(|looks| *looks != shipped.looks());
+            self.user = None;
+        } else if self.user.is_none()
+            && let Some(looks) = doc.looks_in_another_size(shipped, by_window, known.as_ref())
+        {
+            self.looks = Some(looks);
+        } else {
+            doc.own_arrangement = !older_copy;
+            self.user = Some(doc);
+        }
     }
     pub fn name(&self) -> &str {
         &self.doc().name
@@ -374,6 +426,11 @@ pub(super) struct Layouts {
     /// The current layout's last written text, and the state file's.
     saved: String,
     state_saved: String,
+    /// The window's size the panels were last laid out in, and how many
+    /// frames they may still take to fit it: until then their shares are
+    /// the window's doing, not an edit (LSW-63).
+    laid_size: Option<Vec2>,
+    settling: u8,
     #[cfg(test)]
     pub tool_set_rects: Vec<(toolbox::ToolSet, Rect)>,
     /// The in-window menu bar's row last frame (tests).
@@ -487,6 +544,18 @@ struct StateFile {
     mode_bar_top_default: bool,
 }
 
+/// layout-views.json: how each shipped layout's views were left, for those
+/// without a copy of their own (LSW-63).
+#[derive(Deserialize, Serialize)]
+struct ViewsFile {
+    version: u32,
+    layouts: BTreeMap<String, LayoutLooks>,
+}
+const VIEWS_VERSION: u32 = 1;
+
+/// How many frames the panels may take to fit a new window size.
+const SETTLE_FRAMES: u8 = 2;
+
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -566,6 +635,7 @@ impl Layouts {
                 list.push(Entry {
                     shipped: Some(doc),
                     user: None,
+                    looks: None,
                 });
             }
         }
@@ -592,6 +662,7 @@ impl Layouts {
                     None => list.push(Entry {
                         shipped: None,
                         user: Some(doc),
+                        looks: None,
                     }),
                 }
             }
@@ -648,6 +719,8 @@ impl Layouts {
             migrating: false,
             saved: String::new(),
             state_saved: String::new(),
+            laid_size: None,
+            settling: 0,
             #[cfg(test)]
             tool_set_rects: Vec::new(),
             #[cfg(test)]
@@ -802,6 +875,63 @@ impl Operandi {
     pub(super) fn layout_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.layouts_folder().join(file_name(name)))
     }
+    fn layout_views_path(&self) -> PathBuf {
+        self.environment
+            .paths()
+            .data_root()
+            .join("layout-views.json")
+    }
+
+    /// At launch: how the views were left in the layouts without a copy of
+    /// their own. Those a new version arranges otherwise start as shipped.
+    fn load_layout_views(&mut self) {
+        let Some(file) = std::fs::read_to_string(self.layout_views_path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<ViewsFile>(&t).ok())
+            .filter(|f| f.version == VIEWS_VERSION)
+        else {
+            return;
+        };
+        for entry in &mut self.layouts.list {
+            let (Some(shipped), None) = (&entry.shipped, &entry.user) else {
+                continue;
+            };
+            let Some(mut doc) = file
+                .layouts
+                .get(&shipped.name)
+                .and_then(|looks| shipped.with_looks(looks))
+            else {
+                continue;
+            };
+            layout_opens_at_home(&mut doc);
+            let looks = file.layouts[&shipped.name].with_views_of(&doc);
+            entry.looks = Some(looks).filter(|looks| *looks != shipped.looks());
+        }
+    }
+
+    /// Write layout-views.json from the list.
+    pub(super) fn write_layout_views(&self) {
+        let file = ViewsFile {
+            version: VIEWS_VERSION,
+            layouts: self
+                .layouts
+                .list
+                .iter()
+                .filter_map(|e| Some((e.name().to_owned(), e.looks.clone()?)))
+                .collect(),
+        };
+        let path = self.layout_views_path();
+        if file.layouts.is_empty() && !path.exists() {
+            return;
+        }
+        let temp = path.with_extension("json.tmp");
+        if let Ok(text) = serde_json::to_string_pretty(&file)
+            && std::fs::write(&temp, text).is_ok()
+        {
+            let _ = std::fs::rename(&temp, &path);
+        }
+    }
+
     fn layouts_state_path(&self) -> PathBuf {
         self.environment.paths().data_root().join("layouts.json")
     }
@@ -813,11 +943,9 @@ impl Operandi {
         let folder = self.layouts_folder();
         self.layouts = Layouts::read(&shipped(), Some(&folder));
         for doc in self.layouts.list.iter_mut().filter_map(|e| e.user.as_mut()) {
-            views_open_at_home(&mut doc.frame);
-            for window in &mut doc.windows {
-                views_open_at_home(&mut window.frame);
-            }
+            layout_opens_at_home(doc);
         }
+        self.load_layout_views();
         // The toolbox forms' user copies sit in the same Layouts folder
         // (LAY-87).
         let forms = crate::toolbox_form::shipped_store(Some(&folder));
@@ -1016,7 +1144,13 @@ impl Operandi {
             return;
         }
         self.note_torn_windows();
+        let size = ctx.content_rect().size();
+        if self.layouts.laid_size != Some(size) {
+            self.layouts.laid_size = Some(size);
+            self.layouts.settling = SETTLE_FRAMES;
+        }
         self.write_current_layout();
+        self.layouts.settling = self.layouts.settling.saturating_sub(1);
     }
 
     /// The next write compares against nothing (writes the file).
@@ -1043,13 +1177,14 @@ impl Operandi {
         };
         let snapshot = doc.canonical().to_json();
         if snapshot != self.layouts.saved {
+            let by_window = self.layouts.settling > 0;
             let name = self.layouts.current.clone();
             let path = self.layout_file(&name);
             if let Some(entry) = self.layouts.find_mut(&name) {
-                let same = entry.shipped.as_ref().is_some_and(|s| s.same_as(&doc));
-                entry.user = (!same).then(|| doc.clone());
+                entry.remember(doc, by_window);
+                let copy = entry.user.as_ref().map(WindowLayout::to_json);
                 if let Some(path) = path {
-                    if same {
+                    if copy.is_none() {
                         // A file we cannot read may belong to a newer
                         // build. Only remove a recognized copy of this layout.
                         if std::fs::read_to_string(&path)
@@ -1063,12 +1198,13 @@ impl Operandi {
                         && std::fs::create_dir_all(folder).is_ok()
                     {
                         let temp = path.with_extension("json.tmp");
-                        if std::fs::write(&temp, doc.to_json()).is_ok() {
+                        if std::fs::write(&temp, copy.unwrap_or_default()).is_ok() {
                             let _ = std::fs::rename(&temp, &path);
                         }
                     }
                 }
             }
+            self.write_layout_views();
             self.layouts.saved = snapshot;
         }
         self.write_layouts_state();
@@ -1571,6 +1707,7 @@ impl Operandi {
         self.layouts.bar_buttons = live.bar_buttons;
         // The new tree has its mode's width already (toolbar_mode.rs).
         self.toolbar.laid_mode = None;
+        self.layouts.laid_size = None;
         let view = if self.views.views().contains(&live.active_view) {
             live.active_view
         } else {
@@ -1619,9 +1756,14 @@ impl Operandi {
         };
         self.layouts.current = entry.name().to_owned();
         self.layouts.saved.clear();
-        for doc in [entry.user.as_ref(), entry.shipped.as_ref()]
-            .into_iter()
-            .flatten()
+        let as_left = entry.user.is_none().then(|| entry.doc_as_left());
+        for doc in [
+            entry.user.as_ref(),
+            as_left.as_ref(),
+            entry.shipped.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
         {
             match self.apply_layout_doc(doc) {
                 Ok(()) => {
@@ -1823,7 +1965,9 @@ impl Operandi {
         }
         if let Some(entry) = self.layouts.find_mut(&name) {
             entry.user = None;
+            entry.looks = None;
         }
+        self.write_layout_views();
         self.layouts.saved.clear();
         let kept = !clear_keys && !keys.is_empty();
         if kept {
