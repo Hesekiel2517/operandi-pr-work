@@ -225,7 +225,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Bend", Tools, "Starts Bend: curls the selection into an arc along its spine.")
         .modo("tool.set Bend on").tool(),
     action("Bend++", Tools, "Starts Bend++: bends the selection in a box fitted to it, with a handle for how much and one for which way.")
-        .tool(),
+        .modo("tool.set operandi.bendBox on").operandi().tool(),
     action(
         "Symmetry Tool",
         Tools,
