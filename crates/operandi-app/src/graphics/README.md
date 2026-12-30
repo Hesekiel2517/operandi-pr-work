@@ -28,6 +28,10 @@ watching.
   Color Space (sRGB, Linear, OCIO). OCIO's display transform is baked once
   with the `ocio` crate into a table in the scene group; it is optional
   shading, so it yields to mesh residency like the snapshot above.
+- `gpu/point_values.rs` and `gpu/point_values.wgsl`: one value per mesh
+  point in a list of its own, which corners look up by their point's number
+  (the falloff's shading). A display that only colours the mesh by its
+  points belongs here, so a change sends the list and builds nothing.
 - `gpu/selection_dots.rs`: selected polygons as dots over their own
   surface: the marks in the corners, the pattern and its colours
 - `gpu/wire_marks.rs`: the same dots in a Wireframe view, which draws no
