@@ -238,6 +238,7 @@ impl Operandi {
         self.cancel_mesh_curve_preview();
         self.macros.recorder.note_missed(&self.editor);
         self.drop_tool_before_macro(text);
+        self.note_tool_change();
         // Values changed by the panel or a drag since the last record go
         // before this line (the reference's order).
         self.record_tool_values(true);
@@ -539,14 +540,18 @@ impl Operandi {
         self.history.log.push(record);
     }
 
-    /// `tool.set <tool> off` when a session ends without that line (HIS-20).
-    fn log_tool_off(&mut self, tool: &str, stepped: bool) {
-        let off = CommandRecord::new(
+    fn tool_off_record(&self, tool: &str) -> CommandRecord {
+        CommandRecord::new(
             format!("tool.set {tool} off"),
             CommandClass::Undoable,
             Source::Button,
             self.history.now(),
-        );
+        )
+    }
+
+    /// `tool.set <tool> off` when a session ends without that line (HIS-20).
+    fn log_tool_off(&mut self, tool: &str, stepped: bool) {
+        let off = self.tool_off_record(tool);
         if stepped
             && let Some(step) = self
                 .editor
@@ -564,6 +569,33 @@ impl Operandi {
                 .note_tool_off(&off, before, &self.editor);
         }
         self.log_only(off);
+    }
+
+    /// A tool that a button, a key or a gesture turned on or off without a
+    /// line gets its line here (UIC-224).
+    fn note_tool_change(&mut self) {
+        let now = self.history_tool();
+        let before = self.history.tool_values.as_ref().map(|v| &v.tool);
+        if now.as_ref() == before {
+            return;
+        }
+        let before = before.cloned();
+        // A drop put them in its undo step; Cancel left them.
+        self.editor.history.pending_records.0.clear();
+        self.macros.recorder.follow("", &self.editor);
+        if let Some(tool) = before {
+            let off = self.tool_off_record(&tool);
+            self.macros.recorder.note_dropped(&off, &self.editor);
+            self.log_only(off);
+        }
+        if let Some(tool) = now {
+            let line = format!("tool.set {tool} on");
+            let class = CommandClass::Undoable;
+            let on = CommandRecord::new(line, class, Source::Button, self.history.now());
+            self.editor.history.pending_records.0.insert(0, on.clone());
+            self.log_record(on);
+        }
+        self.record_tool_values(false);
     }
 
     /// The live tool's script id (`poly.bevel`), if a tool is open.
@@ -653,13 +685,11 @@ impl Operandi {
                 i.pointer.interact_pos(),
             )
         });
+        self.note_tool_change();
         let in_view = at.is_some_and(|p| self.viewport_rect.contains(p));
         if (released || keyed) && self.history.tool_values.is_some() {
             let emit = start || keyed || !in_view;
             self.record_tool_values(emit);
-        } else if self.history.tool_values.is_none() && self.history_tool().is_some() {
-            // A tool opened without a line (a viewport gesture): baseline.
-            self.record_tool_values(false);
         }
         self.macros.recorder.note_missed(&self.editor);
         self.macros.recorder.follow("", &self.editor);

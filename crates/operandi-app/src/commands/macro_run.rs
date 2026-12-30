@@ -140,9 +140,11 @@ impl Operandi {
     }
 
     /// A macro begins with no tool on, so that its undo step holds only
-    /// what it did, and undoing it keeps the open tool's work.
+    /// what it did, and undoing it keeps the open tool's work. A recording
+    /// begins the same way, so that it replays as it was made (MGP-Q01).
     pub(crate) fn drop_tool_before_macro(&mut self, line: &str) {
-        if runs_macro(line) && self.macros.nested == 0 && self.editor.session.has_active_task() {
+        let starts = command_name(line) == "macro.record" && !self.macros.recorder.on;
+        if (runs_macro(line) || starts) && self.macros.nested == 0 && self.editor.session.has_active_task() {
             let _ = self.execute_reporting(Source::Macro, "tool.drop");
         }
     }

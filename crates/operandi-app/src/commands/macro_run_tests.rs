@@ -376,6 +376,34 @@ fn replayed_drags_give_the_same_mesh() {
     }
 }
 
+/// The tool bar and the keys turn tools on without a line of their own.
+#[test]
+fn a_tool_turned_on_by_a_button_is_recorded_and_a_canceled_one_isnt() {
+    let mut a = app();
+    a.camera.view = View::Front;
+    let ctx = window(&mut a);
+    a.execute("macro.record");
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    drag(&mut a, &ctx, vec2(60., -40.));
+    a.run(Command::Drop);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let dragged = points(&a);
+    a.run(Command::Activate(Tool::Bevel));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.run(Command::Cancel);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.execute("macro.record");
+    let lines = recorded(&a);
+    assert_eq!(lines[0], "tool.set TransformMove on", "{lines:#?}");
+    assert_eq!(lines.last().unwrap(), "tool.set TransformMove off", "{lines:#?}");
+    a.execute("app.undo");
+    a.execute("macro.replayRecorded");
+    for (p, q) in points(&a).iter().zip(&dragged) {
+        assert!((*p - *q).length() < 1e-6, "{lines:#?} {}", a.status);
+    }
+}
+
 #[test]
 fn settings_chosen_in_menus_are_recorded_as_their_lines() {
     let mut a = app();

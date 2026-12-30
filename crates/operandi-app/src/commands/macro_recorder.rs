@@ -36,7 +36,8 @@ enum Place {
     /// Undo doesn't reach it: it made no step.
     Free,
     /// In the open tool's session, whose step comes with its drop.
-    Session,
+    /// `history_mark` was this when it ran.
+    Session(u64),
     /// In the undo step with this mark.
     Step(u64),
     /// Undone inside the open tool.
@@ -110,8 +111,19 @@ impl Recorder {
         let line = self.line_of(off, editor);
         let last = self.lines.len().checked_sub(1);
         match last.filter(|&i| self.lines[i].is(before)) {
+            // The same thing twice.
+            Some(at) if before.line == "tool.drop" => self.lines[at].text = line.text,
             Some(at) => self.lines.insert(at, line),
             None => self.lines.push(line),
+        }
+    }
+
+    /// The open tool was dropped or canceled without a line.
+    pub(crate) fn note_dropped(&mut self, off: &CommandRecord, editor: &Editor) {
+        let canceled = self.lines.last().is_some_and(|l| l.place == Place::Undone);
+        if self.on && !canceled {
+            let line = self.line_of(off, editor);
+            self.lines.push(line);
         }
     }
 
@@ -133,7 +145,7 @@ impl Recorder {
         let history = &editor.history;
         let newest = history.undo.last();
         let place = match newest {
-            _ if holds(&history.pending_records.0) => Place::Session,
+            _ if holds(&history.pending_records.0) => Place::Session(editor.history_mark()),
             Some(step) if editor.recorded_since(self.seen) || holds(&step.records.0) => {
                 Place::Step(step.mark)
             }
@@ -159,11 +171,15 @@ impl Recorder {
             let open = editor.history.pending_records.0.iter();
             let in_session = { open }.any(|r| line.is(r));
             line.place = match line.place {
-                Place::Undone if in_session => Place::Session,
-                Place::Session if in_session => Place::Session,
-                Place::Session if undone => Place::Undone,
-                // The first step of the session that Undo can take back.
-                Place::Session => step.map_or(Place::Free, Place::Step),
+                Place::Undone if in_session => Place::Session(editor.history_mark()),
+                Place::Session(mark) if in_session => Place::Session(mark),
+                Place::Session(_) if undone => Place::Undone,
+                Place::Session(mark) => match step.filter(|&step| step > mark) {
+                    Some(step) => Place::Step(step),
+                    // Escape or Cancel: the tool's work is gone.
+                    None if ran.is_empty() => Place::Undone,
+                    None => Place::Free,
+                },
                 place => place,
             };
         }
@@ -322,7 +338,7 @@ impl Line {
 
     fn shows(&self, editor: &Editor) -> bool {
         match self.place {
-            Place::Free | Place::Session => true,
+            Place::Free | Place::Session(_) => true,
             Place::Step(mark) => done(mark, editor),
             Place::Undone => false,
         }
