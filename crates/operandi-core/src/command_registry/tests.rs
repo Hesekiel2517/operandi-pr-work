@@ -118,6 +118,7 @@ const RECORDED: &[&str] = &[
     "cmds.batch",
     "cmds.undoTo",
     "deform.lattice.create",
+    "deform.wrap.create",
     "hardedge.select",
     "hardedge.set",
     "history.clear",
