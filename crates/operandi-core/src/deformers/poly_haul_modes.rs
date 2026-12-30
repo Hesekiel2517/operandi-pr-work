@@ -18,7 +18,7 @@
 //!   the drag, held exactly to it (decided sane rule for Q-PH-06).
 //!
 //! Add Loop is open (Q-PH-05) and not built.
-use crate::{ExtrudeMode, ExtrudeUvs, Mesh, Result, Symmetry};
+use crate::{Mesh, Result, Symmetry};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -133,16 +133,29 @@ pub fn poly_haul_mode_geometry(
     target: HaulTarget,
     amount: HaulAmount,
 ) -> Result<HaulOutcome> {
+    poly_haul_mode_weighted(source, selected, mode, target, amount, None)
+}
+
+/// [`poly_haul_mode_geometry`] under a falloff, one weight per point. Extrude,
+/// Offset and Bevel follow it (`poly_haul_falloff.rs`), the other modes don't.
+pub fn poly_haul_mode_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    mode: PolyHaulMode,
+    target: HaulTarget,
+    amount: HaulAmount,
+    weights: Option<&[f64]>,
+) -> Result<HaulOutcome> {
     source.validate()?;
-    if let Some(result) =
-        crate::deformers::poly_haul_pick::picked_geometry(source, selected, mode, target, amount)
-    {
+    if let Some(result) = crate::deformers::poly_haul_pick::picked_geometry(
+        source, selected, mode, target, amount, weights,
+    ) {
         return result;
     }
     let need_target = || "Poly Haul: start the drag on an element for this mode".to_string();
     match mode {
         PolyHaulMode::Offset => {
-            crate::poly_haul_geometry(source, selected, amount.offset).map(keep)
+            crate::poly_haul::poly_haul_weighted(source, selected, amount.offset, weights).map(keep)
         }
         PolyHaulMode::Extrude => {
             if selected.is_empty() {
@@ -158,21 +171,8 @@ pub fn poly_haul_mode_geometry(
                 .sum::<DVec3>()
                 .try_normalize()
                 .ok_or("Poly Haul: the selection has no normal")?;
-            let r = crate::extrude_geometry(
-                source,
-                selected,
-                normal * amount.offset,
-                1,
-                ExtrudeMode::Auto,
-                ExtrudeUvs::default(),
-                None,
-                None,
-            )?;
-            Ok(HaulOutcome {
-                mesh: r.mesh,
-                faces: Some(r.caps),
-                points: None,
-            })
+            let offset = normal * amount.offset;
+            super::poly_haul_falloff::extruded(source, selected, offset, weights)
         }
         PolyHaulMode::Scale => {
             if selected.is_empty() {
@@ -207,9 +207,7 @@ pub fn poly_haul_mode_geometry(
             let HaulTarget::Edge(a, b) = target else {
                 return Err(need_target());
             };
-            let (mesh, _) =
-                crate::edge_bevel_geometry(source, &[(a, b)], amount.inset, 1, 100., true)?;
-            Ok(keep(mesh))
+            super::poly_haul_falloff::bevel_edge(source, a, b, amount.inset, weights).map(keep)
         }
         PolyHaulMode::Split => split(source, target, amount.position),
         // Every target it takes is a picked one.

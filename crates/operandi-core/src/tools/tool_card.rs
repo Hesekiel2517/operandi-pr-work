@@ -550,7 +550,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // (#1932); Sketch Extrude follows a drawn path. Class C, phase 2 for
         // Symmetry.
         Tool::PolyHaul => {
-            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, NO_FALLOFF, Built, Snap::None)
+            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, FALLOFF, Built, Snap::None)
         }
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)

@@ -378,3 +378,40 @@ fn edge_weight_open_drags_a_falloff_handle_and_moves_its_weights() {
     let live = a.editor.session.live.as_ref().unwrap();
     assert_eq!(live.params.shift, 0.8, "the handle drag changed Weight");
 }
+
+/// FET-56: with Poly Haul open and a polygon hauled, a press on the falloff's
+/// handle moves the falloff and the hauled corners follow; it must not start
+/// another haul.
+#[test]
+fn poly_haul_open_drags_a_falloff_handle_and_moves_its_corners() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    let start = a.editor.scene.active().unwrap().mesh.clone();
+    let top = (0..start.faces.len())
+        .find(|&f| start.normal(f).y > 0.9)
+        .unwrap() as u32;
+    a.run(Command::Activate(Tool::PolyHaul));
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.poly_haul_mode = operandi_core::PolyHaulMode::Extrude;
+    p.poly_haul_target = operandi_core::HaulTarget::Polygon(top);
+    p.poly_haul_offset = 0.3;
+    a.run(Command::Preview(p));
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.active().unwrap().mesh.clone();
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    let now = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(now.faces.len(), before.faces.len(), "hauled again");
+    assert_ne!(now.vertices, before.vertices, "{}", a.status);
+    a.run(Command::Drop);
+    a.run(Command::Undo);
+    assert!(a.editor.scene.active().unwrap().mesh == start);
+}
