@@ -456,7 +456,8 @@ fn move_layers(
 }
 
 /// Nests a texture layer in `target` as its layer mask. A mask already
-/// there goes, in the same undo step (NMK-21).
+/// there goes, in the same undo step (NMK-21). That is for commands: the
+/// panel refuses a drop on a layer that has one (NMK-37).
 fn nest_mask(
     candidate: &mut crate::Scene,
     ids: &[NodeId],

@@ -673,17 +673,20 @@ impl Operandi {
         {
             let tree = &self.editor.scene.shader_tree;
             let nested = drop.parent.filter(|&p| self.takes_mask(p));
-            let replaced = nested
-                .and_then(|p| tree.nested_mask(p))
-                .filter(|old| !ids.contains(&old.id))
-                .map(|old| old.name.clone());
+            // NMK-37: a layer that has a mask keeps it.
+            if let Some(held) = nested.and_then(|p| tree.nested_mask(p))
+                && !ids.contains(&held.id)
+            {
+                self.status = format!(
+                    "That layer already has a mask, {}. Drag it out or delete it first",
+                    held.name
+                );
+                return;
+            }
             if self.run_ok(Command::ShaderTree(ShaderTreeEdit::Move { ids, drop }))
                 && let Some(masked) = nested
             {
                 self.shading.collapsed.remove(&masked);
-                if let Some(old) = replaced {
-                    self.status = format!("Replaced the mask {old}. Undo brings it back.");
-                }
             }
         }
     }

@@ -176,20 +176,31 @@ fn a_texture_dropped_on_a_texture_becomes_its_mask() {
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.shading.row_rects.contains_key(&mask), "its row is open");
 
-    // A second mask takes its place, and the status line says so.
+    // NMK-37: a second one is refused, and the status line says why.
     let second = {
         a.shading.selected.clear();
         a.shading_add(NewLayer::Constant);
         a.shading.selected[0]
     };
     draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.clone();
     let (from, to) = (name(&a, second), name(&a, masked));
     drag(&mut a, &ctx, from, to);
-    assert_eq!(parent(&a, second), Some(masked));
-    assert!(a.editor.scene.shader_tree.get(mask).is_none());
-    assert!(a.status.starts_with("Replaced the mask"), "{}", a.status);
-    a.run(Command::Undo);
-    assert_eq!(parent(&a, mask), Some(masked));
+    assert_eq!(a.editor.scene.shader_tree, before.shader_tree);
+    assert!(a.status.contains("already has a mask"), "{}", a.status);
+
+    // NMK-36: on a group it goes in as a normal layer.
+    let group = {
+        a.shading.selected.clear();
+        a.shading_add(NewLayer::Group);
+        a.shading.selected[0]
+    };
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (from, to) = (name(&a, second), name(&a, group));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(parent(&a, second), Some(group));
+    let tree = &a.editor.scene.shader_tree;
+    assert_ne!(tree.effect_label(tree.get(second).unwrap()), "Layer Mask");
     draw(&mut a, &ctx, SIZE, vec![]);
 
     // Back out: between the rows above the masked layer.

@@ -43,35 +43,48 @@ pub(super) struct FileReference {
     path: String,
 }
 
-/// Reads the file references of an `IASS` chunk (LSS-09). One that doesn't
-/// fit the known layout ends the list: its pictures are then looked for by
-/// their own names, and reported when that fails too.
+/// Reads the file references of an `IASS` chunk (LSS-09): a `FLAT` record
+/// for each file. One that doesn't fit the known layout ends the list: its
+/// pictures are then looked for by their own names, and reported when that
+/// fails too.
 pub(super) fn file_references(ch: &Chunk<'_>, c: &mut Control<'_>) -> Result<Vec<FileReference>> {
     let mut out = Vec::new();
-    let mut r = Reader::new(ch.data, ch.offset);
-    if !matches!(r.id(), Ok(id) if id == *b"FLAT") || r.u16().is_err() {
-        return Ok(out);
-    }
-    while !r.done() {
-        let mut strings: [String; REFERENCE_STRINGS] = Default::default();
-        for s in &mut strings {
-            match r.text(c) {
-                Ok((text, _)) => *s = text,
-                Err(e) if e.category == "resource_limit" => return Err(e),
-                Err(_) => return Ok(out),
+    let mut records = Reader::new(ch.data, ch.offset);
+    while !records.done() {
+        let Some(mut r) = flat_record(&mut records) else {
+            break;
+        };
+        while !r.done() {
+            let mut strings: [String; REFERENCE_STRINGS] = Default::default();
+            for s in &mut strings {
+                match r.text(c) {
+                    Ok((text, _)) => *s = text,
+                    Err(e) if e.category == "resource_limit" => return Err(e),
+                    Err(_) => return Ok(out),
+                }
             }
-        }
-        let [unique_name, channel, kind, _, path] = strings;
-        if channel == "filename" {
-            c.charge(size_of::<FileReference>())?;
-            out.push(FileReference {
-                unique_name,
-                kind,
-                path,
-            });
+            let [unique_name, channel, kind, _, path] = strings;
+            if channel == "filename" {
+                c.charge(size_of::<FileReference>())?;
+                out.push(FileReference {
+                    unique_name,
+                    kind,
+                    path,
+                });
+            }
         }
     }
     Ok(out)
+}
+
+/// The inside of the next `FLAT` record, if that is what comes next.
+fn flat_record<'a>(records: &mut Reader<'a>) -> Option<Reader<'a>> {
+    if records.id().ok()? != *b"FLAT" {
+        return None;
+    }
+    let length = records.u16().ok()?;
+    let inside = records.take(usize::from(length)).ok()?;
+    Some(Reader::new(inside, 0))
 }
 
 /// The parts of a path written on any system.

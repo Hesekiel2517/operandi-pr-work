@@ -80,8 +80,8 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   as its layer mask: white shows the layer, black hides it, grays blend. A
   colored picture counts by its brightness. The **Effect** column shows
   **Layer Mask** while it is there. The triangle beside the masked layer
-  shows or hides the mask. A layer holds one mask: dropping a second
-  replaces the first, and **Undo** brings it back. To stop masking, drag
+  shows or hides the mask. A layer holds one mask: drag the old one out or
+  delete it before you drop another. To stop masking, drag
   the mask out; it gets its old **Effect** back. Deleting a layer deletes
   its mask too. A texture with the **Layer Mask** effect directly below a
   layer masks it the same way.

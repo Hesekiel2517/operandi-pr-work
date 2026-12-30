@@ -208,9 +208,15 @@ impl File {
     /// A file the scene last saw at `path` (LSS-09).
     fn reference(&mut self, clip: &str, path: &str) {
         let unique = format!("{clip}:videoStill001");
+        let mut d = Vec::new();
         for s in [&unique, "filename", "videoStill", "image", path] {
-            text(&mut self.references, s);
+            text(&mut d, s);
         }
+        // One record for each file.
+        self.references.extend_from_slice(b"FLAT");
+        self.references
+            .extend_from_slice(&(d.len() as u16).to_be_bytes());
+        self.references.extend(d);
     }
     fn bytes(&self) -> Vec<u8> {
         let mut body = b"LXOB".to_vec();
@@ -220,10 +226,7 @@ impl File {
         text(&mut d, "Test writer");
         chunk(&mut body, b"VRSN", &d);
         chunk(&mut body, b"ENCO", &2u32.to_be_bytes());
-        let mut d = b"FLAT".to_vec();
-        d.extend_from_slice(&(self.references.len() as u16).to_be_bytes());
-        d.extend_from_slice(&self.references);
-        chunk(&mut body, b"IASS", &d);
+        chunk(&mut body, b"IASS", &self.references);
         let mut d = Vec::new();
         word(&mut d, self.names.len() as u32);
         for n in &self.names {
@@ -1046,8 +1049,9 @@ fn pictures_are_found_beside_the_scene_or_where_it_saw_them() {
     picture_layer(&mut f, 11, "Steel", "steel", "steel.png", "(none)");
     picture_layer(&mut f, 12, "Gone", "gone", "gone.png", "(default)");
     let steel = dir.join("elsewhere/steel.png");
-    f.reference("steel", &steel.to_string_lossy());
     f.reference("gone", "/not/here/gone.png");
+    // Not the first file: each one has a record of its own.
+    f.reference("steel", &steel.to_string_lossy());
     f.item(
         "imageMap",
         "Movie",
