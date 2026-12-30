@@ -2147,7 +2147,7 @@ fn selection_phrases(r: &mut Commands) {
                 "convert to edges" => Mode::Edge,
                 _ => Mode::Polygon,
             };
-            a.run(Command::Selection(SelectionOperation::Convert(mode)));
+            a.convert_selection(mode);
         },
     );
     on(r, &["boundary"], |a, _| {
