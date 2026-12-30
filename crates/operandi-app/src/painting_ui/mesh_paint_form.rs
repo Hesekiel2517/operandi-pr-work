@@ -41,7 +41,7 @@ fn edit(u: &mut Utility, change: impl FnOnce(&mut MeshPaintSettings)) {
 }
 
 /// A whole number of copies.
-fn count(v: f64, what: &str) -> std::result::Result<u32, String> {
+fn copy_count(v: f64, what: &str) -> std::result::Result<u32, String> {
     if v.fract() != 0. || !(1. ..=1000.).contains(&v) {
         return Err(format!("{what} must be a whole number from 1 to 1000"));
     }
@@ -253,7 +253,7 @@ fn count_rows(f: &mut ToolForm<Utility>) {
         Unit::Count,
         |u: &Utility| f64::from(read(u).linear_count),
         |u, v| {
-            let n = count(v, "Linear Count")?;
+            let n = copy_count(v, "Linear Count")?;
             edit(u, |s| s.linear_count = n);
             Ok(())
         },
@@ -264,7 +264,7 @@ fn count_rows(f: &mut ToolForm<Utility>) {
         Unit::Count,
         |u: &Utility| f64::from(read(u).array_count[0]),
         |u, v| {
-            let n = count(v, "Array Count X")?;
+            let n = copy_count(v, "Array Count X")?;
             edit(u, |s| s.array_count[0] = n);
             Ok(())
         },
@@ -275,7 +275,7 @@ fn count_rows(f: &mut ToolForm<Utility>) {
         Unit::Count,
         |u: &Utility| f64::from(read(u).array_count[1]),
         |u, v| {
-            let n = count(v, "Array Count Y")?;
+            let n = copy_count(v, "Array Count Y")?;
             edit(u, |s| s.array_count[1] = n);
             Ok(())
         },
@@ -286,7 +286,7 @@ fn count_rows(f: &mut ToolForm<Utility>) {
         Unit::Count,
         |u: &Utility| f64::from(read(u).radial_count),
         |u, v| {
-            let n = count(v, "Radial Count")?;
+            let n = copy_count(v, "Radial Count")?;
             edit(u, |s| s.radial_count = n);
             Ok(())
         },
