@@ -5662,8 +5662,8 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   metal, height, opacity and similar maps rendered darker than meant. Now
   only colour inputs (base, subsurface radius, specular tint, emission
   colour) read as sRGB; the rest read as plain data, as Blender's
-  Non-Color does. The realtime viewport still uploads every image as sRGB
-  (`material_gpu.rs`); not changed here.
+  Non-Color does. The realtime viewport follows the same rule since 2026-12-30
+  (`gpu_scene/picture_reads.rs`).
 - **BMC-Q09 Packed AO order (loader).** The texture-set loader put a packed
   ARM map's AO multiply below the base colour, where it was covered and
   did nothing. Fixed in the shared module (preset/texture_set.rs) the same
