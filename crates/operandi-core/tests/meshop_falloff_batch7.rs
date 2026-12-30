@@ -413,8 +413,9 @@ fn the_falloffs_slot_list_is_the_specs() {
     // Text and Text Modifier, plus Thicken and Primitive Slice (G4, MFP-12),
     // plus the nine clone-family ops (MFP-12, G4), plus Grow, Jitter, Remap
     // and Smooth Weight (meshops-full-pass 2026-12-16), plus Bend++
-    // (Operandi's own, tests/bend_box_step.rs).
-    assert_eq!(FALLOFF_OPS.len(), 80);
+    // (Operandi's own, tests/bend_box_step.rs), plus the Deformers tab's
+    // Wrap and Spline (MSF-08: every deformer has the slot).
+    assert_eq!(FALLOFF_OPS.len(), 82);
     assert!(FALLOFF_OPS.windows(2).all(|w| w[0] < w[1]), "sorted");
     for id in FALLOFF_OPS {
         assert!(meshop_types::op_def(id).is_some(), "{id} is an op");
