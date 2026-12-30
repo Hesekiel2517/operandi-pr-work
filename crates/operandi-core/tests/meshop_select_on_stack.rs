@@ -275,10 +275,16 @@ fn a_selection_set_picks_on_the_result() {
     assert_eq!(e.picked_count(), 1);
     e.dispatch(Command::Undo).unwrap();
     assert!(e.scene.selection.on_stack.is_none());
+    // The Base Mesh's own selection doesn't show on the result.
+    e.scene.selection.faces = vec![0].into();
+    assert_eq!(e.picked_count(), 0);
+    e.dispatch(Command::MeshOpEditBase { item, on: true })
+        .unwrap();
+    assert_eq!(e.picked_count(), 1);
 }
 
 /// MSS-30/33: what is picked on a mesh is read on the result, at the
-/// current row only, and on the Base Mesh in Edit Base Mesh.
+/// current row only.
 #[test]
 fn picked_components_follow_the_shown_geometry() {
     let (mut e, cube, tri) = cube_and_triangles();
@@ -287,13 +293,4 @@ fn picked_components_follow_the_shown_geometry() {
     row(&mut e, Some(cube));
     assert!(e.picked_components(tri.item).is_empty());
     assert_eq!(e.picked_count(), 0);
-    // The Base Mesh's own selection doesn't show on the result.
-    e.scene.selection.faces = vec![0].into();
-    assert_eq!(e.picked_count(), 0);
-    e.dispatch(Command::MeshOpEditBase {
-        item: tri.item,
-        on: true,
-    })
-    .unwrap();
-    assert_eq!(e.picked_count(), 1);
 }
