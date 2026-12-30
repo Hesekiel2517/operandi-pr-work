@@ -483,7 +483,7 @@ impl Operandi {
 
     /// The workbench a command acts on: `given`, else the one being
     /// edited, else the toolbox's.
-    fn workbench_id(&self, given: Option<&str>) -> String {
+    pub(crate) fn workbench_id(&self, given: Option<&str>) -> String {
         given
             .map(str::to_owned)
             .or_else(|| self.workbench.editing.clone())
@@ -573,7 +573,7 @@ impl Operandi {
 
     /// Adds `control` at the end of workbench `form` (default as
     /// [`Self::workbench_id`]).
-    fn workbench_push(
+    pub(crate) fn workbench_push(
         &mut self,
         form: Option<&str>,
         control: Control,
@@ -636,7 +636,7 @@ impl Operandi {
         form: Option<&str>,
     ) -> std::result::Result<String, String> {
         match kind {
-            "macro" => return Err("Recorded macros aren't in Operandi yet".into()),
+            "macro" => return Err("Tool chains as macros aren't in Operandi yet; record one instead".into()),
             "script" => return Err("Scripts aren't in Operandi yet".into()),
             _ => {}
         }
@@ -937,7 +937,7 @@ impl Operandi {
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 match kind.as_str() {
-                    "macro" => S::unless(Some("Recorded macros aren't in Operandi yet")),
+                    "macro" => S::unless(Some("Tool chains as macros aren't in Operandi yet; record one instead")),
                     "script" => S::unless(Some("Scripts aren't in Operandi yet")),
                     _ => S::unless(self.workbench_pipe().err().as_deref()),
                 }
@@ -1040,7 +1040,7 @@ impl Operandi {
                 a.menu_owned_input = true;
                 for (label, kind, tip) in [
                     ("As Preset", "preset", "A custom tool in one click: the action centre, falloff, symmetry and open tool"),
-                    ("As Macro", "macro", "Not in Operandi yet: there is no macro recorder"),
+                    ("As Macro", "macro", "Not in Operandi yet: record a macro and use Add Recorded Macro"),
                     ("As Script", "script", "Not in Operandi yet"),
                 ] {
                     let line = format!("operandi.workbench.addChain as:{kind} form:{id}");
@@ -1061,6 +1061,21 @@ impl Operandi {
                     .unavailable
                     .unwrap_or_else(|| "Add the current tool chain as a preset".into()),
             );
+            for (label, file, tip) in [
+                (
+                    "Add Recorded Macro and Save to File",
+                    true,
+                    "Saves the recorded macro as a file and adds a button that runs it",
+                ),
+                (
+                    "Add Recorded Macro and Store in Config",
+                    false,
+                    "Keeps the recorded macro in your Macros folder and adds a button that runs it",
+                ),
+            ] {
+                let line = format!("attr.formWorkbenchAddRecordedMacro asFile:{file} form:{id}");
+                a.workbench_tool(ui, label, &line, tip);
+            }
             a.workbench_tool(
                 ui,
                 "Undo Edit",

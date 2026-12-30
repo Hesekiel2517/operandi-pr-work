@@ -102,6 +102,12 @@ pub(crate) enum Choose {
         folder: PathBuf,
         name: Option<String>,
     },
+    /// A macro file: where to save the recording, `name` suggested, or
+    /// with no name one to run (macro_ui.rs).
+    MacroFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// A picture for a control's custom icon (UIC-314): PNG, JPEG or SVG.
     IconFile { folder: PathBuf },
     /// The Form Editor's backup of every form you changed or made (Jason,
@@ -291,6 +297,9 @@ pub(crate) enum Purpose {
     PaintImage(u64, u64),
     /// Export Pie: write the pie in `pie_edit.export` there.
     ExportPie,
+    /// A macro file for this command line, which gets it as filename:
+    /// (macro_ui.rs).
+    Macro(String),
     /// Import Pie: read the chosen pie file.
     ImportPie,
     /// Export Key Map (true) or Import Key Map (input_map_files.rs, G9).
@@ -594,6 +603,18 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
                 .add_filter("OCIO config", &["ocio", "ocioz"]),
             None,
         ),
+        Choose::MacroFile { folder, name } => {
+            let title = if name.is_some() {
+                "Save Macro"
+            } else {
+                "Run Macro"
+            };
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("Macro", &[operandi_core::macro_file::EXTENSION]);
+            save_or_pick(d, name)
+        }
         Choose::PieFile { folder, name } => {
             let types = [crate::pie_forms::EXTENSION, "json"];
             let title = if name.is_some() {
@@ -1134,6 +1155,7 @@ impl crate::Operandi {
             Purpose::ImportNodeGraph(selected) => self.import_node_graph_from(&path, selected),
             Purpose::RunScript => self.python_run_file(&path),
             Purpose::InstallKit => self.ask_install_kit(&path),
+            Purpose::Macro(line) => self.macro_file_chosen(&line, &path),
             Purpose::ExportPie => self.export_pie_chosen(path),
             Purpose::ImportPie => self.import_pie_chosen(path),
             Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),

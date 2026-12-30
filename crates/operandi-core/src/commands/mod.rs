@@ -19,6 +19,7 @@ pub mod journal_parts;
 pub(crate) mod kit_event_command;
 pub mod kit_falloff_line;
 pub(crate) mod kit_plan_command;
+pub mod macro_file;
 pub mod persistence;
 pub mod scene_features;
 pub(crate) mod select_item_mode;

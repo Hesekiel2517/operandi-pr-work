@@ -2256,6 +2256,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
+    crate::macro_ui::register(r);
     crate::painting_ui::pie_brushes::register(r);
     crate::pie_forms::register(r);
     on_words(r, &[crate::tools::pie_tool_option::COMMAND], |a, c| {

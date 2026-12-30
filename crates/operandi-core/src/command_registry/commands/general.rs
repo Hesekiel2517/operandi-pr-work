@@ -104,6 +104,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.actionCenter.query"),
+    script("operandi.actionCenter.place", Tools, "Puts the open tool's centre at the point at:, as a click in a view does.")
+        .args(&[arg("at", TEXT, N)])
+        .example("operandi.actionCenter.place at:{0 1 0}")
+        .operandi()
+        .undo(),
     script("operandi.falloff.weights", Tools, "Reads the active falloff's weight for every point of a mesh as JSON; null with no falloff.")
         .on_editor(
             "Read the whole falloff stack's weight for every point of a mesh, in point order, or null with no falloff.",
@@ -126,6 +131,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.symmetry.query"),
     script("tool.apply", Tools, "Applies the active tool and keeps it active.")
         .aliases(&["tool.doApply"])
+        .undo(),
+    script("operandi.tool.nextDrag", Tools, "Keeps what the open Move, Rotate, Scale or Transform tool did so far; the next values start again from there, as a second drag does.")
+        .operandi()
         .undo(),
     script("tool.drop", Tools, "Drops the active tool, keeping its edit.").undo(),
     // MP-01: opens a form as a pop-over; Space runs it for Mini Properties.

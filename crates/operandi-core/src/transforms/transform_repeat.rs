@@ -107,7 +107,43 @@ impl TransformStep {
     }
 }
 
+impl Parameters {
+    /// Back to no move, turn or scale, for `tool`'s next drag.
+    pub(crate) fn forget_drag(&mut self, tool: Tool) {
+        self.delta = if tool == Tool::Scale {
+            glam::DVec3::ONE
+        } else {
+            glam::DVec3::ZERO
+        };
+        self.rotation_delta = glam::DVec3::ZERO;
+        self.scale_delta = glam::DVec3::ONE;
+        // Box Transform (UVT-43): the next drag starts from the moved box;
+        // a set pivot moves with it.
+        let b = self.uv_box;
+        self.uv_box = crate::uv_box::BoxTransform {
+            pivot: b.pivot.map(|p| p + b.offset),
+            show_rotation_handle: b.show_rotation_handle,
+            snap_angle: b.snap_angle,
+            ..Default::default()
+        };
+    }
+}
+
 impl Editor {
+    /// When the drag in progress starts a new move, turn or scale from the
+    /// last one's result, the values it started from. `None` for the tool's
+    /// first drag and for one that goes on from the last one's values.
+    pub fn new_drag_start(&self) -> Option<Parameters> {
+        let live = self.session.live.as_ref()?;
+        let step = self.session.last_transform_step.as_deref()?;
+        let starts = live.applied && live.tool == step.tool && live.tool.transforms_items();
+        (starts && live.base == step.after).then(|| {
+            let mut params = live.params.clone();
+            params.forget_drag(live.tool);
+            params
+        })
+    }
+
     /// The last committed step of the live transform tool, if it is still
     /// the latest change and no drag is in progress.
     fn current_transform_step(&self) -> Option<(&Live, &TransformStep)> {

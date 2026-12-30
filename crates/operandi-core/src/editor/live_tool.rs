@@ -194,22 +194,7 @@ impl Editor {
             next.action_frame = Some(frame);
         }
         self.carry_item_centre(live, &mut next);
-        next.params.delta = if live.tool == Tool::Scale {
-            DVec3::ONE
-        } else {
-            DVec3::ZERO
-        };
-        next.params.rotation_delta = DVec3::ZERO;
-        next.params.scale_delta = DVec3::ONE;
-        // Box Transform (UVT-43): the next drag starts from the moved box;
-        // a set pivot moves with it.
-        let b = live.params.uv_box;
-        next.params.uv_box = crate::uv_box::BoxTransform {
-            pivot: b.pivot.map(|p| p + b.offset),
-            show_rotation_handle: b.show_rotation_handle,
-            snap_angle: b.snap_angle,
-            ..Default::default()
-        };
+        next.params.forget_drag(live.tool);
         next.params.tweak = None;
         next.params.tweak_more.clear();
         next.params.tweak_at = None;

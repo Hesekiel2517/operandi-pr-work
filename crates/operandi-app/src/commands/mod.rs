@@ -44,6 +44,13 @@ pub(crate) mod instance_commands;
 pub(crate) mod items_toolbox_tests;
 #[cfg(test)]
 pub(crate) mod materials_toolbox_tests;
+pub(crate) mod macro_panel;
+pub(crate) mod macro_recorder;
+pub(crate) mod macro_run;
+#[cfg(test)]
+mod macro_run_tests;
+pub(crate) mod macro_store;
+pub(crate) mod macro_ui;
 pub(crate) mod mcp;
 pub(crate) mod mcp_capture_frame;
 pub(crate) mod mcp_pointer;

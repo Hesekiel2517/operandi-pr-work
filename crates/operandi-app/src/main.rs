@@ -70,8 +70,8 @@ mod commands;
 use commands::qa;
 #[allow(unused_imports)]
 use commands::{
-    command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
-    mcp_pointer, project_query, python_ui, script_ask, view_camera, window_query,
+    command, command_handlers, command_history, command_history_ui, i2_route, identity_audit,
+    macro_panel, macro_recorder, macro_run, macro_store, macro_ui, mcp, mcp_pointer, project_query, python_ui, script_ask, view_camera, window_query,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1295,6 +1295,9 @@ operandi_state! {
     pose: pose_tool_ui::PoseTool,
     /// The Script Console and the running script (python_ui.rs).
     python: python_ui::PythonConsole,
+    /// The macro recorder, the macro that runs and the stored ones
+    /// (macro_ui.rs).
+    macros: Box<macro_ui::Macros>,
     /// Kits whose Python part is started (kit API 2).
     kit_pythons: kit_commands::KitPythons,
     anim_ui: anim_ui::AnimUi,
@@ -3217,6 +3220,8 @@ impl Operandi {
             (self.kits.asking.is_some(), "kit command's dialog"),
             (self.python.ask.on_screen(), "script's question"),
             (self.python.ask.progress_on_screen(), "script's progress"),
+            (self.macros.asking(), "macro dialog"),
+            (self.macros.blocks_input(), macro_run::DIALOG_NAME),
             (self.report_bug.is_modal(), "Report Bug or Idea dialog"),
             (self.unify_count.is_some(), "Unify result"),
             (self.preset_dialog.is_some(), "preset dialog"),
@@ -3900,6 +3905,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // A macro that takes longer than a moment (macro_run.rs).
+        self.macro_frame(ctx);
         self.kit_worker_frame(ctx);
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
@@ -3997,6 +4004,7 @@ impl Operandi {
         self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.kit_args_dialog(ctx);
+        self.macro_dialog(ctx);
         self.script_ask_dialog(ctx);
         self.script_progress_window(ctx);
         self.report_bug_frame(ctx);

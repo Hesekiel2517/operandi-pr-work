@@ -1,0 +1,248 @@
+//! The macro recorder (UIC-234, MAC-10..13): while it is on, every line a
+//! person runs joins the recording as it was fired.
+//!
+//! It listens where the Command History writes its log, so a recorded line
+//! is always one the History shows. Lines that a line runs itself, queries
+//! and quiet lines never join. Undo takes the undone lines out again and
+//! Redo puts them back: each line remembers the undo step that holds it.
+use operandi_core::{ActionContext, CommandClass, CommandRecord, Editor, command_registry};
+
+/// How lines that only change the interface are recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum UiLines {
+    /// The command decides; none of ours asks to be recorded.
+    #[default]
+    Automatic,
+    Always,
+    Never,
+}
+
+impl UiLines {
+    pub(crate) const ALL: [UiLines; 3] = [UiLines::Automatic, UiLines::Always, UiLines::Never];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            UiLines::Automatic => "automatic",
+            UiLines::Always => "always",
+            UiLines::Never => "never",
+        }
+    }
+}
+
+/// Where a recorded line's work is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// Undo doesn't reach it: it made no step.
+    Free,
+    /// In the open tool's session, whose step comes with its drop.
+    Session,
+    /// In the undo step with this mark.
+    Step(u64),
+    /// Undone inside the open tool.
+    Undone,
+}
+
+#[derive(Clone, Debug)]
+struct Line {
+    text: String,
+    time: f64,
+    place: Place,
+}
+
+#[derive(Default)]
+pub(crate) struct Recorder {
+    pub(crate) on: bool,
+    pub(crate) ui_lines: UiLines,
+    lines: Vec<Line>,
+    /// `Editor::history_mark` when it last looked.
+    seen: u64,
+    /// The Action Center when it last looked: choosing one has no line.
+    context: Option<ActionContext>,
+    /// Undo steps that no line made, by name: the recording lacks them.
+    missed: Vec<(u64, String)>,
+}
+
+impl Recorder {
+    pub(crate) fn start(&mut self, editor: &Editor) {
+        self.on = true;
+        self.lines.clear();
+        self.missed.clear();
+        self.seen = editor.history_mark();
+        self.context = Some(editor.action_context);
+    }
+
+    /// Undo while it records takes lines out (MAC-13); from here on the
+    /// recording stays as it is.
+    pub(crate) fn stop(&mut self, editor: &Editor) {
+        self.on = false;
+        self.lines.retain(|line| line.shows(editor));
+        for line in &mut self.lines {
+            line.place = Place::Free;
+        }
+    }
+
+    /// `record` was added to the History log.
+    pub(crate) fn note(&mut self, record: &CommandRecord, editor: &Editor) {
+        if self.takes(record) {
+            let line = self.line_of(record, editor);
+            self.lines.push(line);
+        }
+        self.seen = editor.history_mark();
+    }
+
+    /// The tool that `before` closed, or that was dropped by itself: its
+    /// line goes before the one that closed it, so a replay drops the tool
+    /// and then goes on.
+    pub(crate) fn note_tool_off(
+        &mut self,
+        off: &CommandRecord,
+        before: &CommandRecord,
+        editor: &Editor,
+    ) {
+        // Undo closed the tool: the lines that opened it are gone too.
+        if !self.on || moves_undo(&before.line) {
+            return;
+        }
+        let line = self.line_of(off, editor);
+        let last = self.lines.len().checked_sub(1);
+        match last.filter(|&i| self.lines[i].is(before)) {
+            Some(at) => self.lines.insert(at, line),
+            None => self.lines.push(line),
+        }
+    }
+
+    fn takes(&self, record: &CommandRecord) -> bool {
+        let name = command_registry::find_line(&record.line).map_or("", |(e, _)| e.name);
+        let kind = match record.class {
+            CommandClass::Undoable | CommandClass::SideEffect => true,
+            CommandClass::Ui => self.ui_lines == UiLines::Always,
+            CommandClass::Quiet => false,
+        };
+        self.on && record.ok && kind && !RECORDER_LINES.contains(&name)
+    }
+
+    fn line_of(&self, record: &CommandRecord, editor: &Editor) -> Line {
+        let holds = |records: &[CommandRecord]| {
+            let same = |r: &CommandRecord| r.time == record.time && r.line == record.line;
+            records.iter().any(same)
+        };
+        let history = &editor.history;
+        let newest = history.undo.last();
+        let place = match newest {
+            _ if holds(&history.pending_records.0) => Place::Session,
+            Some(step) if editor.recorded_since(self.seen) || holds(&step.records.0) => {
+                Place::Step(step.mark)
+            }
+            _ => Place::Free,
+        };
+        Line {
+            text: record.line.clone(),
+            time: record.time,
+            place,
+        }
+    }
+
+    /// The top-level line `ran` is done: follows the open tool's lines to
+    /// the step its drop made, or out of the recording when Undo took them
+    /// back (UIC-226 keeps a session's lines beside its tweaks).
+    pub(crate) fn follow(&mut self, ran: &str, editor: &Editor) {
+        if !self.on {
+            return;
+        }
+        let undone = moves_undo(ran);
+        let step = editor.history.undo.last().map(|step| step.mark);
+        for line in &mut self.lines {
+            let open = editor.history.pending_records.0.iter();
+            let in_session = { open }.any(|r| line.is(r));
+            line.place = match line.place {
+                Place::Undone if in_session => Place::Session,
+                Place::Session if in_session => Place::Session,
+                Place::Session if undone => Place::Undone,
+                // The first step of the session that Undo can take back.
+                Place::Session => step.map_or(Place::Free, Place::Step),
+                place => place,
+            };
+        }
+        self.keep_newest(editor);
+        self.seen = editor.history_mark();
+    }
+
+    /// Undo steps that came without a line since the recorder last looked:
+    /// (mark, label).
+    pub(crate) fn note_missed(&mut self, editor: &Editor) {
+        if self.on && self.context.replace(editor.action_context) != Some(editor.action_context) {
+            self.missed.push((0, "Action Center".into()));
+        }
+        if !self.on || !editor.recorded_since(self.seen) {
+            return;
+        }
+        let new = editor.history.undo.iter().rev();
+        let new = new.take_while(|step| step.mark > self.seen);
+        let missed = new.filter(|step| step.records.0.is_empty());
+        self.missed
+            .extend(missed.map(|step| (step.mark, step.label.clone())));
+        self.seen = editor.history_mark();
+    }
+
+    /// MGP-06: as many lines as there may be undo steps.
+    fn keep_newest(&mut self, editor: &Editor) {
+        let most = editor.history.settings.max_undo_level.max(1);
+        let mut excess = self.lines(editor).len().saturating_sub(most);
+        self.lines.retain(|line| {
+            let drop = excess > 0 && line.shows(editor);
+            excess -= usize::from(drop);
+            !drop
+        });
+    }
+
+    /// Whether anything can be replayed or saved.
+    pub(crate) fn is_empty(&self, editor: &Editor) -> bool {
+        !self.lines.iter().any(|line| line.shows(editor))
+    }
+
+    /// The recorded lines, without the undone ones.
+    pub(crate) fn lines(&self, editor: &Editor) -> Vec<String> {
+        let shown = self.lines.iter().filter(|line| line.shows(editor));
+        shown.map(|line| line.text.clone()).collect()
+    }
+
+    /// The names of the steps the recording lacks, without the undone ones.
+    pub(crate) fn missing(&self, editor: &Editor) -> Vec<&str> {
+        let still = self.missed.iter().filter(|(mark, _)| done(*mark, editor));
+        still.map(|(_, label)| label.as_str()).collect()
+    }
+}
+
+/// The recorder's own commands never join a recording.
+const RECORDER_LINES: &[&str] = &[
+    "macro.record",
+    "macro.recordUICommands",
+    "macro.replayRecorded",
+    "macro.saveRecorded",
+    "macro.storeRecorded",
+];
+
+fn moves_undo(line: &str) -> bool {
+    let name = command_registry::find_line(line).map_or("", |(e, _)| e.name);
+    matches!(name, "app.undo" | "app.redo" | "cmds.undoTo")
+}
+
+/// Whether the undo step `mark` is done. One the undo limit dropped is.
+fn done(mark: u64, editor: &Editor) -> bool {
+    let history = &editor.history;
+    mark <= history.dropped_mark || history.undo.iter().rev().any(|step| step.mark == mark)
+}
+
+impl Line {
+    fn is(&self, record: &CommandRecord) -> bool {
+        self.time == record.time && self.text == record.line
+    }
+
+    fn shows(&self, editor: &Editor) -> bool {
+        match self.place {
+            Place::Free | Place::Session => true,
+            Place::Step(mark) => done(mark, editor),
+            Place::Undone => false,
+        }
+    }
+}

@@ -7,12 +7,12 @@
 //! CommandHistory`) any panel group can show. Every list is the shared
 //! tree list (UIC-130); each tab's F toggle is the list's search row
 //! (UIC-40). A row's right-click menu offers Map Command to Key (UIC-230,
-//! IM-30): the Input Map's Add Key form for that line. The Scripts tab,
-//! Macro from History and Fire Again wait for their stages and aren't
-//! shown.
+//! IM-30): the Input Map's Add Key form for that line; the History tab's
+//! also Macro from History (HIS-23). The Scripts tab is macro_panel.rs.
+//! Fire Again waits for its stage and isn't shown.
 use crate::command_history::Tab;
 use crate::tree_list::{
-    self, Cell, Column, DropAt, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
+    self, Cell, ClickHow, Column, DropAt, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow, TreeSpec,
     TreeState,
 };
 use crate::*;
@@ -68,20 +68,26 @@ pub struct HistoryTrees {
 
 /// Value cells drawn as plain text (the tree list's custom cells), and
 /// the rows' Map Command to Key menu.
-struct TextCells<K> {
-    text: HashMap<(K, usize), String>,
+pub(crate) struct TextCells<K> {
+    pub(crate) text: HashMap<(K, usize), String>,
     /// Rows whose menu offers Map Command to Key.
     mappable: BTreeSet<K>,
     /// The row whose Map Command to Key was chosen this frame.
     map_to_key: Option<K>,
+    /// The rows' menu also offers Macro from History (HIS-23)...
+    offers_macro: bool,
+    /// ...and it was chosen this frame, on this row.
+    macro_from: Option<K>,
 }
 
 impl<K> TextCells<K> {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             text: HashMap::new(),
             mappable: BTreeSet::new(),
             map_to_key: None,
+            offers_macro: false,
+            macro_from: None,
         }
     }
 }
@@ -113,6 +119,15 @@ impl<K: Copy + Eq + Ord + std::hash::Hash> TreeHooks<K> for TextCells<K> {
             .clicked()
         {
             self.map_to_key = Some(key);
+            ui.close();
+        }
+        if self.offers_macro
+            && ui
+                .button("Macro from History…")
+                .on_hover_text("Keep the selected lines as a macro of your own")
+                .clicked()
+        {
+            self.macro_from = Some(key);
             ui.close();
         }
     }
@@ -173,7 +188,7 @@ impl Operandi {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         }
         let response = response.on_hover_text(
-            "Command History: drag up to open its tabs (Undos, History, Commands, Results); \
+            "Command History: drag up to open its tabs (Undos, History, Commands, Scripts, Results); \
              double-click opens or closes it",
         );
         let max = (ui.ctx().content_rect().height() * 0.7).max(OPEN_HEIGHT);
@@ -255,6 +270,7 @@ impl Operandi {
             Tab::Undos => self.undos_tab(ui, &mut trees),
             Tab::History => self.history_tab(ui, &mut trees),
             Tab::Commands => self.commands_tab(ui, &mut trees),
+            Tab::Scripts => self.scripts_tab(ui),
             Tab::Results => self.results_tab(ui, &mut trees),
         }
         self.history_trees = trees;
@@ -437,7 +453,8 @@ impl Operandi {
         };
         tree_list::tool_row(ui, &mut trees.history, true, |_, _| {});
         let (rows, mut cells) =
-            record_rows(&spec, &self.history.log.records, self.history.selected);
+            record_rows(&spec, &self.history.log.records, &self.history.picked);
+        cells.offers_macro = true;
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(
             ui,
@@ -449,6 +466,13 @@ impl Operandi {
         );
         self.text_editors = editors;
         self.record_map_to_key(cells.map_to_key, true);
+        if let Some(row) = cells.macro_from {
+            // A row outside the selection is meant on its own.
+            if !self.history.picked.contains(&row) {
+                self.history.picked = BTreeSet::from([row]);
+            }
+            self.execute("macro.createFromHistory");
+        }
         self.record_events(events, true);
     }
 
@@ -465,8 +489,8 @@ impl Operandi {
             last_fills: true,
         };
         tree_list::tool_row(ui, &mut trees.results, true, |_, _| {});
-        let (rows, mut cells) =
-            record_rows(&spec, &self.history.results.records, self.history.selected);
+        let picked = self.history.selected.into_iter().collect();
+        let (rows, mut cells) = record_rows(&spec, &self.history.results.records, &picked);
         let mut editors = std::mem::take(&mut self.text_editors);
         let events = tree_list::show(
             ui,
@@ -493,6 +517,20 @@ impl Operandi {
         }
     }
 
+    /// A click on a History row (UIC-30..32).
+    fn pick_history_row(&mut self, row: usize, how: ClickHow) {
+        let picked = &mut self.history.picked;
+        match how {
+            ClickHow::Only => *picked = BTreeSet::from([row]),
+            ClickHow::Toggle if picked.remove(&row) => {}
+            ClickHow::Toggle => drop(picked.insert(row)),
+            ClickHow::Range => {
+                let from = self.history.selected.unwrap_or(row);
+                *picked = (from.min(row)..=from.max(row)).collect();
+            }
+        }
+    }
+
     fn record_events(&mut self, events: Vec<TreeEvent<usize>>, history: bool) {
         for event in events {
             let line = |a: &Operandi, i: usize| {
@@ -504,12 +542,15 @@ impl Operandi {
                 log.records.get(i).map(|r| r.line.clone())
             };
             match event {
-                TreeEvent::Click { key, .. } => {
+                TreeEvent::Click { key, how } => {
                     // Pick to Add takes the line (LAY-82).
                     if let Some(l) = line(self, key)
                         && self.workbench_pick_history(&l)
                     {
                         continue;
+                    }
+                    if history {
+                        self.pick_history_row(key, how);
                     }
                     self.history.selected = Some(key);
                     if let Some(l) = line(self, key) {
@@ -678,14 +719,14 @@ fn drop_target(at: DropAt<UndoKey>, done: usize, undone: usize) -> Option<usize>
 fn record_rows(
     spec: &TreeSpec,
     records: &std::collections::VecDeque<CommandRecord>,
-    picked: Option<usize>,
+    picked: &BTreeSet<usize>,
 ) -> (Vec<TreeRow<usize>>, TextCells<usize>) {
     let mut rows = Vec::with_capacity(records.len());
     let mut cells = TextCells::new();
     for (i, r) in records.iter().enumerate() {
         let mut row = TreeRow::new(i, 0, r.line.clone(), spec.columns.len());
         row.icon = class_letter(r.class, false);
-        row.selected = selected(picked == Some(i));
+        row.selected = selected(picked.contains(&i));
         row.tip = Some(format!(
             "{} · {} · {:.1} s{}",
             class_tip(r.class, false),
