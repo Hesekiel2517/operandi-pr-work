@@ -2,6 +2,8 @@
 //! layouts-switching-2026-12-30): switched away and back, reset, copied,
 //! renamed and after a restart.
 use crate::layouts_tests::{data_root, frames, launch};
+use crate::panel_registry::PanelKind;
+use crate::window_pie::{Content, Saved, Zone, ZonePrefs};
 use crate::*;
 use operandi_layout::{CollapsedSides, WindowLayout};
 use std::path::Path;
@@ -271,4 +273,194 @@ fn resizing_the_window_makes_no_copy() {
     b.toolbar.resize_to = Some(width + 40.);
     at(&mut b, vec2(2560., 1300.));
     assert!(copy_path(&root, "Model").exists());
+}
+
+fn zone(a: &Operandi, zone: Zone) -> (bool, Content) {
+    let saved = a.zone_saved(zone);
+    assert_eq!(saved.open, a.zone_open(zone), "{zone:?}: {}", a.status);
+    (saved.open, saved.content)
+}
+
+const SHADER_TREE: Content = Content::Panel(PanelKind::ShaderTree);
+const OPEN_SHADER_TREE: &str = "operandi.layout.zone zone:left show:{Shader Tree}";
+const SHOWN: (bool, Content) = (true, SHADER_TREE);
+
+/// UIC-191: the panels inside the 3D view are part of the layout's file, so
+/// a copy, a new name and a restart keep them. They were kept by layout
+/// name, apart: a copy lost them, and a new layout inherited them from a
+/// deleted one of the same name.
+#[test]
+fn view_zones_go_with_a_copy_a_new_name_and_a_restart() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    run(
+        &mut a,
+        &ctx,
+        &[OPEN_SHADER_TREE, "operandi.layout.saveAs Mine"],
+    );
+    assert_eq!(zone(&a, Zone::Left), SHOWN, "Save Layout As");
+    let rename = "operandi.layout.rename name:Ours layout:Mine";
+    run(&mut a, &ctx, &[rename]);
+    assert_eq!(a.layouts.current, "Ours", "{}", a.status);
+    assert_eq!(zone(&a, Zone::Left), SHOWN, "Rename Layout");
+    // Closing one here leaves the layout it was copied from alone, and the
+    // panel goes back to the side column.
+    assert!(!a.upper_frame.contains(PanelKind::ShaderTree));
+    run(&mut a, &ctx, &["operandi.layout.zone zone:left"]);
+    assert_eq!(zone(&a, Zone::Left), (false, SHADER_TREE));
+    assert!(a.upper_frame.contains(PanelKind::ShaderTree));
+    run(&mut a, &ctx, &["layout.restore Model"]);
+    assert_eq!(zone(&a, Zone::Left), SHOWN);
+    run(&mut a, &ctx, &["layout.restore Ours", OPEN_SHADER_TREE]);
+    drop(a);
+
+    let mut b = launch(&root, &ctx);
+    frames(&mut b, &ctx, 2);
+    assert_eq!(b.layouts.current, "Ours");
+    assert_eq!(zone(&b, Zone::Left), SHOWN, "after a restart");
+    assert!(saved_file(&root, "Ours").zones["left"].open);
+    run(&mut b, &ctx, &["operandi.layout.zone zone:left"]);
+    assert!(
+        b.upper_frame.contains(PanelKind::ShaderTree),
+        "its tab is back"
+    );
+    // A new layout that reuses a deleted one's name starts without them.
+    run(&mut b, &ctx, &[OPEN_SHADER_TREE, "layout.restore UV"]);
+    run(&mut b, &ctx, &["operandi.layout.delete layout:Ours"]);
+    run(
+        &mut b,
+        &ctx,
+        &["operandi.layout.create name:Ours copy:true"],
+    );
+    assert_eq!(b.layouts.current, "Ours", "{}", b.status);
+    assert!(
+        !zone(&b, Zone::Left).0,
+        "taken over from the deleted layout"
+    );
+}
+
+/// Reset Layout closes them, for good: they used to open again at the next
+/// start. Clear Layout leaves none either.
+#[test]
+fn reset_and_clear_close_the_view_zones() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    run(&mut a, &ctx, &[OPEN_SHADER_TREE]);
+    a.reset_layout("Model");
+    frames(&mut a, &ctx, 2);
+    assert!(!zone(&a, Zone::Left).0);
+    assert!(a.upper_frame.contains(PanelKind::ShaderTree));
+    let mut b = launch(&root, &ctx);
+    frames(&mut b, &ctx, 2);
+    assert!(!zone(&b, Zone::Left).0, "after a restart");
+    run(&mut b, &ctx, &[OPEN_SHADER_TREE, "operandi.layout.clear"]);
+    assert!(!zone(&b, Zone::Left).0, "{}", b.status);
+}
+
+/// What closing a zone puts back is its own layout's: a panel Model shows
+/// in a zone doesn't turn up in UV's column.
+#[test]
+fn a_panel_in_one_layouts_zone_leaves_the_other_layouts_columns_alone() {
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    frames(&mut a, &ctx, 2);
+    run(&mut a, &ctx, &["layout.restore UV"]);
+    let columns = |a: &Operandi| (a.upper_frame.tabs.clone(), a.lower_frame.tabs.clone());
+    let uv = columns(&a);
+    run(&mut a, &ctx, &["layout.restore Model"]);
+    let model = columns(&a);
+    run(&mut a, &ctx, &[OPEN_SHADER_TREE, "layout.restore UV"]);
+    let schematic = "operandi.layout.zone zone:lower show:Schematic";
+    run(
+        &mut a,
+        &ctx,
+        &[schematic, "operandi.layout.zone zone:lower"],
+    );
+    assert_eq!(columns(&a), uv);
+    run(&mut a, &ctx, &["layout.restore Model"]);
+    assert_eq!(zone(&a, Zone::Left), SHOWN);
+    run(&mut a, &ctx, &["operandi.layout.zone zone:left"]);
+    assert_eq!(columns(&a), model);
+}
+
+/// The zones an older build kept in window-zones.json move into the
+/// layouts' own files once. The old file is left alone.
+#[test]
+fn older_view_zones_move_into_their_layouts_once() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    run(&mut a, &ctx, &["operandi.layout.saveAs Mine"]);
+    drop(a);
+    let state = root.join("layouts.json");
+    let mut old: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("zones_in_layouts");
+    std::fs::write(&state, old.to_string()).unwrap();
+    let mut prefs = ZonePrefs::default();
+    let mut keep = |layout: &str, zone, open, content| {
+        let zones = prefs.layouts.entry(layout.into()).or_default();
+        zones.insert(zone, Saved { open, content });
+    };
+    keep("Mine", Zone::Left, true, SHADER_TREE);
+    keep("Model", Zone::Right, false, SHADER_TREE);
+    keep(
+        "UV",
+        Zone::Lower,
+        true,
+        Content::Panel(PanelKind::Schematic),
+    );
+    keep("Deleted", Zone::Left, true, SHADER_TREE);
+    let path = root.join("window-zones.json");
+    prefs.save(&path).unwrap();
+    let text = std::fs::read(&path).unwrap();
+
+    let mut b = launch(&root, &ctx);
+    frames(&mut b, &ctx, 2);
+    assert_eq!(b.layouts.current, "Mine");
+    assert_eq!(zone(&b, Zone::Left), SHOWN);
+    run(&mut b, &ctx, &["layout.restore UV"]);
+    assert!(zone(&b, Zone::Lower).0);
+    run(&mut b, &ctx, &["layout.restore Model"]);
+    assert_eq!(zone(&b, Zone::Right), (false, SHADER_TREE));
+    assert!(
+        !copy_path(&root, "Model").exists(),
+        "a closed zone is no edit"
+    );
+    // Closed now, it stays closed at the next start.
+    run(
+        &mut b,
+        &ctx,
+        &["layout.restore Mine", "operandi.layout.zone zone:left"],
+    );
+    drop(b);
+    let c = launch(&root, &ctx);
+    assert!(!c.zone_saved(Zone::Left).open);
+    assert_eq!(std::fs::read(&path).unwrap(), text);
+}
+
+/// LAY-49: a zone on a panel this build doesn't have keeps its place in the
+/// file, and nothing else changes.
+#[test]
+fn a_zone_on_an_unknown_panel_stays_in_the_file() {
+    let ctx = Context::default();
+    let mut a = launch(&data_root(), &ctx);
+    frames(&mut a, &ctx, 2);
+    let mut doc = a.capture_layout().unwrap();
+    let state = operandi_layout::ZoneState {
+        open: true,
+        show: "Panel From Later".into(),
+    };
+    doc.zones.insert("left".into(), state.clone());
+    a.apply_layout_doc(&doc).unwrap();
+    frames(&mut a, &ctx, 2);
+    assert!(!zone(&a, Zone::Left).0);
+    run(&mut a, &ctx, &["operandi.layout.zone zone:lower"]);
+    assert!(zone(&a, Zone::Lower).0);
+    assert_eq!(a.capture_layout().unwrap().zones["left"], state);
 }

@@ -45,7 +45,7 @@ Each thing shows in one zone at a time: pick it for another zone and it moves th
 
 While a zone is open, the views have the same row of icons. There, **3D View** and **UV View** change what the view shows, in the same place; the panels are greyed, because they open in the zones.
 
-Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them.
+Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them. A copy you make with **Layout > Save Layout As…** starts with the same zones, and a layout you rename keeps its zones.
 
 ## Preview and Render in a zone
 

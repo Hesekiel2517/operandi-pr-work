@@ -42,7 +42,7 @@ use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
     CollapsedSides, DockPanel, EMPTY, Frame, LayoutLooks, Pane, Slot, TimelineState, ToolboxState,
-    UV_VIEW, VIEW_3D, WindowLayout,
+    UV_VIEW, VIEW_3D, WindowLayout, ZoneState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -344,6 +344,8 @@ pub(super) struct Live {
     timeline: TimelineState,
     timeline_default: TimelineState,
     collapsed: CollapsedSides,
+    zones: BTreeMap<String, ZoneState>,
+    zone_homes: crate::window_pie::ZoneHomes,
     uv_tab: bool,
     side: (f32, f32),
     tool_split: f32,
@@ -486,6 +488,9 @@ pub(super) struct Layouts {
     pub dialog: Option<crate::layouts_edit::Dialog>,
     /// The quick layout switcher, while it is open (UIC-18).
     pub switcher: Option<crate::layouts_edit::Switcher>,
+    /// The open layout's viewport zones, as its file has them
+    /// (window_pie.rs).
+    pub(crate) zones: BTreeMap<String, ZoneState>,
     /// The saved pieces (LAY-72): shipped ones first, then the user's.
     pub pieces: Vec<crate::layouts_edit::Piece>,
     /// The piece each panel of the window shows, by view or panel key.
@@ -542,6 +547,10 @@ struct StateFile {
     /// since Jason, 2026-12-14. A file without it gets that move once.
     #[serde(default, skip_serializing_if = "is_false")]
     mode_bar_top_default: bool,
+    /// Set once the zones of window-zones.json moved into the layouts'
+    /// own files (2026-12-30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    zones_in_layouts: bool,
 }
 
 /// layout-views.json: how each shipped layout's views were left, for those
@@ -745,6 +754,7 @@ impl Layouts {
             default_locks: LayoutLocks::default(),
             dialog: None,
             switcher: None,
+            zones: BTreeMap::new(),
             pieces: Vec::new(),
             piece_of: BTreeMap::new(),
             group_piece: None,
@@ -962,6 +972,9 @@ impl Operandi {
             .filter(|s| s.version == STATE_VERSION);
         if !state.as_ref().is_some_and(|s| s.mode_bar_top_default) {
             self.move_saved_mode_bars_up(&folder);
+        }
+        if !state.as_ref().is_some_and(|s| s.zones_in_layouts) {
+            self.adopt_old_zones();
         }
         if let Some(state) = &state {
             self.layouts.apply_state_order(&state.order);
@@ -1233,6 +1246,7 @@ impl Operandi {
             tab_order: l.tab_order.clone(),
             user_tabs: l.user_tabs.clone(),
             mode_bar_top_default: true,
+            zones_in_layouts: true,
         })
         .unwrap_or_default();
         if state != self.layouts.state_saved {
@@ -1332,8 +1346,9 @@ impl Operandi {
         let timeline = self.timeline.state();
         let timeline = (timeline != self.layouts.timeline_default).then_some(timeline);
         let mut views = self.views.clone();
-        // Viewport zones are kept per layout on their own (window_pie.rs).
+        // The zones have their own entry; the frame is without them.
         self.strip_zones(&mut views);
+        let (upper, lower) = self.groups_without_zones();
         views.windows.retain(|w| !self.app_wide_window(w));
         let tabs = |group: &PanelGroup| Frame::Tabs {
             tabs: group
@@ -1363,8 +1378,8 @@ impl Operandi {
                         });
                         Frame::Panel(slot)
                     }
-                    DockPanel::Items => tabs(&self.upper_frame),
-                    DockPanel::Properties => tabs(&self.lower_frame),
+                    DockPanel::Items => tabs(&upper),
+                    DockPanel::Properties => tabs(&lower),
                 },
             );
             return Some(WindowLayout {
@@ -1373,6 +1388,7 @@ impl Operandi {
                 toolbox,
                 timeline,
                 collapsed: self.layouts.collapsed_sides(),
+                zones: self.layouts.zones.clone(),
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1396,14 +1412,15 @@ impl Operandi {
         columns.tool_props.fraction = self.tool_split;
         columns.upper.fraction = self.scene_fraction;
         columns.lower.fraction = 1. - self.scene_fraction;
-        columns.upper.frame = tabs(&self.upper_frame);
-        columns.lower.frame = tabs(&self.lower_frame);
+        columns.upper.frame = tabs(&upper);
+        columns.lower.frame = tabs(&lower);
         Some(WindowLayout {
             frame,
             windows,
             toolbox,
             timeline,
             collapsed: self.layouts.collapsed_sides(),
+            zones: self.layouts.zones.clone(),
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1579,6 +1596,8 @@ impl Operandi {
             timeline: crate::timeline::Timeline::hidden(),
             timeline_default: crate::timeline::Timeline::hidden(),
             collapsed: doc.collapsed,
+            zones: doc.zones.clone(),
+            zone_homes: Default::default(),
             side,
             tool_split: tool_split.clamp(0., 1.),
             scene_fraction: scene_fraction.clamp(0.25, 0.65),
@@ -1658,6 +1677,8 @@ impl Operandi {
             timeline: self.timeline.state(),
             timeline_default: self.layouts.timeline_default,
             collapsed: self.layouts.collapsed_sides(),
+            zones: self.layouts.zones.clone(),
+            zone_homes: self.window_pie.take_homes(),
             side: self.layouts.side,
             tool_split: self.tool_split,
             scene_fraction: self.scene_fraction,
@@ -1693,6 +1714,8 @@ impl Operandi {
         self.timeline.set_state(live.timeline);
         self.layouts.timeline_default = live.timeline_default;
         self.layouts.set_collapsed_sides(live.collapsed);
+        self.layouts.zones = live.zones;
+        self.window_pie.open_layout_zones(live.zone_homes);
         self.layouts.side = live.side;
         self.layouts.side_pending = true;
         self.tool_split = live.tool_split;

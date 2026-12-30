@@ -292,6 +292,11 @@ pub struct WindowLayout {
     /// lack it and stay as they are (LSW-63).
     #[serde(default, skip_serializing_if = "is_false")]
     pub own_arrangement: bool,
+    /// The panels docked inside the 3D view, by zone ("left", "right",
+    /// "lower"): the zones that aren't closed on their starting content.
+    /// The frame tree never holds them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub zones: BTreeMap<String, ZoneState>,
     /// Set when this file is a palette (layouts stage 6, LAY-50): the
     /// frame is the palette's contents, shown in its own floating window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,6 +338,16 @@ pub struct TimelineState {
     pub height: f32,
 }
 
+/// A viewport zone of one layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZoneState {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open: bool,
+    /// The panel or view it shows, by registry name. A name this build
+    /// lacks stays in the file (LAY-49).
+    pub show: String,
+}
+
 /// The slot settings that say how a panel is looked through, not where it
 /// sits: a view's camera and display, and the Items list's filter.
 const LOOK_KEYS: [&str; 3] = ["camera", "display", "filter"];
@@ -342,6 +357,9 @@ const LOOK_KEYS: [&str; 3] = ["camera", "display", "filter"];
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayoutLooks {
     slots: Vec<SlotLook>,
+    /// What the closed viewport zones show once opened.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    closed_zones: BTreeMap<String, ZoneState>,
     /// The panels' shares of the main window, when only the window's size
     /// changed them (the tool bar and the panels' minimums are in points).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,9 +483,13 @@ impl WindowLayout {
                 },
             });
         });
+        let closed_zones = std::mem::take(&mut self.zones);
+        let (open, closed_zones) = closed_zones.into_iter().partition(|(_, zone)| zone.open);
+        self.zones = open;
         LayoutLooks {
             slots: looks,
             shares: None,
+            closed_zones,
         }
     }
 
@@ -494,6 +516,11 @@ impl WindowLayout {
             let mut shares = shares.iter();
             let mut take = |f: &mut f32| *f = shares.next().copied().unwrap_or(*f);
             out.frame.each_share_mut(&mut take);
+        }
+        for (zone, state) in &looks.closed_zones {
+            out.zones
+                .entry(zone.clone())
+                .or_insert_with(|| state.clone());
         }
         let mut looks = looks.slots.iter();
         out.each_slot_mut(&mut |slot| {
@@ -1112,6 +1139,7 @@ mod tests {
             collapsed: CollapsedSides::default(),
             shade_every_mesh: false,
             own_arrangement: false,
+            zones: BTreeMap::new(),
             mode_bar_bottom: false,
             toolbar_mode: None,
             compact_buttons: None,
@@ -1262,6 +1290,7 @@ mod tests {
             collapsed: CollapsedSides::default(),
             shade_every_mesh: false,
             own_arrangement: false,
+            zones: BTreeMap::new(),
         };
         assert!(mk(0.169_44).same_as(&mk(0.169_444_4)));
         assert!(!mk(0.2).same_as(&mk(0.3)));
