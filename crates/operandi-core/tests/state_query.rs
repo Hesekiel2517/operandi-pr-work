@@ -155,6 +155,10 @@ fn the_work_plane_and_symmetry_are_read_as_set() {
     assert_eq!(symmetry["axis"], "x");
     assert_eq!(symmetry["normal"], json!([1., 0., 0.]));
     assert_eq!(symmetry["offset"], 2.);
+    assert_eq!(symmetry["join_at_center"], false);
+    e.symmetry.join_at_center = true;
+    let symmetry = read(&e, "operandi.symmetry.query");
+    assert_eq!(symmetry["join_at_center"], true);
 }
 
 #[test]

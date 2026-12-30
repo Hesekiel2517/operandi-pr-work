@@ -1218,6 +1218,8 @@ fn built_in_vertices(
                 Some(other) => return Err(format!("Unknown symmetry axis {other}")),
             },
             offset: a.get("offset").map(num).transpose()?.unwrap_or(0.),
+            // JC-02: left out, it stays as it was.
+            join_at_center: opt_bool(a, "join_at_center")?.unwrap_or(e.symmetry.join_at_center),
             // Arbitrary axis, Work Plane and Topology came later (SYM-B2-07..09).
             ..Symmetry::OFF
         }),

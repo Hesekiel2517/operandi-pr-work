@@ -2518,7 +2518,7 @@ fn snapping_and_view_phrases(r: &mut Commands) {
             "x" => 0,
             "y" => 1,
             "z" => 2,
-            _ => return a.run(Command::Symmetry(Symmetry::OFF)),
+            _ => return a.run(Command::Symmetry(a.editor.symmetry.off_like())),
         };
         a.run(Command::Symmetry(Symmetry {
             axis: Some(axis),

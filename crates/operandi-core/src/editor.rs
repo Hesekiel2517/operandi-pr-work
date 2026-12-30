@@ -26,6 +26,7 @@ mod parameters;
 mod point_copy_drag;
 pub mod preset_history;
 mod preview;
+pub(crate) use preview::mark_flat_polygons;
 mod preview_deform;
 mod preview_edges;
 mod preview_extrude;

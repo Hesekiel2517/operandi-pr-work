@@ -642,6 +642,8 @@ mod item_tabs_tier3;
 #[cfg(operandi_specs)]
 #[path = "item_transforms_measured.rs"]
 mod item_transforms_measured;
+#[path = "join_at_center.rs"]
+mod join_at_center;
 #[path = "join_symmetry.rs"]
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
