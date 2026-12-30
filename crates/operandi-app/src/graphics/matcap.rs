@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// The scene group binding of the matcap texture array, after the image
 /// layers' (material_gpu.rs).
 pub const BINDING: u32 =
-    crate::material_gpu::FIRST_IMAGE + operandi_core::shader_wgsl::MAX_IMAGES as u32;
+    crate::material_gpu::FIRST_IMAGE + operandi_core::shader_wgsl::STACKS as u32;
 /// Pixels per side of every matcap layer (built-in and loaded).
 pub const SIZE: u32 = 256;
 /// How far out the lookup reaches (a touch inside the disc's edge, where

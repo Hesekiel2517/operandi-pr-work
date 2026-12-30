@@ -5,11 +5,11 @@
 //! and instance table are rewritten when they change; fill pipelines are
 //! cached by their generated source, so a shader compiles only when the
 //! tree's shape changes, never during a drag.
-use crate::gpu_scene::{GpuMaterials, ImageData};
+use crate::gpu_scene::GpuMaterials;
+use crate::graphics::picture_stacks::Stacks;
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use operandi_core::blender_principled::LUT_ROWS;
-use operandi_core::shader_wgsl::MAX_IMAGES;
-use std::collections::HashMap;
+use operandi_core::shader_wgsl::STACKS;
 use std::sync::Arc;
 
 /// Scene bind group (group 2) bindings after the shadow map's three.
@@ -20,24 +20,10 @@ pub const FIRST_SAMPLER: u32 = 5;
 pub const SAMPLERS: [&str; 6] = ["n_r", "n_m", "n_c", "l_r", "l_m", "l_c"];
 pub const FIRST_IMAGE: u32 = FIRST_SAMPLER + SAMPLERS.len() as u32;
 
-/// Image slots every graphics card has room for: WebGPU's 16 textures a
-/// shader stage, less [`OTHER_TEXTURES`].
-pub const LEAST_IMAGES: usize = 12;
-/// The scene group's textures that aren't image layers: the shadow map,
-/// the matcaps, the environment and what shows behind glass.
-const OTHER_TEXTURES: u32 = 4;
-/// Textures a shader stage may read, as the app asks for them: room for
-/// [`MAX_IMAGES`] image layers.
-pub const WANTED_TEXTURES: u32 = MAX_IMAGES as u32 + OTHER_TEXTURES;
-
-/// How many image layers' pictures a graphics card with these limits is
-/// given slots for; the pictures past them draw as their average colour.
-pub fn image_slots(limits: &wgpu::Limits) -> usize {
-    let room = limits
-        .max_sampled_textures_per_shader_stage
-        .saturating_sub(OTHER_TEXTURES) as usize;
-    room.clamp(LEAST_IMAGES, MAX_IMAGES)
-}
+/// Textures a shader stage may read, as WebGPU promises them: room for the
+/// [`STACKS`] of pictures and the scene group's four others (the shadow
+/// map, the matcaps, the environment and what shows behind glass).
+const _: () = assert!(STACKS + 4 <= 16);
 
 /// A resident shader module's fill pipelines: the solid fill, then the
 /// see-through passes of viewport transparency (gpu.rs `glass_pipelines`:
@@ -75,32 +61,19 @@ pub fn bindings(materials: &str) -> String {
             FIRST_SAMPLER + k as u32
         );
     }
-    for k in (0..MAX_IMAGES).filter(|k| materials.contains(&format!("op_img{k},"))) {
+    for k in (0..STACKS).filter(|k| materials.contains(&format!("op_img{k},"))) {
         out += &format!(
-            "@group(2) @binding({}) var op_img{k}: texture_2d<f32>;\n",
+            "@group(2) @binding({}) var op_img{k}: texture_2d_array<f32>;\n",
             FIRST_IMAGE + k as u32
         );
     }
     out
 }
 
-/// How many slots to give materials that read `images` pictures, on a card
-/// with room for `most`: [`LEAST_IMAGES`], doubled until they fit. Every
-/// draw pays for every slot, used or not: 64 for all scenes turned views of
-/// many items 20 to 30% slower (Mac, 2026-12-30).
-pub fn room_for(images: usize, most: usize) -> usize {
-    let mut room = LEAST_IMAGES;
-    while room < images {
-        room *= 2;
-    }
-    room.min(most)
-}
-
 /// The scene bind group layout's material entries.
 /// `vertex`: the vertex stage reads them too (the fill's and the
-/// patches' displacement, VM-Q11). `images`: how many slots the scene
-/// has now ([`room_for`]).
-pub fn layout_entries(vertex: bool, images: usize) -> Vec<wgpu::BindGroupLayoutEntry> {
+/// patches' displacement, VM-Q11).
+pub fn layout_entries(vertex: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let stages = if vertex {
         wgpu::ShaderStages::VERTEX_FRAGMENT
     } else {
@@ -125,12 +98,12 @@ pub fn layout_entries(vertex: bool, images: usize) -> Vec<wgpu::BindGroupLayoutE
             count: None,
         }),
     );
-    out.extend((0..images as u32).map(|k| wgpu::BindGroupLayoutEntry {
+    out.extend((0..STACKS as u32).map(|k| wgpu::BindGroupLayoutEntry {
         binding: FIRST_IMAGE + k,
         visibility: stages,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
             multisampled: false,
         },
         count: None,
@@ -152,14 +125,8 @@ pub struct MaterialGpu {
     shadow: wgpu::Buffer,
     samplers: [Vec<wgpu::Sampler>; 3],
     sampler_set: usize,
-    /// Empty slots read this.
-    blank: wgpu::TextureView,
-    /// Uploaded images by `ImageData::key`.
-    textures: HashMap<u64, wgpu::TextureView>,
-    /// The image key in each slot.
-    slots: Vec<u64>,
-    /// How many slots the scene group has now ([`room_for`]).
-    pub room: usize,
+    /// The pictures the programs read.
+    pub pictures: Stacks,
     /// Compiled fill pipelines by generated source, most recent last.
     pipelines: Vec<(String, Arc<FillSet>)>,
     /// The pipeline the current materials draw with (`None`: the plain
@@ -178,20 +145,6 @@ pub struct MaterialGpu {
     /// Compile new modules on a background thread (false: at once, as
     /// tests that read pixels on the next frame need).
     pub background: bool,
-    /// Image uploads so far.
-    pub uploads: u64,
-    /// Painted images (`GpuMaterials::painted`): their texture and every
-    /// mip level's pixels, kept so a stroke rewrites only what it changed.
-    painted: HashMap<u64, Painted>,
-    /// Changed rectangles written into painted textures so far.
-    pub patches: u64,
-}
-
-/// A painted image on the card, with its mip levels' pixels (level 0
-/// first) as uploaded. Painting builds only make them.
-struct Painted {
-    texture: wgpu::Texture,
-    levels: Vec<(u32, u32, Vec<u8>)>,
 }
 
 // The sampler the other shading styles used before Advanced exposed a choice.
@@ -229,7 +182,7 @@ fn image_samplers(device: &wgpu::Device, anisotropy: u16) -> Vec<wgpu::Sampler> 
 }
 
 impl MaterialGpu {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, opengl: bool) -> Self {
         use crate::view::advanced_view::Anisotropic;
         let samplers = [
             LEGACY_ANISOTROPY,
@@ -237,7 +190,6 @@ impl MaterialGpu {
             Anisotropic::GpuMax.clamp(),
         ]
         .map(|clamp| image_samplers(device, clamp));
-        let blank = upload(device, queue, &ImageData::unreadable());
         Self {
             snapshot: None,
             generation: 0,
@@ -255,103 +207,14 @@ impl MaterialGpu {
             ),
             samplers,
             sampler_set: 0,
-            blank,
-            textures: HashMap::new(),
-            slots: Vec::new(),
-            room: LEAST_IMAGES,
+            pictures: Stacks::new(device, queue, opengl),
             pipelines: Vec::new(),
             current: None,
             compiles: 0,
             pending: None,
             raw_instances: Vec::new(),
             background: !cfg!(test),
-            uploads: 0,
-            painted: HashMap::new(),
-            patches: 0,
         }
-    }
-
-    /// Writes the changed rectangle `rect` (x0, y0, x1, y1, inclusive) of
-    /// the painted image uploaded as `key`, its 8-bit sRGB pixels `rgba`
-    /// row by row, into its texture, and the mip levels' pixels above it.
-    /// `false` when `key` isn't a painted image on the card (the caller
-    /// then uploads a new picture).
-    pub fn patch(
-        &mut self,
-        queue: &wgpu::Queue,
-        key: u64,
-        rect: (u32, u32, u32, u32),
-        rgba: &[u8],
-    ) -> bool {
-        let Some(p) = self.painted.get_mut(&key) else {
-            return false;
-        };
-        let (x0, y0, x1, y1) = rect;
-        let (w, h) = (p.levels[0].0, p.levels[0].1);
-        let (rw, rh) = (x1.saturating_sub(x0) + 1, y1.saturating_sub(y0) + 1);
-        if x1 >= w || y1 >= h || x0 > x1 || y0 > y1 || rgba.len() != (rw * rh * 4) as usize {
-            return false;
-        }
-        let write = |level: u32, (x, y): (u32, u32), (rw, rh): (u32, u32), bytes: &[u8]| {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &p.texture,
-                    mip_level: level,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * rw),
-                    rows_per_image: Some(rh),
-                },
-                wgpu::Extent3d {
-                    width: rw,
-                    height: rh,
-                    depth_or_array_layers: 1,
-                },
-            );
-        };
-        {
-            let level0 = &mut p.levels[0].2;
-            for row in 0..rh {
-                let to = (((y0 + row) * w + x0) * 4) as usize;
-                let from = (row * rw * 4) as usize;
-                level0[to..to + (rw * 4) as usize]
-                    .copy_from_slice(&rgba[from..from + (rw * 4) as usize]);
-            }
-        }
-        write(0, (x0, y0), (rw, rh), rgba);
-        // Each level below: the pixels over the changed ones, averaged
-        // again from the level above (as `mip_chain` makes them).
-        let (mut a, mut b) = ((x0, y0), (x1, y1));
-        for k in 1..p.levels.len() {
-            let (above, rest) = p.levels.split_at_mut(k);
-            let (aw, ah, above) = (&above[k - 1].0, &above[k - 1].1, &above[k - 1].2);
-            let (nw, nh, next) = (&rest[0].0, &rest[0].1, &mut rest[0].2);
-            a = (a.0 / 2, a.1 / 2);
-            b = ((b.0 / 2).min(nw - 1), (b.1 / 2).min(nh - 1));
-            let (rw, rh) = (b.0 - a.0 + 1, b.1 - a.1 + 1);
-            let mut bytes = Vec::with_capacity((rw * rh * 4) as usize);
-            for y in a.1..=b.1 {
-                for x in a.0..=b.0 {
-                    let px = mip_pixel(above, *aw, *ah, x, y);
-                    let o = ((y * nw + x) * 4) as usize;
-                    next[o..o + 4].copy_from_slice(&px);
-                    bytes.extend_from_slice(&px);
-                }
-            }
-            write(k as u32, a, (rw, rh), &bytes);
-        }
-        self.patches += 1;
-        true
-    }
-
-    /// Painted picture `key`'s top level as the card was sent it (tests).
-    #[cfg(test)]
-    pub fn painted_pixels(&self, key: u64) -> Option<&[u8]> {
-        self.painted.get(&key).map(|p| p.levels[0].2.as_slice())
     }
 
     /// The fill pipeline for the current materials, if they need their own.
@@ -460,6 +323,8 @@ impl MaterialGpu {
             || old.instances != new.instances
             || old.shadow != new.shadow
             || old.painted != new.painted
+            || old.stacks != new.stacks
+            || old.places != new.places
             || old.params.len() != new.params.len()
             || old.clear.len() != new.clear.len()
             || !old
@@ -472,24 +337,6 @@ impl MaterialGpu {
         }
         write_changed_rows(queue, &self.clear, 0, &old.clear, &new.clear);
         write_changed_rows(queue, &self.params, LUT_ROWS, &old.params, &new.params);
-        true
-    }
-
-    /// Gives the scene group the slots `materials` need. True when their
-    /// number changed: the caller then makes the scene layouts and every
-    /// pipeline using them again, and the ones kept here are dropped.
-    pub fn make_room(&mut self, device: &wgpu::Device, materials: &GpuMaterials) -> bool {
-        let room = room_for(materials.images.len(), image_slots(&device.limits()));
-        if room == self.room {
-            return false;
-        }
-        self.room = room;
-        self.pipelines.clear();
-        self.current = None;
-        self.pending = None;
-        // `sync` must go through everything, not only changed rows.
-        self.generation = 0;
-        self.snapshot = None;
         true
     }
 
@@ -518,8 +365,7 @@ impl MaterialGpu {
         let Some(m) = materials else {
             self.current = None;
             self.pending = None;
-            self.slots.clear();
-            self.textures.clear();
+            self.pictures.clear();
             // The plain pipeline still reads the reflection table.
             write_storage(
                 device,
@@ -611,23 +457,7 @@ impl MaterialGpu {
             "Operandi material shadow share",
             &clear_bytes(&m.shadow),
         );
-        // Textures: upload new reads, free what nothing reads. Painted
-        // images keep their levels' pixels for `patch`.
-        for image in &m.images {
-            if !self.textures.contains_key(&image.key) {
-                self.uploads += 1;
-                let painted = m.painted.iter().any(|&(_, k)| k == image.key);
-                let (view, kept) = upload_keeping(device, queue, image, painted);
-                self.textures.insert(image.key, view);
-                if let Some(kept) = kept {
-                    self.painted.insert(image.key, kept);
-                }
-            }
-        }
-        self.slots = m.images.iter().map(|i| i.key).collect();
-        let used = &self.slots;
-        self.textures.retain(|k, _| used.contains(k));
-        self.painted.retain(|k, _| used.contains(k));
+        self.pictures.sync(device, queue, m);
         true
     }
 
@@ -670,16 +500,9 @@ impl MaterialGpu {
                     resource: wgpu::BindingResource::Sampler(s),
                 }),
         );
-        out.extend((0..self.room).map(|k| {
-            let view = self
-                .slots
-                .get(k)
-                .and_then(|key| self.textures.get(key))
-                .unwrap_or(&self.blank);
-            wgpu::BindGroupEntry {
-                binding: FIRST_IMAGE + k as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            }
+        out.extend((0..STACKS).map(|k| wgpu::BindGroupEntry {
+            binding: FIRST_IMAGE + k as u32,
+            resource: wgpu::BindingResource::TextureView(self.pictures.view(k)),
         }));
         out
     }
@@ -759,75 +582,6 @@ fn write_storage(
     }
 }
 
-/// An image as an sRGB texture with its mipmaps.
-pub(crate) fn upload(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    image: &ImageData,
-) -> wgpu::TextureView {
-    upload_keeping(device, queue, image, false).0
-}
-
-/// `upload`, also giving back the texture and its levels' pixels when
-/// `keep` (painted images).
-fn upload_keeping(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    image: &ImageData,
-    keep: bool,
-) -> (wgpu::TextureView, Option<Painted>) {
-    let levels = mip_chain(image.width, image.height, &image.rgba);
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Operandi image layer"),
-        size: wgpu::Extent3d {
-            width: image.width,
-            height: image.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: levels.len() as u32 + 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let write = |level: u32, w: u32, h: u32, rgba: &[u8]| {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: level,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * w),
-                rows_per_image: Some(h),
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-    };
-    write(0, image.width, image.height, &image.rgba);
-    for (k, (w, h, rgba)) in levels.iter().enumerate() {
-        write(k as u32 + 1, *w, *h, rgba);
-    }
-    let view = texture.create_view(&Default::default());
-    let kept = keep.then(|| {
-        let mut all = vec![(image.width, image.height, image.rgba.clone())];
-        all.extend(levels);
-        Painted {
-            texture,
-            levels: all,
-        }
-    });
-    (view, kept)
-}
-
 /// The sRGB decode table and linear encode table the mip levels use.
 fn mip_tables() -> &'static (Vec<f32>, Vec<u8>) {
     static TABLES: std::sync::OnceLock<(Vec<f32>, Vec<u8>)> = std::sync::OnceLock::new();
@@ -847,7 +601,7 @@ const MIP_STEPS: usize = 4096;
 
 /// Pixel (x, y) of the level below `above` (`w` x `h`): its 2 x 2 block
 /// averaged in linear light.
-fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
+pub(crate) fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
     let (decode, encode) = mip_tables();
     let mut sum = [0f32; 4];
     let mut count = 0.;

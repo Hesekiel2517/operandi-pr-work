@@ -429,7 +429,8 @@ impl<'a> WorldFrame<'a> {
             && self.navigation.is_some()
             && self.editor.session.live.is_some();
         if let Some(gpu) = self.viewport_gpu.as_ref() {
-            self.resident_cache.set_image_slots(gpu.image_slots());
+            let card = self.gpu_memory.last.map(|sample| sample.budget);
+            self.resident_cache.set_picture_room(gpu.picture_room(card));
         }
         self.resident_cache.sync_materials(display_scene, all_flat);
         // While a tool or drag is live, an item whose placement alone
