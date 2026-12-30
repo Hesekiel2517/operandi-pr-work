@@ -23,6 +23,7 @@ mod kit_drivers;
 mod kits;
 mod libraries;
 mod lw_files;
+mod macros;
 mod material_rename;
 mod nodes;
 mod onion_skins;
@@ -155,6 +156,7 @@ const SECTIONS: &[&[Entry]] = &[
     sculpt::COMMANDS,
     files::COMMANDS,
     app_history::COMMANDS,
+    macros::COMMANDS,
     tool_starters::COMMANDS,
     phrases::COMMANDS,
     selection::COMMANDS,

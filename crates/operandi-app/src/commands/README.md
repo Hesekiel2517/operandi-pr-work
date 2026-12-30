@@ -17,6 +17,11 @@ commands, menus and the User Guide together.
 - `default_key_commands.rs`: the commands behind the reference's default
   keys that had none (parenting, Add Locator, channel selection, handle
   keys, repeat).
+- `macro_recorder.rs`: which lines join a macro recording and which Undo
+  takes out. `macro_run.rs`: runs a macro, over several frames when it is
+  long. `macro_store.rs`: the Macros folder. `macro_ui.rs`: the `macro.*`
+  commands and their dialogs. `macro_panel.rs`: the recorder's buttons and
+  the Scripts tab.
 - `mcp.rs`, `mcp_pointer.rs`: Window > MCP Bridge, answering bridge
   requests against the scene on screen, including pointer strokes so an
   agent can test painting.

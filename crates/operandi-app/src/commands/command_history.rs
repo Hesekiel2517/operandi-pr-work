@@ -32,23 +32,30 @@ const RECALL_MAX: usize = 100;
 /// Longest message a record keeps.
 const MESSAGE_MAX: usize = 240;
 
-/// The Command History's tabs, Undos first (HIS-10..50). Scripts waits for
-/// the macro stage (UIC-228) and isn't shown.
+/// The Command History's tabs, Undos first (HIS-10..50, UIC-228).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Undos,
     History,
     Commands,
+    Scripts,
     Results,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Undos, Tab::History, Tab::Commands, Tab::Results];
+    pub const ALL: [Tab; 5] = [
+        Tab::Undos,
+        Tab::History,
+        Tab::Commands,
+        Tab::Scripts,
+        Tab::Results,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Tab::Undos => "Undos",
             Tab::History => "History",
             Tab::Commands => "Commands",
+            Tab::Scripts => "Scripts",
             Tab::Results => "Results",
         }
     }
@@ -60,6 +67,8 @@ impl Tab {
 struct ToolValues {
     tool: String,
     values: Vec<(String, String)>,
+    /// Where a click put the action centre, while it is there.
+    placed_centre: Option<glam::DVec3>,
 }
 
 /// Session-only Command History state (not saved with the scene). Each
@@ -91,6 +100,9 @@ pub struct CommandHistory {
     pub open_height: f32,
     /// The selected row of the History, Results or Commands tab.
     pub selected: Option<usize>,
+    /// Every selected row of the History tab, for Macro from History
+    /// (HIS-23).
+    pub picked: std::collections::BTreeSet<usize>,
 }
 
 impl Default for CommandHistory {
@@ -109,6 +121,7 @@ impl Default for CommandHistory {
             tab: Tab::Undos,
             open_height: 0.,
             selected: None,
+            picked: Default::default(),
         }
     }
 }
@@ -116,6 +129,38 @@ impl Default for CommandHistory {
 impl CommandHistory {
     pub(crate) fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
+    }
+
+    /// Whether the line that runs now is a person's own, not part of
+    /// another line or a script: it may take several frames (macro_run.rs).
+    pub(crate) fn waits_for_nobody(&self) -> bool {
+        let by_a_program = |r: &CommandRecord| matches!(r.source, Source::Script | Source::Bridge);
+        self.depth == 1 && !self.current.as_ref().is_some_and(by_a_program)
+    }
+
+    /// The line that runs now ran `line` as a part (UIC-227).
+    pub(crate) fn ran_part(&mut self, line: &str, cap: u32) {
+        if let Some(current) = self.current.as_mut() {
+            current.push_sub(canonical_line(line), cap);
+        }
+    }
+
+    /// The record of the line that runs now, for a macro that goes on in
+    /// later frames.
+    pub(crate) fn running_record(&self) -> Option<CommandRecord> {
+        self.current.clone()
+    }
+
+    /// Such a macro's next lines are parts of its own line again...
+    pub(crate) fn resume_record(&mut self, record: Option<CommandRecord>) {
+        self.current = record;
+        self.depth = 1;
+    }
+
+    /// ...until this frame's share of them has run.
+    pub(crate) fn pause_record(&mut self) {
+        self.current = None;
+        self.depth = 0;
     }
 }
 
@@ -179,7 +224,7 @@ impl Operandi {
                 current.push_sub(line, cap);
             }
             self.history.depth += 1;
-            self.execute_line(text);
+            self.run_line(text);
             self.history.depth -= 1;
             return match &self.last_failure {
                 Some(e) => Err(e.clone()),
@@ -191,6 +236,9 @@ impl Operandi {
             return Ok(());
         }
         self.cancel_mesh_curve_preview();
+        self.macros.recorder.note_missed(&self.editor);
+        self.drop_tool_before_macro(text);
+        self.note_tool_change();
         // Values changed by the panel or a drag since the last record go
         // before this line (the reference's order).
         self.record_tool_values(true);
@@ -219,7 +267,7 @@ impl Operandi {
         self.history.current = Some(record.clone());
         self.history.depth = 1;
         self.tool_line_starts();
-        self.execute_line(text);
+        self.run_line(text);
         self.tool_line_ran(source);
         self.history.depth = 0;
         if let Some(current) = self.history.current.take() {
@@ -244,7 +292,9 @@ impl Operandi {
             }
             None => {}
         }
-        let stepped = self.editor.history.history_serial != serial;
+        // A macro that stopped undid its steps: the newest one isn't its own.
+        let stepped = self.editor.history.history_serial != serial
+            && (record.ok || !crate::macro_run::runs_macro(&record.line));
         let tool_after = self.history_tool();
         if stepped && !pointer {
             self.attach_to_step(&record, tool_after.is_some() && tool_after != tool_before);
@@ -266,7 +316,8 @@ impl Operandi {
                     .retain(|r| r.time != time);
             }
         }
-        let opened_dialog = !modal_before && self.has_modal() && !stepped && record.ok;
+        let opened_dialog =
+            !modal_before && self.has_modal() && self.macros.run.is_none() && !stepped && record.ok;
         if opened_dialog {
             // The line after the dialog, with its values, is the record
             // (CMD-14); this bare line isn't.
@@ -288,6 +339,7 @@ impl Operandi {
         // What the line itself set is recorded by the line (`tool.attr`,
         // Reset): start comparing afresh.
         self.record_tool_values(false);
+        self.macros.recorder.follow(text, &self.editor);
         match failure {
             Some(e) => Err(e),
             None => Ok(()),
@@ -436,21 +488,67 @@ impl Operandi {
             r.ok = false;
             r.message = short(resp["result"]["content"][0]["text"].as_str().unwrap_or(""));
         }
-        self.history.log.push(r);
+        self.log_record(r);
     }
 
-    fn log_record(&mut self, record: CommandRecord) {
+    /// A macro that took several frames is done: its record in the log and
+    /// on its undo step gets the outcome and every line it ran.
+    pub(crate) fn history_finish_record(&mut self, mut record: CommandRecord, mark: u64) {
+        let failure = self.last_failure.take();
+        record.ok = failure.is_none();
+        record.message = short(failure.as_ref().unwrap_or(&self.status));
+        let same = |r: &CommandRecord| r.time == record.time && r.line == record.line;
+        for log in [&mut self.history.log, &mut self.history.results] {
+            if let Some(kept) = log.records.iter_mut().rev().find(|r| same(r)) {
+                *kept = record.clone();
+            }
+        }
+        let pending = &mut self.editor.history.pending_records.0;
+        pending.retain(|r| !same(r));
+        if !record.ok {
+            return;
+        }
+        if self.editor.steps_since(mark) > 0 {
+            if let Some(step) = self.editor.history.undo.last_mut() {
+                std::sync::Arc::make_mut(step).records = operandi_core::StepRecords(vec![record]);
+            }
+        } else if self.history_tool().is_some() {
+            // It only turned a tool on: the tool's step will be its own.
+            self.editor.history.pending_records.0.push(record);
+        }
+        self.record_tool_values(false);
+    }
+
+    /// Every line of the History log comes through here, and what the log
+    /// takes the macro recorder hears (UIC-234).
+    pub(crate) fn log_record(&mut self, record: CommandRecord) {
+        self.macros.recorder.note(&record, &self.editor);
+        self.log_only(record);
+    }
+
+    fn log_only(&mut self, record: CommandRecord) {
+        let log = &mut self.history.log;
+        if log.records.len() >= log.max {
+            // The oldest line goes: the selected rows move up with theirs.
+            let up = |i: &usize| i.checked_sub(1);
+            self.history.picked = self.history.picked.iter().filter_map(up).collect();
+            self.history.selected = self.history.selected.as_ref().and_then(up);
+        }
         self.history.log.push(record);
     }
 
-    /// `tool.set <tool> off` when a session ends without that line (HIS-20).
-    fn log_tool_off(&mut self, tool: &str, stepped: bool) {
-        let off = CommandRecord::new(
+    fn tool_off_record(&self, tool: &str) -> CommandRecord {
+        CommandRecord::new(
             format!("tool.set {tool} off"),
             CommandClass::Undoable,
             Source::Button,
             self.history.now(),
-        );
+        )
+    }
+
+    /// `tool.set <tool> off` when a session ends without that line (HIS-20).
+    fn log_tool_off(&mut self, tool: &str, stepped: bool) {
+        let off = self.tool_off_record(tool);
         if stepped
             && let Some(step) = self
                 .editor
@@ -462,7 +560,39 @@ impl Operandi {
             let cap = self.editor.history.settings.max_sub_commands as usize;
             step.records.extend_capped(vec![off.clone()], cap);
         }
-        self.history.log.push(off);
+        if let Some(before) = self.history.log.records.back() {
+            self.macros
+                .recorder
+                .note_tool_off(&off, before, &self.editor);
+        }
+        self.log_only(off);
+    }
+
+    /// A tool that a button, a key or a gesture turned on or off without a
+    /// line gets its line here (UIC-224).
+    fn note_tool_change(&mut self) {
+        let now = self.history_tool();
+        let before = self.history.tool_values.as_ref().map(|v| &v.tool);
+        if now.as_ref() == before {
+            return;
+        }
+        let before = before.cloned();
+        // A drop put them in its undo step; Cancel left them.
+        self.editor.history.pending_records.0.clear();
+        self.macros.recorder.follow("", &self.editor);
+        if let Some(tool) = before {
+            let off = self.tool_off_record(&tool);
+            self.macros.recorder.note_dropped(&off, &self.editor);
+            self.log_only(off);
+        }
+        if let Some(tool) = now {
+            let line = format!("tool.set {tool} on");
+            let class = CommandClass::Undoable;
+            let on = CommandRecord::new(line, class, Source::Button, self.history.now());
+            self.editor.history.pending_records.0.insert(0, on.clone());
+            self.log_record(on);
+        }
+        self.record_tool_values(false);
     }
 
     /// The live tool's script id (`poly.bevel`), if a tool is open.
@@ -487,28 +617,61 @@ impl Operandi {
         // A tool without a data-driven panel records no values; an empty
         // list keeps it from being looked up again every frame.
         let values = self.tool_attr_values().unwrap_or_default();
-        let now = ToolValues { tool, values };
+        let live = self.editor.session.live.as_ref();
+        let placed = live.filter(|l| l.placed_centre.is_some());
+        let now = ToolValues {
+            tool,
+            values,
+            placed_centre: placed.and_then(|l| l.action_frame).map(|f| f.center),
+        };
         let Some(before) = self.history.tool_values.replace(now.clone()) else {
             return;
         };
         if !emit || before.tool != now.tool || before == now {
             return;
         }
-        let time = self.history.now();
-        for (key, value) in &now.values {
-            let old = before.values.iter().find(|(k, _)| k == key);
-            if old.is_some_and(|(_, v)| v == value) {
-                continue;
-            }
-            let record = CommandRecord::new(
-                command_record::tool_attr_line(&now.tool, key, value),
-                CommandClass::Undoable,
-                Source::Button,
-                time,
+        let had = |values: &Vec<(String, String)>, changed: &(String, String)| {
+            !values.iter().any(|(k, _)| *k == changed.0) || values.contains(changed)
+        };
+        // A new drag counts from its own start, not from the last one's end.
+        let start = self.new_drag_values();
+        let mut lines: Vec<String> = { now.values.iter() }
+            .filter(|&v| !before.values.contains(v) || !start.iter().all(|s| had(s, v)))
+            .map(|(key, value)| command_record::tool_attr_line(&now.tool, key, value))
+            .collect();
+        let placed = now
+            .placed_centre
+            .filter(|_| now.placed_centre != before.placed_centre);
+        if let Some(at) = placed {
+            let line = format!(
+                "{} at:{{{} {} {}}}",
+                crate::macro_ui::PLACE_CENTRE,
+                at.x,
+                at.y,
+                at.z
             );
-            self.editor.history.pending_records.0.push(record.clone());
-            self.history.log.push(record);
+            lines.insert(0, line);
         }
+        let dragged = self.editor.session.last_transform_step.is_some();
+        if start.is_some() || (placed.is_some() && dragged) {
+            lines.insert(0, crate::macro_ui::NEXT_DRAG.into());
+        }
+        let time = self.history.now();
+        for line in lines {
+            let record = CommandRecord::new(line, CommandClass::Undoable, Source::Button, time);
+            self.editor.history.pending_records.0.push(record.clone());
+            self.log_record(record);
+        }
+    }
+
+    /// The panel's values where the drag in progress began, when it is a
+    /// new one after another drag of the same transform tool.
+    fn new_drag_values(&self) -> Option<Vec<(String, String)>> {
+        use crate::live_fields::LiveFields;
+        use crate::tool_form::ToolFields as _;
+        let mut p = LiveFields::params(self)?;
+        p.params = self.editor.new_drag_start()?;
+        Some(self.tool_form_values_of::<LiveFields>(&p))
     }
 
     /// Twice a frame, cheaply: compare tool values only on frames where a
@@ -527,14 +690,14 @@ impl Operandi {
                 i.pointer.interact_pos(),
             )
         });
+        self.note_tool_change();
         let in_view = at.is_some_and(|p| self.viewport_rect.contains(p));
         if (released || keyed) && self.history.tool_values.is_some() {
             let emit = start || keyed || !in_view;
             self.record_tool_values(emit);
-        } else if self.history.tool_values.is_none() && self.history_tool().is_some() {
-            // A tool opened without a line (a viewport gesture): baseline.
-            self.record_tool_values(false);
         }
+        self.macros.recorder.note_missed(&self.editor);
+        self.macros.recorder.follow("", &self.editor);
     }
 
     /// Remembers a typed line for Up/Down (HIS-61).

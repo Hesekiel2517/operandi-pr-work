@@ -96,7 +96,8 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
+    command_runtime, journal_parts, kit_falloff_line, macro_file, persistence, scene_features,
+    user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{

@@ -130,7 +130,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
         .example("operandi.workbench.addDivider label:Bevels")
         .ui(),
-    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet.")
+    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet (attr.formWorkbenchAddRecordedMacro adds a recorded macro).")
         .operandi()
         .aliases(&["operandi.workbench.addPipe"])
         .args(&[opt("as", ArgType::Choice(&["preset", "macro", "script"]), N, Some("preset")), opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
