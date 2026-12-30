@@ -77,6 +77,11 @@ fn read_setting(s: &mut SequenceSettings, key: &str, value: &str) -> operandi_co
     Ok(())
 }
 
+/// What a script gets for the image its line loaded.
+pub(crate) fn image_answer(image: &operandi_core::backdrop::SceneImage) -> serde_json::Value {
+    serde_json::json!({ "id": image.id, "name": image.name })
+}
+
 impl Operandi {
     /// Load Sequence…: pick one file of the set (IMS-01).
     pub(crate) fn choose_image_sequence(&mut self) {
@@ -110,7 +115,7 @@ impl Operandi {
             self.set_image_sequence(args, usage)
         };
         if let Err(why) = done {
-            self.status = why;
+            self.refuse(&why);
         }
     }
 
@@ -131,6 +136,7 @@ impl Operandi {
             && let Some(image) = self.editor.scene.images.last()
         {
             self.images_panel.picked = Some(image.id);
+            self.python.answer = Some(image_answer(image));
             self.status = format!(
                 "Loaded image sequence {}: {count} file{}, frames {} to {}",
                 image.name,
@@ -152,13 +158,7 @@ impl Operandi {
             .find(|(k, _)| k.eq_ignore_ascii_case("image"))
             .map(|(_, v)| *v)
             .ok_or(usage)?;
-        let image = self
-            .editor
-            .scene
-            .images
-            .iter()
-            .find(|i| i.name == wanted)
-            .ok_or_else(|| format!("No scene image named {wanted}"))?;
+        let image = self.editor.scene.image_called(wanted)?;
         let mut settings = image
             .sequence
             .as_ref()

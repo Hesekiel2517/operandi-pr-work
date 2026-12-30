@@ -591,6 +591,7 @@ impl Operandi {
     /// BD-60: the picture at `path` as a scene image entry only.
     pub(crate) fn load_image_file(&mut self, path: &std::path::Path) {
         let Some((path, width, height)) = self.read_picture(path) else {
+            self.refuse(&self.status.clone());
             return;
         };
         let name = std::path::Path::new(&path)
@@ -598,10 +599,15 @@ impl Operandi {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if self.run_ok(Command::LoadImage {
-            path,
+            path: path.clone(),
             width,
             height,
         }) {
+            let images = &self.editor.scene.images;
+            let loaded = images
+                .iter()
+                .find(|i| i.path == path && i.sequence.is_none());
+            self.python.answer = loaded.map(crate::image_sequence_ui::image_answer);
             self.status = format!("Loaded image {name} ({width} × {height} px)");
         }
     }
