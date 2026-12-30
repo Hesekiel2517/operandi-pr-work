@@ -8,7 +8,7 @@ use super::*;
 use std::path::Path;
 
 /// The command that asks for a pie slot's script.
-pub(crate) const COMMAND: &str = "operandi.form.chooseScript";
+const COMMAND: &str = "operandi.form.chooseScript";
 
 /// The script file `line` runs, when that is all it does.
 pub(super) fn line_script(line: &str) -> Option<String> {
@@ -41,19 +41,9 @@ impl Operandi {
     ) -> std::result::Result<String, String> {
         let a = bound(name, rest, &["index", "form"])?;
         let index = index_arg(a[0].as_deref(), "index")?;
-        let id = a[1]
-            .clone()
-            .or_else(|| self.form_editor.selected.as_ref().map(|(f, _)| f.clone()))
-            .ok_or("Give form: (or select a pie in the Form Editor)")?;
-        let form = self
-            .forms
-            .get(&id)
-            .ok_or_else(|| format!("No form called {id}"))?;
-        if form.style != Style::Pie {
+        let id = self.icon_form(a[1].as_deref(), index)?;
+        if self.forms.get(&id).is_none_or(|f| f.style != Style::Pie) {
             return Err(format!("{id} isn't a pie"));
-        }
-        if index >= crate::pie_menu::SLOTS {
-            return Err(format!("{id} has no slot {index}"));
         }
         let folder = self.scripts_folder();
         let _ = std::fs::create_dir_all(&folder);

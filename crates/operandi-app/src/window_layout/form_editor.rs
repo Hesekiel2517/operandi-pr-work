@@ -52,7 +52,7 @@ pub(crate) mod key;
 #[path = "form_editor_link.rs"]
 pub(crate) mod link;
 #[path = "form_editor_script.rs"]
-pub(crate) mod script;
+mod script;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
