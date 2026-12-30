@@ -149,6 +149,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["none", "linear", "cylinder", "radial", "airbrush", "screen", "element", "noise", "curvature", "vertex map", "selection", "soft selection", "lasso", "path", "image", "coplanar", "random"]), N)])
         .example("falloff none").tool(),
+    action("Reset Falloff", Tools, "Puts one falloff's settings back to their starting values and fits it to the selection again; the tool and the other falloffs stay as they are.")
+        .operandi()
+        .args(&[opt("layer", INT, N, Some("1"))])
+        .example("Reset Falloff 2").undo(),
     script("falloff.vertexMap", Tools, "Adds a Vertex Map falloff (tool.set falloff.vertexMap on).")
         .args(&[
             opt("mode", ArgType::Choice(&["magnitude", "component"]), N, Some("magnitude")),

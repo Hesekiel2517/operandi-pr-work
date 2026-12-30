@@ -128,6 +128,9 @@ impl Operandi {
         {
             // MeshBlend Pick Strips takes the press (#114).
             kind
+        } else if let Some(kind) = self.mesh_op_press(pos, r, modifiers) {
+            // MSH-12, MSH-17: the picked mesh operation takes the drag.
+            kind
         } else if let Some(kind) = self.fill_press(pos, r, modifiers) {
             kind
         } else if modeling_menu::wants_menu(modifiers) {

@@ -9,14 +9,17 @@
 use super::{Image, Pass, RenderControl, RenderMesh, Settings, kit_outputs, snapshot};
 use operandi_core::Result;
 use operandi_core::kit_render::{self, FrameRun, HelperLine, KitRenderer};
+use operandi_core::kits::kit_live_command;
 use operandi_core::kits::kit_render_job::{self, FrameScene};
 use operandi_core::render_snapshot;
 use std::path::Path;
 
 /// Register the snapshot builder with core, so `operandi.render.snapshot`
-/// works wherever this crate is linked. Call once at start-up.
+/// works wherever this crate is linked, and the reader of live pictures a
+/// kit's renderer saves. Call once at start-up.
 pub fn install() {
     render_snapshot::set_builder(snapshot::build);
+    kit_live_command::set_picture_reader(read_any_picture);
 }
 
 /// How a kit renderer's frame gets rendered.
@@ -43,10 +46,7 @@ pub fn render(
     control: &RenderControl,
 ) -> Result<Image> {
     if renderer.command.is_some() {
-        return Err(format!(
-            "{} renders only in the Operandi app",
-            renderer.label
-        ));
+        return Err(format!("{} needs its kit's Python running", renderer.label));
     }
     render_by(
         renderer,
@@ -255,15 +255,11 @@ pub fn is_kit_device(device: &str) -> bool {
 /// an sRGB 8-bit PNG (combined only).
 pub fn read_picture(path: &Path, width: u32, height: u32, scalar: bool) -> Result<Vec<f32>> {
     let n = width as usize * height as usize;
-    let is_png = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
-    let pixels = if is_png {
+    let (pw, ph, rgba) = if is_png(path) {
         read_png(path)?
     } else {
         read_exr(path, scalar)?
     };
-    let (pw, ph, rgba) = pixels;
     if (pw, ph) != (width, height) {
         return Err(format!(
             "{} is {pw} × {ph}; the render is {width} × {height}",
@@ -276,6 +272,20 @@ pub fn read_picture(path: &Path, width: u32, height: u32, scalar: bool) -> Resul
 }
 
 type Picture = (u32, u32, Vec<f32>);
+
+fn is_png(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+}
+
+/// A colour picture of any size.
+fn read_any_picture(path: &Path) -> Result<Picture> {
+    if is_png(path) {
+        read_png(path)
+    } else {
+        read_exr(path, false)
+    }
+}
 
 fn read_exr(path: &Path, scalar: bool) -> Result<Picture> {
     let image = exr::prelude::read_first_flat_layer_from_file(path)

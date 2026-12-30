@@ -53,6 +53,17 @@ pub fn own_queue_on_this_thread() {
     });
 }
 
+/// Moves what `kit`'s own threads posted, which goes to the shared queue,
+/// to the calling thread's own. For the tests above.
+pub fn adopt_posts(kit: &str) {
+    let mut shared = JOBS.lock().unwrap_or_else(|e| e.into_inner());
+    let (posts, rest) = shared.drain(..).partition(|j| j.kit == kit);
+    *shared = rest;
+    drop(shared);
+    let mut posts: VecDeque<KitJob> = posts;
+    with_jobs(|jobs| jobs.append(&mut posts));
+}
+
 /// Runs `f` on this thread's own queue if it has one, else the shared one.
 fn with_jobs<R>(f: impl FnOnce(&mut VecDeque<KitJob>) -> R) -> R {
     let mut f = Some(f);
@@ -108,6 +119,14 @@ pub fn push(job: KitJob) {
 /// The next job, oldest first.
 pub fn next() -> Option<KitJob> {
     with_jobs(|jobs| jobs.pop_front())
+}
+
+/// The next job of `kit`; the others stay in their places.
+pub fn next_of(kit: &str) -> Option<KitJob> {
+    with_jobs(|jobs| {
+        let at = jobs.iter().position(|j| j.kit == kit)?;
+        jobs.remove(at)
+    })
 }
 
 /// Whether a job waits.
@@ -221,11 +240,20 @@ pub fn command_job(
 /// (`operandi_core::kits::kit_render_job`). If the command fails, so does
 /// the frame.
 pub fn render_job(kit: &str, command: &str, label: &str, folder: &str) -> KitJob {
+    drawing_job("job", kit, command, label, folder)
+}
+
+/// The same for a live session's folder (`kits::kit_live_command`).
+pub fn live_job(kit: &str, command: &str, label: &str, folder: &str) -> KitJob {
+    drawing_job("session", kit, command, label, folder)
+}
+
+fn drawing_job(arg: &str, kit: &str, command: &str, label: &str, folder: &str) -> KitJob {
     KitJob {
         kit: kit.into(),
         label: label.into(),
         code: format!(
-            "import operandi\noperandi._kit_render({}, {}, {})\n",
+            "import operandi\noperandi._kit_render({}, {}, {arg}={})\n",
             py_str(kit),
             py_str(command),
             py_str(folder)

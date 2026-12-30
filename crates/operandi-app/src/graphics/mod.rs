@@ -25,6 +25,8 @@ pub(crate) mod draw_depth_tests;
 #[cfg(test)]
 pub(crate) mod drawing_equivalence_tests;
 pub(crate) mod environment_gpu;
+#[cfg(test)]
+pub(crate) mod falloff_frames_tests;
 pub(crate) mod fill_cone;
 pub(crate) mod fill_index;
 #[cfg(test)]
