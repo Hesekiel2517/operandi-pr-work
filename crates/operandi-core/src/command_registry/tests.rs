@@ -108,7 +108,7 @@ fn map_names() -> BTreeSet<String> {
 /// the three select.item* instance commands by instance-select-2026-12-21
 /// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
 /// the macro.* commands and script.mapKey by ui-architecture-2026-11-16
-/// (MAC-10, MAC-30, MAC-40, HIS-23, HIS-40);
+/// (MAC-10, MAC-30, MAC-40, HIS-23, HIS-40), select.element by MAC-12b;
 /// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62).
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
@@ -132,6 +132,7 @@ const RECORDED: &[&str] = &[
     "macro.saveRecorded",
     "macro.storeRecorded",
     "script.mapKey",
+    "select.element",
     "select.itemInstances",
     "select.itemSource",
     "select.itemSourceSelected",

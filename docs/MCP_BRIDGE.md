@@ -3057,6 +3057,18 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`unhide`** — Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step. No arguments.
 - **`operandi.selection.query`** — Read the selection as JSON: mode (vertex, edge, polygon, item, center, pivot), tag_mode (material, part, selection_set, or null), item (the active one), items (every selected one, active first), vertices, edges ([a, b]) and faces of the active mesh in pick order, meshes [{item, vertices, edges, faces}] for every active mesh, and on_stack {level, vertices, edges, faces} or null: components picked on the active mesh's Mesh Stack result, whose numbers are that result's (level: top, base, or an operation's id). Each mode keeps its own list, also while another mode is on. With item, the lists are that mesh's and meshes is left out.
   - `item` (integer): Read this mesh's own vertices, edges and polygons.
+- **`select.element`** — Select one component by number. The mesh must be a selected item. A mesh or number that doesn't exist changes nothing and is no error. The component mode stays as it is.
+  - `layer` (number, required): The mesh's number, from 1 in the order the meshes were made.
+  - `type` (string, required): vertex, polygon or edge (or 0, 1, 2).
+  - `mode` (string, required): set, add, remove or toggle (or 0-3); set clears the others of the same type.
+  - `index` (number, required): The element's number, from 0; for an edge its first point, or alone the edge's own number.
+  - `index2` (number): An edge's second point.
+  - `index3` (integer): Accepted, not used yet: a polygon, for one side of a UV seam.
+- **`operandi.select.elements`** — Select many components of one kind by number, as one step. The mesh must be a selected item. Numbers that don't exist are left out. The component mode stays as it is.
+  - `layer` (number, required): The mesh's number, from 1 in the order the meshes were made.
+  - `type` (string, required): vertex, polygon or edge (or 0, 1, 2).
+  - `mode` (string, required): set, add, remove or toggle (or 0-3); set clears the others of the same type.
+  - `numbers` (string): The elements' numbers, from 0, with ranges: 0-5 8 12.
 - **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
   - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
   - `layer` (integer): Layer index. 0 is the first layer and the default.

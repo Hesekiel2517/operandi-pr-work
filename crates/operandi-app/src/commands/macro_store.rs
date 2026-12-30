@@ -39,14 +39,14 @@ fn name_of(path: &Path) -> Option<String> {
 /// The file of the stored macro `name`. Letter case doesn't count, as it
 /// doesn't for file names on macOS and Windows.
 pub(crate) fn find(folder: &Path, name: &str) -> Option<PathBuf> {
-    let exact = path_for(folder, name);
-    if exact.is_file() {
-        return Some(exact);
-    }
     let files = std::fs::read_dir(folder).ok()?.flatten();
-    files
-        .map(|file| file.path())
-        .find(|path| name_of(path).is_some_and(|n| n.to_lowercase() == name.to_lowercase()))
+    // The names come from the folder's own list: asking for the file as
+    // typed gives the typed letter case back on macOS and Windows.
+    let named = files.filter_map(|file| Some((name_of(&file.path())?, file.path())));
+    let same = named.filter(|(n, _)| n.to_lowercase() == name.to_lowercase());
+    // The exact name goes before one that differs in letter case.
+    same.min_by_key(|(n, _)| (n != name, n.clone()))
+        .map(|(_, path)| path)
 }
 
 /// Where the macro `name` is stored.
