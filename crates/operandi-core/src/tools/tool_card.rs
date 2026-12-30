@@ -612,7 +612,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // anywhere sets Weight, with no handle.
         Tool::EdgeCrease => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .drag_anywhere()
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected

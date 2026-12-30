@@ -171,13 +171,15 @@ fn jittered(
 
 /// WX-90, WX-91, the Weight tool: every point in `chosen` (empty: every
 /// point) gets `weight`, or `weight` added to its value with `additive`; a
-/// point with no value counts as 0 and gets one. No limits.
+/// point with no value counts as 0 and gets one. No limits. Under a falloff a
+/// point goes its `share` of the way, and none leaves it as it is (FET-14).
 pub(crate) fn set_weights(
     mesh: &mut Mesh,
     name: &str,
     chosen: &BTreeSet<u32>,
     weight: f64,
     additive: bool,
+    share: crate::edge_crease::FalloffShare,
 ) -> Result<()> {
     if !weight.is_finite() {
         return Err("Weight must be a number".into());
@@ -190,8 +192,11 @@ pub(crate) fn set_weights(
         .get_mut(name)
         .ok_or_else(|| format!("No weight map \u{201c}{name}\u{201d}"))?;
     let mut set = |v: u32| {
+        if share.point(v) == 0. {
+            return;
+        }
         let value = map.entry(v).or_insert(0.);
-        *value = if additive { *value + weight } else { weight };
+        *value = crate::edge_crease::weight_over(*value, weight, additive, share.point(v));
     };
     if chosen.is_empty() {
         (0..n).for_each(&mut set);

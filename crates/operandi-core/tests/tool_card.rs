@@ -34,6 +34,8 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | UvBoxTransform
             | LinearAlign
             | Bend
+            // added 2026-12-30 (weights-falloff, FET-14)
+            | Tool::EdgeCrease
             // added 2026-12-02 (falloff-more-tools)
             | Extrude
             | SmoothShift
@@ -352,7 +354,7 @@ fn the_falloff_refusal_names_the_falloff_tools() {
         tool_card::falloff_refusal(),
         "This tool doesn't work with a falloff yet; set Falloff to None, or use \
          Cube, Sphere, Cylinder, Bevel, Twist Bevel, Chamfer Edit, Extrude, Smooth Shift, Thicken, Transform, \
-         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
+         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Weight, Edge Bevel, Edge Chamfer, Edge Relax, \
          Vertex Bevel, Vertex Extrude, Merge Tool, Vertex Slide, Element Move, Push, Smooth, Jitter, Quantize, Radial Align, \
          Linear Align, Bend, Bend++, Inset, Shift, UV Relax, Unwrap & Relax, Box Transform or Vertex Color"
     );

@@ -439,6 +439,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_split.rs"]
 mod edge_split;
+#[path = "edge_weight_falloff.rs"]
+mod edge_weight_falloff;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
