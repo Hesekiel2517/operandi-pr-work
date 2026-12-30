@@ -47,7 +47,7 @@ the **Command History** and choose **Map Command to Key…**.
 
 In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **World** is the position or rotation in the scene, whatever the item's parent does. **Local** is the value inside the parent, the same numbers **Properties** shows. A field you leave at 0 is set to 0. The window opens at 0 and keeps your last numbers while the same items stay selected. With several items selected, each one gets the values.
 
-In **Center** or **Pivot** mode the center or pivot changes instead, and **Local** adds an offset in its current frame.
+In **Center** or **Pivot** mode the center or pivot changes instead, and the mesh stays where it is. For a center, **Local** adds the values to where it is now, along the item's own axes. For a pivot, **Local** sets the distance from the item's center, or the rotation inside the parent.
 
 Use [Set to Work Plane](../interface/work-plane.md#put-an-item-on-the-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** gives a mesh its pivot's position and rotation while the geometry stays in place. The item then has no separate pivot, so the pivot's values and keys are removed.
 

@@ -1,7 +1,9 @@
 //! One-shot Center and Pivot edits from Edit and Setup (CP-40..46).
 use super::center_pivot::{
-    CenterEdit, center_to_pivot, frame, rotation, set_center, set_pivot, write_item_world,
+    CenterEdit, center_to_pivot, frame, inverse, parent_world, set_center, set_pivot,
+    write_item_world,
 };
+use crate::item_shear::own_axes;
 use crate::{Command, Editor, Mode, Result, RotationOrder, Scene};
 use glam::{DMat3, DMat4, DVec3};
 
@@ -122,23 +124,37 @@ impl Edit {
                 if !value.is_finite() {
                     return Err("The values must be finite".into());
                 }
-                let basis = DMat3::from_mat4(start);
+                // Measured with ITS-22 and SET-05: X turns first. The angles
+                // are stored in the item's or pivot's own order.
+                let turn = DMat4::from_quat(RotationOrder::Xyz.quat(value));
                 destination = match (part, local) {
-                    (Part::Position, true) => translated(start, basis * value),
-                    (Part::Position, false) => DMat4::from_translation(value),
-                    (Part::Rotation, true) => start * DMat4::from_quat(rotation(value)),
-                    // Measured with ITS-22 and SET-05: X turns first. The
-                    // angles are stored in the item's or pivot's own order.
-                    (Part::Rotation, false) if scene.selection.mode != Mode::Center => {
-                        DMat4::from_quat(RotationOrder::Xyz.quat(value))
+                    (Part::Position, true) => {
+                        DMat4::from_translation(from_center(scene, id, value)?)
                     }
-                    (Part::Rotation, false) => DMat4::from_quat(rotation(value)),
+                    (Part::Position, false) => DMat4::from_translation(value),
+                    // SET-24: a pivot's turn is written, inside the parent.
+                    (Part::Rotation, true) if scene.selection.mode == Mode::Pivot => {
+                        DMat4::from_mat3(own_axes(parent_world(scene, id)?)) * turn
+                    }
+                    // SET-22: a center turns further inside the item.
+                    (Part::Rotation, true) => start * turn,
+                    (Part::Rotation, false) => turn,
                 };
                 part
             }
         };
         Ok((part, destination))
     }
+}
+
+/// The place `value` away from an item's center, along the item's own axes
+/// and in its parent's units (SET-22, SET-24): where Local puts a center,
+/// which adds, and a pivot, which is measured from there.
+fn from_center(scene: &Scene, id: u64, value: DVec3) -> Result<DVec3> {
+    let parent = parent_world(scene, id)?;
+    let inside = inverse(parent)? * scene.world_matrix(id)?;
+    let at = inside.w_axis.truncate() + own_axes(inside) * value;
+    Ok(parent.transform_point3(at))
 }
 
 /// Local on items: the typed values are the position or rotation inside the
@@ -184,11 +200,6 @@ impl Editor {
         self.record(label, before);
         self.anim.quiet = quiet;
     }
-}
-
-fn translated(mut matrix: DMat4, delta: DVec3) -> DMat4 {
-    matrix.w_axis += delta.extend(0.);
-    matrix
 }
 
 fn bounds(scene: &Scene, id: u64, side: usize) -> Result<DVec3> {

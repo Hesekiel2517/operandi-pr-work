@@ -80,6 +80,130 @@ fn rotation() {
     near(e.scene.item(child).unwrap().transform.scale, [1.; 3], 1e-12);
 }
 
+/// The center and pivot rows start from one set to this, Local.
+const START: [f64; 3] = [0.1, 0.2, 0.3];
+
+/// SET-22, SET-23, SET-21: on a center Local adds, World writes, and the mesh
+/// stays where it is.
+#[test]
+fn centers() {
+    let start = || {
+        let (mut e, _, child) = scene();
+        e.scene.item_mut(child).unwrap().mesh.vertices = vec![DVec3::ONE].into();
+        e.dispatch(Command::Mode(Mode::Center)).unwrap();
+        let mesh = |e: &Editor| {
+            let at = e.scene.item(child).unwrap().mesh.vertices[0];
+            e.scene.world_matrix(child).unwrap().transform_point3(at)
+        };
+        let was = mesh(&e);
+        run(&mut e, "Position", "local", START);
+        near(place(&e, child), [2.076, 0.444, -0.506], 1e-3);
+        near(mesh(&e), was.to_array(), 1e-9);
+        (e, child)
+    };
+    for (what, mode, typed, position, turned) in [
+        ("Position", "local", P, Some([1.4099, 0.6281, 0.2]), None),
+        ("Position", "world", P, Some([0.2415, 0.125, 0.0817]), None),
+        (
+            "Rotation",
+            "local",
+            [0., 0., 30.],
+            None,
+            Some([0., 0., 50.]),
+        ),
+        (
+            "Rotation",
+            "world",
+            [0., 0., 30.],
+            None,
+            Some([0., -30., 30.]),
+        ),
+        (
+            "Rotation",
+            "local",
+            [10., 20., 30.],
+            None,
+            Some([-8.4186, 20.6915, 46.6928]),
+        ),
+        (
+            "Rotation",
+            "world",
+            [10., 20., 30.],
+            None,
+            Some([-1.033, -7.754, 28.0293]),
+        ),
+    ] {
+        let (mut e, child) = start();
+        if what == "Position" {
+            run(&mut e, what, mode, typed);
+        } else {
+            turn(&mut e, mode, typed);
+        }
+        let (at, angles) = channels(&e, child);
+        if let Some(want) = position {
+            near(at, want, 1e-4);
+        }
+        if let Some(want) = turned {
+            near(angles, want, 1e-3);
+        }
+    }
+}
+
+/// SET-24, SET-25, SET-21: on a pivot both write; the item's channels stay.
+#[test]
+fn pivots() {
+    let start = || {
+        let (mut e, _, child) = scene();
+        e.dispatch(Command::Mode(Mode::Pivot)).unwrap();
+        run(&mut e, "Position", "local", START);
+        (e, child)
+    };
+    let pivot = |e: &Editor, id| e.scene.item_frame(id, Mode::Pivot).unwrap();
+    let (mut e, child) = start();
+    let was = channels(&e, child);
+    near(
+        pivot(&e, child).w_axis.truncate(),
+        [2.076, 0.444, -0.506],
+        1e-3,
+    );
+    run(&mut e, "Position", "local", P);
+    near(
+        pivot(&e, child).w_axis.truncate(),
+        [2.298, 0.812, -1.558],
+        1e-3,
+    );
+    run(&mut e, "Position", "world", P);
+    near(pivot(&e, child).w_axis.truncate(), P, 1e-9);
+    let parent_turn = DMat3::from_rotation_y(30f64.to_radians());
+    let typed = [10., 20., 30.];
+    let xyz = {
+        let [x, y, z] = typed.map(f64::to_radians);
+        DMat3::from_euler(EulerRot::ZYX, z, y, x)
+    };
+    let axes = |e: &Editor| DMat3::from_mat4(pivot(e, child));
+    for _ in 0..2 {
+        // Written, not added: the second time changes nothing.
+        turn(&mut e, "local", typed);
+        assert!(axes(&e).abs_diff_eq(parent_turn * xyz, 1e-9));
+    }
+    turn(&mut e, "world", typed);
+    assert!(axes(&e).abs_diff_eq(xyz, 1e-9));
+    assert_eq!(channels(&e, child), was);
+}
+
+/// SET-26: Position on an item with a moved pivot places its center.
+#[test]
+fn a_moved_pivot_goes_along() {
+    for (mode, want) in [("local", P), ("world", [0.2415, 0.125, 0.0817])] {
+        let (mut e, _, child) = scene();
+        e.dispatch(Command::Mode(Mode::Pivot)).unwrap();
+        run(&mut e, "Position", "local", START);
+        e.dispatch(Command::Mode(Mode::Item)).unwrap();
+        run(&mut e, "Position", mode, P);
+        near(channels(&e, child).0, want, 1e-4);
+    }
+}
+
 /// SET-02: a field left out counts as 0; Local is the start.
 #[test]
 fn a_field_left_out_is_zero() {

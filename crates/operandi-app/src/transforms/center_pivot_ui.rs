@@ -100,10 +100,16 @@ impl Operandi {
             Part::Rotation => ("Rotation", Unit::Angle),
         };
         let mode = Row::segments("mode", "Mode", &["Local", "World"], 0).tip(
-            if self.editor.scene.selection.mode.edits_item_frame() {
-                "Local offsets the current placement. World sets an absolute value."
-            } else {
-                "Local is the value inside the item's parent. World is the value in the scene."
+            match self.editor.scene.selection.mode {
+                Mode::Center => {
+                    "Local adds along the item's own axes. World is the value in the scene."
+                }
+                Mode::Pivot => {
+                    "Local is measured from the item's center. World is the value in the scene."
+                }
+                _ => {
+                    "Local is the value inside the item's parent. World is the value in the scene."
+                }
             },
         );
         let rows = vec![
