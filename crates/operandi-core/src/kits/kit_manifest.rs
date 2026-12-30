@@ -920,10 +920,21 @@ pub struct RendererDecl {
     /// of a helper program (`kit_render_job`).
     #[serde(default)]
     pub command: Option<String>,
+    /// Another of them, which draws the Preview window live, in place of a
+    /// helper with `live = true` (`kit_live_command`).
+    #[serde(default)]
+    pub live_command: Option<String>,
     /// Its settings (`[[renderer.setting]]`), with the fields a helper's
     /// `list` gives them. What a `discover` helper lists wins.
     #[serde(default, rename = "setting")]
     pub settings: Vec<toml::Value>,
+    /// Buttons among them (`[[renderer.button]]`), likewise.
+    #[serde(default, rename = "button")]
+    pub buttons: Vec<crate::kit_render::RendererButton>,
+    /// Shared rows of the Render item it doesn't use
+    /// ([`crate::kit_render::IGNORABLE_ROWS`]); they grey out.
+    #[serde(default)]
+    pub ignores: Vec<String>,
     /// The helper program per platform, as for `[importer.helper]`.
     #[serde(default)]
     pub helper: BTreeMap<String, String>,
@@ -944,6 +955,8 @@ fn default_cancel_grace() -> u64 {
 
 /// What a renderer's command gets its frame in.
 const RENDER_JOB_ARG: &str = "job";
+/// What a renderer's live command gets its session in.
+const LIVE_SESSION_ARG: &str = "session";
 
 /// Longest a renderer may ask for per frame: 7 days.
 const MAX_RENDER_TIMEOUT: u64 = 7 * MAX_TIMEOUT;
@@ -989,6 +1002,9 @@ impl RendererDecl {
     /// Either a helper program or a command of the kit renders its frames.
     fn check_program(&self, who: &str) -> Result<()> {
         if self.command.is_none() {
+            if self.live_command.is_some() {
+                return Err(format!("{who}: live_command needs a command too"));
+            }
             if self.helper.is_empty() {
                 return Err(format!("{who} names no helper and no command"));
             }
@@ -999,7 +1015,7 @@ impl RendererDecl {
         }
         if self.discover || self.live {
             return Err(format!(
-                "{who}: discover and live need a helper, not a command"
+                "{who}: discover and live need a helper, not a command (a command draws live with live_command)"
             ));
         }
         Ok(())
@@ -1064,6 +1080,13 @@ impl RendererDecl {
         if self.cancel_grace_seconds > MAX_CANCEL_GRACE {
             return Err(format!(
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
+            ));
+        }
+        let known = crate::kit_render::IGNORABLE_ROWS;
+        if let Some(row) = self.ignores.iter().find(|r| !known.contains(&r.as_str())) {
+            return Err(format!(
+                "{who}: ignores can't hold \"{row}\"; it takes {}",
+                known.join(", ")
             ));
         }
         self.check_settings(&who)?;
@@ -1672,17 +1695,29 @@ impl KitManifest {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
             r.check(self.kit.api_version)?;
-            if let Some(name) = &r.command {
+            for b in &r.buttons {
+                let what = format!("Renderer \"{}\", button \"{}\"", r.name, b.label);
+                if b.label.trim().is_empty() {
+                    return Err(format!("{what} needs a label"));
+                }
+                self.check_line(&b.command, &what)?;
+            }
+            let runs = [
+                ("command", &r.command, RENDER_JOB_ARG),
+                ("live_command", &r.live_command, LIVE_SESSION_ARG),
+            ];
+            for (field, name, arg) in runs {
+                let Some(name) = name else { continue };
                 let who = format!("Renderer \"{}\"", r.name);
                 let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
                 let command = commands.iter().find(|c| c.name == *name).ok_or_else(|| {
                     format!(
-                        "{who}: command \"{name}\" must be one of this kit's [[python.command]]s"
+                        "{who}: {field} \"{name}\" must be one of this kit's [[python.command]]s"
                     )
                 })?;
-                if !command.args.iter().any(|a| a == RENDER_JOB_ARG) {
+                if !command.args.iter().any(|a| a == arg) {
                     return Err(format!(
-                        "{who}: command \"{name}\" needs \"{RENDER_JOB_ARG}\" in its args"
+                        "{who}: {field} \"{name}\" needs \"{arg}\" in its args"
                     ));
                 }
             }

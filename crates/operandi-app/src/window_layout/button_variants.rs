@@ -457,6 +457,7 @@ impl Operandi {
                 };
                 self.run(Command::Mode(mode));
             }
+            ButtonAction::Selection(SelectionOperation::Convert(to)) => self.convert_selection(to),
             ButtonAction::Selection(op) => self.run(Command::Selection(op)),
         }
     }

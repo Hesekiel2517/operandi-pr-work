@@ -306,6 +306,8 @@ pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render:
         label: "Fast".into(),
         outputs: vec!["combined".into()],
         command: None,
+        live_command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(std::env::temp_dir().join("fake-helper")),
         timeout: std::time::Duration::from_secs(1),
@@ -314,6 +316,7 @@ pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render:
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     let (mut a, ctx) = app();
     let row = render_row(&a).center();

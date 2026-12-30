@@ -75,9 +75,6 @@ pub enum Command {
     /// Interactive Pen panel options (Type, Flip, Close, Select New).
     PenOptions(crate::PenOptions),
     BeginExtrude,
-    /// First viewport click of an Extrude when the I2 stage does not apply:
-    /// build the extrusion at zero distance (walls in place, caps unmoved).
-    StartExtrude,
     ConfigureSmoothShift(crate::SmoothShiftParameters),
     ResetSmoothShift,
     CloneSmoothShift,
@@ -357,6 +354,8 @@ pub enum Command {
     ResetVertexMerge,
     /// Bend back to Angle 0 and Spine (0, 1 m, 0) (BN-47).
     ResetBend,
+    /// Bend++'s box back round what the tool edits (deform_box.rs).
+    FitDeformBox,
     SketchExtrudeOnce(Vec<DVec3>),
     ResetBevel,
     /// MN-05: Reset Tool Attributes: the active tool's values back to the
@@ -638,8 +637,9 @@ pub enum Command {
     /// step.
     SelectItems(Vec<u64>),
     /// LP-PH-01/02 Photometry File: read the IES file at `path` and set the
-    /// light's file, Radiant Intensity and Width/Height from it. One undo
-    /// step; a bad file changes nothing.
+    /// light's file, Radiant Intensity and Width/Height from it. The light
+    /// keeps the full path (`std::path::absolute`), also for a relative
+    /// one. One undo step; a bad file changes nothing.
     LoadPhotometry {
         item: u64,
         path: String,
@@ -1185,8 +1185,9 @@ pub enum Command {
     /// One finished Vertex Map Tools stroke (VMT-19): the weights it set,
     /// one undo step named after the tool.
     WeightStroke(Box<crate::sculpt::WeightEdit>),
-    /// New Weight Map (VM-03) on the active meshes; `value` fills every
-    /// point (Init Value), `None` leaves them with no value. Selects it.
+    /// New Weight Map (VM-03) on the active meshes; `value` (Init Value)
+    /// goes on the selection's points, or on every point with nothing
+    /// selected (new_map_points.rs); `None` leaves them with no value. Selects it.
     NewWeightMap {
         name: String,
         value: Option<f64>,
@@ -1215,8 +1216,9 @@ pub enum Command {
         value: f64,
     },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
-    /// active meshes: relative starts empty; absolute holds every point's
-    /// position with `init` on and nothing with it off. It becomes the
+    /// active meshes: relative starts empty; absolute holds the
+    /// position of the selection's points, or of every point with nothing
+    /// selected (new_map_points.rs), with `init` on and nothing with it off. It becomes the
     /// picked morph.
     NewMorph {
         name: String,
@@ -1241,8 +1243,9 @@ pub enum Command {
         value: f64,
     },
     /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
-    /// active meshes: empty, or `value` on every point (an RGB map keeps
-    /// alpha 1). It becomes the picked colour map.
+    /// active meshes: empty, or `value` on the selection's points, or on
+    /// every point with nothing selected (new_map_points.rs; an RGB map
+    /// keeps alpha 1). It becomes the picked colour map.
     NewColorMap {
         name: String,
         kind: crate::color_maps::ColorKind,

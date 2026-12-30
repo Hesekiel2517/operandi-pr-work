@@ -253,6 +253,14 @@ impl PreviewState {
         p.rgba.first_chunk::<4>().copied()
     }
 
+    /// How many of the picture's pixels something covers (tests).
+    #[cfg(all(test, unix, feature = "python"))]
+    pub(crate) fn lit_pixels(&self) -> usize {
+        let rgba = self.picture.as_ref().map_or(&[][..], |p| &p.rgba);
+        let pixels = rgba.as_chunks::<4>().0;
+        pixels.iter().filter(|p| p[3] > 0.).count()
+    }
+
     fn mark_saved(&mut self) {
         self.saved_changed = Some(Instant::now());
     }
@@ -669,9 +677,9 @@ impl Operandi {
     }
 
     /// The view the preview looks through before navigation, and the
-    /// aspect of its render frame.
+    /// aspect of its render frame. A camera is where the rig has it now.
     fn preview_base_view(&self) -> Option<(operandi_cycles::View, f64)> {
-        let scene = &self.editor.scene;
+        let scene = &*self.editor.posed();
         let id = self
             .preview
             .camera
@@ -925,7 +933,8 @@ impl Operandi {
             p.kit = None;
         }
         if p.kit.is_none() {
-            match KitPreview::start(renderer) {
+            let run = self.render.kit_frames.live(&renderer);
+            match KitPreview::start(renderer, &run) {
                 Ok(kit) => p.kit = Some(kit),
                 Err(e) => {
                     p.error = Some(e);
@@ -938,11 +947,16 @@ impl Operandi {
         let files = &mut self.painting.files;
         let mut written = Ok(());
         if let Some(kit) = &mut p.kit {
+            let documents = kit.takes_documents();
             kit.push(request, || {
-                let mut scene = preview::filtered_scene(
-                    &editor.evaluated(operandi_core::evaluate::Purpose::Final),
-                    &options,
-                );
+                let mut scene = if documents {
+                    preview::filtered_scene(&editor.scene, &options)
+                } else {
+                    preview::filtered_scene(
+                        &editor.evaluated(operandi_core::evaluate::Purpose::Final),
+                        &options,
+                    )
+                };
                 written = files.name_in(editor, &mut scene);
                 scene
             });
@@ -1015,6 +1029,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, preview_id(), position);
         ctx.show_viewport_immediate(preview_id(), builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -1027,7 +1042,7 @@ impl Operandi {
             if self.preview.settings_open {
                 self.preview_settings_window(ctx);
             }
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
                 if size != self.preview.saved.size && size.iter().all(|v| *v >= 100.) {
@@ -1035,12 +1050,10 @@ impl Operandi {
                     self.preview.mark_saved();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != self.preview.saved.position {
-                    self.preview.saved.position = at;
-                    self.preview.mark_saved();
-                }
+            let at = place.now(ctx);
+            if at.is_some() && at != self.preview.saved.position {
+                self.preview.saved.position = at;
+                self.preview.mark_saved();
             }
             // App shortcuts work while the Preview has the focus.
             if ctx.input(|i| i.viewport().focused == Some(true)) {

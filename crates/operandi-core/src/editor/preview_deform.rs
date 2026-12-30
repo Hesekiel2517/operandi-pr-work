@@ -177,6 +177,47 @@ impl Editor {
         Ok(())
     }
 
+    /// Bend++: the box is in world space, so every mesh bends in the same
+    /// one. With Symmetry on, the other side bends as the mirror image and
+    /// seam points stay on the plane, as Bend's do (SYM3-12/13).
+    pub(super) fn preview_bend_box(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
+        use crate::deformers::bend_box::move_points;
+        let bend = p.bend_box;
+        bend.validate()?;
+        let points = crate::transform_vertices(scene)?;
+        let item = scene.active().ok_or("Select a mesh")?;
+        let weights = self.falloff_weights(scene, item.id)?;
+        let weights = weights.as_deref();
+        let world = scene.world_matrix(item.id)?;
+        let symmetry = self.active_symmetry();
+        let list: Vec<u32> = points.iter().copied().collect();
+        let primary = self.symmetry_primary(scene);
+        let split = crate::symmetry_sides::split_points(&item.mesh, symmetry, &list, primary);
+        let mirror = crate::symmetry_sides::WorldMirror::new(symmetry, world)
+            .filter(|_| split.is_two_sided());
+        let mut mesh: crate::Mesh = (*item.mesh).clone();
+        if let Some(mirror) = mirror {
+            let first = split.primary.iter().copied().collect();
+            let second = split.other.iter().copied().collect();
+            move_points(&mut mesh, &first, world, weights, |q| bend.place(q))?;
+            move_points(&mut mesh, &second, world, weights, |q| {
+                mirror.point(bend.place(mirror.point(q)))
+            })?;
+            let tolerance = crate::symmetry::match_tolerance(&item.mesh);
+            for &v in &first {
+                let before = item.mesh.vertices[v as usize];
+                if symmetry.side(before, tolerance) == Some(crate::Side::Plane) {
+                    let q = &mut mesh.vertices[v as usize];
+                    *q = symmetry.onto_plane(*q);
+                }
+            }
+        } else {
+            move_points(&mut mesh, &points, world, weights, |q| bend.place(q))?;
+        }
+        scene.active_mut().unwrap().mesh = mesh.into();
+        Ok(())
+    }
+
     /// Tweak: the grabbed element follows the pointer.
     pub(super) fn preview_tweak(
         &self,

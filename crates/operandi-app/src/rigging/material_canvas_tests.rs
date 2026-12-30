@@ -5,6 +5,7 @@ use super::*;
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{BoxId, CanvasBox, CanvasModel, Side};
 use crate::nodes::material_level::MaterialLevel;
+use crate::nodes::schematic_banks::COLUMNS;
 use crate::nodes::schematic_editor::LEVEL_UP;
 use crate::tests::{box_app, pointer};
 use eframe::egui::{Context, Event, Modifiers, Pos2, Rect, pos2, vec2};
@@ -112,14 +113,16 @@ fn ng311_a_groups_card_shows_the_groups_own_port_names() {
 }
 
 #[test]
-fn ng311_inside_a_group_its_two_ends_sit_either_side() {
+fn ng272_inside_a_group_its_ports_are_the_two_columns() {
     let (mut app, _) = app();
     app.material_go_in("group:Wear");
     let m = model(&mut app);
-    let x = |key: &str| node(&m, key).rect[0];
-    assert!(x("level:input") < x("free:Half") && x("free:Half") < x("level:output"));
-    assert_eq!(names(node(&m, "level:input"), Side::Output), ["amount"]);
-    assert_eq!(names(node(&m, "level:output"), Side::Input), ["rough"]);
+    let columns = node(&m, COLUMNS);
+    assert_eq!(names(columns, Side::Output), ["in:amount"]);
+    assert_eq!(names(columns, Side::Input), ["out:rough"]);
+    let labels: Vec<_> = columns.ports.iter().map(|p| p.label.as_deref()).collect();
+    assert_eq!(labels, [Some("amount"), Some("rough")]);
+    assert!(m.boxes.iter().all(|b| !b.id.0.starts_with("level:")));
 }
 
 #[test]
@@ -134,14 +137,15 @@ fn nodes_without_a_place_dont_overlap() {
     ));
     app.graph_window.level = MaterialLevel::default();
     let m = model(&mut app);
-    let rects: Vec<Rect> = m.boxes.iter().map(CanvasBox::page_rect).collect();
+    let nodes = m.boxes.iter().filter(|b| b.id.0 != COLUMNS);
+    let rects: Vec<Rect> = nodes.map(CanvasBox::page_rect).collect();
     for (i, a) in rects.iter().enumerate() {
         for b in &rects[i + 1..] {
             assert!(!a.intersects(*b), "{a:?} on {b:?}");
         }
     }
     // Sources stay left of what they feed.
-    for w in &m.wires {
+    for w in m.wires.iter().filter(|w| w.to.node.0 != COLUMNS) {
         let x = |id: &BoxId| node(&m, &id.0).rect[0];
         assert!(x(&w.from.node) < x(&w.to.node), "{}", w.id);
     }
@@ -414,8 +418,8 @@ fn another_scene_with_the_same_ids_shows_its_own_graph() {
 /// Where every node of the level shown is drawn.
 fn drawn_at(app: &mut Operandi) -> Vec<(String, Pos2)> {
     let m = model(app);
-    let at = m.boxes.iter().map(|b| (b.id.0.clone(), b.page_rect().min));
-    at.collect()
+    let nodes = m.boxes.iter().filter(|b| b.movable);
+    nodes.map(|b| (b.id.0.clone(), b.page_rect().min)).collect()
 }
 
 fn close(a: &[(String, Pos2)], b: &[(String, Pos2)]) {
@@ -505,13 +509,16 @@ fn ng311d_a_cancelled_move_changes_nothing_and_a_selection_is_one_step() {
 }
 
 #[test]
-fn ng311d_a_groups_ends_and_a_read_only_graph_dont_move() {
+fn ng272_the_columns_dont_move() {
     let (mut app, _) = app();
-    assert!(model(&mut app).boxes.iter().all(|b| b.movable));
-    app.material_go_in("group:Wear");
-    let m = model(&mut app);
-    assert!(node(&m, "free:Half").movable);
-    assert!(!node(&m, "level:input").movable && !node(&m, "level:output").movable);
+    for group in [None, Some("group:Wear")] {
+        if let Some(key) = group {
+            app.material_go_in(key);
+        }
+        for b in &model(&mut app).boxes {
+            assert_eq!(b.movable, b.id.0 != COLUMNS, "{:?}", b.id);
+        }
+    }
 }
 
 /// Sylvain, 2026-12-28: once arranged by hand, nodes move only when a new
@@ -531,14 +538,14 @@ fn ng311d_only_a_node_made_wider_by_an_input_moves_the_others() {
             end: MoveEnd::Finished,
         });
     };
-    // Dropped half over Surface, the output stays there.
+    // Dropped half over Surface, another node stays there.
     let surface = at(&mut app, "free:Surface");
-    let end = at(&mut app, "level:output");
+    let spare = at(&mut app, "free:Spare");
     let over = surface + vec2(120., 10.);
-    drop(&mut app, "level:output", end, over);
-    assert!(at(&mut app, "level:output").distance(over) < 0.1);
+    drop(&mut app, "free:Spare", spare, over);
+    assert!(at(&mut app, "free:Spare").distance(over) < 0.1);
     let beside = surface + vec2(node(&model(&mut app), "free:Surface").rect[2] + 10., 0.);
-    drop(&mut app, "level:output", over, beside);
+    drop(&mut app, "free:Spare", over, beside);
     let before = drawn_at(&mut app);
     // Opening Mix's colour makes it taller only.
     let level = app.material_level().unwrap();
@@ -553,7 +560,7 @@ fn ng311d_only_a_node_made_wider_by_an_input_moves_the_others() {
         "operandi.graph.set level:mtlx:{graph} port:free:Surface.specular_roughness_anisotropy value:0.4"
     ));
     let wide = node(&model(&mut app), "free:Surface").page_rect();
-    let after = at(&mut app, "level:output");
+    let after = at(&mut app, "free:Spare");
     assert!(
         (after.x - wide.right() - 10.).abs() < 0.2,
         "{after:?} {wide:?} {}",

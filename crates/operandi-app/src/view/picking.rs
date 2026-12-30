@@ -1120,11 +1120,12 @@ impl crate::Operandi {
     }
 
     pub(crate) fn pick_surface(&self) -> std::sync::Arc<Surface> {
-        // A picked Mesh Stack selection row shows the op's input even in
-        // Item mode (#1920). Use that displayed scene directly, since
-        // running the stack on its own input level again would change it.
+        // Use the isolated stack level directly in Item mode (#1920, #2922).
+        // Running the stack again on that geometry would change it.
         if self.editor.scene.selection.mode == operandi_core::Mode::Item
-            && self.editor.picked_sel_row().is_some()
+            && self.editor.scene.selection.item.is_some_and(|item| {
+                self.editor.base_edit != Some(item) && self.editor.stack_ghosted(item)
+            })
         {
             let shown = self
                 .editor

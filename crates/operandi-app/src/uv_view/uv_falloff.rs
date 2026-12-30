@@ -15,13 +15,13 @@ const FALLOFF_GRAB: f32 = GRAB + 2.;
 const SIZE_BOX_HALF: f32 = 4.5;
 
 /// The handles of `field` in UV: where each sits, and what it moves.
-pub(super) fn uv_falloff_handles(field: Option<Falloff>) -> Vec<(DVec2, FalloffHandle)> {
+pub(super) fn uv_falloff_handles(field: Falloff) -> Vec<(DVec2, FalloffHandle)> {
     match field {
-        Some(Falloff::Linear(f)) => vec![
+        Falloff::Linear(f) => vec![
             (f.start.truncate(), FalloffHandle::Point(0)),
             (f.end.truncate(), FalloffHandle::Point(1)),
         ],
-        Some(Falloff::Radial(f)) => {
+        Falloff::Radial(f) => {
             let c = f.center.truncate();
             vec![
                 (c, FalloffHandle::Point(0)),
@@ -33,39 +33,47 @@ pub(super) fn uv_falloff_handles(field: Option<Falloff>) -> Vec<(DVec2, FalloffH
     }
 }
 
+/// A falloff handle in a UV view: the layer of the stack it belongs to (0
+/// the first), which handle it is, and that layer's falloff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct UvFalloffGrip {
+    pub layer: usize,
+    pub kind: FalloffHandle,
+    pub start: Falloff,
+}
+
 impl Operandi {
     /// The falloff handle under `p` (screen) with the falloff as it is now,
     /// while a UV tool is on. Size handles win over the centre they may
     /// sit on when Size is 0, so a collapsed Radial can be opened again.
-    pub(super) fn uv_falloff_hit(
-        &self,
-        r: Rect,
-        uv: &UvView,
-        p: Pos2,
-    ) -> Option<(FalloffHandle, Falloff)> {
+    pub(super) fn uv_falloff_hit(&self, r: Rect, uv: &UvView, p: Pos2) -> Option<UvFalloffGrip> {
         if !self.uv_tool_live() {
             return None;
         }
-        let field = self.editor.spatial_falloff?;
-        uv_falloff_handles(Some(field))
+        let near: Vec<(f32, UvFalloffGrip)> = self
+            .falloff_layers()
             .into_iter()
-            .rev()
-            .map(|(at, kind)| (uv.to_screen(r, at).distance(p), kind))
+            .flat_map(|(layer, start)| {
+                uv_falloff_handles(start)
+                    .into_iter()
+                    .rev()
+                    .map(move |(at, kind)| (at, UvFalloffGrip { layer, kind, start }))
+            })
+            .map(|(at, grip)| (uv.to_screen(r, at).distance(p), grip))
             .filter(|(d, _)| *d <= FALLOFF_GRAB)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, kind)| (kind, field))
+            .collect();
+        // TWF-03: of two falloffs' overlapping handles, the first one added.
+        let least = near.iter().map(|n| n.0).min_by(f32::total_cmp)?;
+        near.into_iter()
+            .find(|n| n.0 <= least + crate::viewport::falloff_view::OVERLAP)
+            .map(|(_, grip)| grip)
     }
 
     /// Starts a falloff handle drag: one falloff undo step, as in 3D.
-    pub(super) fn uv_begin_falloff_drag(
-        &mut self,
-        kind: FalloffHandle,
-        start: Falloff,
-        from: Pos2,
-    ) -> Drag {
+    pub(super) fn uv_begin_falloff_drag(&mut self, grip: UvFalloffGrip, from: Pos2) -> Drag {
         self.editor.begin_falloff_edit();
         self.hold_pointer();
-        Drag::FalloffHandle { kind, start, from }
+        Drag::FalloffHandle { grip, from }
     }
 
     /// One frame of a falloff handle drag: the handle moves by the
@@ -74,18 +82,18 @@ impl Operandi {
         &mut self,
         r: Rect,
         uv: &UvView,
-        kind: FalloffHandle,
-        start: Falloff,
+        grip: UvFalloffGrip,
         from: Pos2,
         p: Pos2,
     ) {
         let d = uv.to_uv(r, p) - uv.to_uv(r, from);
-        let Some(next) = crate::viewport::falloff_view::moved_falloff(start, kind, d.extend(0.))
-        else {
+        let moved = crate::viewport::falloff_view::moved_falloff;
+        let Some(next) = moved(grip.start, grip.kind, d.extend(0.)) else {
             return;
         };
-        if Some(next) != self.editor.spatial_falloff && next.validate().is_ok() {
-            self.run(Command::SpatialFalloff(Some(next)));
+        let now = self.falloff_layers().get(grip.layer).map(|l| l.1);
+        if Some(next) != now && next.validate().is_ok() {
+            self.replace_falloff_layer(grip.layer, next);
         }
     }
 
@@ -97,28 +105,29 @@ impl Operandi {
             return;
         }
         let hot = match &uv.drag {
-            Some(Drag::FalloffHandle { kind, .. }) => Some(*kind),
+            Some(Drag::FalloffHandle { grip, .. }) => Some((grip.layer, grip.kind)),
             _ => painter
                 .ctx()
                 .pointer_hover_pos()
                 .filter(|p| r.contains(*p))
                 .and_then(|p| self.uv_falloff_hit(r, uv, p))
-                .map(|(kind, _)| kind),
+                .map(|grip| (grip.layer, grip.kind)),
         };
-        let field = self.editor.spatial_falloff;
-        let radial = matches!(field, Some(Falloff::Radial(_)));
-        for (at, kind) in uv_falloff_handles(field) {
-            let q = uv.to_screen(r, at);
-            let colour = if hot == Some(kind) {
-                theme::viewport::selection()
-            } else {
-                theme::viewport::tweak_range()
-            };
-            if radial && kind != FalloffHandle::Point(0) {
-                let side = vec2(SIZE_BOX_HALF, SIZE_BOX_HALF) * 2.;
-                painter.rect_filled(Rect::from_center_size(q, side), 1., colour);
-            } else {
-                painter.circle_filled(q, 4., colour);
+        for (layer, field) in self.falloff_layers() {
+            let radial = matches!(field, Falloff::Radial(_));
+            for (at, kind) in uv_falloff_handles(field) {
+                let q = uv.to_screen(r, at);
+                let colour = if hot == Some((layer, kind)) {
+                    theme::viewport::selection()
+                } else {
+                    theme::viewport::tweak_range()
+                };
+                if radial && kind != FalloffHandle::Point(0) {
+                    let side = vec2(SIZE_BOX_HALF, SIZE_BOX_HALF) * 2.;
+                    painter.rect_filled(Rect::from_center_size(q, side), 1., colour);
+                } else {
+                    painter.circle_filled(q, 4., colour);
+                }
             }
         }
     }
@@ -135,7 +144,7 @@ mod tests {
             size: glam::DVec3::new(0.1, 0.2, 0.3),
             ..Default::default()
         };
-        let points: Vec<_> = uv_falloff_handles(Some(Falloff::Radial(f)))
+        let points: Vec<_> = uv_falloff_handles(Falloff::Radial(f))
             .into_iter()
             .map(|(p, _)| p)
             .collect();

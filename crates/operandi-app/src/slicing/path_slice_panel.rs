@@ -304,7 +304,7 @@ fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     f.note(if o.place.is_none() {
         "Click a face and drag to size the shape (Ctrl or Edit From Center: from its centre)."
     } else {
-        "Drag on a face to place and size the shape again; click another face to move it there. Drop (Q) keeps the cut."
+        "Drag a side or corner to size the shape, or the middle to move it. Click anywhere else to move it there. Drop (Q) keeps the cut."
     });
 }
 
@@ -452,7 +452,7 @@ fn primitive_size_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
     }
 }
 
-/// Edit From Center, the rotation, Keep Aspect and the flips.
+/// Edit From Center, the rotation and the flips.
 fn primitive_turn_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
     let o = &p.slice.primitive_slice;
     f.field(
@@ -462,7 +462,7 @@ fn primitive_turn_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
             |p| p.slice.primitive_slice.edit_from_center,
             |p, on| p.slice.primitive_slice.edit_from_center = on,
         )
-        .tip("The click is the shape's centre instead of a corner (Ctrl for one drag)"),
+        .tip("Draw from the middle, always square or round. Corners then size it from the middle too (Ctrl draws from the middle once)"),
     )
     .unbuilt(
         "Show Rotate Handles",
@@ -495,16 +495,8 @@ fn primitive_turn_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
             Ok(())
         }));
     }
-    f.field(
-        check(
-            "primitive_slice_keep_aspect",
-            "Keep Aspect",
-            |p| p.slice.primitive_slice.keep_aspect,
-            |p, on| p.slice.primitive_slice.keep_aspect = on,
-        )
-        .tip("Keep the width-to-height ratio while dragging the size"),
-    )
-    .field(check(
+    // No Keep Aspect: only the Preset type has it (PSH-50).
+    f.field(check(
         "primitive_slice_flip_x",
         "Flip X",
         |p| p.slice.primitive_slice.flip_x,

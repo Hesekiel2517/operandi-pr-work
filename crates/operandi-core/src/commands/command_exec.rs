@@ -939,6 +939,9 @@ fn built_in_uv_maps_and_solids(
         "operandi.uv.align" => {
             Command::UvIsland(crate::uv_edit::align_args(a, &e.uv_island_memory)?)
         }
+        "operandi.uvMap.select" if !a.contains_key("name") => {
+            Command::UvMap(crate::uv_maps::UvMapEdit::LetGo)
+        }
         "operandi.uvMap.select" => Command::UvMap(crate::uv_maps::UvMapEdit::Select(
             req_str(a, "name")?.into(),
         )),
@@ -1291,9 +1294,7 @@ fn built_in_lights_and_images(
                 Some(id) => id,
                 None => active(e)?,
             },
-            // The scene keeps the path, so it can't depend on the folder
-            // this run started in.
-            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+            path: req_str(a, "filename")?.to_owned(),
         },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
@@ -1561,7 +1562,7 @@ fn built_in_maps_and_scene(
                         .ok_or("value must be a number")?,
                 ),
             };
-            // A value fills every point; init alone fills with 0 (VM-03).
+            // Init alone starts at 0 (VM-03).
             let value = match (opt_bool(a, "init")?, value) {
                 (Some(false), _) => None,
                 (Some(true), v) => Some(v.unwrap_or(0.)),

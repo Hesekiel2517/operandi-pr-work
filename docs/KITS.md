@@ -119,7 +119,7 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | `vertex_maps_changed` | `operandi.uvMap.select` | - |
 | Current morph and colour maps | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. No setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
+| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. `operandi.render.showItem` selects the Render item; no setter for the layers. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
 | Render output settings | `render_outputs_get()` | `material_changed` | `render_output_set()` | - |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
@@ -141,11 +141,11 @@ row's code has moved. It can't notice new state by itself.
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
 | Layout | `layout()` | `layout_changed` | `layout.restore` | - |
-| Properties' picked tabs | - | - | - | The window owns the picked tabs, like the panel's layout. |
+| Properties' picked tabs | - | - | - | The window owns the picked tabs, like the panel's layout. `operandi.render.showItem` picks one of the Render item's. |
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
-| Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
@@ -283,6 +283,7 @@ They now live here:
 | `crates/operandi-core/src/interchange/mod.rs` | `import` hands kit file types to the table |
 | `crates/operandi-core/src/kits/kit_render.rs` | The renderer table (built-ins and kits), helper protocol 2 |
 | `crates/operandi-core/src/kits/kit_render_job.rs` | Renderers that run a kit command: the job folder, the scene kept for a frame |
+| `crates/operandi-core/src/kits/kit_live_command.rs` | The same renderers drawing live: the session folder, its orders and report |
 | `crates/operandi-core/src/kits/render_snapshot.rs` | The ORS snapshot format: writer, reader, output names |
 | `crates/operandi-core/src/kits/render_renderer.rs` | `operandi.render.renderer`, `renderers`, `snapshot` |
 | `crates/operandi-cycles/src/snapshot.rs` | Building a snapshot from the Cycles hand-off's own data (KIT-2) |
@@ -367,7 +368,7 @@ Operandi puts `<kit>/<path>` on `sys.path`, imports the module named like
 the kit's id and calls its `start(kit)` (`kit.id`, `kit.name`,
 `kit.folder`). Turning it off calls `stop()` and ends its timers.
 `operandi.kit.reload` and `operandi.kit.install replace:true` start it
-again.
+again, with every module of its package read anew.
 
 **Commands.** Each `[[python.command]]` is the line `<id>.<name> arg:value...`
 (typed, or `operandi.run` from a script, where it runs once the script ends). It calls
@@ -1014,6 +1015,9 @@ changes (once the pointer is let go), so the panel applies itself.
   - `settings_changed` goes only to the kit whose settings they are, from
     its Preferences page, `pref.value`, Reset or its own code
     (`operandi.settings`). Its cause is `edit` or `kit:<id>`.
+  - `render_settings_changed` says which of the Render item's rows changed:
+    the renderer picked, a kit renderer's own settings (by renderer and
+    key), or any other row. Undo and redo tell it too.
   - Only the app looks for changes: `on` raises `CommandError` in the
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.

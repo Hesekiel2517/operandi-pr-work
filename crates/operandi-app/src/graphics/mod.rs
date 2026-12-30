@@ -25,6 +25,8 @@ pub(crate) mod draw_depth_tests;
 #[cfg(test)]
 pub(crate) mod drawing_equivalence_tests;
 pub(crate) mod environment_gpu;
+#[cfg(test)]
+pub(crate) mod falloff_frames_tests;
 pub(crate) mod fill_cone;
 pub(crate) mod fill_index;
 #[cfg(test)]
@@ -62,6 +64,8 @@ pub(crate) mod item_outline_gpu;
 pub(crate) mod leave_now;
 #[cfg(test)]
 pub(crate) mod list_release_tests;
+#[cfg(test)]
+pub(crate) mod many_pictures_tests;
 pub(crate) mod matcap;
 pub(crate) mod matcap_render;
 pub(crate) mod material_gpu;

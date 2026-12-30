@@ -75,24 +75,40 @@ remove: Removed kit command_macro
 
 == in-repo/examples/dot_render
 install: Installed kit dot_render, off. Turn it on with operandi.kit.enable id:dot_render if you trust it: kits can run programs.
-list: 1 kits: dot_render 1.0.0 (off, renderers dot_render.dots, Python, commands dot_render.renderFrame)
+list: 1 kits: dot_render 1.1.0 (off, renderers dot_render.dots, Python, commands dot_render.renderFrame dot_render.drawLive dot_render.readPalette dot_render.defaults)
 turn on
-  said "Kit dot_render is on: commands dot_render.renderFrame; the Render item's Renderer offers Dots" refused false
+  said "Kit dot_render is on: commands dot_render.renderFrame, dot_render.drawLive, dot_render.readPalette, dot_render.defaults; the Render item's Renderer offers Dots" refused false
   finished true undo steps [] items 1
 problems: []
 python command renderFrame "Render Frame" ["job"]
-renderer dot_render.dots ["combined"] live false
+python command drawLive "Draw Live" ["session"]
+python command readPalette "Read Palette" []
+python command defaults "Dots Defaults" []
+renderer dot_render.dots ["combined"] live true
 run dot_render.renderFrame
   said "Dot Render (example) Render Frame…" refused false
   error Kit dot_render (Dot Render (example) Render Frame): TypeError: renderFrame() missing 1 required positional argument: 'job'
   finished true undo steps [] items 1
+run dot_render.drawLive
+  said "Dot Render (example) Draw Live…" refused false
+  error Kit dot_render (Dot Render (example) Draw Live): TypeError: drawLive() missing 1 required positional argument: 'session'
+  finished true undo steps [] items 1
+run dot_render.readPalette
+  said "Dot Render (example) Read Palette…" refused false
+  finished true undo steps [] items 1
+run dot_render.defaults
+  said "Dot Render (example) Dots Defaults…" refused false
+  finished true undo steps [] items 1
 after use:
 python command renderFrame "Render Frame" ["job"]
-renderer dot_render.dots ["combined"] live false
+python command drawLive "Draw Live" ["session"]
+python command readPalette "Read Palette" []
+python command defaults "Dots Defaults" []
+renderer dot_render.dots ["combined"] live true
 turn off
   said "Kit dot_render is off" refused false
   finished true undo steps [] items 1
-after a restart: 1 kits: dot_render 1.0.0 (on, renderers dot_render.dots, Python, commands dot_render.renderFrame)
+after a restart: 1 kits: dot_render 1.1.0 (on, renderers dot_render.dots, Python, commands dot_render.renderFrame dot_render.drawLive dot_render.readPalette dot_render.defaults)
 remove: Removed kit dot_render
 
 == in-repo/examples/key_light

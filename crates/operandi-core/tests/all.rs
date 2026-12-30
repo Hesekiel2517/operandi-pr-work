@@ -163,6 +163,8 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -264,6 +266,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "convert_edges_to_polygons.rs"]
+mod convert_edges_to_polygons;
 #[path = "copy_deformed.rs"]
 mod copy_deformed;
 #[path = "copy_pick.rs"]
@@ -471,6 +475,8 @@ mod eval_drivers;
 mod eval_graph;
 #[path = "eval_probe.rs"]
 mod eval_probe;
+#[path = "every_tool_falloff.rs"]
+mod every_tool_falloff;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
 #[cfg(operandi_specs)]
@@ -654,6 +660,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_live_commands.rs"]
+mod kit_live_commands;
 #[path = "kit_material_nodes.rs"]
 mod kit_material_nodes;
 #[path = "kit_materials.rs"]
@@ -832,6 +840,8 @@ mod meshop_bevel_options;
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
 mod meshop_bridge;
+#[path = "meshop_bridge_polygons.rs"]
+mod meshop_bridge_polygons;
 #[path = "meshop_cable_geometry.rs"]
 mod meshop_cable_geometry;
 #[path = "meshop_cable_grow.rs"]
@@ -1015,6 +1025,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1713,6 +1725,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1745,6 +1759,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]

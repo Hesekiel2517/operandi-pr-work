@@ -1092,19 +1092,21 @@ impl Operandi {
         crate::dialog_place::modal(ctx, egui::Id::new("paint-which-layer")).show(ctx, |ui| {
             ui.heading(paint::PSD_WHICH_LAYER);
             ui.separator();
-            for row in rows.iter().skip(1) {
-                let label = format!("{}{}", "    ".repeat(row.indent), row.name);
-                let why = (!row.paintable()).then_some(match row.kind {
-                    pixels::psd::LayerKind::Group => "A group has no pixels of its own",
-                    pixels::psd::LayerKind::Text => "Text layers can't be painted",
-                    pixels::psd::LayerKind::Adjustment => "Adjustment layers can't be painted",
-                    pixels::psd::LayerKind::Smart => "Smart objects can't be painted",
-                    _ => "This layer has no pixels to paint",
-                });
-                if ui.gated(why, egui::Button::new(label)).clicked() {
-                    picked = Some(Some(row.name.clone()));
+            crate::dialog_place::long_part(ui, |ui| {
+                for row in rows.iter().skip(1) {
+                    let label = format!("{}{}", "    ".repeat(row.indent), row.name);
+                    let why = (!row.paintable()).then_some(match row.kind {
+                        pixels::psd::LayerKind::Group => "A group has no pixels of its own",
+                        pixels::psd::LayerKind::Text => "Text layers can't be painted",
+                        pixels::psd::LayerKind::Adjustment => "Adjustment layers can't be painted",
+                        pixels::psd::LayerKind::Smart => "Smart objects can't be painted",
+                        _ => "This layer has no pixels to paint",
+                    });
+                    if ui.gated(why, egui::Button::new(label)).clicked() {
+                        picked = Some(Some(row.name.clone()));
+                    }
                 }
-            }
+            });
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("New Layer").clicked() {

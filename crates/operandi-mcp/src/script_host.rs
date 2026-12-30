@@ -6,6 +6,7 @@
 //! answers through [`call`] too.
 use crate::bridge::Result;
 use operandi_core::Editor;
+use operandi_core::kit_render::{self, KitRenderer};
 use serde_json::{Map, Value};
 
 /// The calls a script may make, sorted. Each is the MCP tool of the same
@@ -193,6 +194,16 @@ impl operandi_python::Host for BridgeHost<'_> {
     }
     fn kit_script(&mut self, line: &str) -> Option<Result<operandi_python::Script>> {
         self.kits.line(self.editor, line)
+    }
+    /// A kit that renders by a command starts here as it does in the app,
+    /// so it may listen. Nothing changes under it while it renders, and it
+    /// hears nothing.
+    fn listen(&mut self, kit: &str, kinds: &[String]) -> Result<()> {
+        let renders = |r: &KitRenderer| r.kit_id == kit && r.command.is_some();
+        if kinds.is_empty() || kit_render::kit_renderers().iter().any(renders) {
+            return Ok(());
+        }
+        Err("operandi.on needs the running app".into())
     }
     fn bridge(&mut self, name: &str, args: &Map<String, Value>) -> Result<Value> {
         call(self.editor, name, args)

@@ -170,6 +170,7 @@ impl Operandi {
                 started,
                 stopped,
                 cancel,
+                ..
             } => self.preset_cell_drag(key, &old, dx, (started, stopped, cancel)),
         };
         if let Some(v) = new.filter(|v| *v != old) {

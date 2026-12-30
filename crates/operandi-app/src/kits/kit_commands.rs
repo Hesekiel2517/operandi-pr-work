@@ -316,13 +316,19 @@ impl Operandi {
 
     /// Queues `kit`'s renderer command on the render job in `folder`; the
     /// refusal says why it can't run now.
-    pub(crate) fn run_kit_render(&self, kit: &str, command: &str, folder: &str) -> Result<()> {
+    pub(crate) fn run_kit_render(
+        &self,
+        kit: &str,
+        command: &str,
+        folder: &str,
+        job: fn(&str, &str, &str, &str) -> kit_jobs::KitJob,
+    ) -> Result<()> {
         let line = format!("{kit}.{command}");
         let read = self
             .read_kit_python_line(&line)
             .ok_or_else(|| format!("kit {kit}'s Python part isn't running"))?;
         let line = self.allow_kit_python(read?)?;
-        kit_jobs::push(kit_jobs::render_job(kit, command, &line.label, folder));
+        kit_jobs::push(job(kit, command, &line.label, folder));
         Ok(())
     }
 

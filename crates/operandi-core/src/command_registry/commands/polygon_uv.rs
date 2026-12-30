@@ -220,13 +220,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("uv.pack orient:true"),
     // UV editing stage 1 (uv-editing-2026-11-16). The map has no names for
     // these yet: `operandi.*` placeholders (docs/NAMES-NEEDED.md).
-    script("operandi.uvMap.select", Modeling, "Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use.")
+    script("operandi.uvMap.select", Modeling, "Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use. Without a name, no UV map is selected.")
         .operandi()
         .headless(
             "Select a UV map of the active mesh (the UV view, the UV tools and Unwrap use it), one undo step.",
-            &[jreq("name", "string", "The map's name.")],
+            &[jopt("name", "string", "The map's name; left out, no UV map is selected.")],
         )
-        .args(&[arg("name", TEXT, N)])
+        .args(&[opt("name", TEXT, N, None)])
         .undo()
         .example("operandi.uvMap.select Iris"),
     script("operandi.uvMap.rename", Modeling, "Renames a UV map of the active mesh.")

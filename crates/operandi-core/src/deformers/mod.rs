@@ -3,7 +3,9 @@
 //! `crate::<module>` paths still work.
 
 pub mod bend;
+pub mod bend_box;
 pub mod deform;
+pub mod deform_box;
 pub mod deform_finish;
 pub mod falloff;
 pub mod falloff_curve;
@@ -12,6 +14,7 @@ pub mod falloff_path;
 pub mod falloff_pattern;
 pub mod falloff_random;
 pub mod falloff_reach;
+mod falloff_reset;
 pub mod falloff_screen;
 pub mod heat_weight;
 pub mod laplacian_smooth;

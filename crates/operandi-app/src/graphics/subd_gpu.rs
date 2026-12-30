@@ -1758,7 +1758,36 @@ impl PatchPipelines {
     }
 }
 
+fn patch_pipeline_layout(
+    device: &wgpu::Device,
+    groups: [&wgpu::BindGroupLayout; 3],
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Operandi patches"),
+        bind_group_layouts: &[groups[0], groups[1], groups[2], layout],
+        push_constant_ranges: &[],
+    })
+}
+
 impl PatchPipelines {
+    /// Makes the pipelines again for new scene group layouts; what the
+    /// items keep on the card stays.
+    pub(crate) fn set_scene_layouts(
+        &mut self,
+        device: &wgpu::Device,
+        groups: [&wgpu::BindGroupLayout; 3],
+    ) {
+        self.pipeline_layout = patch_pipeline_layout(device, groups, &self.layout);
+        self.raster = PatchRaster::new(
+            device,
+            &self.pipeline_layout,
+            &self.shader,
+            self.raster.samples,
+        );
+        self.alternate_raster = None;
+    }
+
     pub fn new(
         device: &wgpu::Device,
         samples: u32,
@@ -1772,11 +1801,7 @@ impl PatchPipelines {
             label: Some("Operandi patch shader"),
             source: wgpu::ShaderSource::Wgsl(format!("{world_shader}\n{PATCH_SHADER}").into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Operandi patches"),
-            bind_group_layouts: &[groups[0], groups[1], groups[2], &layout],
-            push_constant_ranges: &[],
-        });
+        let pipeline_layout = patch_pipeline_layout(device, groups, &layout);
         let raster = PatchRaster::new(device, &pipeline_layout, &shader, samples);
         let cull_layout = cull_layout(device);
         let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

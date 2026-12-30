@@ -25,15 +25,73 @@ pub struct TransformStep {
     /// Only a released viewport drag (3D or UV) can be refined in Tool
     /// Properties.
     pub(crate) editable_in_fields: bool,
+    /// FSD-20/23: a click off the handles or switching the falloff off kept
+    /// what the drags did. The fields read 0 again, and neither the falloff
+    /// nor the next drag of a handle takes the drags up. Middle-click can
+    /// still repeat them.
+    pub(crate) ended: bool,
     /// The step applies while its result matches the visible scene, including
     /// when in-tool Undo or Redo restores both.
     pub after: Scene,
 }
 
+/// What a drag of a handle changes, for [`Editor::next_drag_adds_up`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragPart {
+    Move,
+    /// A ring.
+    Turn,
+    /// One, two or all axes.
+    Scale,
+    /// A handle whose second drag wasn't measured.
+    Other,
+}
+
 impl TransformStep {
+    /// The total move, turn and scale so far.
+    fn totals(&self) -> (glam::DVec3, glam::DVec3, glam::DVec3) {
+        const NONE: glam::DVec3 = glam::DVec3::ZERO;
+        const FULL: glam::DVec3 = glam::DVec3::ONE;
+        let p = &self.params;
+        match self.tool {
+            Tool::Rotate => (NONE, p.delta, FULL),
+            Tool::Scale => (NONE, NONE, p.delta),
+            Tool::Transform => (p.delta, p.rotation_delta, p.scale_delta),
+            _ => (p.delta, NONE, FULL),
+        }
+    }
+
+    /// FSD-06/08/09: whether a drag of `part` goes on from these totals.
+    /// Scale together with a move or a turn wasn't measured.
+    fn takes(&self, part: DragPart) -> bool {
+        let (moved, turned, scaled) = self.totals();
+        match part {
+            DragPart::Move | DragPart::Turn => scaled == glam::DVec3::ONE,
+            DragPart::Scale => moved == glam::DVec3::ZERO && turned == glam::DVec3::ZERO,
+            DragPart::Other => false,
+        }
+    }
+
+    /// Whether the handle is where this step left it: an Action Center
+    /// picked or placed since then starts a new total.
+    fn left_handle_at(&self, live: &Live) -> bool {
+        let mut frame = self.action_frame;
+        if matches!(self.tool, Tool::Move | Tool::Transform)
+            && let Some(frame) = frame.as_mut()
+        {
+            frame.center += frame.basis * self.params.delta;
+        }
+        frame == live.action_frame && self.placed_centre == live.placed_centre
+    }
+
     fn resume(&self, live: &Live) -> Live {
         let mut next = live.clone();
         next.base = self.base.clone();
+        // The saved falloff curves are not the drag's work: an edit since
+        // then stays.
+        next.base
+            .tool_curve_stack
+            .clone_from(&live.base.tool_curve_stack);
         next.params = self.params.clone();
         // Element Move's options are the next grab's; the element taken up
         // again keeps the weights of its own (`tweak_plan`).
@@ -89,7 +147,9 @@ impl Editor {
         }
         // A tool put back in the other space (UV or 3D) starts from 0 there.
         self.current_transform_step().filter(|(live, step)| {
-            step.editable_in_fields && step.params.uv.is_some() == live.params.uv.is_some()
+            step.editable_in_fields
+                && !step.ended
+                && step.params.uv.is_some() == live.params.uv.is_some()
         })
     }
 
@@ -165,15 +225,73 @@ impl Editor {
         Ok(())
     }
 
+    /// FSD-01/02/06: whether a plain drag of a handle goes on from the last
+    /// one, so the total is worked out from the original points and their
+    /// weights there. A fresh drag would take its weights at the moved
+    /// points, and dragging back would not return to the start. This is the
+    /// one place that decides when the total goes on; what isn't measured
+    /// starts fresh.
+    pub fn next_drag_adds_up(&self, part: DragPart) -> bool {
+        let measured_falloff = self.added_falloffs.is_empty()
+            && matches!(
+                self.spatial_falloff,
+                Some(Falloff::Linear(_) | Falloff::Radial(_))
+            );
+        // Tool presets (Twist, Soft Drag) have rules of their own.
+        measured_falloff
+            && self.session.preset.is_none()
+            && self.current_transform_step().is_some_and(|(live, step)| {
+                !live.applied
+                    && !step.ended
+                    && !step.point_copy_drag
+                    && step.params.uv.is_none()
+                    && step.base.selection.mode != Mode::Item
+                    && step.left_handle_at(live)
+                    && step.takes(part)
+            })
+    }
+
+    /// FSD-20/23: keep what the drags did and start a new total from there.
+    pub fn end_transform_total(&mut self) {
+        if let Some(step) = self.session.last_transform_step.as_mut()
+            && !step.ended
+            && step.tool.transforms_items()
+            && step.params.uv.is_none()
+            && step.base.selection.mode != Mode::Item
+        {
+            std::sync::Arc::make_mut(step).ended = true;
+        }
+    }
+
+    /// The released drag that a falloff change still works out again from the
+    /// points it began at (FSD-10). An ended one stays as it is.
+    fn reweighted_transform_step(&self) -> Option<(&Live, &TransformStep)> {
+        self.current_transform_step().filter(|(live, step)| {
+            !live.applied
+                && !step.ended
+                && step.base.selection.mode != Mode::Item
+                && step.params.uv.is_none()
+        })
+    }
+
+    /// Where the falloff's weights are read for the edit in progress: the
+    /// points the tool started from, or the ones the drags so far did while
+    /// a falloff change still updates them (`reapply_transform_falloff`).
+    /// Otherwise the mesh as it is now.
+    pub(crate) fn falloff_fit_scene(&self) -> &Scene {
+        if let Some(live) = self.session.live.as_ref().filter(|l| l.applied) {
+            return &live.base;
+        }
+        self.reweighted_transform_step()
+            .map_or(&self.scene, |(_, step)| &step.base)
+    }
+
     /// #741 / UIC-307: falloff changes update the open tool's latest drag.
     /// A pending transform already re-previews in the falloff command.
     pub(crate) fn reapply_transform_falloff(&mut self) -> Result<()> {
-        let Some((live, step)) = self.current_transform_step() else {
+        let Some((live, step)) = self.reweighted_transform_step() else {
             return Ok(());
         };
-        if live.applied || step.base.selection.mode == Mode::Item || step.params.uv.is_some() {
-            return Ok(());
-        }
         let resumed = step.resume(live);
         let editable_in_fields = step.editable_in_fields;
         let params = resumed.params.clone();

@@ -476,12 +476,13 @@ pub(crate) fn region_rect(shown: Rect, size: [u32; 2], r: Region) -> Rect {
 impl Operandi {
     /// Picture size and view: the scene's render camera at the film-back
     /// render frame (720 × 480, provisional CL-Q02), else the viewport
-    /// camera at the viewport's on-screen pixel size.
+    /// camera at the viewport's on-screen pixel size. The camera is where
+    /// the rig has it now, with its driven lens (#2952).
     pub(crate) fn render_frame(
         &self,
         pixels_per_point: f32,
     ) -> Result<(u32, u32, operandi_cycles::View), String> {
-        let scene = &self.editor.scene;
+        let scene = &*self.editor.posed();
         if let Some(id) = scene.render_camera() {
             // CP-V17: the camera's Resolution Override, else the frame.
             let [w, h] = crate::camera_light_ui::camera_render_size(scene, id);
@@ -507,7 +508,7 @@ impl Operandi {
         pixels_per_point: f32,
         overrides: &RenderOverrides,
     ) -> Result<(u32, u32, operandi_cycles::View), String> {
-        let scene = &self.editor.scene;
+        let scene = &*self.editor.posed();
         let camera = match overrides.camera {
             Some(id) => {
                 if !scene.items.iter().any(|i| i.id == id && i.camera.is_some()) {
@@ -642,8 +643,9 @@ impl Operandi {
         };
         // Render fix F3: only the scene's own lights, none added; the
         // Render item's rows (`final_settings`).
-        let mut settings =
-            operandi_cycles::final_settings(&self.editor.scene, w, h, view, &outputs);
+        // The lights where the rig has them, as the meshes are (#2952).
+        let posed = self.editor.posed();
+        let mut settings = operandi_cycles::final_settings(&posed, w, h, view, &outputs);
         // Preferences > Rendering > Render Threads.
         settings.threads = self.render_preferences.render_threads();
         // An MCP call's samples win.
@@ -654,7 +656,7 @@ impl Operandi {
         self.add_motion_blur(&mut meshes, &mut settings, overrides.camera, only.as_ref())?;
         // Group D: Light Path Expressions' light groups, Shaded AA
         // Samples' pass, and the notes they leave for the status line.
-        let output_context = operandi_cycles::OutputContext::of(&self.editor.scene, &settings);
+        let output_context = operandi_cycles::OutputContext::of(&posed, &settings);
         let mut output_notes =
             operandi_cycles::prepare_outputs(&mut settings, &mut meshes, &outputs, &output_context);
         // A kit renderer: no light-group pictures (they aren't in the
@@ -689,7 +691,11 @@ impl Operandi {
         let path = self.render_file_path(overrides.path, !interactive)?;
         let image_options = self.file_io_preferences.image();
         let post = self.editor.scene.render.post.clone();
-        let samples_total = settings.samples;
+        // A kit renderer with samples of its own has none to count here.
+        let samples_total = match &kit_job {
+            Some((kit, ..)) if kit.ignores("samples") => 0,
+            _ => settings.samples,
+        };
         self.render.rendering_to = Some(path.clone().unwrap_or_else(|| {
             Slot {
                 id: slot_id,
@@ -760,7 +766,7 @@ impl Operandi {
         match kit_job {
             Some((kit, plan)) => {
                 let prepared = operandi_cycles::snapshot::prepare_for_renderer(
-                    &self.editor.scene,
+                    &self.editor.posed(),
                     meshes,
                     settings,
                     &plan.names,
