@@ -89,7 +89,7 @@ const START: [f64; 3] = [0.1, 0.2, 0.3];
 fn centers() {
     let start = || {
         let (mut e, _, child) = scene();
-        e.scene.item_mut(child).unwrap().mesh.vertices = vec![DVec3::ONE].into();
+        e.scene.item_mut(child).unwrap().mesh.vertices = vec![DVec3::ONE];
         e.dispatch(Command::Mode(Mode::Center)).unwrap();
         let mesh = |e: &Editor| {
             let at = e.scene.item(child).unwrap().mesh.vertices[0];
