@@ -15,3 +15,6 @@
   build lacks keeps its entry (LAY-49).
 - What closing a zone puts back (`ZoneHomes`) belongs to each layout now.
 - Tests: `layout_memory_tests.rs`, `window_pie_tests.rs`.
+- A zone reopened from a saved UV layout docked beside the whole row, at the
+  window's edge, because the two views shared a row with the side columns.
+  `dock_tile_beside` gathers the views first (`gather`, edge_dock.rs).
