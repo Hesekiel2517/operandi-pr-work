@@ -3,6 +3,7 @@ use glam::DVec3;
 use std::sync::Arc;
 
 mod activate;
+pub mod bend_ring_reach;
 mod command;
 #[cfg(test)]
 mod command_cost_probe;

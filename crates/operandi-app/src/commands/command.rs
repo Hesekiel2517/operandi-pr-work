@@ -658,7 +658,7 @@ impl Operandi {
         if let Some(payload) = canonical_pen_payload(trimmed) {
             match PenInput::parse(payload) {
                 Ok(input) => self.run(Command::Pen(input)),
-                Err(e) => self.status = e,
+                Err(e) => self.refuse(&e),
             }
             return true;
         }
@@ -676,7 +676,7 @@ impl Operandi {
         let args = match tokens(trimmed) {
             Ok(v) => v,
             Err(e) => {
-                self.status = e.into();
+                self.refuse(e);
                 return true;
             }
         };

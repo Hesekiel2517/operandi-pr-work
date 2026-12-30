@@ -31,7 +31,7 @@ made here that still needs agreement; **Open** items are listed at the end.
 | **Node kind** | What a node is, which decides its ports and what it does. | `position`, `link`, `mod.math`… | MaterialX node definitions (`ND_*`), layer roles |
 | **Stored node** | A node that exists as its own record in the backing data and can be added or deleted as a node. | Rig pieces | Free nodes |
 | **Reference node** | A node whose target exists on its own (an item, a layer). The node is not the target: it's a graph record holding the reference and its port map. Deleting it removes the node and breaks that reference; the target stays (NG-12). | Item nodes |
-| **Locked node** | A node that belongs to the level itself (a material's Output, a stack's Base Mesh and Result, a Preset node). It can't be added or deleted (NG-105). | Layer, mixing and Output boxes |
+| **Locked node** | A node that belongs to the level itself (a material's Output, a stack's Base Mesh, a Preset node). It can't be added or deleted (NG-105). | Layer, mixing and Output boxes |
 | **Port** | A named connection point on a node. **Inputs** on the left, **outputs** on the right. | Name lists (`A`, `B`, `target 0`, `pos.X`) | MaterialX inputs / `out` |
 | **Port type** | What kind of value flows through a port. Every port has one. | Untyped numbers, plus `world` matrices | `float`, `color3`, `vector3`… |
 | **Composed type** | A type made of named parts: `vector3`, `color3`, `matrix`… | `pos` / `rot` / `scale` exist only as separate X/Y/Z channels | `vector3`, `color3` ports |
@@ -100,7 +100,7 @@ made here that still needs agreement; **Open** items are listed at the end.
     is deleted elsewhere (Items list, Shader Tree), its node is shown
     **broken** until it's deleted or the target comes back with undo;
   - a **locked node** belongs to the level itself (NG-14: a material's
-    Output, a stack's Base Mesh and Result, a Preset node); it can't be
+    Output, a stack's Base Mesh, a Preset node); it can't be
     added or deleted (NG-105).
 - **NG-13** A node key never changes while the thing it stands for exists,
   and a key is never reused for something else in the same scene (item
@@ -121,7 +121,7 @@ targets its nodes may reference.
   Stack step, a material free node, a preset layer). The target is
   addressed by the domain (`item:3`, `piece:7`, `step:17/4`) and is what
   Properties shows when the node is selected. *Locked* nodes with
-  nothing behind them (a material's Output, a stack's Result, a Preset
+  nothing behind them (a material's Output, a stack's Base Mesh, a Preset
   node) have the **level itself** as their target.
 - **NG-14a** **Several nodes for one target** (Sylvain, 2026-12-13, Q38).
   A target may have **several nodes on one level**, for example Camera 1
