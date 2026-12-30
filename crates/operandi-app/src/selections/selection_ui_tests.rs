@@ -1305,3 +1305,55 @@ fn frame_selection_sees_every_active_meshs_components() {
         a.camera.target
     );
 }
+#[test]
+fn wireframe_paint_takes_polygons_seen_edge_on_2972() {
+    // A Front view of a cube in Wireframe: painting across it takes its
+    // left and right sides, which show as lines, as well as front and back.
+    let mut a = box_app();
+    a.camera.view = View::Front;
+    a.display
+        .set_style(crate::view_display::Style::Wireframe, false);
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a.editor.scene.selection.faces.clear();
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    let r = a.viewport_rect;
+    let from = a.camera.project(DVec3::new(-1.5, 0.1, 0.), r).unwrap().0;
+    let to = a.camera.project(DVec3::new(1.5, 0.1, 0.), r).unwrap().0;
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![
+            Event::PointerMoved(from),
+            pointer(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(to)]);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(to, false, Modifiers::NONE)],
+    );
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    // Every polygon but the top and bottom (all corners at one height).
+    let mut expected: Vec<u32> = (0..mesh.faces.len() as u32)
+        .filter(|&f| {
+            let ys: Vec<f64> = mesh.faces[f as usize]
+                .vertices
+                .iter()
+                .map(|&v| mesh.vertices[v as usize].y)
+                .collect();
+            ys.iter().any(|&y| (y - ys[0]).abs() > 1e-9)
+        })
+        .collect();
+    expected.sort_unstable();
+    let mut faces = a.editor.scene.selection.faces.to_vec();
+    faces.sort_unstable();
+    assert_eq!(expected.len(), 4);
+    assert_eq!(faces, expected, "{}", a.status);
+}

@@ -15,6 +15,7 @@ mod ctrl_shift_drags;
 mod dense_box;
 mod depth_span;
 mod drag_feel;
+mod edge_on_polygons;
 mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
