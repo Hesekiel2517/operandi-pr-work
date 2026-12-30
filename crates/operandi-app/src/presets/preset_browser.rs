@@ -2513,7 +2513,7 @@ impl Operandi {
             Ok(()) => true,
             Err(e) if e.is_empty() => false,
             Err(e) => {
-                self.status = e;
+                self.refuse(&e);
                 true
             }
         }

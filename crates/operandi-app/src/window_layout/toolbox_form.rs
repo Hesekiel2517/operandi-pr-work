@@ -1924,7 +1924,7 @@ impl Operandi {
     pub(crate) fn revert_form(&mut self, id: &str) {
         let id = id.trim();
         if self.forms.shipped(id).is_none() && !self.forms.is_changed(id) {
-            self.status = format!("No form called {id}");
+            self.refuse(&format!("No form called {id}"));
             return;
         }
         self.workbench_reverted(id);
@@ -1934,7 +1934,10 @@ impl Operandi {
                 None => format!("Form {id} is back to its shipped version"),
             },
             Ok(false) => format!("Form {id} has no changes to revert"),
-            Err(e) => format!("Couldn't revert form {id}: {e}"),
+            Err(e) => {
+                self.refuse(&format!("Couldn't revert form {id}: {e}"));
+                return;
+            }
         };
     }
 }

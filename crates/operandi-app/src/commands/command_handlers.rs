@@ -1182,7 +1182,7 @@ fn view_hydra(a: &mut Operandi, c: &Call<'_>) {
                 a.stop_live_renderer();
             }
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     }
 }
 
@@ -1192,7 +1192,7 @@ fn set_flag(a: &mut Operandi, rest: &str, flag: fn(&mut Operandi) -> &mut bool) 
             let now = on.unwrap_or(!*flag(a));
             *flag(a) = now;
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     }
 }
 
@@ -1210,19 +1210,17 @@ fn menu_commands(r: &mut Commands) {
         &["operandi.select.polygonTagType"],
         |a, c| match tag_kind(c.rest) {
             Some(kind) => a.run(Command::SetPolygonTagKind(kind)),
-            None => {
-                a.status = "operandi.select.polygonTagType: type: is material, part, \
-                        smoothingGroup or selectionSet"
-                    .into()
-            }
+            None => a.refuse(
+                "operandi.select.polygonTagType: type: is material, part, \
+                        smoothingGroup or selectionSet",
+            ),
         },
     );
     on_words(r, &["operandi.lasso.style"], |a, c| {
         match lasso_style(c.rest) {
             Some(style) => a.lasso_style = style,
             None => {
-                a.status =
-                    "operandi.lasso.style: style: is freeform, rectangle, circle or ellipse".into()
+                a.refuse("operandi.lasso.style: style: is freeform, rectangle, circle or ellipse")
             }
         }
     });
@@ -1267,7 +1265,7 @@ fn menu_commands(r: &mut Commands) {
                 a.reveal_registry_panel(kind)
             });
         if let Err(error) = result {
-            a.status = error;
+            a.refuse(&error);
         }
     });
     on_words(r, &["operandi.window.frameTime"], |a, c| {
@@ -1278,10 +1276,10 @@ fn menu_commands(r: &mut Commands) {
             let on = on.unwrap_or(!a.mcp.is_on());
             match a.frame_ctx.clone() {
                 Some(ctx) => a.set_mcp(&ctx, on),
-                None => a.status = "No window to run the MCP bridge in".into(),
+                None => a.refuse("No window to run the MCP bridge in"),
             }
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     });
     on_words(r, &["operandi.window.size"], |a, c| {
         let size = match named_word(c.rest, "size", 0)
@@ -1291,7 +1289,7 @@ fn menu_commands(r: &mut Commands) {
             Some("compact") => vec2(1100., 720.),
             Some("standard") => vec2(1440., 900.),
             _ => {
-                a.status = "operandi.window.size: size: is compact or standard".into();
+                a.refuse("operandi.window.size: size: is compact or standard");
                 return;
             }
         };
@@ -1308,10 +1306,7 @@ fn scene_and_project_commands(r: &mut Commands) {
             Some(i) => {
                 a.switch_scene(i);
             }
-            None => {
-                a.status =
-                    "operandi.scene.current: index: takes an open scene's place, from 0".into()
-            }
+            None => a.refuse("operandi.scene.current: index: takes an open scene's place, from 0"),
         }
     });
     on_words(
@@ -1341,7 +1336,7 @@ fn scene_and_project_commands(r: &mut Commands) {
             };
             match result {
                 Ok(project) => a.set_project(project),
-                Err(e) => a.status = e.to_string(),
+                Err(e) => a.refuse(&e.to_string()),
             }
         },
     );
@@ -1351,10 +1346,9 @@ fn scene_and_project_commands(r: &mut Commands) {
         &["operandi.scene.openRecent"],
         |a, c| match index_word(c.rest).filter(|i| *i < a.recent_scenes.len()) {
             Some(i) => a.open_recent_scene(i),
-            None if a.recent_scenes.is_empty() => a.status = "No recent scenes yet".into(),
+            None if a.recent_scenes.is_empty() => a.refuse("No recent scenes yet"),
             None => {
-                a.status =
-                    "operandi.scene.openRecent: index: takes an Open Recent place, from 0".into()
+                a.refuse("operandi.scene.openRecent: index: takes an Open Recent place, from 0")
             }
         },
     );
@@ -1366,12 +1360,10 @@ fn scene_and_project_commands(r: &mut Commands) {
         &["operandi.project.openRecent"],
         |a, c| match index_word(c.rest).filter(|i| *i < a.recent_projects.len()) {
             Some(i) => a.open_recent_project(i),
-            None if a.recent_projects.is_empty() => a.status = "No recent projects yet".into(),
-            None => {
-                a.status =
-                    "operandi.project.openRecent: index: takes a Recent Projects place, from 0"
-                        .into()
-            }
+            None if a.recent_projects.is_empty() => a.refuse("No recent projects yet"),
+            None => a.refuse(
+                "operandi.project.openRecent: index: takes a Recent Projects place, from 0",
+            ),
         },
     );
     on_words(
@@ -1379,14 +1371,14 @@ fn scene_and_project_commands(r: &mut Commands) {
         &["operandi.project.loadPreset", "operandi.project.savePreset"],
         |a, c| {
             let Some(preset) = project_preset(c.rest) else {
-                a.status = format!(
+                a.refuse(&format!(
                     "{}: preset: is layout, viewportDisplay or inputMap",
                     c.entry.name
-                );
+                ));
                 return;
             };
             let Some(ctx) = a.frame_ctx.clone() else {
-                a.status = "No window to apply the preset to".into();
+                a.refuse("No window to apply the preset to");
                 return;
             };
             if c.entry.name == "operandi.project.loadPreset" {
@@ -2600,7 +2592,7 @@ fn tables(r: &mut Commands) {
     on_words(r, &["operandi.form.revert"], |a, c| {
         let id = named_word(c.rest, "form", 0).unwrap_or_default();
         if id.is_empty() {
-            a.status = "Usage: operandi.form.revert <form id>".into();
+            a.refuse("Usage: operandi.form.revert <form id>");
         } else {
             a.revert_form(&id);
         }
@@ -2647,7 +2639,7 @@ fn tables(r: &mut Commands) {
         let click = named_word(c.rest, "click", 1).unwrap_or_else(|| "plain".into());
         match uv_edit_ui::IslandClick::named(&click) {
             Some(click) if !id.is_empty() => a.island_run(&id, click),
-            _ => a.status = "Usage: operandi.uv.preset <id> [plain|shift|alt|options]".into(),
+            _ => a.refuse("Usage: operandi.uv.preset <id> [plain|shift|alt|options]"),
         }
     });
     layout_lines(r);
@@ -2773,7 +2765,7 @@ fn toolbox_and_curve_lines(r: &mut Commands) {
         if let Some(set) = tool_set(c.rest) {
             a.select_tool_set(set);
         } else {
-            a.status = "Unknown or unavailable tool set".into();
+            a.refuse("Unknown or unavailable tool set");
         }
     });
     r.answer("operandi.toolbox.set", |a, c| match tool_set(c.rest) {

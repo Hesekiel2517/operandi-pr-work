@@ -927,7 +927,7 @@ impl Operandi {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
-                self.status = format!("{command}: {e}");
+                self.refuse(&format!("{command}: {e}"));
                 return;
             }
         };
@@ -936,7 +936,7 @@ impl Operandi {
             args: &args,
         };
         if let Err(e) = self.layout_line(&line) {
-            self.status = e;
+            self.refuse(&e);
         }
     }
 
