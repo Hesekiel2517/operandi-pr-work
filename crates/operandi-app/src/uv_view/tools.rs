@@ -507,24 +507,27 @@ impl Operandi {
         }
         let colour = theme::viewport::tweak_range();
         let at = |p: glam::DVec3| uv.to_screen(r, DVec2::new(p.x, p.y));
-        match self.editor.spatial_falloff {
-            Some(Falloff::Radial(f)) => {
-                let n = 64;
-                let points: Vec<Pos2> = (0..=n)
-                    .map(|k| {
-                        let t = k as f64 / n as f64 * std::f64::consts::TAU;
-                        at(f.center + glam::DVec3::new(f.size.x * t.cos(), f.size.y * t.sin(), 0.))
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(points, Stroke::new(1.5_f32, colour)));
+        for (_, field) in self.falloff_layers() {
+            match field {
+                Falloff::Radial(f) => {
+                    let n = 64;
+                    let points: Vec<Pos2> = (0..=n)
+                        .map(|k| {
+                            let t = k as f64 / n as f64 * std::f64::consts::TAU;
+                            at(f.center
+                                + glam::DVec3::new(f.size.x * t.cos(), f.size.y * t.sin(), 0.))
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(points, Stroke::new(1.5_f32, colour)));
+                }
+                Falloff::Linear(f) => {
+                    let (a, b) = (at(f.start), at(f.end));
+                    // The Start and End dots are its handles
+                    // (`paint_uv_falloff_handles`).
+                    painter.line_segment([a, b], Stroke::new(1.5_f32, colour));
+                }
+                _ => {}
             }
-            Some(Falloff::Linear(f)) => {
-                let (a, b) = (at(f.start), at(f.end));
-                // The Start and End dots are its handles
-                // (`paint_uv_falloff_handles`).
-                painter.line_segment([a, b], Stroke::new(1.5_f32, colour));
-            }
-            _ => {}
         }
         self.paint_uv_falloff_handles(painter, r, uv);
     }

@@ -30,6 +30,9 @@ impl Operandi {
         {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
+        } else if let Some(kind) = self.bend_step_press(&press) {
+            // The picked Bend++ step's handles.
+            kind
         } else if modifiers.is_none()
             && !self.free_handle_hit(pos, r)
             && let Some(axis) = self.center_grip_hit(pos, r)
@@ -48,8 +51,8 @@ impl Operandi {
         {
             // AAX-10/11: Automatic's axis handle turns the frame.
             input::GestureKind::AxisHandle(square, frame.basis)
-        } else if let (Some(handle), Some(field)) =
-            (self.falloff_hit(pos, r), self.editor.spatial_falloff)
+        } else if let Some(handle) = self.falloff_hit(pos, r)
+            && let Some((_, field, _)) = self.falloff_handle_layer(handle, r)
         {
             self.editor.begin_falloff_edit();
             self.path_drag_base = Some(self.editor.falloff_path.clone());
@@ -112,6 +115,10 @@ impl Operandi {
         } else if self.editor.session.cone.is_some() {
             self.begin_solid_draw(true, pos, r)
         } else if let Some(kind) =
+            self.bend_curve_double_click(pos, r, modifiers, press_time, double_click_delay)
+        {
+            kind
+        } else if let Some(kind) =
             self.copy_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
             // RP2-Q13: a double-click on an Instancer copy picks it alone,
@@ -123,6 +130,9 @@ impl Operandi {
             self.strip_press(pos, r, modifiers, press_time, double_click_delay)
         {
             // MeshBlend Pick Strips takes the press (#114).
+            kind
+        } else if let Some(kind) = self.mesh_op_press(pos, r, modifiers) {
+            // MSH-12, MSH-17: the picked mesh operation takes the drag.
             kind
         } else if let Some(kind) = self.fill_press(pos, r, modifiers) {
             kind
@@ -609,6 +619,8 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
+        } else if l.tool == Tool::BendBox && (modifiers.is_none() || ctrl_only(modifiers)) {
+            self.begin_bend_box(pos, r)
         } else if (modifiers.is_none()
             || (screen_rule && modifiers.shift_only())
             || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))
@@ -651,7 +663,7 @@ impl Operandi {
 }
 
 /// Ctrl alone, no other modifier.
-fn ctrl_only(m: egui::Modifiers) -> bool {
+pub(super) fn ctrl_only(m: egui::Modifiers) -> bool {
     m.ctrl && !m.shift && !m.alt && !m.mac_cmd
 }
 

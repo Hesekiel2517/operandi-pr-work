@@ -928,6 +928,7 @@ impl Operandi {
             Tool::Push
             | Tool::Smooth
             | Tool::Bend
+            | Tool::BendBox
             | Tool::Jitter
             | Tool::Quantize
             | Tool::RadialAlign

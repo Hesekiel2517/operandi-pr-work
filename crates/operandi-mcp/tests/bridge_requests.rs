@@ -399,6 +399,7 @@ fn falloff_tools_take_spatial_falloffs() {
         ("TransformScale", "vertex", json!({"delta": [2, 2, 2]})),
         ("poly.bevel", "polygon", json!({"shift": 0.2})),
         ("TransformMove", "edge", json!({"delta": [0.2, 0, 0]})),
+        ("edge.crease", "edge", json!({})),
     ] {
         let mut b = Bridge::new();
         cube(&mut b, [0.; 3]);
@@ -413,17 +414,18 @@ fn falloff_tools_take_spatial_falloffs() {
         )
         .unwrap_or_else(|e| panic!("{tool}: {e}"));
     }
-    // Edge Crease has no falloff: the user's words, and nothing changes.
-    // (Extrude takes one since falloff-more-tools.)
+    // Vertex Tear has no falloff: the user's words, and nothing changes.
+    // (Edge Weight takes one since weights-falloff.)
     let mut b = Bridge::new();
     cube(&mut b, [0.; 3]);
     call(&mut b, "select", json!({"mode": "polygon", "faces": [0]})).unwrap();
+    call(&mut b, "select", json!({"mode": "vertex", "vertices": [0]})).unwrap();
     let before = mesh(&mut b);
     refused(
         call(
             &mut b,
             "tool_run",
-            json!({"tool": "edge.crease", "params": {}, "falloffs": linear}),
+            json!({"tool": "vert.tear", "params": {}, "falloffs": linear}),
         ),
         "doesn't work with a falloff yet",
     );

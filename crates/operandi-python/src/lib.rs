@@ -375,6 +375,12 @@ pub trait Host {
     /// Runs one command line as typed (UIC-160) and returns the command's
     /// own result: `Ok(Some(text))` for a line that answers.
     fn run(&mut self, line: &str) -> Result<Option<String>, String>;
+    /// What the line [`Host::run`] just ran made, for a command that tells
+    /// its script (the id and name of a loaded image): `operandi.run`
+    /// returns it as a Python value.
+    fn answered(&mut self) -> Option<serde_json::Value> {
+        None
+    }
     /// The editor the line runs on (undo groups, bulk mesh data).
     fn editor(&mut self) -> &mut Editor;
     /// The kit command `line` names when it is one that answers, with its
@@ -1073,10 +1079,7 @@ impl Script {
             (Some(Ok(call)), Link::Here(_)) => Some(Reply::Kit(call)),
             // The kit's function is in this process, the script isn't.
             (Some(Ok(call)), Link::Kit(_)) => self.run_inside(Script::start(call.source())),
-            (None, _) => Some(match host.run(line) {
-                Ok(text) => Reply::Text(text),
-                Err(e) => Reply::Failed(e),
-            }),
+            (None, _) => Some(run_on(host, line)),
         }
     }
 
@@ -1085,10 +1088,7 @@ impl Script {
             return Reply::Failed(READS_ONLY.into());
         }
         match request {
-            Request::Run(line) => match host.run(&line) {
-                Ok(text) => Reply::Text(text),
-                Err(e) => Reply::Failed(e),
-            },
+            Request::Run(line) => run_on(host, &line),
             Request::PutEntries(label, entries) => match host.editor().put_items(&label, entries) {
                 Ok(ids) => ids_reply(&ids),
                 Err(e) => Reply::Failed(e),
@@ -1236,6 +1236,18 @@ impl Script {
             operandi_core::command_exec::fold_steps(e, from, &name);
         }
         Reply::Text(None)
+    }
+}
+
+/// Runs a command line for a script.
+fn run_on(host: &mut dyn Host, line: &str) -> Reply {
+    match host.run(line) {
+        Err(e) => Reply::Failed(e),
+        Ok(Some(text)) => Reply::Text(Some(text)),
+        Ok(None) => match host.answered() {
+            Some(made) => Reply::Answer(Some(made.to_string())),
+            None => Reply::Text(None),
+        },
     }
 }
 

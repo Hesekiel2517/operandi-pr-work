@@ -13,12 +13,17 @@
 //! finished when the renderer says it has converged on the newest camera
 //! and scene.
 //!
+//! A renderer whose kit draws live with a command (`live_command`) works
+//! the same way through its kit's Python. With `snapshot = "none"` it reads
+//! the scene itself, so no snapshot is built.
+//!
 //! Cycles-only Options (light paths, threads) and Preview Settings
 //! (samples, noise threshold, denoise) grey out with "Used by Cycles": the
 //! renderer's own settings (Render item > Renderer Settings) apply instead.
 use crate::render::preview::{Request, Status};
 use operandi_core::kit_live::{LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -146,17 +151,31 @@ pub(crate) struct KitPreview {
 }
 
 impl KitPreview {
-    /// Start `renderer`'s live helper and its snapshot builder.
-    pub(crate) fn start(renderer: KitRenderer) -> Result<Self, String> {
-        let session = Arc::new(Mutex::new(LiveSession::start(&renderer)?));
+    /// Start `renderer`'s live session and its snapshot builder. `run` asks
+    /// for the kit's command, for a renderer that has one.
+    pub(crate) fn start(renderer: KitRenderer, run: &dyn Fn(&Path)) -> Result<Self, String> {
+        let session = Arc::new(Mutex::new(LiveSession::open(&renderer, run)?));
         let (jobs, rx) = mpsc::channel::<SceneJob>();
         let built = Arc::new(Mutex::new(Built::default()));
         let (worker_session, worker_built) = (Arc::clone(&session), Arc::clone(&built));
         let baking = Arc::new(AtomicBool::new(false));
         let worker_baking = Arc::clone(&baking);
+        let worker_renderer = renderer.clone();
         std::thread::Builder::new()
             .name("preview-snapshots".into())
-            .spawn(move || build_snapshots(rx, worker_session, worker_built, worker_baking))
+            .spawn(move || {
+                if worker_renderer.reads_snapshot {
+                    build_snapshots(
+                        rx,
+                        &worker_renderer,
+                        worker_session,
+                        worker_built,
+                        worker_baking,
+                    );
+                } else {
+                    send_documents(rx, &worker_renderer, &worker_session, &worker_built);
+                }
+            })
             .map_err(|e| format!("{}: {e}", renderer.label))?;
         Ok(Self {
             renderer,
@@ -176,6 +195,12 @@ impl KitPreview {
     /// The renderer's id (a change of renderer starts another session).
     pub(crate) fn renderer_id(&self) -> &str {
         &self.renderer.id
+    }
+
+    /// Its scenes are the document as it is, not evaluated: the kit reads
+    /// them with `scene_snapshot`, which evaluates.
+    pub(crate) fn takes_documents(&self) -> bool {
+        !self.renderer.reads_snapshot
     }
 
     /// The renderer's name for the status bar.
@@ -332,6 +357,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// that queued up meanwhile are skipped for the newest.
 fn build_snapshots(
     jobs: mpsc::Receiver<SceneJob>,
+    renderer: &KitRenderer,
     session: Arc<Mutex<LiveSession>>,
     built: Arc<Mutex<Built>>,
     baking: Arc<AtomicBool>,
@@ -345,14 +371,39 @@ fn build_snapshots(
             job.renderer_displacement,
         )
     };
-    operandi_cycles::live_snapshots::run(jobs, &baking, build, |_, taken, snapshot| {
-        let result = snapshot.and_then(|s| lock(&session).send_scene(s).map(|_| ()));
+    operandi_cycles::live_snapshots::run(jobs, &baking, build, |job, taken, snapshot| {
+        let result = snapshot.and_then(|s| {
+            let mut session = lock(&session);
+            session.set_settings(renderer, &job.scene.render);
+            session.send_scene(s).map(|_| ())
+        });
         let mut b = lock(&built);
         b.done += taken;
         if let Err(e) = result {
             b.error = Some(e);
         }
     });
+}
+
+/// Sends the newest job's scene to a kit that reads it itself.
+fn send_documents(
+    jobs: mpsc::Receiver<SceneJob>,
+    renderer: &KitRenderer,
+    session: &Mutex<LiveSession>,
+    built: &Mutex<Built>,
+) {
+    while let Ok(mut job) = jobs.recv() {
+        let mut taken = 1;
+        while let Ok(newer) = jobs.try_recv() {
+            job = newer;
+            taken += 1;
+        }
+        let mut session = lock(session);
+        session.set_settings(renderer, &job.scene.render);
+        session.send_document(job.scene);
+        drop(session);
+        lock(built).done += taken;
+    }
 }
 
 #[cfg(test)]

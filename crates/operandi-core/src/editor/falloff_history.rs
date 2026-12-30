@@ -128,7 +128,14 @@ impl Editor {
         if edit.before == after {
             return;
         }
-        if let Some(tweak) = edit.tweak {
+        if self.falloff_shapes_live_result() {
+            // UIC-78: the edit reshaped the live Spike or Bridge result,
+            // which stays one undo step.
+            self.join_falloff_to_live_step(FalloffChange {
+                before: edit.before,
+                after,
+            });
+        } else if let Some(tweak) = edit.tweak {
             // #743: store the matching mesh preview and repeat state in the
             // same in-tool step as the falloff settings.
             self.keep_falloff_tweak(tweak);
@@ -142,6 +149,27 @@ impl Editor {
                 }),
             );
         }
+    }
+
+    /// The last Apply of Spike or Bridge is live and a falloff edit
+    /// reshapes it (FO-14, FET-10).
+    fn falloff_shapes_live_result(&self) -> bool {
+        self.spike_result_live() || self.bridge_result_live()
+    }
+
+    pub(super) fn reshape_live_result(&mut self) -> Result<()> {
+        self.reshape_live_spike()?;
+        self.reshape_live_bridge()
+    }
+
+    /// Makes the newest undo step also take back (and redo) `change`.
+    fn join_falloff_to_live_step(&mut self, change: FalloffChange) {
+        let Some(step) = self.history.undo.last_mut().map(Arc::make_mut) else {
+            return;
+        };
+        step.join_falloff(change);
+        self.history.history_serial = self.history.history_serial.wrapping_add(1);
+        self.history.history_mark += 1;
     }
 
     /// Soft Drag places its center as part of the transform press, like
@@ -167,7 +195,10 @@ impl Editor {
 
     pub fn cancel_falloff_edit(&mut self) -> Result<()> {
         if let Some(edit) = self.history.falloff_edit.take().map(Arc::unwrap_or_clone) {
-            if let Some(tweak) = edit.tweak {
+            if self.falloff_shapes_live_result() {
+                edit.before.restore(self);
+                self.reshape_live_result()?;
+            } else if let Some(tweak) = edit.tweak {
                 self.restore_snapshot(tweak)?;
             } else {
                 edit.before.restore(self);

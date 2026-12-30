@@ -535,11 +535,11 @@ fn a_click_in_the_add_operator_browser_over_a_view_stays_in_the_browser() {
     }
 }
 
-/// Replace a number field's text and confirm it with Return.
 /// Tall enough that the Select by Plane rows fit on screen.
-const TALL: Vec2 = vec2(1440., 1800.);
+pub(super) const TALL: Vec2 = vec2(1440., 1800.);
 
-fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
+/// Replace a number field's text and confirm it with Return.
+pub(super) fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
     draw(a, ctx, TALL, vec![Event::PointerMoved(at)]);
     draw(
         a,
@@ -782,6 +782,22 @@ fn the_base_mesh_row_edits_the_base_mesh() {
     let top = a.mesh_stack_tree.rects[1].1.center();
     click(&mut a, &ctx, top);
     assert_eq!(a.editor.base_edit, None);
+}
+
+/// #2922: Item mode shows and picks the picked lower op's level too.
+#[test]
+fn item_mode_shows_selected_mesh_op() {
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Item));
+    let cube = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: id,
+        op: Some(cube),
+    })));
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 6);
+    assert_eq!(a.stack_ghost_mesh().unwrap().1.faces.len(), 12);
+    assert!(a.pick_surface().visible_corners(id, 6).is_none());
 }
 
 /// MSS-102..104: the ghost shows while a lower op is picked, in the

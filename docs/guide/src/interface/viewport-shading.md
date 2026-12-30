@@ -18,7 +18,9 @@ up or down. Scroll over the tab strip to reach tabs below its edge.
 A new view draws the meshes you aren't working on in **Wireframe**. To
 change that, choose a **Shading Style** under **Inactive Meshes** in
 **Viewport Properties**, for example **Lux** to give them the same shading
-as the active mesh. Each viewport keeps its choices in its layout
+as the active mesh. The **Animate** layout starts with every mesh shaded, so a
+picture plane plays without being selected; **Make Inactive Same as Active** in
+**Viewport Properties** turns that off. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
 never opens straight into **Quality**.

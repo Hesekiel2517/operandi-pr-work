@@ -108,6 +108,8 @@ pub struct Bridge {
     pub project_paths_answer: Option<String>,
     /// The kits that run in their own processes (the app's, or `kits.rs`).
     pub kits: operandi_kit_host::KitCalls,
+    /// The kits whose own Python runs here to render (`kits.rs`).
+    pub rendering_kits: std::collections::BTreeSet<String>,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -201,6 +203,7 @@ impl Bridge {
             attached: false,
             project_paths_answer: None,
             kits: Default::default(),
+            rendering_kits: Default::default(),
         }
     }
 
@@ -1212,7 +1215,7 @@ fn layer_settings_schema() -> Value {
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
         "texture_size": {"type": ["number", "array"], "description": "Textures not placed by UVs: metres one repeat takes, one number or [x, y, z] (a new pattern starts at a tenth of the longest side of the shapes its material is on, a Gradient or Constant at their whole box; 1 m when their Base Mesh is empty). It is the scale of the layer's locator item, whose number the answer and shader_tree_get give as locator; that item's rotation turns the texture."},
-        "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
+        "image": {"type": ["string", "integer", "null"], "description": "Image Map: a scene image's name or id, a PNG/JPEG path (any file of a loaded image sequence is the sequence), or null."},
         "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
     }, "additionalProperties": true})
 }

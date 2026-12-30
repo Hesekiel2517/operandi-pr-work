@@ -44,6 +44,7 @@ pub(crate) mod label_offset_arrows_tests;
 pub(crate) mod mesh_op_channel_rows;
 #[cfg(test)]
 pub(crate) mod mesh_op_channel_rows_tests;
+pub(crate) mod mesh_op_drag;
 #[cfg(test)]
 pub(crate) mod mesh_stack_falloff_groups_tests;
 pub(crate) mod mesh_stack_falloff_groups_ui;

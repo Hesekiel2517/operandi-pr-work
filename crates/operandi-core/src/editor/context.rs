@@ -367,7 +367,12 @@ impl Editor {
             .chain(self.added_falloffs.iter().map(|a| &a.0))
             .any(|f| matches!(f, crate::Falloff::Element(_)))
     }
+    /// The tool falloff's weight on each point, `None` without one or when
+    /// the open tool ignores it.
     pub(crate) fn falloff_weights(&self, scene: &Scene, id: u64) -> Result<Option<Vec<f64>>> {
+        if self.open_tool_ignores_falloff() {
+            return Ok(None);
+        }
         let Some(field) = self.active_falloff() else {
             return Ok(None);
         };

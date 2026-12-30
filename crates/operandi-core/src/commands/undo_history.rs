@@ -140,10 +140,15 @@ impl Checkpoint {
         self.after = next.after;
         self.identity_after = next.identity_after;
         if let Some(later) = next.falloff {
-            match &mut self.falloff {
-                Some(change) => change.after = later.after,
-                None => self.falloff = Some(later),
-            }
+            self.join_falloff(later);
+        }
+    }
+
+    /// Makes this step also do the falloff edit `later`.
+    pub(crate) fn join_falloff(&mut self, later: crate::editor::falloff_history::FalloffChange) {
+        match &mut self.falloff {
+            Some(change) => change.after = later.after,
+            None => self.falloff = Some(later),
         }
     }
 }

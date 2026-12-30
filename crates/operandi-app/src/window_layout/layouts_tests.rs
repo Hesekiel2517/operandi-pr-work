@@ -1579,3 +1579,119 @@ fn ng453a_a_saved_node_view_kind_reads_as_the_schematic() {
         "\"schematic\""
     );
 }
+
+/// UIC-195/198: the timeline belongs to its layout. Animate shows it; back
+/// in Model it is as Model had it, and each layout keeps its own height.
+#[test]
+fn uic195_the_timeline_stays_with_its_layout() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = box_app();
+    frames(&mut a, &ctx, 2);
+    assert!(!a.timeline.open);
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 2);
+    let animate = a.timeline.state();
+    assert!(animate.open, "{}", a.status);
+    a.execute("layout.restore Model");
+    frames(&mut a, &ctx, 2);
+    assert!(!a.timeline.open, "Animate's timeline stayed in Model");
+    // A layout opened for the first time doesn't take it along either.
+    a.execute("layout.restore Animate");
+    a.execute("layout.restore UV");
+    frames(&mut a, &ctx, 2);
+    assert!(!a.timeline.open);
+
+    // Model shown with a short one, Animate hidden: both come back so.
+    a.execute("layout.restore Model");
+    a.execute("operandi.anim.timeline open:true");
+    let model = a.timeline.state();
+    assert!(model.height < animate.height);
+    a.execute("layout.restore Animate");
+    assert_eq!(a.timeline.state(), animate);
+    a.execute("operandi.anim.timeline open:false");
+    a.execute("layout.restore Model");
+    assert_eq!(a.timeline.state(), model);
+    a.execute("layout.restore Animate");
+    assert!(!a.timeline.open);
+}
+
+/// UIC-199: the layout's file remembers the timeline, only when it isn't
+/// as the open command leaves it.
+#[test]
+fn uic199_the_layout_file_remembers_the_timeline() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = box_app();
+    frames(&mut a, &ctx, 2);
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 1);
+    let shown = a.capture_layout().unwrap();
+    assert_eq!(shown.timeline, None, "as shipped");
+    a.execute("operandi.anim.timeline open:false");
+    let hidden = a.capture_layout().unwrap();
+    let text = hidden.to_json();
+    a.apply_layout_doc(&shown).unwrap();
+    assert!(a.timeline.open);
+    a.apply_layout_doc(&WindowLayout::from_json(&text).unwrap())
+        .unwrap();
+    assert!(!a.timeline.open);
+
+    // Clear Layout empties the view area, not the timeline.
+    a.execute("operandi.anim.timeline open:true");
+    let before = a.timeline.state();
+    a.apply_edited_layout(a.capture_layout().unwrap()).unwrap();
+    assert_eq!(a.timeline.state(), before);
+}
+
+/// Animate's views shade every mesh, so a picture plane that isn't selected
+/// shows its frames while they play (Jason, 2026-12-30). Model keeps the
+/// others in Wireframe.
+#[test]
+fn animate_shades_every_mesh() {
+    let shaded = |a: &Operandi| a.display.settings.drawing.inactive_same_as_active;
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = box_app();
+    a.start_views_on_new_look();
+    frames(&mut a, &ctx, 2);
+    assert!(!shaded(&a));
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 2);
+    assert!(shaded(&a), "{}", a.status);
+    // It is Animate's own Performance, so nothing reads as changed, in the
+    // view or in the file; another built-in look keeps it.
+    assert!(!a.view_differs_from_preset());
+    assert!(!a.capture_layout().unwrap().to_json().contains("display"));
+    a.execute("Viewport Preset Quality");
+    assert!(shaded(&a) && !a.view_differs_from_preset());
+    a.execute("layout.restore Model");
+    assert!(!shaded(&a));
+    a.execute("Viewport Preset Quality");
+    assert!(!shaded(&a));
+
+    // Turned off in Animate, it stays off there.
+    a.execute("layout.restore Animate");
+    a.display.settings.drawing.inactive_same_as_active = false;
+    a.execute("layout.restore Model");
+    a.execute("layout.restore Animate");
+    assert!(!shaded(&a));
+}
+
+/// Also when Operandi starts in Animate, and for an Animate the user
+/// rearranged before its views shaded every mesh.
+#[test]
+fn an_older_animate_shades_every_mesh_at_launch() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    a.execute("layout.restore Animate");
+    frames(&mut a, &ctx, 2);
+    let animate = a.layouts.find_mut("Animate").unwrap();
+    let mut old = animate.shipped.clone().unwrap();
+    old.shade_every_mesh = false;
+    assert!(!old.to_json().contains("shade_every_mesh"));
+    animate.user = Some(old);
+    a.start_views_on_new_look();
+    assert!(a.display.settings.drawing.inactive_same_as_active);
+}

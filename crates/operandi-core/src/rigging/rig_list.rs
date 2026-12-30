@@ -89,7 +89,7 @@ pub fn rows(scene: &Scene, item: u64) -> Vec<RigRow> {
                 .collect();
             out.push(RigRow::Skin {
                 op: op.id,
-                enabled: op.enabled,
+                enabled: op.eye(),
                 influences,
             });
         }

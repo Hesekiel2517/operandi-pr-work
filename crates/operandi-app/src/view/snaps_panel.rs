@@ -299,7 +299,7 @@ impl Operandi {
         };
         match pick {
             Ok(i) => self.set_handle_style(HandleDetail::ALL.get(i).copied()),
-            Err(error) => self.status = error,
+            Err(error) => self.refuse(&error),
         }
     }
 

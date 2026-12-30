@@ -18,7 +18,6 @@ use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortDrag, PortRef, Side, Stub, Wire,
 };
 use crate::node_canvas::nav::{CanvasNav, NavKind};
-use crate::node_canvas::paint_fan::FAN_TEXT;
 use crate::node_canvas::style::{
     CanvasStyle, DragHit, FitMargin, FitStyle, HeaderCorners, HitRadius, KeyFocus, PanAnchor,
     PortPick, SmallText, StubColour, StubRing, StubStyle, TextSize, TitleAt, WirePick, WireWidth,
@@ -73,8 +72,8 @@ const LABEL_MIN_ZOOM: f32 = 0.45;
 /// Space between a port and its label, in page units (mockup `.node
 /// .row`: 12 px in from the edge the dot sits on).
 const LABEL_PAD: f32 = 12.;
-/// Text sizes in page units. Titles grow with the zoom; port names stop at
-/// the size of a compact node's port labels (Sylvain's QA, 2026-12-27).
+/// Text sizes in page units: titles and port names grow with the zoom, as
+/// the nodes do (NG-95; Sylvain, 2026-12-29).
 const TITLE: TextSize = TextSize {
     size: 13.,
     min: 0.,
@@ -84,7 +83,7 @@ const TITLE: TextSize = TextSize {
 const LABEL: TextSize = TextSize {
     size: 11.,
     min: 0.,
-    max: FAN_TEXT,
+    max: f32::INFINITY,
     small: SmallText::Clamp,
 };
 /// A title's top-left corner, from the node's, in page units.

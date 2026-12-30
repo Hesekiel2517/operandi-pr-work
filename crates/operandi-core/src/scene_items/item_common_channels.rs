@@ -4,7 +4,7 @@
 //! visible, label, showLabel, labelOffsetX, labelOffsetY, pivot, center,
 //! select, lock, target, targetEnable, targetRoll, redirect, pickWalkUp,
 //! pickWalkDown, pickWalkLeft, pickWalkRight, tooltip, userTag,
-//! dropAssembly, dropSource, dropDestination.
+//! dropAssembly, dropSource, dropDestination; keepCopiesInPlace on a mesh.
 //!
 //! Channel names are Operandi's own for now (provisional, like the rest of
 //! channels.rs). Each set is one `Command::EditItemCommon` on that item:
@@ -157,8 +157,28 @@ macro_rules! drop_slot {
     };
 }
 
-/// Every item's Display, Assembly and targeting rows.
+/// A mesh that Mesh Instances can show: not an instance itself.
+fn instance_source(scene: &Scene, target: Target) -> Option<&ItemCommon> {
+    let Target::Item(id) = target else {
+        return None;
+    };
+    let item = scene.item(id).filter(|i| i.is_instance_source())?;
+    Some(&item.common)
+}
+
+/// Every item's Display, Assembly and targeting rows, and a mesh's Keep
+/// Copies in Place.
 pub static ITEM: &[Channel] = &[
+    Channel {
+        name: "keepCopiesInPlace",
+        ty: ChannelType::Bool,
+        applies: |s, t| instance_source(s, t).is_some(),
+        get: |s, t| instance_source(s, t).map(|c| ChannelValue::Bool(c.keep_copies_in_place)),
+        set: |_, t, v| match v {
+            ChannelValue::Bool(on) => edit(t, ItemCommonEdit::KeepCopies(on)),
+            _ => Err("Expected true or false".into()),
+        },
+    },
     Channel {
         name: "visible",
         ty: ChannelType::Enum(VISIBLE),

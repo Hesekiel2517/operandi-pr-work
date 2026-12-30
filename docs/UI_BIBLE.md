@@ -445,6 +445,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   user's choice beats the tool's built-in drag for that button, never its
   handles, and a click without a drag keeps its old job. [OP] (Jason
   2026-12-12, FreeHaul.)
+  A picked Mesh Stack operation hauls its own numbers with no tool on.
+  Meanwhile a plain left click selects nothing. **Q** or **Esc** ends that
+  and keeps the operation picked, with its handles; a press on empty space
+  then lets go of the operation only. [ref] (#2914, MSH-01..26.)
 - **UIC-326** Haul icon on number fields: every haulable number field in a
   tool's properties (Tool Properties and Mini Properties) has a narrow haul
   cell at its left edge, the same cell as the Channels panel's Haul column.
@@ -480,7 +484,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exception. The user can change any tool's setting in the Tool Chain, and
   a preference can force one value for every tool. Picking and dropping a
   tool never changes the mesh, and with a tool that starts live neither does
-  a click without a drag (typed values, **Apply** and drags do). A builder adding a tool
+  a click without a drag (typed values, **Apply** and drags do). One
+  exception: with Bend++ a click on the mesh sets where the bend starts, so a
+  bend already made follows (the maintainer, 2026-12-30). A builder adding a tool
   applies the rule; if it's unclear which kind a tool is, log a spec
   question. [OP] (the maintainer, 2026-11-24; click without a drag and the
   longer list 2026-12-29: "unless the tool requires a click to set an action

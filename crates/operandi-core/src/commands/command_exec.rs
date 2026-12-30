@@ -1294,9 +1294,7 @@ fn built_in_lights_and_images(
                 Some(id) => id,
                 None => active(e)?,
             },
-            // The scene keeps the path, so it can't depend on the folder
-            // this run started in.
-            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+            path: req_str(a, "filename")?.to_owned(),
         },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
@@ -1307,12 +1305,7 @@ fn built_in_lights_and_images(
             let image = if want.eq_ignore_ascii_case("none") {
                 None
             } else {
-                let i = e
-                    .scene
-                    .images
-                    .iter()
-                    .find(|i| i.name == want || i.path == want)
-                    .ok_or(format!("No scene image {want}"))?;
+                let i = e.scene.image_called(want)?;
                 Some((i.pick_text(), i.width, i.height))
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
@@ -2126,6 +2119,7 @@ fn kit_answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
         .or_else(|| crate::command_query::answer(e, name, a))
         // The Shader Tree's layers.
         .or_else(|| crate::materials::shader_tree_query::answer(e, name, a))
+        .or_else(|| crate::materials::image_query::answer(e, name, a))
         // The evaluated scene for bridges to outside renderers (kit API 2).
         .or_else(|| crate::scene_snapshot::answer(e, name, a))
         // Items' worlds, lenses and lights over a frame range (exporters).

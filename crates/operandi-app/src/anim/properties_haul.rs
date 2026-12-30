@@ -76,7 +76,14 @@ impl Operandi {
         let hauls = &scene.animation.hauls;
         let items: BTreeSet<u64> = keys.iter().map(|k| k.item).collect();
         Some(RowHaul {
-            mark: cell_mark(scene, keys, selected),
+            mark: match (cell_mark(scene, keys, selected), keys) {
+                // MSH-11: what a drag on its mesh operation changes it with.
+                (CellMark::Empty, [key]) => {
+                    operandi_core::meshop_drag_slots::channel_slot(scene, key)
+                        .map_or(CellMark::Empty, CellMark::One)
+                }
+                (mark, _) => mark,
+            },
             own: keys.iter().any(|k| hauls.contains_key(k)),
             any: hauls.keys().any(|k| items.contains(&k.item)),
             tool_on: self.editor.session.channel_haul.is_some(),
