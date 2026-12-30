@@ -429,8 +429,10 @@ fn an_older_curve_constraint_keeps_its_result() {
             text = text.replace(&format!(",\"{new}\":{value}"), "");
         }
     }
-    let mut old = Editor::default();
-    old.scene = serde_json::from_str(&text).unwrap();
+    let mut old = Editor {
+        scene: serde_json::from_str(&text).unwrap(),
+        ..Editor::default()
+    };
     let values = old.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops[0]
         .kind
         .values();
