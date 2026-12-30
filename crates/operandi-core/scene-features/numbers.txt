@@ -47,3 +47,4 @@
 247 shot_actions
 248 boolean_close_holes
 249 polygon_bridges
+250 stack_end
