@@ -275,9 +275,11 @@ impl Operandi {
                 "Size: drag out or in to make the mesh wider or narrower at this ring. Ctrl-drag: steps of 5 %."
             }
             BoxPart::Middle(i) if o.rings.is_end(i) => {
-                "Box end: drag along the box to set where the bend starts or stops."
+                "Box end: drag along the box to set where the bend starts or stops. Ctrl-drag: steps of 5 % of the box."
             }
-            BoxPart::Middle(_) => "Ring: drag to slide it along the curve.",
+            BoxPart::Middle(_) => {
+                "Ring: drag to slide it along the curve. Ctrl-drag: steps of 5 %."
+            }
             BoxPart::Turn(i) => match turning(&o, i) {
                 Turning::Direction => {
                     "Direction: drag round to turn the way it bends. Ctrl-drag: turn in steps of Rotation Snap Angle."
@@ -406,15 +408,24 @@ impl Operandi {
                 let along = b.world.transform_vector3(base.curve_direction(share));
                 let metre = along.length();
                 let travel = self.travel_along(b.ring_middle(i), along / metre, start, pos, r);
-                let Some(by) = travel.map(|by| by / metre) else {
+                // As shares of the box's length: Ctrl steps both by 5 %.
+                let length = base.area.length();
+                let stepped = |share: f64| {
+                    if ctrl {
+                        percent_snap::snap_ctrl(share, 0.01)
+                    } else {
+                        share
+                    }
+                };
+                let Some(by) = travel.map(|by| by / metre / length) else {
                     self.status =
                         "The box points at you here; orbit a little to drag along it".into();
                     return;
                 };
                 if base.rings.is_end(i) {
-                    o.area = base.area.with_end_moved(i > 0, by);
+                    o.area = base.area.with_end_moved(i > 0, stepped(by) * length);
                 } else {
-                    o.rings.slide(i, share + by / base.area.length());
+                    o.rings.slide(i, stepped(share + by));
                 }
             }
         }
