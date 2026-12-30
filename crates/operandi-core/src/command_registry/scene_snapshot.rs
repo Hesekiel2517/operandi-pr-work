@@ -86,11 +86,12 @@ pub fn answer(
         Err(err) => return Some(Err(err)),
     };
     let document = kept.as_deref().unwrap_or(&e.scene);
-    // `transforms:true`: only where things are, read from the document
-    // without evaluating it, cheap enough to ask on every tick of a live
-    // link while a light or the camera is dragged.
+    // `transforms:true`: only where things are, with the rig applied
+    // (links, constraints; #2988) but nothing else evaluated, cheap enough
+    // to ask on every tick of a live link while a light or the camera is
+    // dragged.
     match flag(a.get("transforms")) {
-        Some(true) => return Some(Ok(transforms(document).to_string())),
+        Some(true) => return Some(Ok(transforms(&e.posed_on(document)).to_string())),
         Some(false) => {}
         None => {
             return Some(Err(format!(
@@ -215,8 +216,8 @@ fn flag(v: Option<&Value>) -> Option<bool> {
 }
 
 /// The render camera, the lights and every mesh's world matrix and
-/// visibility, as the snapshot gives them, from the document as it is
-/// (no mesh stacks, deformers or animation evaluated).
+/// visibility, as the snapshot gives them, from the posed scene (the rig
+/// applied; no mesh stacks or deformers evaluated).
 fn transforms(scene: &crate::Scene) -> Value {
     let frame = scene.render.frame;
     let camera_id = scene.render_camera();
@@ -1016,6 +1017,88 @@ mod tests {
             a
         });
         assert!(bad.expect("answers").is_err());
+    }
+
+    /// A mesh, a light and the render camera, each with `pos.Y` linked to
+    /// a locator at x = 2.
+    fn linked_editor() -> (crate::Editor, u64) {
+        use crate::item_list::AddItemKind;
+        let mut e = editor_with_cube();
+        let mut ids = vec![e.scene.items.last().expect("the cube").id];
+        for kind in [
+            AddItemKind::Light(crate::camera_light::LightKind::Point),
+            AddItemKind::Camera,
+            AddItemKind::Locator,
+        ] {
+            e.dispatch(crate::Command::AddItem(kind)).expect("added");
+            ids.push(e.scene.items.last().expect("the item").id);
+        }
+        let lead = ids.pop().expect("the locator");
+        e.scene.render_camera = ids.last().copied();
+        e.scene.item_mut(lead).unwrap().transform.translation.x = 2.;
+        for id in ids {
+            let line = format!("operandi.rig.linkAdd driven:{id}:pos.Y driver:{lead}:pos.X");
+            crate::command_line::run_line(&mut e, &line)
+                .expect("a command")
+                .expect("linked");
+        }
+        (e, lead)
+    }
+
+    /// #2988: `transforms:true` gives the places the full answer gives.
+    #[test]
+    fn transforms_follow_channel_links() {
+        let (e, _) = linked_editor();
+        let quick = ask(&e, json!({"transforms": true}));
+        let full = ask(&e, json!({}));
+        for s in [&quick, &full] {
+            assert_eq!(s["meshes"][0]["world"][3][1], json!(2.));
+            assert_eq!(s["lights"][0]["world"][3][1], json!(2.));
+            assert_eq!(s["camera"]["world"][3][1], json!(2.));
+        }
+        assert_eq!(quick["camera"], full["camera"]);
+        assert_eq!(quick["meshes"][0]["world"], full["meshes"][0]["world"]);
+        // Asking changes nothing in the document.
+        let cube = e.scene.items.iter().find(|i| i.is_mesh()).unwrap();
+        assert_eq!(cube.transform.translation.y, 0.);
+    }
+
+    /// #2988: a render job's kept scene has its own rig, whatever happened
+    /// to the document since.
+    #[test]
+    fn a_jobs_transforms_follow_its_own_links() {
+        let (mut e, lead) = linked_editor();
+        let kept = crate::kits::kit_render_job::FrozenScene::new(&e.scene, None, None);
+        e.scene.item_mut(lead).unwrap().transform.translation.x = 5.;
+        let y = |args: Value| ask(&e, args)["meshes"][0]["world"][3][1].clone();
+        assert_eq!(y(json!({"transforms": true, "job": kept.id()})), json!(2.));
+        assert_eq!(y(json!({"transforms": true})), json!(5.));
+    }
+
+    /// #2988: a constrained mesh, and one under a linked parent.
+    #[test]
+    fn transforms_follow_constraints_and_driven_parents() {
+        let (mut e, lead) = linked_editor();
+        let parent = e.scene.items.iter().find(|i| i.is_mesh()).unwrap().id;
+        let child = add_cube(&mut e, "Child");
+        e.scene.item_mut(child).unwrap().parent = Some(parent);
+        let held = add_cube(&mut e, "Held");
+        let line = format!("operandi.rig.constrain kind:position items:{held} targets:{lead}");
+        crate::command_line::run_line(&mut e, &line)
+            .expect("a command")
+            .expect("constrained");
+        let world = |s: &Value, id: u64| {
+            let meshes = s["meshes"].as_array().expect("meshes");
+            let mesh = meshes.iter().find(|m| m["id"] == json!(id));
+            mesh.expect("the mesh")["world"].clone()
+        };
+        let quick = ask(&e, json!({"transforms": true}));
+        let full = ask(&e, json!({}));
+        assert_eq!(world(&quick, child)[3][1], json!(2.));
+        assert_eq!(world(&quick, held)[3][0], json!(2.));
+        for id in [parent, child, held] {
+            assert_eq!(world(&quick, id), world(&full, id));
+        }
     }
 
     #[test]
