@@ -1090,7 +1090,7 @@ pub(crate) fn register(r: &mut Commands) {
         .ui(),
         |a, c| {
             if let Err(e) = a.zone_command(c.rest) {
-                a.status = e;
+                a.refuse(&e);
             }
         },
     )

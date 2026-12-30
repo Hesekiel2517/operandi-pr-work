@@ -45,7 +45,7 @@ impl Operandi {
                 let Some(path) =
                     named("filename").or_else(|| positional.first().map(|s| s.to_string()))
                 else {
-                    self.status = usage;
+                    self.refuse(&usage);
                     return true;
                 };
                 let layer = named("layer").and_then(|v| v.parse().ok());
@@ -83,7 +83,7 @@ impl Operandi {
                     .or(self.shading.graph);
                 match graph.filter(|g| tree.node_graphs.get(*g).is_some()) {
                     Some(g) => self.open_graph_window(g, layer),
-                    None => self.status = usage,
+                    None => self.refuse(&usage),
                 }
             }
             "operandi.nodematerial.setdefault" => {
@@ -95,7 +95,7 @@ impl Operandi {
                     pick("input", 1),
                     pick("value", 2),
                 ) else {
-                    self.status = usage;
+                    self.refuse(&usage);
                     return true;
                 };
                 let exposed = self
@@ -107,7 +107,7 @@ impl Operandi {
                     .and_then(|g| g.exposed(&input))
                     .cloned();
                 let Some(exposed) = exposed else {
-                    self.status = format!("Graph {graph} has no exposed input “{input}”");
+                    self.refuse(&format!("Graph {graph} has no exposed input “{input}”"));
                     return true;
                 };
                 if value.trim() == "?" {
@@ -130,10 +130,10 @@ impl Operandi {
                             continuing: false,
                         }))
                     }
-                    Err(_) => self.status = usage,
+                    Err(_) => self.refuse(&usage),
                 }
             }
-            _ => self.status = usage,
+            _ => self.refuse(&usage),
         }
         true
     }
@@ -181,49 +181,59 @@ impl Operandi {
                 };
             }
             ("clip.addstill", 2) => {
-                let path = args[1]
-                    .split_once(':')
-                    .filter(|(key, _)| key.eq_ignore_ascii_case("filename"))
-                    .map_or(args[1].as_str(), |(_, path)| path);
-                let path = std::path::PathBuf::from(path);
+                let path = std::path::PathBuf::from(value_of(&args[1], "filename"));
                 self.load_image_file(&path);
             }
             ("clip.reload", 1 | 2) => {
-                let all = "all".to_owned();
-                let want = args.get(1).unwrap_or(&all);
-                let paths: Vec<String> = images
-                    .iter()
-                    .filter(|i| {
-                        want.eq_ignore_ascii_case("all") || i.name == *want || i.path == *want
-                    })
-                    .map(|i| i.path.clone())
-                    .collect();
-                if paths.is_empty() {
-                    self.status = format!("No scene image named {want}");
-                } else {
-                    // Files added to or gone from a sequence's folder count
-                    // from now on (IMS-20).
-                    self.editor.refresh_image_sequences();
-                    for path in &paths {
-                        self.resident_cache.reload_image(path);
-                        self.sky_cache.forget(path);
+                let want = args.get(1).map_or("all", |arg| value_of(arg, "image"));
+                let paths: std::result::Result<Vec<String>, String> =
+                    if want.eq_ignore_ascii_case("all") {
+                        Ok(images.iter().map(|i| i.path.clone()).collect())
+                    } else {
+                        let image = self.editor.scene.image_called(want);
+                        image.map(|i| vec![i.path.clone()])
+                    };
+                match paths {
+                    Err(why) => self.refuse(&why),
+                    Ok(paths) if paths.is_empty() => {
+                        self.status = "No images in the scene".into();
                     }
-                    // IP-09: the Image Preview shows the new pixels too.
-                    self.image_preview.reloaded(&paths);
-                    self.status = format!("Reloaded {}", paths.join(", "));
+                    Ok(paths) => self.reload_images(&paths),
                 }
             }
             (c, _) if [ADD, SET].iter().any(|n| n.eq_ignore_ascii_case(c)) => {
                 self.image_sequence_command(c, &args[1..], usage)
             }
-            (c, _) if c.starts_with("operandi.clip.") => self.clip_command(c, &args[1..], usage),
-            _ => self.status = usage,
+            (c, _) if c.starts_with("operandi.clip.") => {
+                if let Err(why) = self.clip_command(c, &args[1..], usage) {
+                    self.refuse(&why);
+                }
+            }
+            _ => self.refuse(&usage),
         }
         true
     }
 
+    fn reload_images(&mut self, paths: &[String]) {
+        // Files added to or gone from a sequence's folder count from now on
+        // (IMS-20).
+        self.editor.refresh_image_sequences();
+        for path in paths {
+            self.resident_cache.reload_image(path);
+            self.sky_cache.forget(path);
+        }
+        // IP-09: the Image Preview shows the new pixels too.
+        self.image_preview.reloaded(paths);
+        self.status = format!("Reloaded {}", paths.join(", "));
+    }
+
     /// `operandi.clip.rename` / `.delete` / `.replace` (Images panel).
-    fn clip_command(&mut self, name: &str, args: &[String], usage: String) {
+    fn clip_command(
+        &mut self,
+        name: &str,
+        args: &[String],
+        usage: String,
+    ) -> std::result::Result<(), String> {
         use operandi_core::shader_tree::ClipEdit;
         let arg = |key: &str| {
             args.iter().find_map(|a| {
@@ -232,21 +242,8 @@ impl Operandi {
                     .map(|(_, v)| v.to_owned())
             })
         };
-        let Some(wanted) = arg("image") else {
-            self.status = usage;
-            return;
-        };
-        let Some(image) = self
-            .editor
-            .scene
-            .images
-            .iter()
-            .find(|i| i.name == wanted)
-            .map(|i| i.id)
-        else {
-            self.status = format!("No scene image named {wanted}");
-            return;
-        };
+        let wanted = arg("image").ok_or_else(|| usage.clone())?;
+        let image = self.editor.scene.image_called(&wanted)?.id;
         let edit = match (name, arg("name"), arg("filename")) {
             ("operandi.clip.rename", Some(name), _) => ClipEdit::Rename { image, name },
             ("operandi.clip.delete", ..) => ClipEdit::Delete { image },
@@ -255,26 +252,26 @@ impl Operandi {
                     crate::project_files::SOURCE_IMAGES,
                     std::path::Path::new(&file),
                 );
-                match crate::backdrop_ui::decode(&path) {
-                    Ok((_, (width, height))) => ClipEdit::Replace {
-                        image,
-                        path: path.to_string_lossy().into_owned(),
-                        width,
-                        height,
-                    },
-                    Err(error) => {
-                        self.status = error;
-                        return;
-                    }
+                let (_, (width, height)) = crate::backdrop_ui::decode(&path)?;
+                ClipEdit::Replace {
+                    image,
+                    path: path.to_string_lossy().into_owned(),
+                    width,
+                    height,
                 }
             }
-            _ => {
-                self.status = usage;
-                return;
-            }
+            _ => return Err(usage),
         };
         self.run(Command::ShaderTree(ShaderTreeEdit::Clip(edit)));
+        Ok(())
     }
+}
+
+/// The value of a line's word written `key:value` or on its own.
+fn value_of<'a>(word: &'a str, key: &str) -> &'a str {
+    word.split_once(':')
+        .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map_or(word, |(_, value)| value)
 }
 
 /// The map's own command for a one-field change it names (UIC-165): a

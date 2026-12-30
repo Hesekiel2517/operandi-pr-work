@@ -28,7 +28,7 @@ The owner file `../viewport.rs` declares the files and shared helpers.
     HUD, tool overlays, handles and drafts over the scene.
 - `handles.rs`, `handle_drag.rs`, `plane_handles.rs`: the live tool's
   handles and dragging them. Tool-specific handles: `*_handles.rs`,
-  `bend_view.rs`, `deform_box_view.rs` (Bend++), `tweak_view.rs`, `tweak_through.rs` (Always Raycast off), `element_handle.rs`
+  `bend_view.rs`, `bend_box_view.rs` (Bend++), `bend_box_home.rs` (whose bend it shows: the tool's or a Mesh Stack step's), `bend_ring_shading.rs` (its ring shading), `deform_box_view.rs` (the box it works in), `tweak_view.rs`, `tweak_through.rs` (Always Raycast off), `element_handle.rs`
   (Element Move's handle). `edge_weight_labels.rs`: Edge
   Weight's Show Weight labels (SW-10).
 - `center_drag.rs`, `right_press_center.rs`: placing the Action Center
@@ -39,7 +39,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   snap marker, Element's polygon highlight; #1844).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
   picking and clicking. `wireframe_click.rs`: what a click takes, adds or removes
-  in a Wireframe view (both sides, WFP-01..14, 40, 41).
+  in a Wireframe view (both sides, WFP-01..14, 40, 41). `edge_on_polygons.rs`:
+  a Wireframe paint stroke takes polygons seen edge-on (#2972).
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
   show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
   `view_overlays.rs` `show_mode_pointer` shows the crosshair for

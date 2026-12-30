@@ -25,6 +25,8 @@ each and look alike, so it is easier than it looks.
   Deform tools, Boolean and Merge Meshes).
 - `morph_run.rs`: a run of Morph Influences added up in one go, with the
   meshes between them made only when read.
+- `stack_end.rs`: the step the stack ends at (`operandi.meshStack.end`);
+  the steps past it stay in place but don't run.
 - `stack_leftovers.rs`: what goes with a deleted step (its keys, links,
   locks and ports).
 - `step_links.rs`: the items a step links, renumbered when a scene joins

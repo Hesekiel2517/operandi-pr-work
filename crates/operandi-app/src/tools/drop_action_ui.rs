@@ -113,6 +113,7 @@ impl crate::Operandi {
             || self.falloff_hit(pos, r).is_some()
             || self.item_handle_hit(pos, r).is_some()
             || self.meshop_handle_hit(pos, r).is_some()
+            || self.bend_box_hit(pos, r).is_some()
         {
             return false;
         }
