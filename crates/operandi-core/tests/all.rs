@@ -266,6 +266,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "convert_edges_to_polygons.rs"]
+mod convert_edges_to_polygons;
 #[path = "copy_deformed.rs"]
 mod copy_deformed;
 #[path = "copy_pick.rs"]

@@ -127,7 +127,7 @@ impl Operandi {
             let from = self.editor.scene.selection.mode;
             let made = self.editor.conversion_to(to);
             if made.selected > 0 && made.made == 0 {
-                self.status = super::results::gives_nothing(from, to);
+                self.status = crate::selections::convert_ui::gives_nothing(from, to).into();
                 return;
             }
             self.execute(TO_POLYGONS);
