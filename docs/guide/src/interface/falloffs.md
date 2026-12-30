@@ -57,6 +57,11 @@ depends on the type.
 | **Show Vertex**, **Show Edge** | Tints the mesh by strength |
 | **Draw in View** | Lets you drag a new one |
 
+On a mesh with more than 20,000 points, the tint catches up when you let go of the
+mouse, and there are no **Show Edge** lines or wireframe dots. Past 500,000 points
+there is no tint either. The view tells you when it leaves one out. The falloff itself
+works at any size.
+
 ## Drag more than once
 
 With a **Linear** or **Radial** falloff on, dragging a **Move**, **Rotate**,
