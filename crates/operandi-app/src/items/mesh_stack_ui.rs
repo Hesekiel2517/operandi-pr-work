@@ -919,17 +919,20 @@ fn other_rule_rows(
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
 
 /// Add Operator's contents (AB §5): every op type in its folder under
-/// Mesh Operations. Unbuilt ops aren't in the table, and folders without
-/// ops don't show (AB-41).
+/// Mesh Operations, and the deformers in a top folder of their own. Unbuilt
+/// ops aren't in the table, and folders without ops don't show (AB-41).
 pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
+    use crate::add_browser::{DEFORMERS, MESH_OPERATIONS};
     let mut entries = Vec::new();
     // MSF-01: the stack-wide Falloff step is retired (Tool Chain instead).
     for d in op_defs()
         .into_iter()
         .filter(|d| d.id() != operandi_core::meshop_tool_pipe::FALLOFF_ID)
     {
-        let mut folder = vec!["Mesh Operations".to_string()];
-        folder.extend(d.folder().split('/').map(str::to_owned));
+        let mut folder: Vec<String> = d.folder().split('/').map(str::to_owned).collect();
+        if folder[0] != DEFORMERS {
+            folder.insert(0, MESH_OPERATIONS.into());
+        }
         entries.push(crate::add_browser::Entry {
             id: d.id().into(),
             label: d.label().into(),
@@ -939,8 +942,8 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
     }
     crate::add_browser::Catalog {
         roots: vec![
-            "Mesh Operations".into(),
-            "Deformers".into(),
+            MESH_OPERATIONS.into(),
+            DEFORMERS.into(),
             "Mesh Operation Assemblies".into(),
         ],
         entries,
@@ -1557,9 +1560,9 @@ impl Operandi {
         slot.tip = Some("The item this operation follows: move, rotate or scale it".into());
         let effector = operandi_core::meshop_effector::effector_of(&op.kind)
             .and_then(|id| self.editor.scene.item(id));
-        slot.disclosure = effector.map(|_| true);
+        slot.disclosure = self.slot_open(slot.key, effector.is_some());
         rows.push(slot);
-        let Some(fx) = effector else {
+        let Some(fx) = effector.filter(|_| row_open(rows)) else {
             return;
         };
         let mut row = TreeRow::new(OpKey::Effector(item, op.id, fx.id), 2, fx.name.clone(), 2);
@@ -1670,8 +1673,18 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                if !self.mesh_stack_toggled.toggled.remove(&(item, op)) {
-                    self.mesh_stack_toggled.toggled.insert((item, op));
+                let shown = ops.iter().find(|o| o.id == op);
+                if let Some(open) = shown.and_then(|o| self.op_inputs_open(item, o)) {
+                    self.mesh_stack_toggled.op_open.insert((item, op), !open);
+                }
+            }
+            TreeEvent::Disclosure {
+                key: key @ (OpKey::SelSlot(..) | OpKey::EffectorSlot(..) | OpKey::Chain(..)),
+                ..
+            } => {
+                let closed = &mut self.mesh_stack_toggled.closed_slots;
+                if !closed.remove(&key) {
+                    closed.insert(key);
                 }
             }
             TreeEvent::Toggle {
@@ -1797,6 +1810,8 @@ impl Operandi {
             }
         };
         if matches!(key, OpKey::Op(..)) {
+            // MSH-19: picking it again turns its drags back on.
+            self.mesh_op_drag_off = None;
             self.mesh_stack_falloff = None;
             self.mesh_stack_toggled.selection = None;
         }
@@ -1899,7 +1914,6 @@ impl Operandi {
             // MSS-95: a selection row picked on its own.
             if let Some((r, n)) = self.picked_row_alone() {
                 self.selection_row_tab(ui, r, n);
-                self.add_selection_browser(ui.ctx());
             }
             return;
         };
@@ -1914,8 +1928,6 @@ impl Operandi {
             let evaluated = self.editor.stack_result(item.id);
             self.mesh_op_properties(ui, &item, evaluated.as_ref());
         }
-        // MSS-20: the Add Selection browser, from the list or the op's tab.
-        self.add_selection_browser(ui.ctx());
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.
@@ -2115,17 +2127,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        let values = kind.values();
-        let mut group = None;
-        def.fields()
-            .iter()
-            .filter(|f| is_number_field(&f.kind))
-            .filter_map(|f| {
-                let label = crate::tool_form::label_alone(&f.label, &mut group);
-                let value = values.get(&*f.key)?.as_f64()?;
-                Some(StripNumber::new(&f.key, label, value))
-            })
-            .collect()
+        field_numbers(def.fields(), &kind.values())
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2145,41 +2147,14 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let (values, defaults) = (kind.values(), def.defaults());
-        let mut changes = serde_json::Map::new();
-        let mut dragged = false;
-        for n in self
-            .step_numbers(r)
-            .iter()
-            .filter(|n| keys.contains(&n.key))
-        {
-            let fields = def.fields();
-            let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
-                continue;
-            };
-            let value = values.get(&n.key).cloned().unwrap_or_default();
-            let default = defaults.get(&n.key).cloned().unwrap_or_default();
-            let row = FieldRow {
-                key: &n.key,
-                label: &n.label,
-                value: &value,
-                default: &default,
-                tip: "",
-            };
-            let size = vec2(width, crate::option_row::ROW_HEIGHT);
-            let why = def.field_unavailable(&n.key, &values);
-            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
-                    crate::form::captions::with(ui, |ui| {
-                        let drawn = ui.gated_ui(why.as_deref(), |ui| {
-                            plain_field_row(ui, &f.kind, &row, &mut changes)
-                        });
-                        dragged |= drawn.inner.dragged();
-                    });
-                });
-            });
-        }
+        let (changes, dragged) = strip_rows(
+            ui,
+            def.fields(),
+            (&kind.values(), &def.defaults()),
+            |key, values| def.field_unavailable(key, values),
+            keys,
+            width,
+        );
         let edits = OpEdits {
             changes,
             dragged,
@@ -2460,6 +2435,71 @@ pub(crate) fn is_number_field(kind: &FieldKind) -> bool {
             | FieldKind::Angle
             | FieldKind::Percent
     )
+}
+
+/// The number fields among `fields` with their `values`, named as they
+/// stand alone, for the value strip.
+pub(crate) fn field_numbers(
+    fields: &[operandi_core::meshop_types::Field],
+    values: &serde_json::Value,
+) -> Vec<StripNumber> {
+    let mut group = None;
+    fields
+        .iter()
+        .filter(|f| is_number_field(&f.kind))
+        .filter_map(|f| {
+            let label = crate::tool_form::label_alone(&f.label, &mut group);
+            let value = values.get(&*f.key)?.as_f64()?;
+            Some(StripNumber::new(&f.key, label, value))
+        })
+        .collect()
+}
+
+/// The value strip's boxes for number fields `keys` of a step or its
+/// effector, each `width` wide. Returns what was changed and whether a box
+/// was dragged. `with` is the values and their defaults.
+pub(crate) fn strip_rows(
+    ui: &mut Ui,
+    fields: &[operandi_core::meshop_types::Field],
+    with: (&serde_json::Value, &serde_json::Value),
+    why: impl Fn(&str, &serde_json::Value) -> Option<String>,
+    keys: &[String],
+    width: f32,
+) -> (serde_json::Map<String, serde_json::Value>, bool) {
+    let (values, defaults) = with;
+    let mut changes = serde_json::Map::new();
+    let mut dragged = false;
+    for n in field_numbers(fields, values) {
+        if !keys.contains(&n.key) {
+            continue;
+        }
+        let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
+            continue;
+        };
+        let value = values.get(&n.key).cloned().unwrap_or_default();
+        let default = defaults.get(&n.key).cloned().unwrap_or_default();
+        let row = FieldRow {
+            key: &n.key,
+            label: &n.label,
+            value: &value,
+            default: &default,
+            tip: "",
+        };
+        let size = vec2(width, crate::option_row::ROW_HEIGHT);
+        let why = why(&n.key, values);
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
+                crate::form::captions::with(ui, |ui| {
+                    let drawn = ui.gated_ui(why.as_deref(), |ui| {
+                        plain_field_row(ui, &f.kind, &row, &mut changes)
+                    });
+                    dragged |= drawn.inner.dragged();
+                });
+            });
+        });
+    }
+    (changes, dragged)
 }
 
 /// One row of an op's form, drawn by its field kind.

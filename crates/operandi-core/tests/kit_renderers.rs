@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// The renderer table is one per process: tests that set it take turns.
-static TABLE: Mutex<()> = Mutex::new(());
+pub(crate) static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -277,12 +277,18 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         kit_dir: kit,
         label: "Test Renderer".into(),
         outputs: vec!["combined".into(), "depth".into(), "normal".into()],
+        command: None,
+        live_command: None,
+        ignores: Vec::new(),
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(20),
         cancel_grace: Duration::from_secs(5),
         cache_dir: root.join("cache"),
         env: Vec::new(),
         live: false,
+        renderer_displacement: false,
+        buttons: Vec::new(),
     };
     (r, snapshot, output)
 }
@@ -463,10 +469,11 @@ fn only_lines_with_known_keys_are_read() {
 #[cfg(unix)]
 const LISTING_HELPER: &str = r#"#!/bin/sh
 if [ "$1" = list ]; then
+  [ "$OPERANDI_RENDER_PREVIEWS" = 1 ] || exit 8
   echo x >> "$OPERANDI_KIT_DIR/list-calls"
   cat <<'JSON'
 {"protocol": 2, "renderers": [
- {"name": "fast", "label": "Fast (Test)", "supported": true,
+ {"name": "fast", "label": "Fast (Test)", "supported": true, "renderer_displacement": true,
   "outputs": ["combined", "depth", "segment", "no_such_output"],
   "settings": [
    {"key": "culling", "label": "Enable tiny prim culling", "type": "bool", "default": false},
@@ -500,6 +507,8 @@ fn listing_kit(tag: &str, helper: &str) -> (PathBuf, Vec<kit_folder::FoundKit>, 
 fn a_helper_that_lists_renderers_gives_one_choice_each() {
     let (root, found, state) = listing_kit("listed", LISTING_HELPER);
     let report = kit_render::load(&found, &state, &root.join("caches"));
+    assert!(report.renderers[0].renderer_displacement);
+    assert!(!report.renderers[1].renderer_displacement);
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     let ids: Vec<&str> = report.renderers.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["moon.fast", "moon.gpu_only"]);
@@ -599,18 +608,18 @@ fn a_list_that_fails_falls_back_to_the_manifest_entry() {
 fn renderer_settings_keep_only_what_differs_from_the_default() {
     use kit_render::{RendererSetting, SettingKind, SettingValue};
     use operandi_core::render_settings::RenderSettings;
-    let int = RendererSetting {
-        key: "maxLights".into(),
-        label: "Maximum number of lights".into(),
-        kind: SettingKind::Int,
-        default: SettingValue::Int(16),
-    };
-    let flag = RendererSetting {
-        key: "culling".into(),
-        label: "Culling".into(),
-        kind: SettingKind::Bool,
-        default: SettingValue::Bool(false),
-    };
+    let int = RendererSetting::new(
+        "maxLights",
+        "Maximum number of lights",
+        SettingKind::Int,
+        SettingValue::Int(16),
+    );
+    let flag = RendererSetting::new(
+        "culling",
+        "Culling",
+        SettingKind::Bool,
+        SettingValue::Bool(false),
+    );
     let mut s = RenderSettings::new_scene();
     assert_eq!(
         kit_render::setting_value(&s, "moon.fast", &int),
@@ -734,4 +743,27 @@ fn the_renderer_setting_command_sets_reads_and_undoes() {
     e.dispatch(Command::Undo).unwrap();
     assert!(e.scene.render.renderer_settings.is_empty());
     kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn a_bad_color_hint_keeps_the_underlying_number_setting() {
+    use kit_render::{RendererSetting, SettingValue};
+    for bad in [
+        serde_json::json!(42),
+        serde_json::json!({"green": "g"}),
+        serde_json::Value::Null,
+    ] {
+        let setting: RendererSetting = serde_json::from_value(serde_json::json!({
+            "key":"red", "label":"Red", "type":"float", "default":0.5, "color":bad
+        }))
+        .unwrap();
+        assert!(setting.color.is_none());
+        assert_eq!(setting.parse("0.25"), Some(SettingValue::Float(0.25)));
+        assert!(
+            serde_json::to_value(setting)
+                .unwrap()
+                .get("color")
+                .is_none()
+        );
+    }
 }

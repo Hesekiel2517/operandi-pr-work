@@ -96,6 +96,7 @@ pub const WINDOW_COMMANDS: &[&str] = &[
     "operandi.python.run",
     "operandi.python.runScript",
     "operandi.python.stop",
+    "operandi.render.showItem",
     "operandi.render.status",
     "operandi.rig.links",
     "operandi.rig.schematicFit",

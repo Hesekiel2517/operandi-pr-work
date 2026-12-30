@@ -38,7 +38,7 @@ impl Editor {
     pub(super) fn handle_activate_native(&mut self, t: Tool) -> Result<AfterCommand> {
         // RPT-08: a new tool session starts with nothing to repeat.
         self.session.last_transform_step = None;
-        if self.spatial_falloff.is_some() && !self.takes_falloff(t) {
+        if self.spatial_falloff.is_some() && !self.takes_falloff(t) && !t.ignores_falloff() {
             return Err(crate::tool_card::falloff_refusal());
         }
         // Another open tool was dropped first by `tool_switch`.
@@ -382,6 +382,14 @@ impl Editor {
                 None => fitted,
             };
             Parameters { bend, ..params }
+        } else if t == Tool::BendBox {
+            // The box is fitted to each new target; Mode, Origin and
+            // Direction stay as last used.
+            let bend_box = crate::BendBoxOptions {
+                area: self.fit_deform_box(t, &self.scene)?,
+                ..params.bend_box
+            };
+            Parameters { bend_box, ..params }
         } else {
             params
         };
@@ -530,7 +538,7 @@ impl Editor {
         if card.layers.action_centre == crate::tool_card::ActionCentre::Neutral
             && (!card.modes.contains(self.scene.selection.mode)
                 || self.action_context != crate::ActionContext::default()
-                || self.spatial_falloff.is_some())
+                || (self.spatial_falloff.is_some() && !t.ignores_falloff()))
         {
             return Err(format!(
                 "{} requires {} and neutral context",
@@ -668,10 +676,18 @@ impl Editor {
         };
         let params = if t == Tool::Extrude {
             // Each new activation starts at zero extent (#1462).
-            Parameters {
+            let mut p = Parameters {
                 extent: DVec3::ZERO,
                 ..self.presets.get::<crate::ExtrudePreset>().clone()
+            };
+            // #2831: a map this mesh doesn't have, such as an earlier
+            // Default Texture Map, gives way to the default.
+            let mesh = self.scene.active().map(|i| &i.mesh);
+            let has = |name: &String| mesh.is_some_and(|m| m.uv_maps.contains_key(name));
+            if !p.extrude_uv_map.as_ref().is_some_and(has) {
+                p.extrude_uv_map = Some(crate::user_defaults::texture_map());
             }
+            p
         } else {
             params
         };
@@ -753,6 +769,8 @@ impl Editor {
         if haul && (!live.applied || live.base == self.scene) {
             return Err("Make a Poly Haul edit before starting another".into());
         }
+        // #2908: each new Sketch Extrude stroke carries on from the last.
+        let sketch = live.tool == Tool::SketchExtrude;
         // The middle-click repeat (MR-03) continues the creation tools
         // that don't continue on Shift too.
         // #586 (VS-EDGE-15): each new press on a Vertex Slide edge arrow
@@ -761,6 +779,7 @@ impl Editor {
             && !live.tool.repeats_on_middle()
             && live.tool != Tool::VertexSlide
             && !haul
+            && !sketch
         {
             return Err(format!(
                 "{} can't continue on its result",
@@ -801,6 +820,9 @@ impl Editor {
             next.params.poly_haul_offset = 0.;
             next.params.poly_haul_amount = Default::default();
             next.params.poly_haul_target = crate::HaulTarget::None;
+        }
+        if sketch {
+            next.params.sketch_path.clear();
         }
         next.params.shift = 0.;
         next.params.inset = 0.;

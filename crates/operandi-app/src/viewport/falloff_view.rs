@@ -93,13 +93,22 @@ fn draw_linear_outline(
     }
 }
 
+/// Handles this close together on screen (points) count as overlapping.
+pub(crate) const OVERLAP: f32 = 1.;
+
 impl Operandi {
     /// FO-35: where the active falloff's positions live. With Use World
     /// Transforms off they are in the active mesh's own space at its world
     /// position (BF-02, `own_space`), drawn and dragged through that.
     pub(crate) fn falloff_space(&self) -> DMat4 {
-        let world = self.editor.spatial_falloff.is_none_or(|f| f.uses_world());
-        if world {
+        self.editor
+            .spatial_falloff
+            .map_or(DMat4::IDENTITY, |f| self.falloff_space_of(f))
+    }
+
+    /// `falloff_space` for any layer: each has its own Use World Transforms.
+    pub(crate) fn falloff_space_of(&self, field: Falloff) -> DMat4 {
+        if field.uses_world() {
             return DMat4::IDENTITY;
         }
         self.editor
@@ -127,16 +136,52 @@ impl Operandi {
         )
     }
 
-    /// Every handle with its world position: the points first (so point
-    /// `i` is handle `i`), then the per-axis handles of the points that
-    /// have them.
+    /// Every handle of the whole stack with its world position, one layer
+    /// after another from the first falloff up. In each layer the points
+    /// come first (so the first falloff's point `i` is handle `i`), then
+    /// the per-axis handles of the points that have them.
+    #[cfg(test)]
     pub(crate) fn falloff_handles(&self, r: Rect) -> Vec<(DVec3, FalloffHandle)> {
-        self.falloff_handles_in(
-            self.editor.spatial_falloff,
-            self.falloff_space(),
-            &self.editor.falloff_path,
-            r,
-        )
+        self.falloff_layers()
+            .into_iter()
+            .flat_map(|(_, field)| self.falloff_layer_handles(field, r))
+            .collect()
+    }
+
+    /// The stack's falloffs with their place in it: 0 is the first one,
+    /// then the added ones (FO-10).
+    pub(crate) fn falloff_layers(&self) -> Vec<(usize, Falloff)> {
+        let first = self.editor.spatial_falloff;
+        let added = self.editor.added_falloffs.iter().map(|a| a.0);
+        first
+            .into_iter()
+            .chain(added.filter(|_| first.is_some()))
+            .enumerate()
+            .collect()
+    }
+
+    /// One layer's handles: `falloff_handles` for `field` alone.
+    fn falloff_layer_handles(&self, field: Falloff, r: Rect) -> Vec<(DVec3, FalloffHandle)> {
+        let space = self.falloff_space_of(field);
+        self.falloff_handles_in(Some(field), space, &self.editor.falloff_path, r)
+    }
+
+    /// The layer that handle `handle` of `falloff_handles` belongs to, its
+    /// falloff, and which of its handles that is.
+    pub(crate) fn falloff_handle_layer(
+        &self,
+        handle: usize,
+        r: Rect,
+    ) -> Option<(usize, Falloff, FalloffHandle)> {
+        let mut before = 0;
+        for (layer, field) in self.falloff_layers() {
+            let handles = self.falloff_layer_handles(field, r);
+            if let Some(&(_, kind)) = handles.get(handle - before) {
+                return Some((layer, field, kind));
+            }
+            before += handles.len();
+        }
+        None
     }
 
     /// `falloff_handles` for any falloff `field` whose positions live in
@@ -316,54 +361,60 @@ pub(crate) fn moved_falloff(
 impl Operandi {
     /// The handle under `pos`, as an index into `falloff_handles`.
     pub(crate) fn falloff_hit(&self, pos: Pos2, r: Rect) -> Option<usize> {
-        if self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_some_and(|l| !l.tool.card().layers.falloff)
-        {
-            return None;
-        }
-        if !self.handle_preferences.unselected_shown() {
+        if !self.editor.open_tool_takes_falloff() || !self.handle_preferences.unselected_shown() {
             return None;
         }
         let reach = self.handle_preferences.small_point_hit / 2.;
-        let handles = self.falloff_handles(r);
-        let field = self.editor.spatial_falloff;
-        let space = self.falloff_space();
-        let edge_on = |p, h| {
-            let centre = self.size_box_centre(h, field, space, &handles, r);
-            self.box_edge_on(p, centre, r)
-        };
+        // Each handle in reach: where it is in `falloff_handles`, how far
+        // the pointer is, and whether it is a Size box.
+        let mut near: Vec<(usize, f32, bool)> = Vec::new();
+        let mut before = 0;
+        for (_, field) in self.falloff_layers() {
+            let handles = self.falloff_layer_handles(field, r);
+            let space = self.falloff_space_of(field);
+            for (i, &(p, h)) in handles.iter().enumerate() {
+                let size_box = is_size_box_for(h, Some(field));
+                if size_box {
+                    let centre = self.size_box_centre(h, Some(field), space, &handles, r);
+                    if self.box_edge_on(p, centre, r) {
+                        continue;
+                    }
+                }
+                let Some((q, _)) = self.camera.project(p, r) else {
+                    continue;
+                };
+                let distance = q.distance(pos);
+                if distance <= reach {
+                    near.push((before + i, distance, size_box));
+                }
+            }
+            before += handles.len();
+        }
+        // TWF-03: where handles of two falloffs overlap, the one added
+        // first takes the press.
         let nearest = |boxes_only: bool| {
-            handles
-                .iter()
-                .enumerate()
-                .filter(|&(_, &(_, h))| !boxes_only || self.is_size_box(h))
-                .filter(|&(_, &(p, h))| !self.is_size_box(h) || !edge_on(p, h))
-                .filter_map(|(i, &(p, _))| Some((i, self.camera.project(p, r)?.0.distance(pos))))
-                .filter(|&(_, d)| d <= reach)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(i, _)| i)
+            let wanted = || {
+                near.iter()
+                    .filter(|(_, _, size_box)| !boxes_only || *size_box)
+            };
+            let least = wanted().map(|n| n.1).min_by(f32::total_cmp)?;
+            wanted().find(|n| n.1 <= least + OVERLAP)
         };
         // TP-19: a tool that brings its own falloff starts both at one spot
         // (Soft Move), so the falloff's Centre and its axis handles sit on
         // the tool's handle. There the tool's handle wins the press, unless
         // a Size box (a small, separate target) is in reach too.
-        let hit = nearest(false)?;
-        if self.is_size_box(handles[hit].1)
-            || self.editor.session.live.is_none()
-            || self.handle_hit(pos, r).is_none()
-        {
+        let &(hit, _, size_box) = nearest(false)?;
+        if size_box || self.editor.session.live.is_none() || self.handle_hit(pos, r).is_none() {
             return Some(hit);
         }
-        nearest(true)
+        nearest(true).map(|&(i, _, _)| i)
     }
 
     /// TP-19: whether `h` is a Radial or Cylinder Size handle, drawn as a
     /// box in its axis colour (the Scale handles' shape, so it reads as
     /// "drag to size").
+    #[cfg(test)]
     pub(crate) fn is_size_box(&self, h: FalloffHandle) -> bool {
         is_size_box_for(h, self.editor.spatial_falloff)
     }
@@ -405,20 +456,12 @@ impl Operandi {
         if self.editor.is_armed() || !self.handle_preferences.unselected_shown() {
             return;
         }
-        if self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_some_and(|l| !l.tool.card().layers.falloff)
-            || self.editor.active_falloff().is_none()
-        {
+        if !self.editor.open_tool_takes_falloff() || self.editor.active_falloff().is_none() {
             return;
         }
-        let Some(field) = self.editor.spatial_falloff else {
-            return;
-        };
-        self.draw_falloff_size_boxes_in(painter, r, field, self.falloff_space());
+        for (_, field) in self.falloff_layers() {
+            self.draw_falloff_size_boxes_in(painter, r, field, self.falloff_space_of(field));
+        }
     }
 
     /// The Size boxes of any falloff `field` in `space` (GitHub #27: a Mesh
@@ -472,18 +515,16 @@ impl Operandi {
         to: Pos2,
         r: Rect,
     ) {
-        let Some(&(_, kind)) = self.falloff_handles(r).get(handle) else {
+        let Some((layer, field, kind)) = self.falloff_handle_layer(handle, r) else {
             return;
         };
+        let space = self.falloff_space_of(field);
         let (_, right, up, _) = self.camera.basis();
         let scale = self.camera.distance / (r.height() as f64 * 0.9);
         let d = to - from;
         let world_delta = (right * d.x as f64 - up * d.y as f64) * scale;
         // Into the falloff's own space (FO-35).
-        let mut delta = self
-            .falloff_space()
-            .inverse()
-            .transform_vector3(world_delta);
+        let mut delta = space.inverse().transform_vector3(world_delta);
         if let Falloff::Path(_) = start {
             // The points move in the falloff's own space, from where they
             // were at the press (`path_drag_base`).
@@ -507,7 +548,6 @@ impl Operandi {
         // Radial and Cylinder centres) snaps where it lands; an axis handle
         // snaps along its axis.
         if let Some(base) = handle_point(start, kind) {
-            let space = self.falloff_space();
             let from_world = space.transform_point3(base);
             let landed = from_world + space.transform_vector3(moved_only(kind, delta));
             let line = match kind {
@@ -530,8 +570,8 @@ impl Operandi {
         let Some(next) = moved_falloff(start, kind, delta) else {
             return;
         };
-        if Some(next) != self.editor.spatial_falloff && next.validate().is_ok() {
-            self.run(Command::SpatialFalloff(Some(next)));
+        if next != field && next.validate().is_ok() {
+            self.replace_falloff_layer(layer, next);
         }
     }
 
@@ -570,7 +610,7 @@ impl Operandi {
             painter,
             r,
             field,
-            self.falloff_space(),
+            self.falloff_space_of(field),
             &self.editor.falloff_path,
         );
     }
@@ -700,15 +740,15 @@ impl Operandi {
     pub(crate) fn falloff_draw_ready(&self) -> bool {
         self.falloff_draw_armed
             && matches!(
-                self.editor.spatial_falloff,
+                self.falloff_layer(self.falloff_draw_layer),
                 Some(Falloff::Linear(_) | Falloff::Radial(_) | Falloff::Cylinder(_))
             )
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_none_or(|l| l.tool.card().layers.falloff)
+            && self.editor.open_tool_takes_falloff()
+    }
+
+    /// Layer `layer` of the falloff stack, 0 the first.
+    fn falloff_layer(&self, layer: usize) -> Option<Falloff> {
+        self.falloff_layers().get(layer).map(|l| l.1)
     }
 
     /// FO-05: a press starts drawing the falloff. The press sets the
@@ -731,29 +771,33 @@ impl Operandi {
         let Some(at) = self.view_plane_point(origin, pos, r) else {
             return;
         };
-        let space = self.falloff_space().inverse();
+        let layer = self.falloff_draw_layer;
+        let Some(field) = self.falloff_layer(layer) else {
+            return;
+        };
+        let space = self.falloff_space_of(field).inverse();
         let (o, p) = (space.transform_point3(origin), space.transform_point3(at));
         let size = o.distance(p);
-        let next = match self.editor.spatial_falloff {
-            Some(Falloff::Linear(f)) if size > 1e-9 => Falloff::Linear(LinearFalloff {
+        let next = match field {
+            Falloff::Linear(f) if size > 1e-9 => Falloff::Linear(LinearFalloff {
                 start: o,
                 end: p,
                 ..f
             }),
-            Some(Falloff::Radial(f)) if size > 1e-9 => Falloff::Radial(RadialFalloff {
+            Falloff::Radial(f) if size > 1e-9 => Falloff::Radial(RadialFalloff {
                 center: o,
                 size: DVec3::splat(size),
                 ..f
             }),
-            Some(Falloff::Cylinder(f)) if size > 1e-9 => Falloff::Cylinder(CylinderFalloff {
+            Falloff::Cylinder(f) if size > 1e-9 => Falloff::Cylinder(CylinderFalloff {
                 center: o,
                 size: DVec3::splat(size),
                 ..f
             }),
             _ => return,
         };
-        if Some(next) != self.editor.spatial_falloff && next.validate().is_ok() {
-            self.run(Command::SpatialFalloff(Some(next)));
+        if next != field && next.validate().is_ok() {
+            self.replace_falloff_layer(layer, next);
         }
     }
 

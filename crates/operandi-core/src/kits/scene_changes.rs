@@ -7,6 +7,7 @@
 //! scene share their items (huge-scene D2b), so a look after no change
 //! costs a few pointer compares, and one after an edit compares the items
 //! that edit touched.
+use crate::render_settings::RenderSettings;
 use crate::{Editor, Item, Mode, Scene};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -29,6 +30,7 @@ pub const KINDS: &[&str] = &[
     "playback",
     "preferences_changed",
     "render_finished",
+    "render_settings_changed",
     "render_started",
     "scene_loaded",
     "scene_saved",
@@ -213,6 +215,52 @@ fn differences(before: &Scene, after: &Scene, changes: &mut Vec<Change>) {
     }
     item_differences(before, after, changes);
     material_differences(before, after, changes);
+    render_differences(&before.render, &after.render, changes);
+}
+
+/// The Render item's rows: which renderer is picked, kit renderers' own
+/// settings by renderer, and every other row.
+fn render_differences(old: &RenderSettings, new: &RenderSettings, changes: &mut Vec<Change>) {
+    if old == new {
+        return;
+    }
+    let mut what = Vec::new();
+    if old.renderer != new.renderer {
+        what.push("renderer");
+    }
+    let mut settings: BTreeMap<&String, BTreeSet<&String>> = BTreeMap::new();
+    let none = BTreeMap::new();
+    for id in old
+        .renderer_settings
+        .keys()
+        .chain(new.renderer_settings.keys())
+    {
+        let was = old.renderer_settings.get(id).unwrap_or(&none);
+        let now = new.renderer_settings.get(id).unwrap_or(&none);
+        let keys: BTreeSet<&String> = was
+            .keys()
+            .chain(now.keys())
+            .filter(|k| was.get(*k) != now.get(*k))
+            .collect();
+        if !keys.is_empty() {
+            settings.insert(id, keys);
+        }
+    }
+    if !settings.is_empty() {
+        what.push("settings");
+    }
+    let mut rest = old.clone();
+    rest.renderer.clone_from(&new.renderer);
+    rest.renderer_settings.clone_from(&new.renderer_settings);
+    if rest != *new {
+        what.push("shared");
+    }
+    if !what.is_empty() {
+        changes.push(change(
+            "render_settings_changed",
+            json!({"what": what, "renderer": new.renderer, "settings": settings}),
+        ));
+    }
 }
 
 fn in_step<'a>(mut pairs: impl Iterator<Item = (&'a Item, &'a Item)>) -> bool {

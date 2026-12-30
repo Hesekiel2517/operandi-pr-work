@@ -13,6 +13,7 @@ mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod depth_span;
 mod drag_feel;
 mod edge_weight_labels;
 mod extend_handles;
@@ -72,6 +73,7 @@ use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
 };
+pub(crate) use falloff_weights::FalloffWeightsMemo;
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
@@ -95,9 +97,13 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+pub(crate) mod deform_box_view;
 mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+pub(crate) mod falloff_weights;
+#[cfg(test)]
+mod fill_between_click_tests;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
@@ -126,6 +132,8 @@ pub(crate) mod ring_depth;
 mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
+#[cfg(test)]
+mod sketch_extrude_stroke_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;

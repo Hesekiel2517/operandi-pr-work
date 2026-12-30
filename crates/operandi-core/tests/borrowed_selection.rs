@@ -73,10 +73,11 @@ fn points_and_edges_give_only_whole_polygons() {
     assert_eq!(counts(&e, Mode::Polygon), (4, 1, false));
 
     e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 1), (1, 5), (4, 5)].into();
-    assert_eq!(counts(&e, Mode::Polygon), (3, 0, false));
-    e.scene.selection.edges.push((0, 4));
-    assert_eq!(counts(&e, Mode::Polygon), (4, 1, false));
+    // CVS-01: two touching edges leave a corner out, a third covers it.
+    e.scene.selection.edges = vec![(0, 1), (1, 5)].into();
+    assert_eq!(counts(&e, Mode::Polygon), (2, 0, false));
+    e.scene.selection.edges.push((4, 5));
+    assert_eq!(counts(&e, Mode::Polygon), (3, 1, false));
     // The same answer the Convert command gives.
     e.dispatch(Command::Selection(SelectionOperation::Convert(
         Mode::Polygon,

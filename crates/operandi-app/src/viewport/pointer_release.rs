@@ -86,7 +86,14 @@ impl Operandi {
             ui.ctx().request_repaint();
             return;
         }
+        let right_click = button == PointerButton::Secondary
+            && g.modifiers.is_none()
+            && g.start == g.last
+            && g.start == pos;
         self.finish_gesture(ui, r, pos, button, g);
+        if right_click {
+            self.right_click_placed_tool(pos, r);
+        }
         // The press is over: the next change is a new tweak.
         self.release_pointer();
         self.snap_session = Default::default();
@@ -126,8 +133,8 @@ impl Operandi {
             path.push(pos);
             if g.start.distance(pos) < 1. && path.iter().all(|p| p.distance(g.start) < 1.) {
                 self.run(Command::EndSelection { cancel: true });
-                if !*middle && !self.mouse_region_click(g.start, r) {
-                    self.selection_context_requested = true;
+                if !*middle {
+                    self.still_right_click(g.start, r, g.modifiers);
                 }
             } else {
                 self.finish_lasso(path, *middle, g.modifiers, r);

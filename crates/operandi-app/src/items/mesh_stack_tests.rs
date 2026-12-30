@@ -200,11 +200,33 @@ fn ab_5_add_operator_files_ops_in_the_mesh_operations_tree() {
         ("Flip Polygons", "Mesh Operations/Polygon"),
         ("UV Unwrap", "Mesh Operations/UV"),
         ("Vertex Bevel", "Mesh Operations/Vertex"),
+        ("Circle", "Mesh Operations/Create/Curves"),
+        ("UV Fit", "Mesh Operations/UV"),
+        ("UV Rectangle", "Mesh Operations/UV"),
+        ("Transfer Vertex Map", "Mesh Operations/Vertex Map"),
+        ("Edges to Curves", "Mesh Operations/Edge"),
+        ("UV Transform", "Mesh Operations/Deform"),
+        ("Bend", "Deformers"),
+        ("Lattice", "Deformers"),
     ] {
         assert_eq!(folder_of(label), folder, "{label}");
     }
-    // Empty roots (Deformers, Assemblies) don't show (AB-41).
-    assert!(c.folders().iter().all(|f| f[0] == "Mesh Operations"));
+    // The roots in order (AB-01); empty ones (Assemblies) don't show
+    // (AB-41).
+    let folders = c.folders();
+    let roots: Vec<_> = folders.iter().filter(|f| f.len() == 1).collect();
+    assert_eq!(roots, [&["Mesh Operations"], &["Deformers"]]);
+}
+
+/// A step's folder path is split by a plain `/`. A " / " or a "›" made a
+/// second UV folder and a "Create › Curves" folder beside Create.
+#[test]
+fn add_operator_folder_names_are_clean() {
+    let c = crate::mesh_stack_ui::operator_catalog();
+    for name in c.folders().iter().flatten() {
+        assert_eq!(name, name.trim(), "spaces around a folder's name");
+        assert!(!name.is_empty() && !name.contains('›'), "{name:?}");
+    }
 }
 
 #[test]
@@ -513,11 +535,11 @@ fn a_click_in_the_add_operator_browser_over_a_view_stays_in_the_browser() {
     }
 }
 
-/// Replace a number field's text and confirm it with Return.
 /// Tall enough that the Select by Plane rows fit on screen.
-const TALL: Vec2 = vec2(1440., 1800.);
+pub(super) const TALL: Vec2 = vec2(1440., 1800.);
 
-fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
+/// Replace a number field's text and confirm it with Return.
+pub(super) fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
     draw(a, ctx, TALL, vec![Event::PointerMoved(at)]);
     draw(
         a,
@@ -760,6 +782,22 @@ fn the_base_mesh_row_edits_the_base_mesh() {
     let top = a.mesh_stack_tree.rects[1].1.center();
     click(&mut a, &ctx, top);
     assert_eq!(a.editor.base_edit, None);
+}
+
+/// #2922: Item mode shows and picks the picked lower op's level too.
+#[test]
+fn item_mode_shows_selected_mesh_op() {
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Item));
+    let cube = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: id,
+        op: Some(cube),
+    })));
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 6);
+    assert_eq!(a.stack_ghost_mesh().unwrap().1.faces.len(), 12);
+    assert!(a.pick_surface().visible_corners(id, 6).is_none());
 }
 
 /// MSS-102..104: the ghost shows while a lower op is picked, in the

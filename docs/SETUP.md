@@ -16,7 +16,7 @@ Everyone needs:
   version yourself: the repository's `rust-toolchain.toml` pins the exact
   version, with rustfmt and clippy, and rustup downloads it the first time
   you build.
-- **CMake.** The Boolean library (`manifold-csg-sys`) builds its C++ code
+- **CMake.** The Boolean library (`manifold3d-sys`) builds its C++ code
   with CMake during a normal build.
 - **A C++17 compiler.** Several crates compile vendored C++ (remeshing,
   Alembic).
@@ -284,7 +284,7 @@ from `main`, and copies your build cache there where it can so the first
 build is faster. Keep one worktree per branch and reuse it.
 
 If the first build in a new worktree fails with "cmake configure failed",
-delete the copied `manifold-csg-sys` build output (`target/*/build/manifold-csg-sys-*`)
+delete the copied `manifold3d-sys` build output (`target/*/build/manifold3d-sys-*`)
 and build again.
 
 ## 7. Using an AI coding agent

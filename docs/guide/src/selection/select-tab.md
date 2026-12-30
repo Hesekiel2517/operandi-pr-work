@@ -23,6 +23,8 @@ The **Select** tool tab holds every command that changes the selection. Each but
 | **Symmetrical** |  | Selects the mirror partners of the selection (with **Symmetry** on). |
 | **Lazy Selection** |  | On: a click picks the nearest point or edge from further away. |
 
+**Convert to Polygons** picks every polygon that has all its corners selected. From **Edges** mode, a corner counts when it's on any selected edge, so two edges of a triangle are enough, and so are two opposite edges of a four-sided polygon. If no polygon qualifies, the status bar says so. Your edges or points stay selected in their own mode, so press **2** or **1** to get back to them.
+
 In **Vertices** and **Edges** mode, **More** walks on from the last element you picked, so pick two in the direction you want to go. At each point the walk decides like this:
 
 - Where an even number of edges meet, it goes straight on. Points along an **Edge Slice** cut inside a polygon count too.

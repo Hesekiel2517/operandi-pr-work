@@ -332,9 +332,9 @@ Every tag of the item as {type: value}: its key/value metadata (set with set_tag
 
 Sets the item's tag of type kind; "" removes it (one undo step).
 
-### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None)`
+### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None, job=None)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick. job: a render job's id: the scene as it was when that frame started (render_job(folder).scene_snapshot() passes it).
 
 ### `operandi.view_camera()`
 
@@ -436,13 +436,29 @@ The viewport reads path from its file again. Only a path this kit (or, outside k
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.
 
+### `operandi.RenderJob`
+
+One frame Operandi asks a kit's renderer for ([[renderer]] with command). Reads the job folder the command was given; everything but scene_snapshot() may be called from any thread.
+
+### `operandi.LiveSession`
+
+A live picture a kit's renderer draws ([[renderer]] with live_command): the Preview window's or a 3D view's. Reads the session folder the command was given. Use one from one thread of yours.
+
+### `operandi.render_job(folder)`
+
+The frame a kit's render command was asked for: its job argument.
+
+### `operandi.live_session(folder)`
+
+The live picture a kit's live command was asked for: its session argument.
+
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
 
 ### `operandi.on(kind, fn, items=None, what=None, kit=None)`
 
-Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. These carry nothing but the cause; ask the function named for what is there now: "action_center_changed" (action_center(); the mode, not the centre moving), "work_plane_changed", "symmetry_changed", "snapping_changed", "falloff_changed" (the falloffs themselves), "vertex_maps_changed", "view_changed" (views()), "layout_changed", "preferences_changed" (pref()), "paint_changed", "item_groups_changed", "shader_selection_changed", "node_selection_changed", "channel_selection_changed" (query("operandi.anim.query")) and "history_changed" (history()). They wait for a drag to end. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
+Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. "render_settings_changed" (the Render item): renderer, the one picked now; what, any of "renderer" (another was picked), "settings" (a kit renderer's own) and "shared" (any other row); and settings, the keys that changed by renderer id. Read a value with query("operandi.render.rendererSetting", key=...). These carry nothing but the cause; ask the function named for what is there now: "action_center_changed" (action_center(); the mode, not the centre moving), "work_plane_changed", "symmetry_changed", "snapping_changed", "falloff_changed" (the falloffs themselves), "vertex_maps_changed", "view_changed" (views()), "layout_changed", "preferences_changed" (pref()), "paint_changed", "item_groups_changed", "shader_selection_changed", "node_selection_changed", "channel_selection_changed" (query("operandi.anim.query")) and "history_changed" (history()). They wait for a drag to end. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
 
 ### `operandi.settings`
 
@@ -459,6 +475,10 @@ Sets a value of a kit's panel ([[panel]] in kit.toml); key "status" sets its sta
 ### `operandi.panel_choices(panel, key, names)`
 
 Gives choice value key of a kit's panel the names in the list names (a renderer's passes, a colour config's views); the chosen one stays when it is still there.
+
+### `operandi.renderer_choices(key, choices, renderer=None)`
+
+Gives the setting key of a kit's renderer new choices while the kit runs (a colour config's views); the setting says choices_change = true. choices is a list of values, or of {"value": ..., "label": ...} dicts, and holds the setting's default. The scene keeps its value. renderer is "<kit>.<renderer>", or just its name inside the kit's own code; without it, the scene's renderer.
 
 ### `operandi.panel_hide(panel, keys)`
 

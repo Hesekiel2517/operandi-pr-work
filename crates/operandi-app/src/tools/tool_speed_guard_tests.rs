@@ -94,6 +94,7 @@ fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
             p.linear_align.weight = (0.05 * k).min(1.)
         }),
         Tool::Bend => (Mode::Polygon, |p, k| p.bend.angle = 5. * k),
+        Tool::BendBox => (Mode::Polygon, |p, k| p.bend_box.strength = 5. * k),
         // The Symmetry Tool rebuilds partners over the whole mesh: it is a
         // one-off repair, not a per-element drag (provisional).
         Tool::SymmetryTool => return None,

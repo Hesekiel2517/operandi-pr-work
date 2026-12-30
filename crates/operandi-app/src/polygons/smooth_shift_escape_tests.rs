@@ -84,12 +84,14 @@ fn armed(tool: Tool, ctx: &Context) -> Operandi {
     armed_with(tool, ctx, &[])
 }
 
-/// Armed, then the first ordinary viewport click establishes the live stage.
+/// Picked with its values set, then shown live at those values (a click
+/// alone changes nothing, UIC-77).
 fn live_with(tool: Tool, ctx: &Context, bindings: &[(&str, &str)]) -> Operandi {
     let mut a = armed_with(tool, ctx, bindings);
     let source = a.editor.scene.clone();
-    let at = empty_viewport(&a);
-    click(&mut a, ctx, at);
+    let values = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(values));
+    draw(&mut a, ctx, SIZE, vec![]);
     assert!(a.editor.session.live.as_ref().unwrap().applied);
     assert_ne!(a.editor.scene, source);
     a
@@ -196,13 +198,14 @@ fn assert_dropped_like_q(escape: &Operandi, q: &Operandi, tool: Tool, label: &st
     assert!(scene.selection.faces.iter().all(|&f| (f as usize) < faces));
 }
 
-/// Armed → first viewport click → unconfirmed Scale 50 % → field Escape →
+/// Picked → live at its values → unconfirmed Scale 50 % → field Escape →
 /// empty viewport click, as in the native sequence. Returns the source scene.
 fn live_after_field_escape(tool: Tool, ctx: &Context) -> (Operandi, Scene) {
     let mut a = armed(tool, ctx);
     let source = a.editor.scene.clone();
-    let at = empty_viewport(&a);
-    click(&mut a, ctx, at);
+    let values = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(values));
+    draw(&mut a, ctx, SIZE, vec![]);
     assert!(a.editor.session.live.as_ref().unwrap().applied);
     assert_ne!(a.editor.scene, source);
     let live = a.editor.clone();

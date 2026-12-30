@@ -10,7 +10,7 @@
 //! redo carry it like any selection, and it remembers its level and the
 //! element counts there (MSS-32).
 //!
-//! - In a component mode or while a selection row is picked the viewport
+//! - In every mode, Item mode included (#2922), the viewport
 //!   shows the current level and picks on it ([`Editor::stack_view_on`],
 //!   read by `Editor::evaluated`).
 //! - Selection commands aimed at that mesh run on a scratch copy whose
@@ -254,8 +254,7 @@ impl Editor {
         (element_counts(&mesh) == s.counts).then_some(s)
     }
 
-    /// The viewport's view of the scene (Display and Pick, AR-01): in a
-    /// component mode or with a selection row picked, the active mesh
+    /// The viewport's view of the scene (Display and Pick, AR-01): the active mesh
     /// with a stack shows, and is picked on, its geometry at the current
     /// row, with the selection made there (MSS-31). `None` when nothing
     /// changes. `base` is the scene
@@ -269,13 +268,6 @@ impl Editor {
             .selection
             .item
             .filter(|i| Some(*i) != base_edit)?;
-        // Selection operation highlights number the op's input in every
-        // mode (#1920, MSS-90), including Item mode.
-        if self.scene.selection.mode == Mode::Item
-            && !self.picked_sel_row().is_some_and(|(r, _)| r.item == item)
-        {
-            return None;
-        }
         let level = self.stack_level(item)?;
         let (mesh, _) = self.level_mesh_on(base, item, level)?;
         let shown = self
@@ -296,6 +288,7 @@ impl Editor {
         let (item, level, mesh) = self.stack_view()?;
         let aimed = match cmd {
             Command::Select { item: i, .. }
+            | Command::SelectBetweenClick { item: i, .. }
             | Command::SelectionFill { item: i, .. }
             | Command::SelectEdgeLoop { item: i, .. }
             | Command::SelectConnectedPolygons { item: i, .. } => *i == item,
@@ -421,7 +414,7 @@ impl Editor {
         if element_counts(&mesh) != s.counts {
             return Ok(None);
         }
-        let mut picked: Vec<u32> = match (element, self.scene.selection.mode) {
+        let picked: Vec<u32> = match (element, self.scene.selection.mode) {
             (SelElement::Polygon, Mode::Polygon) => s.faces.to_vec(),
             (SelElement::Point, Mode::Vertex) => s.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
@@ -440,8 +433,7 @@ impl Editor {
         if ops_below(stack, s.level) != Some(at) {
             return Err(OTHER_LEVEL_NOTE);
         }
-        picked.sort_unstable();
-        picked.dedup();
+        let picked = crate::mesh_stack::each_once(picked);
         Ok(Some((picked, element.count(&mesh) as u32)))
     }
 }

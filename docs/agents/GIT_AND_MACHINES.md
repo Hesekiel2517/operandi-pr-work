@@ -17,8 +17,8 @@ language.
   checks, experiments or restarted sessions. If your app already put you in
   its own worktree, work there and don't make another.
 - The first build in a new worktree can fail with "cmake configure failed"
-  (from `manifold-csg-sys`, whose copied build output still points at the
-  other checkout). Delete its build output (`target/*/build/manifold-csg-sys-*`,
+  (from `manifold3d-sys`, whose copied build output still points at the
+  other checkout). Delete its build output (`target/*/build/manifold3d-sys-*`,
   or the same under your Cargo build folder) and build again.
 - Commit on your branch when a tool is done or the maintainer asks. Don't commit:
   `target/`, `development/`, `.docx` files, user scenes (`*.opscene` outside

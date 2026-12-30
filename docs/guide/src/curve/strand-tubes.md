@@ -22,7 +22,7 @@ For hair that a cloth simulates, set the cloth's **Tube Sides** in its **Strands
 | **UV Map** | The UV map the tubes' UVs go into: U round the tube, V from the strand's first point to its last. Empty writes no UVs. | Strand UV |
 | **Keep Strands** | Keeps the lines as well as the tubes. | Off |
 
-Each tube takes its line's material and part, and is smooth shaded. The ring round each point is carried along the line without turning about it, so a curly strand keeps a round tube.
+Each tube takes its line's material and part, and is smooth shaded. The ring round each point is carried along the line without turning about it, so a curly strand keeps a round tube. A smooth curve's tube follows the curve as it draws, and a closed line's tube closes on itself.
 
 ## Related
 

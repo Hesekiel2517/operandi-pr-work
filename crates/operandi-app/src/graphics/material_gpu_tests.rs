@@ -8,7 +8,7 @@ use operandi_core::shader_eval::{
     self as se, Expr, FaceKind, GeometryInput, ImageLookup, Mix, ShadingPoint,
 };
 use operandi_core::shader_tree::{BlendMode, Filtering};
-use operandi_core::shader_wgsl;
+use operandi_core::shader_wgsl::{self, Picture};
 use operandi_core::texture_locator::{FalloffType, Tiling};
 use std::sync::Arc;
 
@@ -37,7 +37,28 @@ fn images() -> Vec<ImageData> {
             ]
         })
         .collect();
-    vec![ImageData::new(16, 16, ramp), ImageData::new(4, 4, small)]
+    vec![
+        ImageData::new(16, 16, ramp),
+        ImageData::new(4, 4, small),
+        ImageData::new(1, 1, FLAT.to_vec()),
+    ]
+}
+/// The test picture of one colour, `images()[2]`: it has no texture slot
+/// ([`picture`]), so its flat colour must look like reading it.
+const FLAT: [u8; 4] = [200, 40, 90, 180];
+
+/// How the test programs draw image `id`.
+fn picture(id: u64) -> Picture {
+    let c = |v: u8| f64::from(eframe::egui::ecolor::linear_f32_from_gamma_u8(v));
+    match id {
+        2 => Picture::Flat([
+            c(FLAT[0]),
+            c(FLAT[1]),
+            c(FLAT[2]),
+            f64::from(FLAT[3]) / 255.,
+        ]),
+        _ => Picture::Slot(id as u32),
+    }
 }
 
 fn uv_lookup(image: u64, extension: Tiling, vector: Expr) -> Box<ImageLookup> {
@@ -373,6 +394,19 @@ fn cases() -> Vec<(String, Expr)> {
             field: Arc::new(field.expect("dots with a size")),
         },
     ));
+    // An image with no texture slot left (#2928), tiled and cut off.
+    for tiling in [Tiling::Repeat, Tiling::Reset] {
+        let uv = || Expr::mesh_uv(None, [1., 1.], 0.);
+        out.push((
+            format!("flat picture {tiling:?}"),
+            Expr::mix(
+                Mix::Blend,
+                alpha(2, tiling, uv()),
+                img(Tiling::Repeat),
+                color(2, tiling, uv()),
+            ),
+        ));
+    }
     // A procedural pattern rides in per corner (the slot).
     let pattern = Expr::Pattern(Box::new(se::PatternLookup {
         pattern: operandi_core::procedural::Procedural::new(
@@ -395,7 +429,7 @@ fn cases() -> Vec<(String, Expr)> {
 }
 
 fn translate(e: &Expr) -> shader_wgsl::Program {
-    shader_wgsl::translate(e, &mut |id| Some(id as u32)).expect("translates")
+    shader_wgsl::translate(e, &mut |id| picture(id)).expect("translates")
 }
 
 /// Every case's function, together, inside the real fill shader.
@@ -495,6 +529,7 @@ fn generated_shaders_match_eval_at_on_the_gpu() {
             })
         })
         .collect();
+    let slots = crate::material_gpu::image_slots(&device.limits());
     let pts = points();
     let mut failures = Vec::new();
     let mut lists_checked = 0;
@@ -508,7 +543,7 @@ fn generated_shaders_match_eval_at_on_the_gpu() {
                 (Expr::Const([0.1, 0.2, 0.3]), 1),
                 (e.clone(), 0),
             ],
-            &mut |id| Some(id as u32),
+            &mut |id| picture(id),
         );
         // Inputs: p, uv, n, slot per point (vec4 each).
         let near_edge = std::cell::Cell::new(false);
@@ -536,8 +571,8 @@ fn generated_shaders_match_eval_at_on_the_gpu() {
         let source = format!(
             "{bindings}{module}
 struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
-@group(0) @binding(40) var<storage, read> pts: array<Pt>;
-@group(0) @binding(41) var<storage, read_write> outs: array<vec4<f32>>;
+@group(0) @binding(90) var<storage, read> pts: array<Pt>;
+@group(0) @binding(91) var<storage, read_write> outs: array<vec4<f32>>;
 @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
   let q = pts[id.x];
   // eval_at has no view: incidence 0 (facing).
@@ -546,7 +581,8 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
   let l = op_list({list_code}u, s, s, s, {list_base}u);
   outs[id.x * 2u + 1u] = vec4<f32>(l[2], l[0].x);
 }}",
-            bindings = crate::material_gpu::bindings().replace("@group(2)", "@group(0)"),
+            bindings =
+                crate::material_gpu::bindings(&program.body).replace("@group(2)", "@group(0)"),
             module = shader_wgsl::module_with_lists(
                 std::slice::from_ref(&program.body),
                 list.as_ref()
@@ -574,14 +610,14 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
             count: None,
         };
         let mut layout_entries: Vec<wgpu::BindGroupLayoutEntry> =
-            crate::material_gpu::layout_entries(false)
+            crate::material_gpu::layout_entries(false, slots)
                 .into_iter()
                 .map(|e| wgpu::BindGroupLayoutEntry {
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ..e
                 })
                 .collect();
-        layout_entries.extend([storage(40, true), storage(41, false)]);
+        layout_entries.extend([storage(90, true), storage(91, false)]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &layout_entries,
@@ -633,11 +669,11 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
         });
         let mut entries = vec![
             wgpu::BindGroupEntry {
-                binding: 40,
+                binding: 90,
                 resource: pts_buffer.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
-                binding: 41,
+                binding: 91,
                 resource: outs.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
@@ -655,7 +691,7 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
                 resource: wgpu::BindingResource::Sampler(s),
             });
         }
-        for k in 0..shader_wgsl::MAX_IMAGES {
+        for k in 0..slots {
             entries.push(wgpu::BindGroupEntry {
                 binding: crate::material_gpu::FIRST_IMAGE + k as u32,
                 resource: wgpu::BindingResource::TextureView(&textures[k.min(textures.len() - 1)]),
@@ -1218,4 +1254,24 @@ fn principled_wgsl_matches_the_cpu() {
             );
         }
     }
+}
+
+/// A card with WebGPU's least textures keeps 12 images; one with plenty
+/// gets [`shader_wgsl::MAX_IMAGES`], and the app asks for no more.
+#[test]
+fn image_slots_follow_the_graphics_card() {
+    use crate::material_gpu::{LEAST_IMAGES, WANTED_TEXTURES, image_slots, room_for};
+    let with = |textures| wgpu::Limits {
+        max_sampled_textures_per_shader_stage: textures,
+        ..Default::default()
+    };
+    assert_eq!(image_slots(&wgpu::Limits::default()), LEAST_IMAGES);
+    assert_eq!(image_slots(&with(31)), 27);
+    assert_eq!(image_slots(&with(WANTED_TEXTURES)), shader_wgsl::MAX_IMAGES);
+    assert_eq!(image_slots(&with(1 << 20)), shader_wgsl::MAX_IMAGES);
+    // A scene gets only the room it needs.
+    let rooms = [0, 12, 13, 24, 25, 48, 49, 70].map(|n| room_for(n, shader_wgsl::MAX_IMAGES));
+    assert_eq!(rooms, [12, 12, 24, 24, 48, 48, 64, 64]);
+    assert_eq!(room_for(40, 27), 27);
+    assert_eq!(room_for(13, LEAST_IMAGES), LEAST_IMAGES);
 }

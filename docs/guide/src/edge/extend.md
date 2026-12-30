@@ -8,13 +8,17 @@
 ## How to use
 
 1. Press **2** for Edges and select the edges.
-2. Press **Z**, or click **Extend**.
-3. Drag the move, rotate or scale handles, or type the offsets.
+2. Press **Z**, or click **Extend**. The handles show at once on the
+   selection.
+3. Drag the move, rotate or scale handles, or type the offsets. The first
+   drag adds the new row; a click alone changes nothing. To add the row in
+   place without moving it, for example to scale it with another tool, click
+   **Apply**.
 4. Middle-click to extend again from the new edges with the same offsets;
    a middle drag then shapes the new one.
 5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
-With the **Element** Action Center, right-click a polygon, edge or point to pick the center and axes for Extend. You can do this before the first left-click that starts the extension, or while its handles are showing.
+With the **Element** Action Center, right-click a polygon, edge or point to pick the center and axes for Extend. You can do this before the first drag or after it.
 
 ## Properties
 

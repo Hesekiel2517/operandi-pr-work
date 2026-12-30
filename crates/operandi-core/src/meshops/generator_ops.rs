@@ -1465,7 +1465,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<UvRectangleOp>::new(
             "uvrect.meshop.item",
             "UV Rectangle",
-            "UV / Vertex Map",
+            "UV",
             true,
             vec![
                 field("name", "Name", FieldKind::Text),
@@ -1479,7 +1479,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<TransferVertexMapOp>::new(
             "vertexmaptransfer",
             "Transfer Vertex Map",
-            "UV / Vertex Map",
+            "Vertex Map",
             true,
             vec![
                 field("item", "Source Item", FieldKind::Item),
@@ -1494,7 +1494,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<UvFitOp>::new(
             "uvfit.meshop.item",
             "UV Fit",
-            "UV / Vertex Map",
+            "UV",
             true,
             vec![
                 field("name", "Name", FieldKind::Text),

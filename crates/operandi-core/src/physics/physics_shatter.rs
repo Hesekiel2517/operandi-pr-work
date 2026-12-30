@@ -230,7 +230,7 @@ fn triangles_of(mesh: &Mesh, world: DMat4) -> Result<Vec<([DVec3; 3], Look)>> {
 
 /// The triangles as one Manifold solid, each source triangle its own run
 /// so pieces keep their outside faces' materials.
-fn solid_of(soup: &[([DVec3; 3], Look)]) -> Result<manifold_csg::Manifold> {
+fn solid_of(soup: &[([DVec3; 3], Look)]) -> Result<manifold3d::Manifold> {
     // Weld equal points so Manifold sees a closed surface.
     let mut index: BTreeMap<[u64; 3], u32> = BTreeMap::new();
     let mut pos: Vec<f64> = Vec::new();
@@ -247,14 +247,14 @@ fn solid_of(soup: &[([DVec3; 3], Look)]) -> Result<manifold_csg::Manifold> {
     }
     let starts: Vec<u64> = (0..=soup.len() as u64).map(|t| 3 * t).collect();
     let ids: Vec<u32> = (0..soup.len() as u32).map(|t| RUN_BASE + t).collect();
-    let gl = manifold_csg::MeshGL64::new_with_options(
+    let gl = manifold3d::MeshGL64::new_with_options(
         &pos,
         3,
         &idx,
-        manifold_csg::MeshGL64Options::new().runs(&starts, &ids),
+        manifold3d::MeshGL64Options::new().runs(&starts, &ids),
     )
     .map_err(|e| format!("Shatter needs a closed mesh: {e}"))?;
-    manifold_csg::Manifold::from_meshgl64(&gl)
+    manifold3d::Manifold::from_meshgl64(&gl)
         .map_err(|e| format!("Shatter needs a closed mesh: {e}"))
 }
 
@@ -323,11 +323,11 @@ fn seeds(soup: &[([DVec3; 3], Look)], o: &ShatterOptions) -> Vec<DVec3> {
 /// Seed `i`'s Voronoi cell of the solid: trimmed by the half-way plane to
 /// every other seed whose plane still crosses what is left.
 fn cell_of(
-    solid: &manifold_csg::Manifold,
+    solid: &manifold3d::Manifold,
     seeds: &[DVec3],
     i: usize,
     seed: DVec3,
-) -> manifold_csg::Manifold {
+) -> manifold3d::Manifold {
     // Nearest seeds first: their planes cut the most, so later ones are
     // mostly skipped by the bounding-box test.
     let mut order: Vec<usize> = (0..seeds.len()).filter(|&j| j != i).collect();
@@ -372,7 +372,7 @@ pub(crate) fn plane(a: DVec3, b: DVec3) -> (DVec3, f64) {
 /// An island of cell `cell` as a piece: its triangles keep their source
 /// polygon's face data; faces on a cut plane get the inside material.
 fn piece_of(
-    island: &manifold_csg::Manifold,
+    island: &manifold3d::Manifold,
     soup: &[([DVec3; 3], Look)],
     seeds: &[DVec3],
     cell: usize,

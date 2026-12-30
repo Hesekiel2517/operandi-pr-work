@@ -127,6 +127,36 @@ fn lay50_one_toggle_opens_and_closes_and_reopening_brings_it_forward() {
 }
 
 #[test]
+fn asking_for_an_open_kit_panel_brings_it_forward() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    const HASH: &str = "kit.toy.tools";
+    a.palettes.list.push(crate::palettes::Palette {
+        hash: HASH.into(),
+        name: "Toy Tools".into(),
+        order: 100,
+        size: [320., 360.],
+        content: crate::palettes::Content::KitPanel("toy.tools".into()),
+    });
+    let line = format!("layout.window hash:{HASH}");
+    // The menu item, again and again: it stays open and comes forward.
+    for _ in 0..3 {
+        a.palettes.focus = None;
+        a.menu_action(&ctx, app_menu::line_action(&line));
+        assert!(a.palette_open(HASH));
+        assert_eq!(a.palettes.focus.as_deref(), Some(HASH));
+    }
+    // Hidden with the other palettes: asking shows it.
+    a.toggle_palettes();
+    assert!(a.palettes.hidden);
+    a.execute(&line);
+    assert!(!a.palettes.hidden && a.palette_open(HASH));
+    // A script can still close it.
+    a.execute(&format!("{line} open:false"));
+    assert!(!a.palette_open(HASH));
+}
+
+#[test]
 fn lay50_the_old_float_toolbox_items_and_properties_are_palettes() {
     let root = data_root();
     crate::layouts_tests::install_legacy_model(&root);

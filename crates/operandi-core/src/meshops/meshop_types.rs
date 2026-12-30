@@ -293,7 +293,8 @@ pub trait OpDef: Send + Sync {
     fn id(&self) -> &str;
     fn label(&self) -> &str;
     /// The Add Operator folder under Mesh Operations (MO-17, AB §5),
-    /// subfolders split by `/`: `Polygon`, `Create/Primitives`.
+    /// subfolders split by a plain `/`: `Polygon`, `Create/Primitives`.
+    /// `Deformers` is a top folder of its own.
     fn folder(&self) -> &str;
     /// Whether the op has a Selection input (MO-13).
     fn takes_selection(&self) -> bool;
@@ -336,6 +337,14 @@ pub trait OpDef: Send + Sync {
     /// What its Selection input picks (#19).
     fn selection_element(&self) -> SelElement {
         SelElement::Polygon
+    }
+    /// What its Selection input picks for a type where a value says so
+    /// (Bridge's Selection Type, BMO-01); `None` for every other type.
+    /// Read both through
+    /// [`OpKind::selection_element`](crate::mesh_stack::OpKind::selection_element).
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        let _ = values;
+        None
     }
     /// Whether it runs on a mesh with no polygons although it has a
     /// Selection input (a generator such as the Python Mesh Op). Other
@@ -481,6 +490,10 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn scene_reads(_values: &serde_json::Value, _scene: &crate::Scene, _item: u64) -> Vec<f64> {
         Vec::new()
     }
+    /// [`OpDef::selection_element_from`].
+    fn selection_element_from(_values: &serde_json::Value) -> Option<SelElement> {
+        None
+    }
     /// [`OpDef::created`]: values a newly added op starts with that differ
     /// from the defaults, which also stand for values missing in files.
     fn created(values: &mut serde_json::Value, picked: &[u64]) {
@@ -598,6 +611,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
         T::field_unavailable(key, values)
     }
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        T::selection_element_from(values)
+    }
     fn scene_reads(&self, values: &serde_json::Value, scene: &crate::Scene, item: u64) -> Vec<f64> {
         T::scene_reads(values, scene, item)
     }
@@ -650,6 +666,9 @@ impl OpDef for WithElement {
     }
     fn selection_element(&self) -> SelElement {
         self.element
+    }
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        self.inner.selection_element_from(values)
     }
     fn runs_without_polygons(&self) -> bool {
         self.inner.runs_without_polygons()

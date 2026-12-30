@@ -9,10 +9,10 @@
 
 1. Press **3** for Polygons and select the polygons.
 2. Press **Shift+X**, or click **Extrude**. **Extent** starts at zero each time
-   you pick the tool.
-3. Drag anywhere in the view: the first drag makes the extrusion and moves it
-   with the pointer (a click alone makes it in place). Then drag the handles,
-   or type **Extent** and click **Apply**.
+   you pick the tool, and the handles show at once on the selection.
+3. Drag a handle, or drag anywhere else in the view to move the polygons
+   freely with the pointer. The first drag makes the extrusion; a click alone
+   changes nothing. Or type **Extent** and click **Apply**.
 4. **Shift**-click or **Shift**-drag, in the view or on a handle, to keep
    this extrusion and start a new one from its caps (**Continue on Caps**).
    The new one starts at zero and the drag moves it, so you can stack

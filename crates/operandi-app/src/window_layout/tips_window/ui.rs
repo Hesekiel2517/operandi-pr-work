@@ -127,7 +127,7 @@ impl Operandi {
             egui::Image::new(texture).paint_at(ui, at);
         }
         for key in &tip.keys {
-            let words = self.tip_key(&key.action);
+            let words = key.fixed.clone().or_else(|| self.tip_key(&key.action));
             draw_key(ui, at.min, key, words.as_deref());
         }
     }

@@ -97,6 +97,7 @@ Big arrays live in `scene.bin`. The JSON gives each as
 | `motion_blur` | Shutter open and close in frames, or `null` (always `null` for now). |
 | `ray_depths` | `diffuse`, `glossy`, `transmission`, `volume`, `total`: hints from the Render item. |
 | `denoise`, `adaptive_threshold`, `max_radiance` | Hints: whether Cycles would denoise, its noise threshold (0 off) and its indirect clamp (0 off). |
+| `renderer_displacement` | True when the receiving renderer asked to apply displacement itself. False leaves displacement to Operandi. Older snapshots lack this flag. |
 | `renderer_settings` | Optional. The chosen renderer's own settings the user changed, key to value (`true`, a number or text), as the renderer declared them ([Renderer settings](renderers.md#renderer-settings)). Absent when there are none; settings left out are at the renderer's defaults. |
 
 ## camera
@@ -192,7 +193,15 @@ two meshes with the same `id`.
 | `object_id` | 1-based, the same for every piece of one item. |
 | `segment_color` | The Segment output's colour for this piece. |
 
-Subdivision surfaces, displacement, deformers and the Mesh Stack are
+A renderer that declares `"renderer_displacement": true` in its [helper list](renderers.md)
+gets evaluated meshes before displacement, including the usual subdivision,
+deformers and Mesh Stack. Read the height input from the material document.
+The renderer handles all displacement, including any unsupported inputs it must
+report. Check that `render.renderer_displacement` is true before using this path,
+since older hosts ignore the request. This applies to final renders, Preview
+and the renderer selected in each viewport separately.
+
+By default, subdivision surfaces, displacement, deformers and the Mesh Stack are
 already in the triangles. A displaced surface arrives split and moved, cut
 as finely as Settings > Geometry says for the picture it is for (a live
 view's is cut the same wherever its camera is). (A later version may send

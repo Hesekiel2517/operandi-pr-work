@@ -35,6 +35,12 @@ You can't click these marks. To edit one, choose **Center** or **Pivot** mode.
 2. Open **Edit > Center to Bounding Box** or **Edit > Pivot to Bounding Box**.
 3. Choose **Center** or the face of the world-aligned box. Each mesh uses its own box.
 
+In **Center** or **Pivot** mode, you can also hold **Space** and click a side in
+the [Dynamic Toolbox](../interface/form-editor.md#the-center-and-pivot-tools).
+
+To give one of these a key, run it once, right-click it in the **History** tab of
+the **Command History** and choose **Map Command to Key…**.
+
 ## Set or match a frame
 
 In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **Local** adds an offset in the current frame. **World** sets an absolute position or rotation. The selection mode chooses the frame to change.

@@ -1,6 +1,7 @@
 //! The routes a command takes before the tool sessions see it, in the
 //! order `dispatch_after_mesh_stack` asks them. Were the first part of that
 //! function (split-the-giants, 2026-12-01).
+use super::falloff_commands::is_falloff_edit;
 use super::*;
 
 impl Editor {
@@ -514,7 +515,9 @@ impl Editor {
         {
             return Err("Drop or Cancel Bridge before changing selection or context".into());
         }
+        // The falloff weighs the spikes, before and after an Apply (FO-14).
         if self.session.spike.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureSpike(_)
@@ -528,15 +531,13 @@ impl Editor {
         {
             return Err("Drop or Cancel Spike before changing selection or context".into());
         }
+        // #35: the falloff shapes the Ellipsoid while it's open.
         if self.session.ellipsoid.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureEllipsoid(_)
                     | Command::ResetEllipsoid
-                    // #35: the falloff shapes the Ellipsoid while it's open.
-                    | Command::SpatialFalloff(_)
-                    | Command::AddedFalloffs(_)
-                    | Command::SpatialFalloffMix(_)
                     | Command::Apply
                     | Command::Drop
                     | Command::Cancel
@@ -552,17 +553,8 @@ impl Editor {
         }
         // Torus/Capsule/Arc/Tube own input like the numeric Ellipsoid.
         // #35: the falloff shapes the Torus and Capsule while they're open.
-        let shaped_by_falloff = |kind: crate::ShapeKind| {
-            matches!(kind, crate::ShapeKind::Torus | crate::ShapeKind::Capsule)
-        };
         if let Some(active) = self.session.shape.as_ref().map(|s| s.kind())
-            && !(shaped_by_falloff(active)
-                && matches!(
-                    &cmd,
-                    Command::SpatialFalloff(_)
-                        | Command::AddedFalloffs(_)
-                        | Command::SpatialFalloffMix(_)
-                ))
+            && !(active.takes_falloff() && is_falloff_edit(cmd))
             && !matches!(
                 &cmd,
                 Command::ConfigureShape(_)

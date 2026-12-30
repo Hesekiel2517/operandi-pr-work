@@ -163,6 +163,8 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -182,6 +184,10 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_close_holes.rs"]
+mod boolean_close_holes;
+#[path = "boolean_hard_cases.rs"]
+mod boolean_hard_cases;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -260,6 +266,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "convert_edges_to_polygons.rs"]
+mod convert_edges_to_polygons;
 #[path = "copy_deformed.rs"]
 mod copy_deformed;
 #[path = "copy_pick.rs"]
@@ -296,6 +304,8 @@ mod cycles_outputs;
 mod cylinder_quad_grid;
 #[path = "damaged_files.rs"]
 mod damaged_files;
+#[path = "default_uv_map_name.rs"]
+mod default_uv_map_name;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -344,6 +354,9 @@ mod edge_bevel_cap_point;
 mod edge_bevel_chain_bends;
 #[path = "edge_bevel_corner_data.rs"]
 mod edge_bevel_corner_data;
+#[cfg(operandi_specs)]
+#[path = "edge_bevel_corner_measured.rs"]
+mod edge_bevel_corner_measured;
 #[path = "edge_bevel_corner_pattern.rs"]
 mod edge_bevel_corner_pattern;
 #[path = "edge_bevel_folds.rs"]
@@ -371,6 +384,8 @@ mod edge_bevel_options;
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
+#[path = "edge_bevel_smooth_corner.rs"]
+mod edge_bevel_smooth_corner;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
 #[path = "edge_bevel_strip_material.rs"]
@@ -460,6 +475,8 @@ mod eval_drivers;
 mod eval_graph;
 #[path = "eval_probe.rs"]
 mod eval_probe;
+#[path = "every_tool_falloff.rs"]
+mod every_tool_falloff;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
 #[cfg(operandi_specs)]
@@ -623,6 +640,8 @@ mod item_transforms_measured;
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
+#[path = "kit_command_renderers.rs"]
+mod kit_command_renderers;
 #[path = "kit_commands.rs"]
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
@@ -641,6 +660,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_live_commands.rs"]
+mod kit_live_commands;
 #[path = "kit_material_nodes.rs"]
 mod kit_material_nodes;
 #[path = "kit_materials.rs"]
@@ -657,6 +678,8 @@ mod kit_partial;
 mod kit_reach;
 #[path = "kit_reference.rs"]
 mod kit_reference;
+#[path = "kit_renderer_setting_hints.rs"]
+mod kit_renderer_setting_hints;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
 #[path = "kit_selection_steps.rs"]
@@ -739,6 +762,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_schematic_wires.rs"]
+mod lxo_schematic_wires;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]
@@ -815,6 +840,8 @@ mod meshop_bevel_options;
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
 mod meshop_bridge;
+#[path = "meshop_bridge_polygons.rs"]
+mod meshop_bridge_polygons;
 #[path = "meshop_cable_geometry.rs"]
 mod meshop_cable_geometry;
 #[path = "meshop_cable_grow.rs"]
@@ -998,6 +1025,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1445,6 +1474,8 @@ mod sculpt_selection;
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
 mod section_cut_items;
+#[path = "select_between_click.rs"]
+mod select_between_click;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
@@ -1694,6 +1725,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1726,6 +1759,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]

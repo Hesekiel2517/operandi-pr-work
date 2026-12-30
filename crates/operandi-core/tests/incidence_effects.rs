@@ -78,7 +78,8 @@ fn incidence(effect: TextureEffect) -> NodeKind {
 
 /// Whether `e` reads the view: the viewport draws it per pixel then.
 fn per_pixel(e: &Expr) -> bool {
-    shader_wgsl::translate(e, &mut |_| None).is_some_and(|p| p.reads_view && p.per_pixel())
+    shader_wgsl::translate(e, &mut |_| shader_wgsl::Picture::Flat([0.; 4]))
+        .is_some_and(|p| p.reads_view && p.per_pixel())
 }
 
 fn input(tree: &ShaderTree, which: Input) -> Expr {
@@ -157,7 +158,10 @@ fn incidence_on_reflection_color_folds_into_its_channel() {
 
 #[test]
 fn constant_and_image_free_values_stay_on_the_cpu() {
-    let p = shader_wgsl::translate(&Expr::scalar(0.4), &mut |_| None).unwrap();
+    let p = shader_wgsl::translate(&Expr::scalar(0.4), &mut |_| {
+        shader_wgsl::Picture::Flat([0.; 4])
+    })
+    .unwrap();
     assert!(!p.per_pixel());
 }
 

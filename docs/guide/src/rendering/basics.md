@@ -20,6 +20,9 @@ and keep the picture, or **Cancel** to drop it.
 Press **F8** for **Preview**, a small render that updates as you change things. You
 can also [render in the 3D view](cycles-viewport.md).
 
+Leave **Preview** open when the picture finishes. The next edit that affects
+the picture starts a new render automatically, unless you paused **Preview**.
+
 ## Set the size
 
 1. Open the [Shader Tree](../panels/shader-tree.md) and click **Render**.
@@ -46,6 +49,10 @@ sky. If yours lost them, choose **Item > Create Environment**.
 3. Click **OK**.
 
 You get one numbered picture per frame. Join them into a movie in a video editor.
+
+A camera or light moved by a link, a constraint or an expression renders where
+that puts it on each frame. The same goes for its other linked settings, such as
+**Focal Length** and a light's **Intensity**.
 
 ## Render only part of it
 

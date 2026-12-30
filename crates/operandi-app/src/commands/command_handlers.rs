@@ -1759,6 +1759,7 @@ fn phrases(r: &mut Commands) {
     subdivision_and_item_phrases(r);
     retopo_and_polygon_phrases(r);
     snapping_and_view_phrases(r);
+    super::falloff_reset_command::register(r);
 }
 
 /// Tools, primitives and their resets.
@@ -2147,7 +2148,7 @@ fn selection_phrases(r: &mut Commands) {
                 "convert to edges" => Mode::Edge,
                 _ => Mode::Polygon,
             };
-            a.run(Command::Selection(SelectionOperation::Convert(mode)));
+            a.convert_selection(mode);
         },
     );
     on(r, &["boundary"], |a, _| {

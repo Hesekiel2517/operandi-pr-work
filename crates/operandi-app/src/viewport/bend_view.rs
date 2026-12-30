@@ -4,10 +4,10 @@
 //! the action centre, square to the action axis (BN-10..15); the thin
 //! pale-violet spine from the centre to its end, drawn straight (BN-20,
 //! BN-25); and the small marker at the spine's end (BN-22). Dragging the
-//! ring sets Angle like a Rotate ring; dragging the marker moves the
-//! spine's end; any other press moves the centre through the snapping
-//! layer, in any selection mode (BN-30/31). There is no sideways
-//! drag-to-bend and no haul row (§3, G2).
+//! ring left or right sets Angle (BRD-01); dragging the marker moves the
+//! spine's end; any other press puts the centre there through the snapping
+//! layer, in any selection mode (BN-30/31), and the same drag then bends
+//! as the ring does (BRD-20/21). There is no haul row (§3, G2).
 use super::*;
 
 /// The ring's radius on screen at Handle Scale 1: the Rotate ring's
@@ -17,6 +17,8 @@ const RING_PIXELS: f64 = 72.;
 const MARK_PIXELS: f32 = 5.;
 /// How near (points) a press must land to grab the ring's line.
 const RING_GRAB: f32 = 6.;
+/// Angle per point of sideways ring drag: 0.005 radians (BRD-04).
+const RING_RADIANS_PER_POINT: f64 = 0.005;
 /// Points per ring.
 const RING_SEGMENTS: usize = 64;
 /// The spine's pale violet (BN-20). Not a theme colour yet: only Bend
@@ -25,6 +27,9 @@ const SPINE_COLOUR: Color32 = Color32::from_rgb(196, 176, 240);
 /// The spine-end marker's light cyan (BN-22).
 const MARK_COLOUR: Color32 = Color32::from_rgb(150, 230, 240);
 
+/// The status line after a press off the handles (BRD-20).
+const CENTRE_STATUS: &str = "Bend: centre placed and spine fitted; drag left or right to bend";
+
 /// The part of Bend's handles a press or the pointer is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BendPart {
@@ -32,8 +37,8 @@ pub(crate) enum BendPart {
     Ring,
     /// The spine's end (handle 2).
     SpineEnd,
-    /// Off the handles: the drag moves the action centre (BH-Q08,
-    /// provisional: it only moves the centre).
+    /// Off the handles: the press puts the action centre there, and the
+    /// drag then bends like the ring (BRD-20).
     Centre,
 }
 
@@ -42,6 +47,14 @@ pub(crate) enum BendPart {
 pub(crate) struct BendDrag {
     pub base: Parameters,
     pub part: BendPart,
+}
+
+/// How much a ring drag adds to Angle, in degrees (BRD-01..07): only the
+/// sideways distance from the press counts, right adds and left takes away,
+/// with no rounding and no limit. The same from every side, zoom and Action
+/// Axis (BRD-05), and in the UV view (BRD-10).
+pub(crate) fn bend_ring_degrees(right: f32) -> f64 {
+    (right as f64 * RING_RADIANS_PER_POINT).to_degrees()
 }
 
 impl Operandi {
@@ -116,7 +129,7 @@ impl Operandi {
     }
 
     /// UIC-05: what dragging the handle under the pointer does (the
-    /// reference's handle tooltips, BN-13 and BN-22).
+    /// reference's handle tooltips, BRD-01 and BN-22).
     pub(crate) fn bend_tooltip(&self, pos: Pos2, r: Rect) -> Option<&'static str> {
         Some(match self.bend_hit(pos, r)? {
             BendPart::Ring => {
@@ -149,18 +162,17 @@ impl Operandi {
         };
         self.clear_fields();
         self.haul_axis = None;
-        // The ring's unwrapped turn shares Twist Bevel's ring state: only
-        // one tool is live at a time.
-        self.twist_bevel_turn = None;
         let part = self.bend_hit(pos, r).unwrap_or(BendPart::Centre);
         self.status = match part {
-            BendPart::Ring => "Bend: drag round the ring to bend; Ctrl steps the angle".into(),
+            BendPart::Ring => "Bend: drag left or right to bend; Ctrl steps the angle".into(),
             BendPart::SpineEnd => {
                 "Bend: drag the spine's end; Ctrl keeps it on one work-plane axis".into()
             }
             BendPart::Centre => {
                 // G4: any press that misses the handles moves the centre,
-                // on or off the model, through the snapping layer.
+                // on or off the model, through the snapping layer. A bend
+                // already made stays in the mesh and a new one starts from
+                // 0 (BRD-21, `Editor::set_bend_center`).
                 let Some(at) = self.bend_centre_at(pos, r, params.bend.base) else {
                     return input::GestureKind::Blocked;
                 };
@@ -168,11 +180,33 @@ impl Operandi {
                 if !self.run_ok(Command::ToolClick { point: at, plane }) {
                     return input::GestureKind::Blocked;
                 }
-                "Bend: centre moved and spine fitted; drag the ring to bend".into()
+                CENTRE_STATUS.into()
             }
         };
         let base = self.bend_params().unwrap_or(params);
         input::GestureKind::Bend(BendDrag { base, part })
+    }
+
+    /// The rest of the press that started an armed Bend: `ToolClick` has
+    /// just put the centre there, so the drag bends (BRD-20) without a
+    /// second centre click, which would keep the panel's Angle as a bend
+    /// already made. `None` when Bend isn't live or the modifiers aren't
+    /// its own.
+    pub(crate) fn first_bend_press(
+        &mut self,
+        modifiers: egui::Modifiers,
+    ) -> Option<input::GestureKind> {
+        if modifiers.shift || modifiers.alt || modifiers.mac_cmd {
+            return None;
+        }
+        let base = self.bend_params()?;
+        self.clear_fields();
+        self.haul_axis = None;
+        self.status = CENTRE_STATUS.into();
+        Some(input::GestureKind::Bend(BendDrag {
+            base,
+            part: BendPart::Centre,
+        }))
     }
 
     pub(crate) fn bend_drag(
@@ -185,19 +219,8 @@ impl Operandi {
     ) {
         let mut params = drag.base.clone();
         match drag.part {
-            BendPart::Centre => {
-                let Some(at) = self.bend_centre_at(pos, r, params.bend.base) else {
-                    return;
-                };
-                let plane = self.world_plane();
-                self.run(Command::ToolClick { point: at, plane });
-                return;
-            }
-            BendPart::Ring => {
-                let Some(degrees) = self.bend_ring_turn(&params, start, pos, r) else {
-                    return;
-                };
-                params.bend.angle += degrees;
+            BendPart::Ring | BendPart::Centre => {
+                params.bend.angle += bend_ring_degrees(pos.x - start.x);
                 if ctrl {
                     // BN-14 (provisional, BH-Q06): steps of Rotation Snap
                     // Angle, as the Rotate ring does (HM-20).
@@ -240,43 +263,6 @@ impl Operandi {
                 workspace::number_text(params.bend.spine.length(), " m")
             );
         }
-    }
-
-    /// The pointer's turn round the ring's centre on screen since the
-    /// press, in degrees of Angle (BN-13): the angle swept, so the same
-    /// travel further out turns less. A turn the way the spine's end
-    /// leans adds Angle. Turns past half a circle carry on from the last
-    /// sample.
-    fn bend_ring_turn(
-        &mut self,
-        params: &Parameters,
-        start: Pos2,
-        pos: Pos2,
-        r: Rect,
-    ) -> Option<f64> {
-        let center = params.bend.base;
-        let (c, _) = self.camera.project(center, r)?;
-        let (a, b) = (start - c, pos - c);
-        if a.length() < 2. || b.length() < 2. {
-            return Some(self.twist_bevel_turn.unwrap_or(0.));
-        }
-        // Screen y runs down: an anticlockwise turn on screen lowers atan2.
-        let raw = -((b.y.atan2(b.x) - a.y.atan2(a.x)) as f64).to_degrees();
-        let (eye, _, _, _) = self.camera.basis();
-        let axis = self.bend_turn_axis(params);
-        // Right-handed about the axis as seen from the eye.
-        let raw = if axis.dot(eye - center) >= 0. {
-            raw
-        } else {
-            -raw
-        };
-        // A positive Angle turns the spine toward spine × axis, which is a
-        // left-handed turn about the axis (bend.rs `direction`).
-        let raw = -raw;
-        let previous = self.twist_bevel_turn.unwrap_or(0.);
-        let unwrapped = raw + 360. * ((previous - raw) / 360.).round();
-        self.twist_bevel_turn = Some(unwrapped);
-        Some(unwrapped)
     }
 
     /// The ring, the straight spine and its end marker (G1, G6, G7). The

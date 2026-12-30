@@ -279,7 +279,7 @@ impl TreeHooks<u64> for Hooks<'_> {
             if matches!(row, Row::VertexMap(..))
                 && ui
                     .gated(gate, Button::new("Clear"))
-                    .on_hover_text("Set every value to zero; the map stays")
+                    .on_hover_text("Remove the map's values from the selection, or all of them when nothing is selected; the map stays")
                     .clicked()
             {
                 self.app

@@ -95,8 +95,8 @@ mod tests {
             left: Default::default(),
             middle: Default::default(),
             right: Pair {
-                sideways: Some("bevel_segments".into()),
-                up: None,
+                sideways: vec!["bevel_segments".into()],
+                up: Vec::new(),
             },
         }
     }
