@@ -168,6 +168,7 @@ pub fn slips_uvs(tool: Tool) -> bool {
             | Tool::Scale
             | Tool::Tweak
             | Tool::Bend
+            | Tool::BendBox
             | Tool::Jitter
             | Tool::Quantize
             | Tool::Smooth

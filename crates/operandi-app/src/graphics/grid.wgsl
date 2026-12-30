@@ -46,7 +46,7 @@ fn shade(pixel:vec4<f32>)->Shaded {
    // Draw Faded Grid off: even strength to the view's edge (GS-32).
    let border_fade=select(1.,smoothstep(0.,0.16,border),grid.view.y>0.5);
    var axis_fade=fade*border_fade*0.7;
-   var d=abs(p+vec2(grid.axis_v.w,grid.axis_u.w))/max(footprint,vec2(0.00001));
+   var d=abs(p+vec2(grid.axis_v.w,grid.axis_u.w))/max(footprint,vec2(1e-12));
    if grid.options.w>0.5 {
      // Zero lines in Top/Front/Side: solid, edge to edge, a touch wider.
      axis_fade=1.;

@@ -473,6 +473,8 @@ impl Operandi {
             attached: true,
             project_paths_answer: None,
             kits: self.kit_pythons.workers.calls(),
+            // A render from here goes the app's own way.
+            rendering_kits: Default::default(),
         };
         let response = protocol::handle(&mut bridge, &message);
         self.editor = bridge.editor;

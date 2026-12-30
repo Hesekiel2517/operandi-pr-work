@@ -59,6 +59,8 @@ pub(crate) enum Home {
     Tool(Panel),
     /// The selected Mesh Stack step's, with no tool on.
     Step(OpRef),
+    /// The effector item that holds that step's settings.
+    StepEffector(u64),
     /// That step's falloff item's.
     StepFalloff(u64),
 }
@@ -226,7 +228,8 @@ impl Operandi {
             ToolPanel::ChannelHaul | ToolPanel::None => None,
         };
         let falloff = self.editor.spatial_falloff.is_some();
-        let step = self.selected_primitive_op().map(|(op, _)| op);
+        let step = self.picked_mesh_op();
+        let effector = step.and_then(|_| self.picked_step_effector());
         let step_falloff = step.and_then(|op| self.op_falloff(op));
         let background = self.editor.background_constraint.is_some();
         own.into_iter()
@@ -234,6 +237,7 @@ impl Operandi {
             .chain(background.then_some(Panel::Background))
             .map(Home::Tool)
             .chain(step.map(Home::Step))
+            .chain(effector.map(Home::StepEffector))
             .chain(step_falloff.map(|f| Home::StepFalloff(f.item)))
             .collect()
     }
@@ -245,6 +249,7 @@ impl Operandi {
                 let numbers = match home {
                     Home::Tool(panel) => self.panel_numbers(panel),
                     Home::Step(op) => self.step_numbers(op),
+                    Home::StepEffector(fx) => self.effector_numbers(fx),
                     Home::StepFalloff(item) => self.falloff_numbers(item),
                 };
                 numbers.into_iter().map(move |n| (home, n))
@@ -273,7 +278,15 @@ impl Operandi {
         if !dragging && self.value_strip.watch.is_none() {
             return;
         }
-        let numbers = self.strip_numbers();
+        let mut numbers = self.strip_numbers();
+        // MSH-15: a drag on a mesh operation shows the numbers it is on,
+        // not others that follow them (a Cube's Min and Max).
+        if let Some(input::GestureKind::Haul(drag)) = self.navigation.as_ref().map(|g| &g.kind)
+            && let Some(keys) = drag.op_keys()
+            && self.value_strip.watch.is_some()
+        {
+            numbers.retain(|(_, n)| keys.is_empty() || keys.contains(&n.key.as_str()));
+        }
         let Some(mut watch) = self.value_strip.watch.take() else {
             self.value_strip.watch = Some(Watch {
                 view: self.active_view,
@@ -424,6 +437,9 @@ impl Operandi {
                                         self.panel_strip_fields(panel, ui, &keys, cell)
                                     }
                                     Home::Step(op) => self.step_strip_fields(op, ui, &keys, cell),
+                                    Home::StepEffector(fx) => {
+                                        self.effector_strip_fields(fx, ui, &keys, cell)
+                                    }
                                     Home::StepFalloff(item) => {
                                         self.falloff_strip_fields(item, ui, &keys, cell)
                                     }

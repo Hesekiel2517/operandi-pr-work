@@ -276,10 +276,7 @@ impl Operandi {
             .and_then(|i| i.mesh_stack.as_ref());
         let Some((what, below)) = stack.and_then(|s| {
             let at = s.index_of(op.op)?;
-            let what = s.ops[at]
-                .kind
-                .def()
-                .map_or("polygons", |d| d.selection_element().plural());
+            let what = s.ops[at].kind.selection_element().plural();
             Some((what, s.ops[..at].to_vec()))
         }) else {
             return;

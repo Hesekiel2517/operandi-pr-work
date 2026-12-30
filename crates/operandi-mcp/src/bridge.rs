@@ -108,6 +108,8 @@ pub struct Bridge {
     pub project_paths_answer: Option<String>,
     /// The kits that run in their own processes (the app's, or `kits.rs`).
     pub kits: operandi_kit_host::KitCalls,
+    /// The kits whose own Python runs here to render (`kits.rs`).
+    pub rendering_kits: std::collections::BTreeSet<String>,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -201,6 +203,7 @@ impl Bridge {
             attached: false,
             project_paths_answer: None,
             kits: Default::default(),
+            rendering_kits: Default::default(),
         }
     }
 

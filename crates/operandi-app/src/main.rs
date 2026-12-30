@@ -492,9 +492,8 @@ struct UntilQuit {
     /// When the "Try Trackball Rotation?" note started to show
     /// (trackball_offer.rs).
     trackball_offer: Option<f64>,
-    /// The "Space for selection modes?" note: asked for, and when it
-    /// started to show (space_mode_keys.rs).
-    space_offer: Option<Option<f64>>,
+    /// The "Space for selection modes?" note (space_mode_keys.rs).
+    space_offer: Option<input_devices::space_mode_keys::SpaceNote>,
 }
 
 #[derive(Default)]
@@ -676,9 +675,13 @@ operandi_state! {
     show_locked: bool = true,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
     show_falloffs: bool = true,
+    /// The shown falloff's weights, kept until they change.
+    falloff_weights_memo: viewport::FalloffWeightsMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
+    /// The falloff layer that press draws, 0 the first (its Draw button's).
+    falloff_draw_layer: usize,
     /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
     /// FO-54: the last browsed Image falloff picture, used for the picker folder.
@@ -1036,6 +1039,9 @@ operandi_state! {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
+    /// The picked Mesh Stack operation whose drags in the view Q or Esc
+    /// turned off (items/mesh_op_drag.rs).
+    mesh_op_drag_off: Option<operandi_core::mesh_stack_editor::OpRef>,
     /// The Mesh Stack list's input rows: which ops show their Selection and
     /// Falloffs the other way from the default, the Add Selection
     /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
@@ -1374,6 +1380,8 @@ operandi_state! {
     /// Shift was held as the current drag began: a percent haul snaps to
     /// tens (PF-12, `percent_snap.rs`).
     handle_coarse: bool,
+    /// The held press has moved far enough to be a drag (`still_a_click`).
+    handle_press_moved: bool,
     /// The Planar locator's host item for World Coordinates off, memoised
     /// per locator and edit (planar_texture_ui.rs).
     planar_host: std::cell::RefCell<Option<(planar_texture_ui::HostKey, Option<u64>)>>,
@@ -1621,10 +1629,7 @@ impl Operandi {
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),
         );
-        app.input_preferences =
-            preferences::InputPreferences::load(&app.environment.paths().input_preferences());
-        app.input_preferences.options.apply_style(&cc.egui_ctx);
-        dialog_place::set_under_mouse(app.input_preferences.options.dialogs_under_mouse);
+        app.load_input_preferences(&cc.egui_ctx);
         app.selection_preferences = selection_preferences::SelectionPreferences::load(
             &app.environment.paths().selection_preferences(),
         );
@@ -3102,6 +3107,7 @@ impl Operandi {
         self.camera.distance = self
             .units_preferences
             .fit_distance((hi - lo).length(), w, h)
+            .max(camera::MIN_DISTANCE)
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
@@ -3269,6 +3275,7 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        self.follow_mesh_op_pick();
         self.drop_paint_keys(ctx);
         self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
@@ -3436,6 +3443,10 @@ impl Operandi {
         }
         // DMN-01: Dimensions counts as a tool, so it goes before the clears.
         if self.dimensions_escape(ctx) {
+            return true;
+        }
+        // MSH-20: a picked mesh operation's drags drop like a tool.
+        if self.drop_mesh_op_drag_keys(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in
@@ -4083,6 +4094,8 @@ impl Operandi {
 
 impl eframe::App for Operandi {
     fn on_exit(&mut self) {
+        // Renders start winding down while everything below is saved.
+        operandi_cycles::quit::stop_renders(std::time::Duration::ZERO);
         self.main_window
             .save(&self.environment.paths().main_window());
         // A quit during a camera drag keeps the view (persist_layout waits
@@ -4108,6 +4121,7 @@ impl eframe::App for Operandi {
         // (update_install.rs); everything above is saved by now.
         self.install_update_on_exit();
         files::out_of_memory::disarm();
+        graphics::leave_now::after_renders_stop();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);

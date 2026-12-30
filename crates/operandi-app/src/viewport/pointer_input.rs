@@ -399,6 +399,7 @@ fn wraps(kind: &input::GestureKind) -> bool {
         | G::SculptSize { .. }
         | G::SculptStrength { .. }
         | G::Bend(_)
+        | G::DeformBox(_)
         | G::Duplicate(_) => true,
         G::PaintSize { .. } => true,
         _ => false,

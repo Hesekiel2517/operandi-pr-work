@@ -174,32 +174,43 @@ pub struct SelectByIndex {
     pub made_on: Option<u32>,
 }
 impl SelectByIndex {
-    /// `0-9,12,18-30` form (MO-53).
+    /// `0-9,12,18-30` form (MO-53), lowest number first.
     pub fn text(&self) -> String {
         let mut sorted = self.polygons.clone();
         sorted.sort_unstable();
         sorted.dedup();
+        Self::text_in_order(&sorted)
+    }
+    /// `numbers` in the same form in the order they come, for the steps
+    /// where that order counts (Bridge, BMO-06).
+    pub(crate) fn text_in_order(numbers: &[u32]) -> String {
         let mut out = Vec::new();
-        let mut i = 0;
-        while i < sorted.len() {
-            let start = sorted[i];
-            let mut end = start;
-            while i + 1 < sorted.len() && sorted[i + 1] == end + 1 {
-                i += 1;
-                end = sorted[i];
-            }
+        for run in numbers.chunk_by(|a, b| a.checked_add(1) == Some(*b)) {
+            let (start, end) = (run[0], run[run.len() - 1]);
             out.push(if start == end {
                 start.to_string()
             } else {
                 format!("{start}-{end}")
             });
-            i += 1;
         }
         out.join(",")
     }
     /// Parses the `0-9,12` form. Spaces are allowed; an empty text is an
     /// empty selection.
     pub fn parse(text: &str) -> Result<Self> {
+        let mut polygons = Self::parse_as_written(text)?;
+        polygons.sort_unstable();
+        polygons.dedup();
+        Ok(Self {
+            polygons,
+            made_on: None,
+        })
+    }
+    /// The numbers `text` names in the order it names them, each once.
+    pub(crate) fn parse_in_order(text: &str) -> Result<Vec<u32>> {
+        Ok(each_once(Self::parse_as_written(text)?))
+    }
+    fn parse_as_written(text: &str) -> Result<Vec<u32>> {
         const LIMIT: u64 = 10_000_000;
         let mut polygons = Vec::new();
         for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
@@ -218,13 +229,15 @@ impl SelectByIndex {
             }
             polygons.extend(a..=b);
         }
-        polygons.sort_unstable();
-        polygons.dedup();
-        Ok(Self {
-            polygons,
-            made_on: None,
-        })
+        Ok(polygons)
     }
+}
+
+/// `numbers` without repeats, each where it came first.
+pub(crate) fn each_once(mut numbers: Vec<u32>) -> Vec<u32> {
+    let mut seen = std::collections::HashSet::with_capacity(numbers.len());
+    numbers.retain(|&n| seen.insert(n));
+    numbers
 }
 
 /// What an op is: a type from the op table with its values, or a
@@ -264,6 +277,22 @@ impl OpKind {
             Self::Op { type_id, .. } => op_def(type_id),
             Self::Placeholder { .. } => None,
         }
+    }
+    /// What its Selection input picks, with the values it has now.
+    pub fn selection_element(&self) -> crate::meshop_types::SelElement {
+        let revived = self.revived();
+        match (revived.as_ref(), revived.def()) {
+            (Self::Op { values, .. }, Some(def)) => def
+                .selection_element_from(values)
+                .unwrap_or_else(|| def.selection_element()),
+            _ => crate::meshop_types::SelElement::Polygon,
+        }
+    }
+    /// Whether the order its elements were picked in counts, so Select by
+    /// Index keeps it (BMO-06): Bridge joins polygon islands in that order.
+    pub(crate) fn keeps_pick_order(&self) -> bool {
+        self.type_id() == crate::meshop_bridge::BRIDGE_OP
+            && self.selection_element() == crate::meshop_types::SelElement::Polygon
     }
     pub fn type_id(&self) -> &str {
         match self {
@@ -399,7 +428,11 @@ impl OpKind {
             {
                 return Err(format!("{}: “{k}” is not implemented yet", kind.label()));
             }
-            if !map.contains_key(k) && !moved(k) {
+            // A value may be saved only once it is set; its row names it.
+            let listed = def
+                .as_ref()
+                .is_some_and(|d| d.fields().iter().any(|f| f.key == *k));
+            if !map.contains_key(k) && !moved(k) && !listed {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",
@@ -738,19 +771,26 @@ fn run_op(
     if def.takes_selection()
         && !def.runs_without_polygons()
         && input.faces.is_empty()
-        && (def.selection_element() != crate::meshop_types::SelElement::Point
+        && (kind.selection_element() != crate::meshop_types::SelElement::Point
             || input.vertices.is_empty())
     {
         return Ok((input.clone(), Vec::new()));
     }
-    let element = def.selection_element();
+    let element = kind.selection_element();
     let rows: Vec<SelOp> = selection.iter().flatten().cloned().collect();
+    if let Some(note) = crate::meshop_bridge::wrong_kind_note(&kind, &rows, input) {
+        return Ok((input.clone(), vec![note]));
+    }
     let selection_len = selection.len();
     let selection = if def.takes_selection() {
         crate::meshop_selection::resolve_in(&rows, input, element, selection_world)?
             // A Symmetry step below adds the picked elements' mirror
             // partners (meshop_tool_pipe.rs).
             .map(|s| pipe.mirrored(input, element, s))
+            .map(|s| match kind.keeps_pick_order() {
+                true => crate::meshop_selection::in_pick_order(&rows, s),
+                false => s,
+            })
     } else {
         None
     };
@@ -857,7 +897,7 @@ pub fn guarded_point_op(
             input,
             op: op.id,
             selection: None,
-            element: def.selection_element(),
+            element: kind.selection_element(),
             links,
             reads,
             effector: None,

@@ -56,6 +56,7 @@ pub(crate) mod meshop_curve_winding;
 pub(crate) mod meshop_cutter_common;
 pub(crate) mod meshop_deformer_common;
 pub mod meshop_deformer_influence;
+pub mod meshop_drag_slots;
 pub(crate) mod meshop_edge_slide;
 pub(crate) mod meshop_edges_to_curves;
 pub mod meshop_effector;

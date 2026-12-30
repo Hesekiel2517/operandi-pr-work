@@ -3,6 +3,8 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod center_pivot_commands;
+#[cfg(test)]
+pub(crate) mod center_pivot_toolbox_tests;
 pub(crate) mod command;
 #[cfg(test)]
 pub(crate) mod command_contract_tests;
@@ -22,6 +24,7 @@ pub(crate) mod command_registry_tests;
 pub(crate) mod default_key_commands;
 #[cfg(test)]
 pub(crate) mod doors_tests;
+pub(crate) mod falloff_reset_command;
 #[cfg(test)]
 pub(crate) mod field_sweep_tests;
 #[cfg(test)]

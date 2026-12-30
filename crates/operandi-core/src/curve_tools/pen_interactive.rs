@@ -606,8 +606,8 @@ impl Editor {
             return Err("Finish the current task before Pen".into());
         }
         self.scene.validate()?;
-        if self.scene.selection.mode != Mode::Polygon || self.spatial_falloff.is_some() {
-            return Err("Pen requires Polygon mode without a falloff".into());
+        if self.scene.selection.mode != Mode::Polygon {
+            return Err("Pen requires Polygon mode".into());
         }
         let item = self
             .scene

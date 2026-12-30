@@ -195,8 +195,12 @@ pub(crate) fn falloff_layer_rows(
     let vector = |ui: &mut egui::Ui, label: &str, channel: &str, v: &mut glam::DVec3, tip: &str| {
         let first = format!("{label} X");
         for (a, l) in [(0, first.as_str()), (1, "Y"), (2, "Z")] {
-            light(&format!("{channel}{}", ["X", "Y", "Z"][a]));
-            rows::number_d(ui, l, &mut v[a], 0., Unit::Distance, -1e9..=1e9, tip);
+            // "Y" and "Z" repeat under the tab's other vector, so each field
+            // is keyed by its channel (#2939).
+            let key = format!("{channel}{}", ["X", "Y", "Z"][a]);
+            light(&key);
+            let range = -1e9..=1e9;
+            rows::number_keyed_d(ui, &key, l, &mut v[a], 0., Unit::Distance, range, tip);
         }
     };
     // Solid Core (GitHub #214), shown as a percentage of the radius.
@@ -309,7 +313,7 @@ pub(crate) fn falloff_layer_rows(
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 
 /// The points and sizes `f`'s handles move: channel stem, name and value.
-fn handle_vectors(
+pub(super) fn handle_vectors(
     f: &mut operandi_core::Falloff,
 ) -> Vec<(&'static str, &'static str, &mut glam::DVec3)> {
     use operandi_core::Falloff;

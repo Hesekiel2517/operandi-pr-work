@@ -35,23 +35,21 @@ fn grid_edge() -> Editor {
     e
 }
 
-/// N25: with Edge Extend (Z), the first click in a view makes the extend at
-/// once (new edges on top of the old, zero offset), so the next tool, such
+/// N25, revised by UIC-77 (2026-12-29: a click alone changes nothing): with
+/// Edge Extend (Z), Apply makes the extend at once (new edges on top of the
+/// old, zero offset), so the next tool, such
 /// as Scale, works on them without pulling them out first.
 #[test]
-fn n25_edge_extend_first_click_makes_the_extend() {
+fn n25_edge_extend_apply_makes_the_extend_in_place() {
     let mut e = grid_edge();
     let faces = e.scene.active().unwrap().mesh.faces.len();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
-    assert!(e.is_armed(), "Edge Extend waits for a click (CS table)");
-    e.dispatch(Command::ToolClick {
-        point: DVec3::new(1.5, 3., 0.),
-        plane: 2,
-    })
-    .unwrap();
+    assert!(!e.is_armed(), "Edge Extend starts when picked (UIC-77)");
+    assert_eq!(e.scene.active().unwrap().mesh.faces.len(), faces);
+    e.dispatch(Command::Apply).unwrap();
     assert!(
         e.scene.active().unwrap().mesh.faces.len() > faces,
-        "the click made the extend"
+        "Apply made the extend"
     );
     let extended = e.scene.selection.edges.clone();
     e.dispatch(Command::Activate(Tool::Scale)).unwrap();

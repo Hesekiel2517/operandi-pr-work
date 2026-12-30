@@ -40,19 +40,26 @@ pub const DEFAULT_LENS: f64 = 0.9;
 /// The default distance of a new view from its target.
 const DEFAULT_DISTANCE: f64 = 7.;
 /// How close and far the eye may sit from the orbit centre when zooming
-/// about it (everything but the wheel's zoom to surface).
-pub const MIN_DISTANCE: f64 = 0.03;
+/// about it (everything but a zoom to surface): 0.01 mm, near enough for
+/// the smallest parts and still clear of `NEAR_FLOOR` (#2889: 3 cm felt
+/// like a wall).
+pub const MIN_DISTANCE: f64 = 1e-5;
 pub const MAX_DISTANCE: f64 = 1e7;
 /// Radians a two-axis orbit (and look around) turns per point of drag.
 const ORBIT_SPEED: f64 = 0.008;
 /// How far a two-axis orbit tilts up or down, just short of the poles.
 pub const ORBIT_PITCH: f64 = 1.5;
 /// The perspective near clip: fixed at `NEAR_CLIP` until a wheel zoom to
-/// surface comes closer, then `NEAR_PER_DEPTH` of the surface's depth,
-/// never below `NEAR_FLOOR` (ZP-03: the surface stays visible however
-/// close the zoom gets).
+/// surface comes closer, then `NEAR_PER_DEPTH` of the surface's depth
+/// (ZP-03: the surface stays visible however close the zoom gets). With
+/// the orbit centre itself closer than 3 cm it is at most
+/// `NEAR_PER_DISTANCE` of that distance, so the centre and the grid there
+/// stay drawn (#2889). Never below `NEAR_FLOOR`.
 pub const NEAR_CLIP: f64 = 0.01;
 const NEAR_PER_DEPTH: f64 = 0.05;
+/// As large as it can be with the centre in view: a smaller near clip costs
+/// depth precision further off.
+const NEAR_PER_DISTANCE: f64 = NEAR_CLIP / 0.03;
 const NEAR_FLOOR: f64 = 1e-6;
 /// The closest a wheel zoom to surface brings the eye to the surface
 /// (0.1 mm): well clear of the near-clip floor and of the GPU's single
@@ -209,6 +216,10 @@ pub struct Camera {
     /// The fixed work plane, in every view type; the flat views are turned
     /// onto it (turned_view.rs). `None` while the plane is automatic.
     pub work_plane: Option<crate::view::turned_view::PlaneFrame>,
+    /// While an orthographic view draws: how far its depth buffer reaches
+    /// either side of the orbit centre (viewport/depth_span.rs). Infinite
+    /// otherwise: `ortho_slab` alone sets it.
+    pub depth_reach: f64,
 }
 /// A view's own placement and lens, kept while it looks through an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -244,6 +255,7 @@ impl Default for Camera {
             own_view: None,
             lock: None,
             work_plane: None,
+            depth_reach: f64::INFINITY,
         }
     }
 }
@@ -291,12 +303,10 @@ impl Camera {
     /// The perspective near clip (see `NEAR_CLIP`); also where `project`
     /// stops drawing.
     pub fn near(&self) -> f64 {
-        let depth = self.near_surface_depth();
-        if depth.is_finite() {
-            (depth * NEAR_PER_DEPTH).clamp(NEAR_FLOOR, NEAR_CLIP)
-        } else {
-            NEAR_CLIP
-        }
+        // Infinite, so no limit, with no zoom to surface since Frame.
+        let surface = self.near_surface_depth() * NEAR_PER_DEPTH;
+        let centre = self.distance * NEAR_PER_DISTANCE;
+        surface.min(centre).clamp(NEAR_FLOOR, NEAR_CLIP)
     }
     /// `near_depth` moved with the view distance since it was taken
     /// (`near_distance`); infinite with no zoom to surface since Frame.
@@ -308,15 +318,23 @@ impl Camera {
         };
         self.near_depth * scale
     }
-    /// Orthographic depth: (`offset`, `range`). A point's depth from the
-    /// eye plus `offset` over `range` runs 0..1 across the drawn slab,
-    /// which spans `ORTHO_REACH` (or the distance) either side of the orbit
-    /// centre whatever the zoom. (0, 1) in perspective.
+    /// The slab an orthographic view shows, as (`offset`, `range`): a
+    /// point's depth from the eye plus `offset` over `range` runs 0..1
+    /// across it. It spans `ORTHO_REACH` (or the distance) either side of
+    /// the orbit centre whatever the zoom. (0, 1) in perspective.
+    pub fn ortho_slab(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH))
+    }
+    /// The same for what the graphics card draws: the part of the slab the
+    /// depth buffer covers, no deeper than what is shown needs
+    /// (`depth_reach`), so close surfaces keep their order on small objects.
     pub fn ortho_depth(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH).min(self.depth_reach))
+    }
+    fn slab(&self, reach: f64) -> (f64, f64) {
         if self.view == View::Perspective {
             return (0., 1.);
         }
-        let reach = self.distance.max(ORTHO_REACH);
         (reach - self.distance, 2. * reach)
     }
     /// Flatness of Perspective changed by `ratio` (new lens / old): lens and
@@ -569,7 +587,7 @@ impl Camera {
             perspective: self.view == View::Perspective,
             distance: self.distance,
             near: self.near(),
-            ortho_offset: self.ortho_depth().0,
+            ortho_offset: self.ortho_slab().0,
             lens: self.lens,
             r,
         }
@@ -611,12 +629,12 @@ impl Camera {
     }
     /// Whether depth `z` from the eye is in front of the near clip:
     /// `near` in perspective, the front of the orbit-centre slab in
-    /// orthographic (`ortho_depth`), so zoom never clips there.
+    /// orthographic (`ortho_slab`), so zoom never clips there.
     fn drawn_depth(&self, z: f64) -> bool {
         if self.view == View::Perspective {
             z >= self.near()
         } else {
-            z + self.ortho_depth().0 >= 0.
+            z + self.ortho_slab().0 >= 0.
         }
     }
     /// The world length one screen point covers at world point `p` (at its
@@ -700,7 +718,7 @@ impl Camera {
             // drawn, even in front of the zoomed-in eye.
             (
                 eye + right * x * self.distance + up * y * self.distance
-                    - forward * self.ortho_depth().0,
+                    - forward * self.ortho_slab().0,
                 forward,
             )
         }
@@ -716,7 +734,8 @@ impl Camera {
     /// keeps `MAX_DISTANCE`. `false` (nothing changed) for other views, a
     /// hit behind the eye, or a bad factor.
     pub fn dolly_toward(&mut self, hit: DVec3, factor: f64) -> bool {
-        if self.view != View::Perspective || !(factor.is_finite() && factor > 0.) {
+        // 0: a step so big that its factor underflowed; the limit below holds it.
+        if self.view != View::Perspective || !(factor.is_finite() && factor >= 0.) {
             return false;
         }
         let (eye, _, _, forward) = self.basis();
@@ -904,18 +923,18 @@ mod tests {
             let (now, _) = c.project(hit, r).expect("hit drawn");
             assert!((now - at).length() < 1e-2);
         }
-        assert!(c.distance < MIN_DISTANCE, "stalled at {}", c.distance);
+        assert!(c.distance < 0.03, "stalled at {}", c.distance);
         assert!((depth(&c, hit) - MIN_SURFACE_DEPTH).abs() < 1e-12);
-        // Zooming back out works and the old clamp doesn't snap it to 3 cm.
-        let d = c.distance;
+        // Zooming back out works, and a view already closer than the limit
+        // doesn't snap out to it.
+        let d = MIN_DISTANCE * 0.1;
         assert_eq!(zoomed_distance(d, 0.5), d);
         assert!((zoomed_distance(d, 2.) - 2. * d).abs() < 1e-15);
         assert!(c.dolly_toward(hit, 2.));
         assert!((depth(&c, hit) - 2. * MIN_SURFACE_DEPTH).abs() < 1e-12);
     }
 
-    /// Until a wheel zoom to surface comes close, the near clip and the
-    /// old 3 cm zoom limit are exactly as before.
+    /// Until a zoom comes close, the near clip is exactly as before.
     #[test]
     fn near_clip_is_fixed_until_a_close_zoom() {
         let c = Camera::default();
@@ -925,8 +944,30 @@ mod tests {
             ..Camera::default()
         };
         assert!((close.near() - 5e-5).abs() < 1e-12);
-        assert_eq!(zoomed_distance(1., 0.01), MIN_DISTANCE);
+        assert_eq!(zoomed_distance(1., 1e-6), MIN_DISTANCE);
         assert_eq!(zoomed_distance(1e7, 2.), MAX_DISTANCE);
+    }
+
+    /// #2889: zooming about the orbit centre goes on past the old 3 cm
+    /// stop, and the centre stays in front of the near clip all the way in.
+    #[test]
+    fn zooming_about_the_centre_passes_3_cm_and_keeps_it_drawn() {
+        let r = view_rect();
+        let mut c = Camera {
+            distance: 0.03,
+            ..Camera::default()
+        };
+        assert_eq!(c.near(), NEAR_CLIP, "unchanged down to 3 cm");
+        for _ in 0..200 {
+            c.distance = zoomed_distance(c.distance, 0.8);
+            assert!(c.near() < 0.5 * c.distance, "clipped at {}", c.distance);
+            let (at, _) = c.project(c.target, r).expect("centre drawn");
+            assert!((at - r.center()).length() < 1e-2);
+        }
+        assert_eq!(c.distance, MIN_DISTANCE);
+        // Back out: the fixed near clip again.
+        c.distance = zoomed_distance(c.distance, 1e5);
+        assert_eq!(c.near(), NEAR_CLIP);
     }
 
     /// Forum report (disappearing wireframe): after a wheel zoom close to
@@ -1056,7 +1097,7 @@ pub struct Projector {
     perspective: bool,
     distance: f64,
     near: f64,
-    /// `Camera::ortho_depth`'s offset (0 in perspective).
+    /// `Camera::ortho_slab`'s offset (0 in perspective).
     ortho_offset: f64,
     lens: f64,
     r: Rect,

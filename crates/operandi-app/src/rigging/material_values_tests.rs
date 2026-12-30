@@ -34,6 +34,7 @@ fn edit(app: &mut Operandi, port: &PortRef, what: ValueEdit) {
 fn drag(dx: f64, started: bool, stopped: bool, cancel: bool) -> ValueEdit {
     ValueEdit::Cell(CellEdit::Drag {
         dx,
+        snap: None,
         started,
         stopped,
         cancel,
