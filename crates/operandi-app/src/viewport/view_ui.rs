@@ -492,6 +492,7 @@ impl Operandi {
         if !components.points_drawn {
             self.draw_view_particles(painter, r);
         }
+        self.draw_game_navigation(painter, r);
         if !components.hud {
             return;
         }
