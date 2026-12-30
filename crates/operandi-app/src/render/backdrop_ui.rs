@@ -607,7 +607,7 @@ impl Operandi {
             let loaded = images
                 .iter()
                 .find(|i| i.path == path && i.sequence.is_none());
-            self.python.answer = loaded.map(crate::image_sequence_ui::image_answer);
+            self.python.answer = loaded.map(crate::materials::image_sequence_ui::image_answer);
             self.status = format!("Loaded image {name} ({width} × {height} px)");
         }
     }
