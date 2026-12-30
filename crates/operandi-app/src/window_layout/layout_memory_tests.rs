@@ -53,6 +53,26 @@ fn uic195_collapsed_sides_stay_with_their_layout() {
     assert_eq!(sides(&b), (false, true, true), "after a restart");
 }
 
+/// The tool bar is as wide as it was when a side collapsed at launch opens
+/// again; the other columns keep their widths meanwhile. The hidden bar was
+/// taken for a collapsed tool bar and lost its width.
+#[test]
+fn a_side_collapsed_at_launch_keeps_its_width() {
+    let root = data_root();
+    let ctx = Context::default();
+    let mut a = launch(&root, &ctx);
+    frames(&mut a, &ctx, 2);
+    let open = a.capture_layout().unwrap();
+    run(&mut a, &ctx, &["operandi.bar.collapse bar:left on:true"]);
+    drop(a);
+    let mut b = launch(&root, &ctx);
+    frames(&mut b, &ctx, 3);
+    assert_eq!(sides(&b), LEFT);
+    run(&mut b, &ctx, &["operandi.bar.collapse bar:left on:false"]);
+    let now = b.capture_layout().unwrap();
+    assert!(now.same_arrangement(&open), "{}", now.to_json());
+}
+
 /// UIC-15: Reset Layout brings back what the shipped layout shows, for the
 /// open layout and for one that isn't open. A copy keeps its sides.
 #[test]
@@ -588,4 +608,33 @@ fn a_project_layout_that_cant_be_read_changes_nothing() {
         assert!(!a.status.starts_with("Loaded"), "{}", a.status);
         assert!(a.capture_layout().unwrap().same_as(&before));
     }
+}
+
+/// A layout command typed in the docked Command field runs while the panels
+/// draw. The tree out drawing was then put back over the layout it opened:
+/// UV came up with every side panel twice, and was saved like that.
+#[test]
+fn a_layout_command_from_a_docked_panel_opens_the_layout_cleanly() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = launch(&data_root(), &ctx);
+    frames(&mut a, &ctx, 2);
+    run(&mut a, &ctx, &["layout.restore UV"]);
+    let uv = a.capture_layout().unwrap();
+    run(&mut a, &ctx, &["layout.restore Model"]);
+    ctx.memory_mut(|m| m.request_focus(Id::new("command-entry")));
+    frames(&mut a, &ctx, 1);
+    a.command = "layout.restore UV".into();
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    crate::tests::draw(&mut a, &ctx, vec2(1440., 900.), vec![enter]);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.layouts.current, "UV", "{}", a.status);
+    let now = a.capture_layout().unwrap();
+    assert!(now.same_arrangement(&uv), "{}", now.to_json());
 }

@@ -880,6 +880,26 @@ impl Operandi {
         Ok(())
     }
 
+    /// Whether `text` changes or saves the window's layout while the dock
+    /// tree is out drawing: a button or the Command field in a docked panel.
+    /// The tree would be put back over the layout it opened, so the line
+    /// runs after the frame instead.
+    pub(crate) fn window_line_waits(&mut self, text: &str) -> bool {
+        if self.views.main.id() != Id::new(crate::views::DRAWING_TREE) {
+            return false;
+        }
+        let name = text.split_whitespace().next().unwrap_or_default();
+        let name = name.to_ascii_lowercase();
+        let layout = name.strip_prefix("operandi.").unwrap_or(&name);
+        let waits = layout.starts_with("layout.") && layout != "layout.query"
+            || name == "operandi.project.loadpreset"
+            || name == "operandi.project.savepreset";
+        if waits {
+            self.window_pie.queued.push(text.to_owned());
+        }
+        waits
+    }
+
     /// After the frame's panels drew: zone lines asked for meanwhile, and
     /// the zones of a layout just opened brought back as it keeps them.
     pub(crate) fn zone_requests(&mut self) {
