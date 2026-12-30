@@ -636,16 +636,30 @@ impl Operandi {
             let dx = response.drag_delta().x as f64;
             if dx != 0. {
                 let mut edited = node.clone();
-                edited.layer.opacity = (node.layer.opacity + dx * 0.005).clamp(0., 1.);
-                let continuing = self.shading.opacity_drag == Some(node.id);
-                self.shading.opacity_drag = Some(node.id);
-                self.replace_layer(edited, continuing);
+                // PF-12: Ctrl snaps to 5 %; the exact travel is kept.
+                let travel = response.id.with("percent-travel");
+                let exact = ui
+                    .data(|d| d.get_temp(travel))
+                    .unwrap_or(node.layer.opacity);
+                let exact = (exact + dx * 0.005_f64).clamp(0., 1.);
+                ui.data_mut(|d| d.insert_temp(travel, exact));
+                edited.layer.opacity = if ui.input(|i| i.modifiers.ctrl) {
+                    crate::controls::percent_snap::snap_ctrl(exact, 0.01)
+                } else {
+                    exact
+                };
+                if edited.layer.opacity != node.layer.opacity {
+                    let continuing = self.shading.opacity_drag == Some(node.id);
+                    self.shading.opacity_drag = Some(node.id);
+                    self.replace_layer(edited, continuing);
+                }
             }
         }
         if response.drag_stopped() {
             self.shading.opacity_drag = None;
+            ui.data_mut(|d| d.remove::<f64>(response.id.with("percent-travel")));
         }
-        response.on_hover_text("Opacity · drag to change");
+        response.on_hover_text("Opacity · drag to change · Ctrl: steps of 5");
     }
 
     pub(super) fn effect_cell(&mut self, ui: &mut Ui, cell: Rect, node: &Node) {
@@ -828,6 +842,46 @@ impl Operandi {
         Some(format!("item.channel {path} {} layer:{id}", brace(text)))
     }
 
+    /// What a layer's Properties start with, above its rows: its type, how
+    /// many layers are selected and, for an instance (layer menu §3), its
+    /// source with Revert All to Source. True when that button ran.
+    fn layer_title_rows(
+        &mut self,
+        ui: &mut Ui,
+        node: &Node,
+        selected: usize,
+        overridden: bool,
+    ) -> bool {
+        if selected > 1 {
+            // Gang-editing several layers of one type comes later.
+            ui.weak(format!(
+                "{selected} layers selected · showing {}",
+                node.name
+            ));
+        }
+        ui.strong(node.type_label());
+        let tree = &self.editor.scene.shader_tree;
+        let Some(source) = tree.instance_source(node.id) else {
+            return false;
+        };
+        let name = tree
+            .get(source)
+            .map_or("(missing)".to_owned(), |n| n.name.clone());
+        ui.weak(format!("Instance of {name}"));
+        let revert = overridden
+            && ui
+                .button("Revert All to Source")
+                .on_hover_text("Drop every override: follow the source again")
+                .clicked();
+        if revert {
+            self.run(Command::ShaderTree(ShaderTreeEdit::RevertToSource {
+                node: node.id,
+                paths: None,
+            }));
+        }
+        revert
+    }
+
     /// Properties for the selected shader tree layer(s).
     pub(crate) fn shading_properties(&mut self, ui: &mut Ui) {
         match self.shading.environment {
@@ -853,7 +907,8 @@ impl Operandi {
         }
         if self.render_item_selected() {
             // UIC-101: a tab Render doesn't have shows the first.
-            let tab = crate::render_item_ui::TABS
+            let tab = self
+                .render_item_tabs()
                 .into_iter()
                 .find(|t| *t == self.properties_tab)
                 .unwrap_or(crate::render_item_ui::FRAME_TAB);
@@ -884,41 +939,18 @@ impl Operandi {
         if self.properties_tab == crate::material_layout::TAGS_TAB {
             return self.layer_tags_tab(ui, node.id);
         }
-        if nodes.len() > 1 {
-            // Gang-editing several layers of one type comes later.
-            ui.weak(format!(
-                "{} layers selected · showing {}",
-                nodes.len(),
-                node.name
-            ));
-        }
-        ui.strong(node.type_label());
-        // An instance (layer menu §3): its source, and its overridden
-        // settings marked in italics with Revert to Source.
         let overridden = operandi_core::shader_instances::overridden_labels(&node);
-        if let Some(source) = self.editor.scene.shader_tree.instance_source(node.id) {
-            let name = self
-                .editor
-                .scene
-                .shader_tree
-                .get(source)
-                .map_or("(missing)".to_owned(), |n| n.name.clone());
-            ui.weak(format!("Instance of {name}"));
-            if !overridden.is_empty()
-                && ui
-                    .button("Revert All to Source")
-                    .on_hover_text("Drop every override: follow the source again")
-                    .clicked()
-            {
-                self.run(Command::ShaderTree(ShaderTreeEdit::RevertToSource {
-                    node: node.id,
-                    paths: None,
-                }));
-                return;
-            }
+        // Once, on the first of several tabs on show (PT-10).
+        if !self.property_pages.shared_rows_elsewhere
+            && self.layer_title_rows(ui, &node, nodes.len(), !overridden.is_empty())
+        {
+            return;
         }
         // A reference has no settings of its own (layer menu §4).
         if let Some(target) = node.extras.reference {
+            if self.property_pages.shared_rows_elsewhere {
+                return;
+            }
             let tree = &self.editor.scene.shader_tree;
             let name = tree
                 .get(target)
@@ -941,7 +973,7 @@ impl Operandi {
         }
         // A locked Library item's fields are read-only (layer menu §4).
         let locked = self.editor.scene.shader_tree.is_locked(node.id);
-        if locked {
+        if locked && !self.property_pages.shared_rows_elsewhere {
             ui.weak("Locked Library item: Unlock Preset to edit it");
         }
         crate::form::rows::mark_overridden(

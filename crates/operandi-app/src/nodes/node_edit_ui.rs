@@ -36,6 +36,8 @@ pub(crate) struct BoardState {
     pub(crate) slide: Option<crate::nodes::node_board_canvas::Slide>,
     /// The group and page point the open Add Node browser adds to.
     pub(crate) adding: Option<(NodeId, Pos2)>,
+    /// The pointer while it is over the canvas, on screen and on the page.
+    pub(crate) pointer: Option<(Pos2, Pos2)>,
 }
 
 /// What a frame's gestures ask for; run after the window is drawn.

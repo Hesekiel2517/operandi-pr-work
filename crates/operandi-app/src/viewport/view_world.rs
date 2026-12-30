@@ -333,6 +333,7 @@ impl<'a> WorldFrame<'a> {
             materials: None,
             env_picture: None,
             whole_selected: Default::default(),
+            whole_dots: self.editor.scene.selection.mode == Mode::Polygon,
             whole_rollover: Default::default(),
             outlined: Default::default(),
             outlined_rollover: Default::default(),
@@ -761,7 +762,11 @@ impl<'a> WorldFrame<'a> {
             // (mirror colours per polygon) it is built selected.
             let whole = matches!(&picked, Some((true, _, mirror)) if mirror.is_empty())
                 && !crate::gpu_scene::reference_drawing();
-            let picked = if whole { None } else { picked };
+            let picked = if whole {
+                None
+            } else {
+                self.picked_one_by_one(item, selection, picked)
+            };
             if whole {
                 draw.whole_selected.insert(item.id);
             }
@@ -1074,9 +1079,9 @@ impl<'a> WorldFrame<'a> {
                     && selection.tag.is_none()
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
-            // Every polygon selected (Select All): the item draws as a
-            // whole selected one does in Item mode, its selection applied
-            // on the graphics card, so nothing is built or sent. Built
+            // Every polygon selected (Select All): the selection is
+            // applied on the graphics card, as a whole selected item's
+            // is in Item mode (there as a fill, here as dots), so nothing is built or sent. Built
             // selected, a 20-million-triangle mesh took 25 to 40 seconds
             // in one frame and sent 12 GB to the card (huge-scene
             // baseline, 2026-12-06). The list holds each polygon once, so
@@ -1097,6 +1102,26 @@ impl<'a> WorldFrame<'a> {
             };
             let picked: PickedFill = (selection.mode == Mode::Item || every, faces, mirror);
             picked
+        })
+    }
+
+    /// `picked` as an item's geometry is built with it: a whole selected
+    /// item fills solid there, so where every polygon is picked in Polygons
+    /// mode they are listed, and get the dots (gpu/selection_dots.rs).
+    fn picked_one_by_one(
+        &mut self,
+        item: &operandi_core::Item,
+        selection: &operandi_core::Selection,
+        picked: Option<PickedFill>,
+    ) -> Option<PickedFill> {
+        picked.map(|(whole, faces, mirror)| {
+            if !whole || selection.mode != Mode::Polygon {
+                return (whole, faces, mirror);
+            }
+            let every = self
+                .resident_cache
+                .picked_set(item.id, selection.faces_of(item.id));
+            (false, every, mirror)
         })
     }
 

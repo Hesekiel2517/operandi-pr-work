@@ -458,14 +458,18 @@ impl Operandi {
     ) {
         use crate::mesh_stack_ui::OpKey;
         let mut chain = TreeRow::new(OpKey::Chain(item, op.id), 1, TOOL_CHAIN, 2);
-        chain.icon = RowIcon::Icon(crate::icons::Icon::Falloff);
+        // MOL-04: the group rows are plain labels.
         chain.fixed = true;
+        chain.disclosure = self.slot_open(chain.key, !op.falloffs.is_empty());
         chain.tip = Some(
             "The falloffs that shape this operation, stacked: the bottom one starts the weight \
              and each one above blends in. Drag a falloff to reorder"
                 .into(),
         );
         rows.push(chain);
+        if rows.last().is_some_and(|r| r.disclosure == Some(false)) {
+            return;
+        }
         // Top to bottom as they stack: the last row is evaluated first.
         for link in op.falloffs.iter().rev() {
             let name = self

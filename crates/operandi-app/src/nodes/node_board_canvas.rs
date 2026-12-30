@@ -196,6 +196,8 @@ pub(crate) fn board_canvas(
         w.board.cut_armed = false;
     }
     keys(ui, &style, &shown, (board, tree, group), &w.board, out);
+    let hover = shown.response.hover_pos();
+    w.board.pointer = hover.map(|at| (at, shown.transform.to_page(at)));
     board_menu(&shown.response, board, tree, group, &w.board, out);
     // NG-124: a port split or joined this frame slides its rows from
     // where they are now.
@@ -936,12 +938,6 @@ fn keys(
         .applies(r.hovered(), r.has_focus(), ui.ctx().is_pointer_over_area())
     {
         return;
-    }
-    if let Some(pointer) = r.hover_pos()
-        && crate::add_browser::tab_pressed_over_graph(ui)
-    {
-        let page = shown.transform.to_page(pointer);
-        out.push(BoardAction::Browse(pointer, page));
     }
     let (remove, delete, hide) = ui.input_mut(|i| {
         let remove = i.consume_key(Modifiers::SHIFT, Key::Delete);

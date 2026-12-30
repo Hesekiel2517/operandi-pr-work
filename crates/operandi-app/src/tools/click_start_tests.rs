@@ -5,10 +5,10 @@
 use crate::tests::{box_app, draw, pointer};
 use crate::*;
 
-const SIZE: Vec2 = vec2(1440., 1600.);
+pub(crate) const SIZE: Vec2 = vec2(1440., 1600.);
 
 /// A 2 m box seen from the front, flags honoured as in the real app.
-fn app(ctx: &Context, mode: Mode) -> Operandi {
+pub(crate) fn app(ctx: &Context, mode: Mode) -> Operandi {
     theme::install(ctx);
     let mut a = box_app();
     a.click_to_start = true;
@@ -41,7 +41,7 @@ fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, by: Vec2) {
         vec![pointer(from + by, false, Modifiers::NONE)],
     );
 }
-fn screen(a: &Operandi, p: DVec3) -> Pos2 {
+pub(crate) fn screen(a: &Operandi, p: DVec3) -> Pos2 {
     a.camera.project(p, a.viewport_rect).unwrap().0
 }
 
@@ -91,6 +91,31 @@ fn bend_arms_then_the_first_press_starts_it_on_the_surface() {
             || a.bend_hit(screen(&a, b.base + b.spine), a.viewport_rect)
                 .is_some()
     );
+}
+
+/// BRD-20: the press that starts Bend puts the centre there, and the same
+/// drag bends from the panel's Angle, with the centre staying put. Nothing
+/// was bent before the press, so it records no step of its own.
+#[test]
+fn the_press_that_starts_bend_also_bends() {
+    let ctx = Context::default();
+    for angle in [0., 10.] {
+        let mut a = app(&ctx, Mode::Vertex);
+        let before = points(&a);
+        a.execute("bend");
+        a.execute(&format!("tool.attr xfrm.bend angle {angle}"));
+        let at = screen(&a, DVec3::new(0.5, 0.2, 0.));
+        let press = a.click_point(at, a.viewport_rect).unwrap();
+        drag(&mut a, &ctx, at, vec2(-100., 40.));
+        let b = a.editor.session.live.as_ref().unwrap().params.bend;
+        let want = angle - 0.5_f64.to_degrees();
+        assert!((b.angle - want).abs() < 0.01, "{} ({})", b.angle, a.status);
+        assert!((b.base - press).length() < 1e-9, "{}", b.base);
+        assert!(a.editor.history.undo.is_empty(), "one bend so far");
+        assert_ne!(points(&a), before);
+        a.run(Command::Cancel);
+        assert_eq!(points(&a), before);
+    }
 }
 
 /// CS-21/22 through the panel's commands: Apply runs once and stays armed;
@@ -212,4 +237,157 @@ fn bevel_shows_its_handles_at_once_and_drags_the_bevel() {
         "{}",
         a.status
     );
+}
+
+/// The tools that build on the selection, with the mode each works in.
+pub(crate) const BUILD_ON_THE_SELECTION: [(Tool, Mode); 15] = [
+    (Tool::Bevel, Mode::Polygon),
+    (Tool::TwistBevel, Mode::Polygon),
+    (Tool::Extrude, Mode::Polygon),
+    (Tool::SmoothShift, Mode::Polygon),
+    (Tool::Thicken, Mode::Polygon),
+    (Tool::Inset, Mode::Polygon),
+    (Tool::Shift, Mode::Polygon),
+    (Tool::Push, Mode::Polygon),
+    (Tool::EdgeBevel, Mode::Edge),
+    (Tool::EdgeChamfer, Mode::Edge),
+    (Tool::EdgeExtend, Mode::Edge),
+    (Tool::EdgeExtrude, Mode::Edge),
+    (Tool::VertexBevel, Mode::Vertex),
+    (Tool::VertexExtrude, Mode::Vertex),
+    (Tool::Push, Mode::Vertex),
+];
+
+/// `app` with one element of `mode` selected and `tool` picked. Returns the
+/// scene as it was before the pick.
+pub(crate) fn picked(ctx: &Context, tool: Tool, mode: Mode) -> (Operandi, operandi_core::Scene) {
+    let mut a = app(ctx, mode);
+    let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
+    match mode {
+        Mode::Polygon => a.editor.scene.selection.faces = vec![0].into(),
+        Mode::Edge => a.editor.scene.selection.edges = vec![edge].into(),
+        _ => a.editor.scene.selection.vertices = vec![edge.0].into(),
+    }
+    // Off the straight-on view, so no arrow points at the eye.
+    a.camera.view = View::Perspective;
+    let before = a.editor.scene.clone();
+    a.activate(tool);
+    draw(&mut a, ctx, SIZE, vec![]);
+    (a, before)
+}
+
+/// UIC-77 (Jason 2026-12-29): a tool that only needs the selection shows its
+/// handles as soon as it's picked, and neither picking it, clicking off or on
+/// a handle (with a small slip of the hand) nor dropping it changes anything.
+#[test]
+fn selection_tools_show_handles_at_once_and_a_click_changes_nothing() {
+    let ctx = Context::default();
+    for (tool, mode) in BUILD_ON_THE_SELECTION {
+        let (mut a, before) = picked(&ctx, tool, mode);
+        let r = a.viewport_rect;
+        assert!(
+            a.editor.session.live.is_some() && !a.editor.is_armed(),
+            "{tool:?}: {}",
+            a.status
+        );
+        assert!(!a.handles(r).is_empty(), "{tool:?} shows its handles");
+        assert_eq!(a.editor.scene, before, "{tool:?}: picking changed nothing");
+        let handle = a.handles(r)[0].2;
+        for at in [r.left_top() + vec2(120., 120.), handle] {
+            for slip in [vec2(0., 0.), vec2(2., -2.)] {
+                drag(&mut a, &ctx, at, slip);
+                assert_eq!(
+                    a.editor.scene, before,
+                    "{tool:?}: a click at {at} (slip {slip}) changed nothing"
+                );
+            }
+        }
+        assert!(!a.handles(r).is_empty(), "{tool:?} keeps its handles");
+        a.run(Command::Drop);
+        assert_eq!(a.editor.scene, before, "{tool:?}: nor did dropping it");
+        assert!(a.editor.history.undo.is_empty(), "{tool:?}: no undo step");
+    }
+}
+
+/// UIC-77: the first drag works straight away, on a handle and anywhere else,
+/// and one Undo path takes it all back.
+#[test]
+fn selection_tools_drag_without_a_click_first() {
+    let ctx = Context::default();
+    for (tool, mode) in BUILD_ON_THE_SELECTION {
+        for on_handle in [false, true] {
+            let (mut a, before) = picked(&ctx, tool, mode);
+            let r = a.viewport_rect;
+            // Edge Extend can't move along the edge itself (the new row
+            // would be flat), so take the arrow furthest off its line.
+            let ends = before.selection.edges.first().map(|e| {
+                let at = points(&a);
+                screen(&a, at[e.1 as usize]) - screen(&a, at[e.0 as usize])
+            });
+            let off_line = |by: Vec2| {
+                let by = by.normalized();
+                ends.map_or(0., |line| -(by.dot(line.normalized())).abs())
+            };
+            let (from, by) = if on_handle {
+                let (_, start, end, _) = a
+                    .handles(r)
+                    .into_iter()
+                    .filter(|h| h.1.distance(h.2) > 1.)
+                    .max_by(|a, b| off_line(a.2 - a.1).total_cmp(&off_line(b.2 - b.1)))
+                    .unwrap_or_else(|| panic!("{tool:?} has an arrow"));
+                (end, (end - start).normalized() * 30.)
+            } else {
+                (r.left_top() + vec2(120., 120.), vec2(40., -30.))
+            };
+            drag(&mut a, &ctx, from, by);
+            assert_ne!(
+                a.editor.scene, before,
+                "{tool:?} (on a handle: {on_handle}): {}",
+                a.status
+            );
+            a.editor.scene.validate().unwrap();
+            a.run(Command::Cancel);
+            assert_eq!(a.editor.scene, before, "{tool:?}: {}", a.status);
+        }
+    }
+}
+
+/// PF-12, UIC-77: Edge Extend's Apply adds its row in place, which a click
+/// used to do; the button is there from the start.
+#[test]
+fn edge_extend_apply_adds_the_row_in_place() {
+    let ctx = Context::default();
+    let (mut a, before) = picked(&ctx, Tool::EdgeExtend, Mode::Edge);
+    let faces = |s: &operandi_core::Scene| s.active().unwrap().mesh.faces.len();
+    a.run(Command::Apply);
+    assert!(faces(&a.editor.scene) > faces(&before), "{}", a.status);
+    a.run(Command::Drop);
+    assert_eq!(a.editor.history.undo.len(), 1);
+    a.run(Command::Undo);
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh,
+        before.active().unwrap().mesh
+    );
+}
+
+/// Extrude, Smooth Shift and Thicken still take typed values and Apply
+/// without a click in the view.
+#[test]
+fn typed_values_and_apply_still_work() {
+    let ctx = Context::default();
+    for tool in [Tool::Extrude, Tool::SmoothShift, Tool::Thicken] {
+        let (mut a, before) = picked(&ctx, tool, Mode::Polygon);
+        let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+        if tool == Tool::Extrude {
+            p.extent = DVec3::new(0., 0., 0.5);
+            a.run(Command::ConfigureExtrude(p));
+        } else {
+            p.smooth_shift.offset = 0.5;
+            a.run(Command::ConfigureSmoothShift(p.smooth_shift));
+        }
+        assert_eq!(a.editor.scene, before, "{tool:?}: typing waits for Apply");
+        a.run(Command::Apply);
+        assert_ne!(a.editor.scene, before, "{tool:?}: {}", a.status);
+        assert_eq!(a.editor.history.undo.len(), 1, "{tool:?}");
+    }
 }

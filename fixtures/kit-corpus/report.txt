@@ -73,6 +73,38 @@ turn off
 after a restart: 1 kits: command_macro 1.0.0 (on, commands command_macro.pair macroDemo.namedMesh)
 remove: Removed kit command_macro
 
+== in-repo/examples/dot_render
+install: Installed kit dot_render, off. Turn it on with operandi.kit.enable id:dot_render if you trust it: kits can run programs.
+list: 1 kits: dot_render 1.1.0 (off, renderers dot_render.dots, Python, commands dot_render.renderFrame dot_render.readPalette dot_render.defaults)
+turn on
+  said "Kit dot_render is on: commands dot_render.renderFrame, dot_render.readPalette, dot_render.defaults; the Render item's Renderer offers Dots" refused false
+  finished true undo steps [] items 1
+problems: []
+python command renderFrame "Render Frame" ["job"]
+python command readPalette "Read Palette" []
+python command defaults "Dots Defaults" []
+renderer dot_render.dots ["combined"] live false
+run dot_render.renderFrame
+  said "Dot Render (example) Render Frame…" refused false
+  error Kit dot_render (Dot Render (example) Render Frame): TypeError: renderFrame() missing 1 required positional argument: 'job'
+  finished true undo steps [] items 1
+run dot_render.readPalette
+  said "Dot Render (example) Read Palette…" refused false
+  finished true undo steps [] items 1
+run dot_render.defaults
+  said "Dot Render (example) Dots Defaults…" refused false
+  finished true undo steps [] items 1
+after use:
+python command renderFrame "Render Frame" ["job"]
+python command readPalette "Read Palette" []
+python command defaults "Dots Defaults" []
+renderer dot_render.dots ["combined"] live false
+turn off
+  said "Kit dot_render is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: dot_render 1.1.0 (on, renderers dot_render.dots, Python, commands dot_render.renderFrame dot_render.readPalette dot_render.defaults)
+remove: Removed kit dot_render
+
 == in-repo/examples/key_light
 install: Installed kit key_light, off. Turn it on with operandi.kit.enable id:key_light if you trust it: kits can run programs.
 list: 1 kits: key_light 1.0.0 (off, commands key_light.add)
@@ -275,9 +307,9 @@ remove: Removed kit save_reminder
 
 == in-repo/examples/snapshot_preview
 install: Installed kit snapshot_preview, off. Turn it on with operandi.kit.enable id:snapshot_preview if you trust it: kits can run programs.
-list: 1 kits: snapshot_preview 1.0.0 (off, renderers snapshot_preview.preview)
+list: 1 kits: snapshot_preview 1.1.0 (off, renderers snapshot_preview.preview)
 turn on
-  said "Kit snapshot_preview is on: the Render item's Renderer offers Snapshot Preview" refused false
+  said "Kit snapshot_preview is on: the Render item's Renderer offers Snapshot Preview. Kit snapshot_preview: its helper's list failed" refused false
   finished true undo steps [] items 1
 problems: []
 renderer snapshot_preview.preview ["combined", "depth", "normal"] live false
@@ -286,7 +318,7 @@ renderer snapshot_preview.preview ["combined", "depth", "normal"] live false
 turn off
   said "Kit snapshot_preview is off" refused false
   finished true undo steps [] items 1
-after a restart: 1 kits: snapshot_preview 1.0.0 (on, renderers snapshot_preview.preview)
+after a restart: 1 kits: snapshot_preview 1.1.0 (on, renderers snapshot_preview.preview)
 remove: Removed kit snapshot_preview
 
 == in-repo/examples/spawn_points

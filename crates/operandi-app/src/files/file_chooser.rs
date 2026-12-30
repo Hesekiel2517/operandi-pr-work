@@ -227,6 +227,9 @@ pub(crate) enum Purpose {
     KitPanelFile,
     /// Preferences > Kits: Browse… under file row `1` of kit `0`.
     KitSettingFile(String, String),
+    /// Browse… under file setting `1` of kit renderer `0` on the Render
+    /// item.
+    RendererSettingFile(String, String),
     /// A script's `operandi.pick_file` (script_ask.rs); `0` tells its
     /// question from an earlier one's and holds the paths of a panel for
     /// several files.
@@ -1104,6 +1107,9 @@ impl crate::Operandi {
             Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
             Purpose::KitPanelFile => self.kit_panel_file_chosen(&path),
             Purpose::KitSettingFile(kit, key) => self.kit_setting_file_chosen(&kit, &key, &path),
+            Purpose::RendererSettingFile(renderer, key) => {
+                self.renderer_setting_file_chosen(&renderer, &key, &path)
+            }
             Purpose::ScriptFile(question) => self.script_file_chosen(&question, Some(path)),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),

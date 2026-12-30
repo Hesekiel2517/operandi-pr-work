@@ -36,7 +36,7 @@ use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::meshops::meshop_image_values::{ImageValues, image_values};
 use crate::meshops::meshop_strand_ground::{Ground, settings_of, settings_reads};
 use crate::meshops::meshop_strand_surface::{
-    Root, SurfaceGrid, TINY, Tri, image_share, kept_share, root_on, smooth_normals, triangles,
+    NearSurface, Root, TINY, Tri, image_share, kept_share, root_on, smooth_normals, triangles,
     uv_at, uv_map, value_at,
 };
 use crate::{Mesh, Result, Scene, Tag, TypedMap};
@@ -213,10 +213,8 @@ struct Surface<'a> {
     density_image: Option<Arc<ImageValues>>,
     length_image: Option<Arc<ImageValues>>,
     /// For combed strands, the whole mesh's polygons (not only the
-    /// chosen ones, so hair follows the head past its scalp) in a grid.
-    grid: Option<(SurfaceGrid, Vec<Tri>)>,
-    /// Smooth normals over the whole mesh.
-    all_normals: Vec<DVec3>,
+    /// chosen ones, so hair follows the head past its scalp).
+    whole: Option<NearSurface>,
 }
 
 impl<'a> Surface<'a> {
@@ -235,17 +233,10 @@ impl<'a> Surface<'a> {
             return Err(format!("the surface has no UV map {:?}", op.uv_map.trim()));
         }
         let tris = triangles(mesh, faces, density);
-        let grid = (op.lean > 0.0).then(|| {
-            let every: Vec<usize> = (0..mesh.faces.len()).collect();
-            let all = triangles(mesh, &every, None);
-            (SurfaceGrid::new(mesh, &all), all)
-        });
-        let every: Vec<usize> = (0..mesh.faces.len()).collect();
         Ok(Surface {
             mesh,
             tris,
-            grid,
-            all_normals: smooth_normals(mesh, &every),
+            whole: (op.lean > 0.0).then(|| NearSurface::new(mesh)),
             normals: smooth_normals(mesh, faces),
             density,
             length: ground.length.as_deref(),
@@ -258,9 +249,8 @@ impl<'a> Surface<'a> {
     /// The smooth normal of the surface's nearest place to `p`, and how
     /// far `p` is above it (0 below it).
     fn near(&self, p: DVec3) -> Option<(DVec3, f64)> {
-        let (grid, all) = self.grid.as_ref()?;
-        let near = grid.nearest(self.mesh, &self.all_normals, all, p)?;
-        Some((near.normal, (p - near.place).dot(near.normal).max(0.0)))
+        let (place, normal) = self.whole.as_ref()?.nearest(self.mesh, p)?;
+        Some((normal, (p - place).dot(normal).max(0.0)))
     }
 
     /// The share of strands kept at `root`.

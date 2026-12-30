@@ -14,7 +14,8 @@
 //! the frame size's value presets and link (UIC-55/56, which the form
 //! doesn't have yet).
 use crate::form::Unit;
-use crate::form::rows::{check_d, choice_d, number_d};
+use crate::form::rows::{choice_d, number_d};
+use crate::render::renderer_settings_ui;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::render_settings::{
@@ -56,10 +57,19 @@ impl Operandi {
         self.shading.render_selected = true;
     }
 
+    /// The Render item's tabs: its own, with the picked kit renderer's
+    /// tabs right after Settings, where its Renderer choice is.
+    pub(crate) fn render_item_tabs(&self) -> Vec<&'static str> {
+        let mut tabs = TABS.to_vec();
+        let after = tabs.iter().position(|t| *t == SETTINGS_TAB).unwrap_or(0) + 1;
+        let kit = renderer_settings_ui::tabs(&self.editor.scene.render);
+        tabs.splice(after..after, kit);
+        tabs
+    }
+
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let before = self.editor.scene.render.clone();
-        let mut s = before.clone();
+        let mut s = self.editor.scene.render.clone();
         let defaults = RenderSettings::new_scene();
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
@@ -71,24 +81,49 @@ impl Operandi {
             }
         };
         let mut camera_pick = None;
+        let kit = operandi_core::kit_render::renderer(&s.renderer);
+        let mut pressed = None;
         ui.spacing_mut().item_spacing.y = 2.;
         // RI-11: the Name row, greyed (the Render item isn't renamed).
-        ui.gated_ui(
-            crate::unavailable::unless(false, "The Render item can't be renamed"),
-            |ui| {
-                let mut name = "Render".to_owned();
-                crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
-            },
-        );
+        // Once when several tabs are on show (PT-10).
+        if !self.property_pages.shared_rows_elsewhere {
+            ui.gated_ui(
+                crate::unavailable::unless(false, "The Render item can't be renamed"),
+                |ui| {
+                    let own = operandi_core::kit_render::render_item_name(&s.renderer);
+                    let mut name = own.clone();
+                    crate::form::rows::text_d(
+                        ui,
+                        "Name",
+                        &mut name,
+                        &own,
+                        "The Render item. It has the name of the kit renderer picked in Settings",
+                    );
+                },
+            );
+        }
         ui.scope(|ui| {
             // Renderer kits: with a kit's renderer the Cycles-only rows
             // stay where they are, kept, greyed (UIC-92).
             let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
-                renderer_settings_rows(self, ui, &mut s, &mut note);
+                if let Some(renderer) = &kit {
+                    let sections = renderer.setting_sections(None);
+                    let rows = (renderer, &sections[..]);
+                    renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
+                }
                 let cameras = self.camera_items();
-                settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
+                let unused = samples_unused(&s);
+                settings_tab(
+                    ui,
+                    &mut s,
+                    &defaults,
+                    &cameras,
+                    cycles_only,
+                    unused.as_deref(),
+                    &mut note,
+                );
             } else if tab == GI_TAB {
                 ui.gated_ui(cycles_only, |ui| {
                     crate::render::render_item_gi_ui::global_illumination_tab(
@@ -103,6 +138,9 @@ impl Operandi {
                 });
             } else if tab == PREVIEW_TAB {
                 preview_tab(ui, &mut s, &defaults, &mut note);
+            } else if let Some((renderer, sections)) = renderer_settings_ui::tab_rows(&s, tab) {
+                let rows = (&renderer, &sections[..]);
+                renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
             } else {
                 camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
             }
@@ -110,13 +148,25 @@ impl Operandi {
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
+        self.commit_render_rows(ui, s, changed);
+        if let Some(renderer) = kit {
+            self.renderer_row_pressed(&renderer, pressed);
+        }
+    }
+
+    pub(super) fn commit_render_rows(
+        &mut self,
+        ui: &Ui,
+        s: RenderSettings,
+        changed: Option<Response>,
+    ) {
         let Some(response) = changed else {
             if !ui.input(|i| i.pointer.any_down()) {
                 self.shading.render_gesture = None;
             }
             return;
         };
-        if s == before {
+        if s == self.editor.scene.render {
             return;
         }
         // One undo step per drag (RI-04); a typed or picked value is one.
@@ -248,11 +298,13 @@ fn renderer_row(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Respo
         let r = r.inner;
         let tip = if missing {
             format!(
-                "This scene renders with {}, from a kit that isn't installed or is turned off.                  Turn the kit on, or pick another renderer",
+                "This scene renders with {}, from a kit that isn't installed or is turned off. \
+                 Turn the kit on, or pick another renderer",
                 s.renderer
             )
         } else {
-            "What renders the scene for Render (F9) and Render Range. Kits can add renderers;              the Preview always uses Cycles"
+            "What renders the scene for Render (F9) and Render Range. Kits can add renderers; \
+             one that can draw live draws the Preview too"
                 .to_owned()
         };
         let mut response = r.response.on_hover_text(tip);
@@ -264,135 +316,11 @@ fn renderer_row(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Respo
     });
 }
 
-/// Words a Title Case label keeps small (UIC-111), unless first.
-const SMALL_WORDS: [&str; 14] = [
-    "a", "an", "and", "as", "by", "for", "in", "of", "on", "or", "the", "to", "when", "with",
-];
-
-/// A renderer's own label for a setting ("Step size when raymarching
-/// volume") as a row label in Title Case (UIC-111): "Step Size when
-/// Raymarching Volume". Words already holding capitals ("Mb") stay.
-fn title_case(label: &str) -> String {
-    let label = label.trim().trim_end_matches(':');
-    label
-        .split(' ')
-        .enumerate()
-        .map(|(i, w)| {
-            let lower = w.to_lowercase();
-            if (i > 0 && SMALL_WORDS.contains(&lower.as_str()))
-                || w.chars().skip(1).any(char::is_uppercase)
-            {
-                return w.to_owned();
-            }
-            let mut c = w.chars();
-            c.next()
-                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Hydra step H2: the chosen kit renderer's own settings, as the renderer
-/// declares them (settings as data), in their own section right under the
-/// Renderer choice. A switch is a check box row (UIC-50, UIC-115), a
-/// whole number or a number a number field (UIC-51..53, UIC-113), text a
-/// text field (UIC-113); each row has a status light against the
-/// renderer's default (UIC-112) and a tooltip naming the renderer's key
-/// (UIC-119). Values go into the scene through the same Render Settings
-/// undo step as every other row (RI-04).
-fn renderer_settings_rows(
-    app: &Operandi,
-    ui: &mut Ui,
-    s: &mut RenderSettings,
-    note: &mut impl FnMut(Response),
-) {
-    use operandi_core::kit_render::{self, SettingKind, SettingValue};
-    let Some(renderer) = kit_render::renderer(&s.renderer) else {
-        return;
-    };
-    let mut rows = renderer
-        .settings
-        .iter()
-        .filter(|s| !app.has_material_map(&renderer, s))
-        .peekable();
-    if rows.peek().is_none() {
-        return;
-    }
-    crate::form::rows::section(ui, "Renderer Settings", false, |ui| {
-        for setting in rows {
-            let current = kit_render::setting_value(s, &renderer.id, setting);
-            let label = title_case(&setting.label);
-            let tip = format!(
-                "{}. {} setting {}; default {}",
-                setting.label.trim_end_matches('.'),
-                renderer.label,
-                setting.key,
-                setting.default
-            );
-            let mut changed = None;
-            let r = match setting.kind {
-                SettingKind::Bool => {
-                    let mut on = current.flag().unwrap_or(false);
-                    let default = setting.default.flag().unwrap_or(false);
-                    let r = check_d(ui, &label, &mut on, default, &tip);
-                    if r.changed() {
-                        changed = Some(SettingValue::Bool(on));
-                    }
-                    r
-                }
-                SettingKind::Int => {
-                    let mut n = current.number().unwrap_or(0.0).round() as i64;
-                    let default = setting.default.number().unwrap_or(0.0).round() as i64;
-                    let r = crate::form::rows::number_keyed_d(
-                        ui,
-                        &setting.key,
-                        &label,
-                        &mut n,
-                        default,
-                        Unit::Count,
-                        -1_000_000_000..=1_000_000_000,
-                        &tip,
-                    );
-                    if r.changed() {
-                        changed = Some(SettingValue::Int(n));
-                    }
-                    r
-                }
-                SettingKind::Float => {
-                    let mut n = current.number().unwrap_or(0.0);
-                    let default = setting.default.number().unwrap_or(0.0);
-                    let r = crate::form::rows::number_keyed_d(
-                        ui,
-                        &setting.key,
-                        &label,
-                        &mut n,
-                        default,
-                        Unit::Scalar,
-                        -1e12..=1e12,
-                        &tip,
-                    );
-                    if r.changed() {
-                        changed = Some(SettingValue::Float(n));
-                    }
-                    r
-                }
-                SettingKind::String => {
-                    let mut t = current.to_string();
-                    let default = setting.default.to_string();
-                    let r = crate::form::rows::text_d(ui, &label, &mut t, &default, &tip);
-                    if r.changed() {
-                        changed = Some(SettingValue::Text(t));
-                    }
-                    r
-                }
-            };
-            if let Some(value) = changed {
-                // A value of the wrong kind can't come from these fields.
-                let _ = kit_render::set_setting_value(s, &renderer.id, setting, &value);
-            }
-            note(r);
-        }
-    });
+/// Why Maximum Quality is greyed: the picked kit renderer says it has
+/// samples of its own (`ignores`). It keeps its value (UIC-92).
+pub(crate) fn samples_unused(s: &RenderSettings) -> Option<String> {
+    let renderer = operandi_core::kit_render::renderer(&s.renderer)?;
+    (renderer.ignores("samples")).then(|| format!("Not used by {}", renderer.label))
 }
 
 /// The Settings tab (RI-S03, S04, S06..S08, S10, S11). `cycles_only`
@@ -403,20 +331,23 @@ fn settings_tab(
     defaults: &RenderSettings,
     cameras: &[(u64, String)],
     cycles_only: Option<&str>,
+    samples_unused: Option<&str>,
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Sampling", false, |ui| {
         // Older scenes and scripts may hold more than the panel's range.
         let most = PANEL_MAX_SAMPLES.max(s.samples);
-        note(number_d(
-            ui,
-            "Maximum Quality",
-            &mut s.samples,
-            defaults.samples,
-            Unit::Count,
-            1..=most,
-            "Most samples each pixel gets. Low is fast and noisy, high is clean and slow",
-        ));
+        ui.gated_ui(samples_unused, |ui| {
+            note(number_d(
+                ui,
+                "Maximum Quality",
+                &mut s.samples,
+                defaults.samples,
+                Unit::Count,
+                1..=most,
+                "Most samples each pixel gets. Low is fast and noisy, high is clean and slow",
+            ));
+        });
         ui.gated_ui(cycles_only, |ui| {
             let mut percent = s.adaptive_threshold * 100.;
             let r = number_d(

@@ -7,6 +7,10 @@
 //! They start with the measured defaults (WX-120), except Math's Amount:
 //! the reference's 0 % suits its live tool, and here OK would do nothing,
 //! so it starts at 100 %, what its command does.
+//!
+//! Most of those defaults change nothing on a new map (Clamp at 1 on
+//! values of 1). A form that changed nothing, or was refused, stays open
+//! and says why under OK (`run_value_edit`, `value_note`).
 use crate::items::vertex_map_forms::form_config;
 use crate::*;
 use operandi_core::statistics::MapKind;
@@ -50,6 +54,9 @@ pub(crate) struct WeightMapDrafts {
     pub radius: f64,
     /// Falloff Weight's Use Connectivity.
     pub connectivity: bool,
+    /// Why the last OK changed nothing, and what it ran: the form shows it
+    /// until its settings change.
+    pub note: Option<(String, String)>,
 }
 impl Default for WeightMapDrafts {
     fn default() -> Self {
@@ -74,9 +81,13 @@ impl Default for WeightMapDrafts {
             b: source,
             radius: 0.1,
             connectivity: true,
+            note: None,
         }
     }
 }
+
+/// How wide the line under OK runs before it wraps.
+const NOTE_WIDTH: f32 = 220.;
 
 /// One submenu with a form in it; `form` returns the command when OK is
 /// clicked.
@@ -272,9 +283,13 @@ impl Operandi {
                     .ui(ui, |ui| {
                         self.menu_owned_input = true;
                         let edit = (item.form)(ui, &mut self.vertex_maps.drafts.weight);
-                        if ui.button("OK").clicked() && self.run_weight_edit(name, edit) {
+                        let form = format!("{name} {edit:?}");
+                        if ui.button("OK").clicked()
+                            && self.run_value_edit(&form, |app| app.run_weight_edit(name, edit))
+                        {
                             ui.close();
                         }
+                        self.value_note(ui, &form);
                     });
                 r.on_hover_text(item.tip);
             }
@@ -283,6 +298,36 @@ impl Operandi {
         });
         r.response
             .on_hover_text("Change this weight map's values on the selected points, or on every point when nothing is selected");
+    }
+
+    /// OK in an Edit Values form whose settings are `form`: `run` its
+    /// command. `false` when it was refused or changed nothing; the form
+    /// then stays open with the reason (`value_note`).
+    pub(crate) fn run_value_edit(
+        &mut self,
+        form: &str,
+        run: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        self.editor.command_note = None;
+        let ran = run(self);
+        if let Some(note) = self.editor.command_note.take() {
+            self.status = note;
+        } else if ran {
+            self.vertex_maps.drafts.weight.note = None;
+            return true;
+        }
+        self.vertex_maps.drafts.weight.note = Some((form.to_owned(), self.status.clone()));
+        false
+    }
+
+    /// The line under OK that says why it changed nothing, until the
+    /// form's settings change.
+    pub(crate) fn value_note(&mut self, ui: &mut Ui, form: &str) {
+        let note = &self.vertex_maps.drafts.weight.note;
+        if let Some((_, why)) = note.as_ref().filter(|(shown, _)| shown == form) {
+            ui.set_max_width(NOTE_WIDTH);
+            ui.add(egui::Label::new(why).wrap());
+        }
     }
 
     /// Runs `edit` on weight map `name`, which becomes the selected one.
@@ -336,12 +381,16 @@ impl Operandi {
                     b: drafts.b.source(),
                 });
                 self.vertex_maps.drafts.weight = drafts;
+                let form = format!("{math:?}");
                 if ui.button("OK").clicked()
                     && let Some(math) = math
-                    && self.run_ok(Command::WeightMapMath(Box::new(math)))
+                    && self.run_value_edit(&form, |app| {
+                        app.run_ok(Command::WeightMapMath(Box::new(math)))
+                    })
                 {
                     ui.close();
                 }
+                self.value_note(ui, &form);
             });
         r.on_hover_text(format!(
             "operandi.weightMap.math · combine two maps into {destination}"
@@ -355,9 +404,13 @@ impl Operandi {
             .ui(ui, |ui| {
                 self.menu_owned_input = true;
                 let falloff = falloff_form(ui, name, &mut self.vertex_maps.drafts.weight);
-                if ui.button("OK").clicked() && self.run_ok(Command::FalloffWeight(falloff)) {
+                let form = format!("{falloff:?}");
+                if ui.button("OK").clicked()
+                    && self.run_value_edit(&form, |app| app.run_ok(Command::FalloffWeight(falloff)))
+                {
                     ui.close();
                 }
+                self.value_note(ui, &form);
             });
         r.on_hover_text(format!(
             "operandi.weightMap.falloff · fill {name} from the selected points outwards"

@@ -107,7 +107,8 @@ pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
-    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
+    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop,
+    primitive_slice_handles, slice, slice_solid,
 };
 #[allow(unused_imports)]
 pub(crate) use slicing::{
@@ -142,9 +143,9 @@ pub use meshops::{
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
-    meshop_stash, meshop_strand_grow, meshop_tool_chain, meshop_tool_pipe, meshop_types,
-    meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh, splat_stack,
-    stack_level, stack_steps, stack_values,
+    meshop_stash, meshop_strand_grow, meshop_strand_tubes, meshop_tool_chain, meshop_tool_pipe,
+    meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh,
+    splat_stack, stack_level, stack_steps, stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -177,7 +178,7 @@ pub use scene_items::{
     volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
-pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
+pub(crate) use scene_items::{identity_editor, new_map_points, splat_channels, volume_channels};
 mod typeop;
 pub use curve_edit::{AddGeometry, CurveEdit};
 pub use text::{TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};

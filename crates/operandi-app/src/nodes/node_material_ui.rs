@@ -541,6 +541,13 @@ impl Operandi {
             });
         self.schematic.cut_armed = self.graph_window.board.cut_armed;
         self.apply_board_actions(group, actions);
+        // Tab adds at the pointer, as in the other graphs (NG-170).
+        if let Some((screen, page)) = self.graph_window.board.pointer
+            && self.graph_window.board.adding.is_none()
+            && self.take_add_key(ui)
+        {
+            self.board_add_open(group, screen, page);
+        }
         self.board_add_browser(ui.ctx(), group);
     }
 }

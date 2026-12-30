@@ -160,7 +160,7 @@ impl Editor {
 
     /// SYM3-30: the mirror counterpart of a picked component, when
     /// Symmetry is on and it differs from the pick.
-    pub(super) fn mirror_pick(&self, item: u64, hit: crate::Component) -> Option<crate::Component> {
+    pub(crate) fn mirror_pick(&self, item: u64, hit: crate::Component) -> Option<crate::Component> {
         self.scene
             .symmetric_counterpart(item, hit, self.symmetry_in(item))
             .filter(|&m| m != hit)
@@ -438,6 +438,25 @@ impl Editor {
             ..frame
         })
     }
+
+    /// Records the live bend as an undo step of its own and makes the bent
+    /// mesh the start of the next one (BRD-21), as Shift+click does for the
+    /// tools that build geometry.
+    fn keep_bend(&mut self) -> Result<()> {
+        self.scene.validate()?;
+        let live = self.session.live.as_ref().ok_or("No active tool")?;
+        self.identities.record_before = live.identity_base.clone();
+        let (label, before) = (live.tool.label().to_string(), live.base.clone());
+        self.record(label, before);
+        let base = self.scene.clone();
+        let identities = self.identities.current.clone();
+        let live = self.session.live.as_mut().ok_or("No active tool")?;
+        live.base = base;
+        live.identity_base = Some(identities);
+        live.identity_preview = None;
+        Ok(())
+    }
+
     /// BN-30/32: put Bend's centre (the action centre, `bend.base`) at a
     /// world point. The ring and the bend start there; the spine keeps its
     /// vector, so its end moves too (BH-Q05, provisional). Works before and
@@ -452,24 +471,35 @@ impl Editor {
         }
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         let mut p = live.params.clone();
+        // BRD-21: a click in a 3D view keeps the bend already made, and the
+        // new one starts from Angle 0 on that mesh. In a UV view that isn't
+        // measured, so there the bend moves with its centre.
+        let fresh = refit.is_some() && live.applied && p.uv.is_none();
+        let keep = fresh && live.base != self.scene;
+        if fresh {
+            p.bend.angle = 0.;
+        }
         if let Some(plane) = refit {
-            // The target is the scene the tool started from, so the bend
-            // in progress doesn't change the box; with Symmetry on, the
-            // side the user works on (SYM3-12).
+            // The target is the mesh this bend starts from; with Symmetry
+            // on, the side the user works on (SYM3-12).
+            let start = if keep { &self.scene } else { &live.base };
             let axes = live.action_frame.map_or(glam::DMat3::IDENTITY, |f| f.basis);
             let fitted = if let Some(space) = &p.uv {
                 let proxy = self.uv_proxy(space)?;
                 crate::BendOptions::fitted(&proxy.scene, point, plane, axes)?
             } else {
                 let one_side =
-                    crate::symmetry_sides::primary_side_scene(&live.base, self.active_symmetry());
-                let target = one_side.as_ref().unwrap_or(&live.base);
+                    crate::symmetry_sides::primary_side_scene(start, self.active_symmetry());
+                let target = one_side.as_ref().unwrap_or(start);
                 crate::BendOptions::fitted(target, point, plane, axes)?
             };
             p.bend.spine = fitted.spine;
             p.bend.axis = fitted.axis;
         }
         p.bend.base = point;
+        if keep {
+            self.keep_bend()?;
+        }
         let live = self.session.live.as_mut().ok_or("No active tool")?;
         if live.applied {
             self.preview(p, false)

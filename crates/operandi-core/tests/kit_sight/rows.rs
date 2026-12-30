@@ -85,7 +85,7 @@ const SIGHT: &[Sight] = &[
         read: "shader_selection()",
         hear: &["shader_selection_changed"],
         change: "",
-        gap: "The window owns selection. No setter. A Material button can request material_context at click time for the displayed layer, group and tag.",
+        gap: "The window owns selection. operandi.render.showItem selects the Render item; no setter for the layers. A Material button can request material_context at click time for the displayed layer, group and tag.",
         anchor: ("crates/operandi-app/src/materials/shading_panel.rs", "pub(crate) selected: Vec<NodeId>"),
     },
     Sight {
@@ -263,6 +263,17 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/commands/window_query.rs", "operandi.layout.query"),
     },
     Sight {
+        state: "Properties' picked tabs",
+        read: "",
+        hear: &[],
+        change: "",
+        gap: "The window owns the picked tabs, like the panel's layout. operandi.render.showItem picks one of the Render item's.",
+        anchor: (
+            "crates/operandi-app/src/window_layout/property_pages.rs",
+            "pub(crate) struct PropertyPages",
+        ),
+    },
+    Sight {
         state: "Preferences",
         read: "pref()",
         hear: &["preferences_changed"],
@@ -289,9 +300,9 @@ const SIGHT: &[Sight] = &[
     Sight {
         state: "Render settings",
         read: "render_settings_get()",
-        hear: &[],
+        hear: &["render_settings_changed"],
         change: "render_settings_set()",
-        gap: "No event.",
+        gap: "",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
     },
     Sight {

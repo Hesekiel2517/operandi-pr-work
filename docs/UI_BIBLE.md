@@ -249,7 +249,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   UIC-58) and read-only values that just display a number. A field greyed
   out because it doesn't apply keeps its arrows, greyed. Drag right raises the value, left lowers it.
   Click its right half to step up, its left half to step down. Holding
-  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] One
+  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] A
+  percentage doesn't slow down with Ctrl: it lands on multiples of 5 %
+  [Owner-approved, 2026-12-29]. One
   drag = one undo step [OP, matches mid-tool undo]. Step size: [Q].
 - **UIC-54** Detents: while dragging a mini-slider the value briefly sticks
   on "nice" numbers [ref]:
@@ -344,10 +346,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the tool; a Tool Properties panel that opens by itself for it waits for
   the release. A toolbox that was open already is left alone. Key Toggles
   off turns the hold off. (the maintainer, 2026-12-25.)
-  **Preferences > Input > Keys > Space Bar** can make the tap **Drop Tool
-  and Change Mode** instead: it drops the tool that is on, or with none on
-  goes to the next component mode. Shift+Space then drops a tool first
-  too. Off by default; the hold stays the same.
+  The Input Map is the only place that says what the tap does. **Select
+  Next Mode**, on whatever key, drops the tool that is on, or with none on
+  goes to the next component mode; with it on Space, Shift+Space drops a
+  tool first too. The one-time offer puts it on Space and moves Mini
+  Properties to **Q** (from Drop), or to Select Next Mode's old key when Q
+  runs something else. The hold stays on Space when Mini Properties moves;
+  another command put on Space acts on the press and has no hold.
+  (the maintainer, 2026-12-29; replaces the Space Bar preference of
+  2026-12-28.)
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup
@@ -463,7 +470,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   too and get the same light and cell. [OP] (the maintainer, 2026-12-16.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
-  away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool
+  away (Move, the bevels, Edge Chamfer, Extrude, Edge Extend, Smooth Shift,
+  Thicken, Inset, Push, Flare). **A tool
   that needs a spot from a click waits:** picking it only arms it (values
   can be typed and Apply works), and the first click in a 3D view starts it
   and supplies that spot (a cut line, a new point, the element under the
@@ -471,9 +479,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   primitives, Bend, Twist). Every tool follows this rule; none is an
   exception. The user can change any tool's setting in the Tool Chain, and
   a preference can force one value for every tool. Picking and dropping a
-  tool without a click never changes the mesh. A builder adding a tool
+  tool never changes the mesh, and with a tool that starts live neither does
+  a click without a drag (typed values, **Apply** and drags do). A builder adding a tool
   applies the rule; if it's unclear which kind a tool is, log a spec
-  question. [OP] (the maintainer, 2026-11-24.)
+  question. [OP] (the maintainer, 2026-11-24; click without a drag and the
+  longer list 2026-12-29: "unless the tool requires a click to set an action
+  point of some sort we should show the tools right away".)
 - **UIC-78** A click applies a tool that waits for Apply, and the tool
   stays live. While a tool waits for Apply (Bridge, Spike, Polygon
   Reduction), a plain left click in a 3D view, off every handle and
@@ -580,6 +591,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   A right drag hauls when the user has given the right button to a value
   (UIC-326); a right click still places the Action Center. [OP] (Jason
   2026-12-12, FreeHaul.)
+  With a tool that builds on the selection (Extrude, Edge Extend, Smooth
+  Shift, Thicken, the bevels, Push) a right-click without a drag changes
+  nothing, never moves the handles and opens no menu. With Bend and Taper,
+  whose centre comes from the click, it does what a left-click does: starts
+  the tool there, and moves the centre later. [ref] (RCT-01..07, 2026-12-29.)
 - **UIC-321** Rotate rings, on every tool that draws them, show their
   depth: the part of a ring nearer the camera than the handle's centre is
   drawn thicker and brighter, the part behind it thinner and fainter, so
@@ -625,7 +641,9 @@ showing its key. Nothing else.
   bar. The title is the command's name, as in the menu, without the "…"
   [ref]. It's sized to fit its content exactly: no resize, no scrolling,
   no empty space below the last row [ref]. It opens centred over the main
-  window [OP].
+  window [OP]. Only when the content is taller than the main window does the
+  form scroll, with a scroll bar left of the divider; the title and the
+  buttons stay in view (#2871) [OP].
 - **UIC-82** Inside there is **only** the form and the button column. No
   heading, no description paragraph, no icon, no group boxes, no
   bottom button bar. Help for a field goes in its tooltip (UIC-04). [ref]
@@ -743,6 +761,9 @@ small header row at the top holds the preset pop-ups.
   active tab's name is in accent (UIC-01); the others are plain grey.
   Click a tab to show it. [ref]
   The active tab also shows the same thin accent line that other selected tabs use (the maintainer, 2026-12-08); its background is not filled.
+  Ctrl+click adds or removes a tab, so several show at once, stacked in
+  strip order under a foldable heading each. A plain click goes back to
+  one tab. [ref] (Properties only; the maintainer, 2026-12-29.)
 - **UIC-101** Which tabs appear depends on what's selected: item
   properties show one tab per aspect of the selected item(s) (e.g. the
   item itself, its surface, display, tags). Tabs never switch by

@@ -22,6 +22,7 @@
 //! removing a layer lays the chain out again (NG-296).
 
 use super::schematic_canvas::{PresetNav, rig_style};
+use crate::add_browser::{Catalog, Entry};
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
 use crate::node_canvas::elbow_edit::{ElbowEdit, elbow_edit};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
@@ -40,9 +41,9 @@ use operandi_core::tool_preset_user::{self as user, Table, Value};
 /// A box's least width, in page units (mockup `NW`).
 pub(super) const BOX_W: f32 = 176.;
 /// The header's height, in page units.
-const HEADER_H: f32 = 24.;
+pub(super) const HEADER_H: f32 = 24.;
 /// A row's height: the rig's (NG-75).
-const ROW_H: f32 = 20.75;
+pub(super) const ROW_H: f32 = 20.75;
 /// From one chain node's right edge to the next one's left.
 const GAP_X: f32 = 60.;
 /// From a falloff layer's bottom to its falloff node's top.
@@ -64,9 +65,9 @@ pub(crate) struct PresetLevel {
     drag: Option<(String, Pos2)>,
     /// The chain wire a dragged layer is over: where it goes (NG-297).
     pub(super) drop_wire: Option<usize>,
-    /// The open Add menu: the chain wire it adds into (`None`: the end),
-    /// and where it opened on screen.
-    pub(crate) menu: Option<(Option<usize>, Pos2)>,
+    /// The Add list is open, and the chain wire it adds into (`None`: the
+    /// end).
+    pub(crate) menu: Option<Option<usize>>,
     /// The value row being edited, and where its editor opened.
     pub(crate) edit: Option<(String, Pos2)>,
     /// A number being typed or dragged in the value editor, saved when
@@ -82,6 +83,23 @@ pub(crate) struct PresetLevel {
     pub(super) refused: bool,
     /// Until when the banner stays lit, in egui's time.
     lit_until: f64,
+}
+
+/// The Add browser's key for a preset's graph, and its one folder.
+pub(super) const PRESET_ADD: &str = "preset-graph-add";
+const LAYERS: &str = "Layers";
+/// Why the Add list has nothing to offer (NG-297).
+const ALL_USED: &str = "Every slot is used: a preset has one layer per slot";
+
+/// The slots the recipe has no layer for yet, with their names.
+pub(super) fn unused_slots(table: &Table) -> Vec<(&'static str, &'static str)> {
+    let layers = pg::layers(table);
+    let used = |slot: &str| {
+        let mut slots = layers.iter().filter_map(|l| l.get("slot")?.as_str());
+        slots.any(|s| s == slot)
+    };
+    let slots = pg::SLOTS.into_iter();
+    slots.filter(|(slot, _)| !used(slot)).collect()
 }
 
 /// How long a refused edit keeps the read-only banner lit, in seconds.
@@ -113,10 +131,10 @@ impl PresetLevel {
     }
 }
 
-/// A node's box height: its header and a row per port or note.
+/// A node's box height: its header and a row per port or line of a note.
 fn box_height(n: &PresetNode) -> f32 {
     let ports = usize::from(n.chain.0 || n.chain.1) + usize::from(n.falloff);
-    let rows = ports + n.rows.len() + n.notes.len();
+    let rows = ports + n.rows.len() + super::preset_notes::lines(n).len();
     HEADER_H + ROW_H * rows.max(1) as f32
 }
 
@@ -372,7 +390,12 @@ impl Operandi {
         };
         let cells = super::preset_values::cells(&g, &table, &model, &self.schematic.preset);
         let mut edits = Vec::new();
-        let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
+        let mut extras = |ui: &mut Ui, f: BoxFrame| {
+            cells.show(ui, &f, &mut edits);
+            if let Some(n) = g.node(&f.canvas_box.id.0) {
+                super::preset_notes::paint(&f, n);
+            }
+        };
         let state = &mut self.schematic.preset;
         let out = state.shell.show(ui, &input, &mut extras);
         let over = ui.rect_contains_pointer(out.response.rect);
@@ -387,7 +410,6 @@ impl Operandi {
             .as_deref()
             .filter(|_| dragging_layer)
             .and_then(chain_place);
-        paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
         for event in out.events {
             if let Some(event) = self.schematic.preset.shell.take_selection(event) {
                 self.preset_event(&g, &table, event);
@@ -397,13 +419,11 @@ impl Operandi {
             self.preset_cell_edit(&g, &table, &key, edit);
         }
         // NG-297: Tab opens the Add menu, into the selected wire or at the end.
-        if over
-            && self.schematic.preset.menu.is_none()
-            && crate::add_browser::tab_pressed_over_graph(ui)
-        {
+        if over && self.schematic.preset.menu.is_none() && self.take_add_key(ui) {
             let into = self.schematic.preset.selected_wire();
-            self.preset_open_menu(&g, into, self.schematic.preset.shell.pointer);
+            self.preset_open_menu(&g, &table, into, self.schematic.preset.shell.pointer);
         }
+        self.schematic.preset.shell.show_no_add(ui);
         self.preset_add_menu(ui, &g, &table);
         self.preset_value_editor(ui, &g, &table);
     }
@@ -576,7 +596,6 @@ impl Operandi {
                     .filter(|w| hits.node.is_none() && chain_place(w).is_some());
                 let node = hits.node.as_ref().map(|n| n.0.clone());
                 state.shell.clicked(node, wire);
-                state.menu = None;
                 state.number = None;
                 state.edit = hits
                     .port
@@ -588,7 +607,7 @@ impl Operandi {
                     self.preset_refuse();
                 } else if hits.node.is_none() {
                     let into = hits.wire.as_deref().and_then(chain_place);
-                    self.preset_open_menu(g, into, screen);
+                    self.preset_open_menu(g, table, into, screen);
                 }
             }
             CanvasEvent::DeleteKey { .. } => self.preset_delete(g, table),
@@ -640,57 +659,58 @@ impl Operandi {
         });
     }
 
-    fn preset_open_menu(&mut self, g: &PresetGraph, into: Option<usize>, at: Pos2) {
-        if g.editable {
-            self.schematic.preset.menu = Some((into, at));
-        } else {
+    /// Opens the Add list at `at`, to add into chain wire `into` or at the
+    /// end (NG-297), or says why nothing can be added.
+    fn preset_open_menu(&mut self, g: &PresetGraph, table: &Table, into: Option<usize>, at: Pos2) {
+        self.schematic.preset.shell.no_add = None;
+        if !g.editable {
             self.preset_refuse();
+            return;
         }
+        if unused_slots(table).is_empty() {
+            self.status = ALL_USED.into();
+            self.schematic.preset.shell.no_add = Some((at, ALL_USED.into()));
+            return;
+        }
+        let (state, anchor) = self
+            .add_browsers
+            .entry(PRESET_ADD)
+            .or_insert_with(|| (Default::default(), Rect::NOTHING));
+        state.open = true;
+        state.opened();
+        *anchor = Rect::from_min_size(at, egui::Vec2::ZERO);
+        self.schematic.preset.menu = Some(into);
     }
 
-    /// The Add menu: the slots the recipe doesn't use yet (NG-297).
+    /// The open Add list, the same as every graph's: the layers the recipe
+    /// doesn't have yet (NG-297).
     fn preset_add_menu(&mut self, ui: &Ui, g: &PresetGraph, table: &Table) {
-        let Some((into, at)) = self.schematic.preset.menu else {
+        let Some(into) = self.schematic.preset.menu else {
             return;
         };
-        let used: Vec<String> = pg::layers(table)
-            .iter()
-            .filter_map(|l| l.get("slot").and_then(|v| v.as_str()).map(str::to_owned))
-            .collect();
-        let mut picked = None;
-        let mut close = false;
-        egui::Area::new(egui::Id::new("preset_level_menu"))
-            .fixed_pos(at)
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::menu(ui.style()).show(ui, |ui| {
-                    ui.weak(if into.is_some() {
-                        "Add a layer into this wire"
-                    } else {
-                        "Add a layer (end of the chain)"
-                    });
-                    let mut any = false;
-                    for (slot, name) in pg::SLOTS {
-                        if used.iter().any(|u| u == slot) {
-                            continue;
-                        }
-                        any = true;
-                        if ui.button(name).clicked() {
-                            picked = Some(slot);
-                        }
-                    }
-                    if !any {
-                        ui.weak("Every slot is used: one layer per slot");
-                    }
-                    ui.separator();
-                    close = ui.button("Cancel").clicked();
-                });
-            });
+        let entries = unused_slots(table).into_iter().map(|(slot, name)| Entry {
+            id: slot.into(),
+            label: name.into(),
+            folder: vec![LAYERS.into()],
+            icon: None,
+        });
+        let catalog = Catalog {
+            roots: vec![LAYERS.into()],
+            entries: entries.collect(),
+            plain: false,
+            noted_roots: Vec::new(),
+        };
+        let picked = self.show_add_browser(ui.ctx(), PRESET_ADD, "Add Layer", catalog);
+        let browser = self.add_browsers.get_mut(PRESET_ADD);
+        let open = browser.as_ref().is_some_and(|(s, _)| s.open);
+        if picked.is_some() || !open {
+            self.schematic.preset.menu = None;
+            if let Some((state, _)) = browser {
+                state.close();
+            }
+        }
         if let Some(slot) = picked {
-            self.schematic.preset.menu = None;
-            self.preset_change(g, table, |t| pg::add_layer(t, slot, into));
-        } else if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.schematic.preset.menu = None;
+            self.preset_change(g, table, |t| pg::add_layer(t, &slot, into));
         }
     }
 
@@ -837,43 +857,5 @@ fn value_widget(ui: &mut Ui, key: &str, old: &Value, number: &mut Option<f64>) -
             ui.weak(pg::value_text(old));
             None
         }
-    }
-}
-
-/// The Preset node's lines, "From the user: …" and "Exposed: …"
-/// (NG-290, NG-292), in its rows.
-fn paint_notes(
-    ui: &Ui,
-    g: &PresetGraph,
-    table: &Table,
-    state: &PresetLevel,
-    transform: crate::node_canvas::view::Transform,
-) {
-    let at = places(g, table);
-    let Some((n, p)) = g
-        .nodes
-        .iter()
-        .zip(&at)
-        .find(|(n, _)| n.role == Role::Preset)
-    else {
-        return;
-    };
-    let p = match &state.drag {
-        Some((k, to)) if *k == n.key => *to,
-        _ => *p,
-    };
-    let first = usize::from(n.chain.0 || n.chain.1);
-    let zoom = state.shell.view.zoom;
-    let font = egui::FontId::proportional(11. * zoom);
-    for (i, note) in n.notes.iter().enumerate() {
-        let y = p.y + HEADER_H + ROW_H * ((first + i) as f32 + 0.5);
-        let pos = transform.to_screen(Pos2::new(p.x + 12., y));
-        ui.painter().text(
-            pos,
-            egui::Align2::LEFT_CENTER,
-            note,
-            font.clone(),
-            crate::node_canvas::schematic_look::PORT_TEXT,
-        );
     }
 }

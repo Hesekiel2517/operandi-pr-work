@@ -157,21 +157,30 @@ fn tab_over_the_board_opens_the_browser_and_escape_adds_nothing() {
         repeat: false,
         modifiers: Modifiers::NONE,
     };
-    // Away from the board Tab is still the Sub-D shortcut.
+    // Tab is the Sub-D shortcut too, so the input hook holds it back first.
     let hook = |app: &mut Operandi| {
         let mut raw = RawInput {
             events: vec![key(Key::Tab)],
             ..Default::default()
         };
         eframe::App::raw_input_hook(app, &ctx, &mut raw);
-        !raw.events.is_empty()
+        assert!(raw.events.is_empty(), "held back for the shortcut");
     };
     frame(&mut app, vec![]);
-    assert!(!hook(&mut app), "held back for the shortcut");
+    hook(&mut app);
+    frame(&mut app, vec![]);
+    assert_eq!(
+        app.held_tab.len(),
+        1,
+        "away from the board it stays Sub-D's"
+    );
+    assert!(app.graph_window.board.adding.is_none());
+    app.held_tab.clear();
     frame(&mut app, vec![Event::PointerMoved(egui::pos2(300., 600.))]);
-    assert!(hook(&mut app), "left to the board");
     let steps = app.editor.history.undo.len();
-    frame(&mut app, vec![key(Key::Tab)]);
+    hook(&mut app);
+    frame(&mut app, vec![]);
+    assert!(app.held_tab.is_empty(), "the board took it");
     assert!(app.graph_window.board.adding.is_some());
     frame(&mut app, vec![]);
     frame(&mut app, vec![key(Key::Escape)]);

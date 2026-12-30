@@ -182,6 +182,10 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_close_holes.rs"]
+mod boolean_close_holes;
+#[path = "boolean_hard_cases.rs"]
+mod boolean_hard_cases;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -296,6 +300,8 @@ mod cycles_outputs;
 mod cylinder_quad_grid;
 #[path = "damaged_files.rs"]
 mod damaged_files;
+#[path = "default_uv_map_name.rs"]
+mod default_uv_map_name;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -344,6 +350,9 @@ mod edge_bevel_cap_point;
 mod edge_bevel_chain_bends;
 #[path = "edge_bevel_corner_data.rs"]
 mod edge_bevel_corner_data;
+#[cfg(operandi_specs)]
+#[path = "edge_bevel_corner_measured.rs"]
+mod edge_bevel_corner_measured;
 #[path = "edge_bevel_corner_pattern.rs"]
 mod edge_bevel_corner_pattern;
 #[path = "edge_bevel_folds.rs"]
@@ -371,6 +380,8 @@ mod edge_bevel_options;
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
+#[path = "edge_bevel_smooth_corner.rs"]
+mod edge_bevel_smooth_corner;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
 #[path = "edge_bevel_strip_material.rs"]
@@ -623,6 +634,8 @@ mod item_transforms_measured;
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
+#[path = "kit_command_renderers.rs"]
+mod kit_command_renderers;
 #[path = "kit_commands.rs"]
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
@@ -657,6 +670,8 @@ mod kit_partial;
 mod kit_reach;
 #[path = "kit_reference.rs"]
 mod kit_reference;
+#[path = "kit_renderer_setting_hints.rs"]
+mod kit_renderer_setting_hints;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
 #[path = "kit_selection_steps.rs"]
@@ -739,6 +754,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_schematic_wires.rs"]
+mod lxo_schematic_wires;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]
@@ -998,6 +1015,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1445,6 +1464,8 @@ mod sculpt_selection;
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
 mod section_cut_items;
+#[path = "select_between_click.rs"]
+mod select_between_click;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
@@ -1694,6 +1715,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1726,6 +1749,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]

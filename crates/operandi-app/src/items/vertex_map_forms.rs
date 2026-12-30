@@ -59,12 +59,12 @@ impl NewMapType {
         }
     }
     /// The name the form starts with (MRF-10a, WX-120, CLR-03, VML-03a).
-    fn start_name(self) -> &'static str {
+    fn start_name(self) -> String {
         match self {
-            NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
-            NewMapType::Weight => "Weight",
-            NewMapType::Morph(_) => "Morph",
-            NewMapType::Uv => operandi_core::uv_tools::DEFAULT_UV_MAP,
+            NewMapType::Color(_) => operandi_core::color_maps::START_NAME.into(),
+            NewMapType::Weight => "Weight".into(),
+            NewMapType::Morph(_) => "Morph".into(),
+            NewMapType::Uv => operandi_core::user_defaults::texture_map(),
         }
     }
 }
@@ -99,7 +99,7 @@ impl Default for VertexMapDrafts {
         Self {
             kind: NewMapType::Weight,
             // WX-120: Weight, Init Value on, 1.
-            name: NewMapType::Weight.start_name().into(),
+            name: NewMapType::Weight.start_name(),
             init: true,
             value: 1.,
             color_init: true,
@@ -123,7 +123,7 @@ impl VertexMapDrafts {
     pub(crate) fn start(&mut self, kind: MapKind) {
         if let Some(kind) = NewMapType::of(kind) {
             self.kind = kind;
-            self.name = kind.start_name().into();
+            self.name = kind.start_name();
         }
     }
     /// What the form's OK runs.
@@ -163,7 +163,7 @@ fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
     ui.checkbox(&mut drafts.color_init, "Init Value");
     let off = unless(
         drafts.color_init,
-        "Turn on Init Value to give every point a color",
+        "Turn on Init Value to give points a color",
     );
     ui.gated_ui(off, |ui| {
         ui.horizontal(|ui| {
@@ -195,7 +195,7 @@ fn morph_init_row(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: MorphKind) {
     };
     ui.gated_ui(off, |ui| {
         ui.checkbox(init, "Init Value")
-            .on_hover_text("Start every point at its current position; off starts the map empty");
+            .on_hover_text("Start the selected points, or every point with nothing selected, at their current positions; off starts the map empty");
     });
 }
 
@@ -226,7 +226,7 @@ impl Operandi {
                         {
                             // A name still at the old type's start follows the type.
                             if drafts.name == drafts.kind.start_name() || drafts.name.is_empty() {
-                                drafts.name = kind.start_name().into();
+                                drafts.name = kind.start_name();
                             }
                             drafts.kind = kind;
                         }
@@ -249,7 +249,7 @@ impl Operandi {
             ui.gated_ui(
                 crate::unavailable::unless(
                     drafts.init,
-                    "Turn on Init Value to give every point a value",
+                    "Turn on Init Value to give points a value",
                 ),
                 |ui| {
                     ui.horizontal(|ui| {

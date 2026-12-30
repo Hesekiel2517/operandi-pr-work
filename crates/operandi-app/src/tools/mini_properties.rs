@@ -348,7 +348,12 @@ impl Operandi {
 impl Operandi {
     /// `select.nextMode` / Select Next Mode (Ctrl+Shift+Space by default, UIC-66):
     /// Vertices → Edges → Polygons → Vertices; Items goes to Vertices.
+    /// With a tool on it only drops the tool: the mode and the selection
+    /// stay, whatever key it is on (measured, #2653).
     pub(crate) fn select_next_mode(&mut self) {
+        if self.drop_any_tool() {
+            return;
+        }
         self.run(Command::Mode(match self.editor.scene.selection.mode {
             Mode::Vertex => Mode::Edge,
             Mode::Edge => Mode::Polygon,

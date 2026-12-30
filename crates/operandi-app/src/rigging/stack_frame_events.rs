@@ -529,7 +529,7 @@ impl Operandi {
         if over
             && let Some(item) = under
             && self.schematic.frame.add_to.is_none()
-            && crate::add_browser::tab_pressed_over_graph(ui)
+            && self.take_add_key(ui)
         {
             self.schematic.frame.open(item);
             if let Some(p) = pointer {
@@ -538,9 +538,9 @@ impl Operandi {
             }
             let graph = self.schematic.frames.iter().find(|f| f.item == item);
             if let Some(g) = graph.map(|f| f.graph.clone()) {
-                let to = self.schematic.frame.tab_target(&g);
+                let to = self.schematic.frame.tab_target();
                 let screen = self.schematic.frame.shell.pointer;
-                self.stack_frame_run(item, |a, _, _| a.stack_add_open(to, screen));
+                self.stack_frame_run(item, |a, _, _| a.stack_add_asked(&g, to, screen));
             }
         }
         let Some(item) = self.schematic.frame.item else {
@@ -552,6 +552,7 @@ impl Operandi {
         }
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);
+            a.schematic.stack.shell.show_no_add(ui);
             lines.extend(a.stack_menu(ui, &f.graph, &level, item));
             let at = places(&f.graph);
             let more = a.stack_add_browser(ui.ctx(), &f.graph, &at, &level);

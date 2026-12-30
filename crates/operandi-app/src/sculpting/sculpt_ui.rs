@@ -1218,10 +1218,7 @@ impl Operandi {
         ui.checkbox(&mut draft.init, "Init Value");
         use crate::unavailable::Gate;
         ui.gated_ui(
-            crate::unavailable::unless(
-                draft.init,
-                "Turn on Init Value to give every point a value",
-            ),
+            crate::unavailable::unless(draft.init, "Turn on Init Value to give points a value"),
             |ui| {
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Value");

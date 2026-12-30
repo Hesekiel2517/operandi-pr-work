@@ -4,7 +4,8 @@
 //! Its values edit in the nodes and in the side panel
 //! (`material_values.rs`) and its nodes move (NG-311d). Wires are
 //! `material_wires.rs`, new nodes `material_add.rs` and Arrange
-//! `material_arrange.rs` (NG-311e).
+//! `material_arrange.rs` (NG-311e). The level's own ends are the columns at
+//! the canvas's edges (NG-272, `nodes/material_columns.rs`).
 use super::material_values::{self, Edits};
 use super::material_wires::Wires;
 use super::schematic_canvas::{PresetNav, rig_style};
@@ -12,10 +13,12 @@ use crate::Operandi;
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::node_canvas::model::PortRef;
+use crate::nodes::material_columns::{end_key, event_on_level, on_level};
 use crate::nodes::material_level::{
-    AddTo, ENDS_STAY, VIEW_ONLY, address, blender_scope, closed_sizes, inside, step_into,
+    AddTo, VIEW_ONLY, address, blender_scope, closed_sizes, inside, step_into,
 };
 use crate::nodes::node_material_ui::node_values;
+use crate::nodes::schematic_banks::{COLUMNS, column_at, pin};
 use crate::nodes::schematic_level::{FitWords, level_style};
 use crate::theme;
 use eframe::egui::{self, Ui};
@@ -26,6 +29,7 @@ use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
 use operandi_core::schematic_layout::ADD;
 use operandi_core::shader_tree::{NodeKind, ShaderTreeEdit};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The side panel's width when first shown, in points.
@@ -67,6 +71,7 @@ impl Operandi {
             .show_inside(ui, |ui| self.material_canvas(ui, &level, &mut edits));
         self.material_values_edit(&level, edits);
         self.material_input_list(ui);
+        self.graph_window.level.shell.show_no_add(ui);
         self.material_add_browser(ui.ctx());
         self.material_replace_dialog(ui.ctx());
         self.material_release_held(ui);
@@ -123,8 +128,7 @@ impl Operandi {
     fn material_canvas(&mut self, ui: &mut Ui, level: &Arc<GraphLevel>, edits: &mut Edits) {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
         style.group_moves = true;
-        let editable = level.read_only.is_none();
-        style.locked_drag = Some(if editable { ENDS_STAY } else { VIEW_ONLY });
+        style.locked_drag = level.read_only.is_some().then_some(VIEW_ONLY);
         let tool = self
             .graph_window
             .level
@@ -145,12 +149,13 @@ impl Operandi {
         };
         let refused = RefCell::new(Vec::new());
         let accepts = |a: &PortRef, b: &PortRef| {
-            let why = wires.refusal(a, b);
+            let why = wires.refusal(&on_level(a), &on_level(b));
             let takes = why.is_none();
             refused.borrow_mut().extend(why.map(|why| (b.clone(), why)));
             takes
         };
         let shell = &mut self.graph_window.level.shell;
+        let pinned = pin(ui.available_rect_before_wrap());
         let input = CanvasInput {
             model: &model,
             style: &style,
@@ -158,7 +163,7 @@ impl Operandi {
             accepts: &accepts,
             tool: Some(tool),
             outside_wire: None,
-            pinned: None,
+            pinned: Some(pinned.clone()),
         };
         let mut extras =
             |ui: &mut Ui, f: BoxFrame| material_values::show_fields(ui, &f, &fields, edits);
@@ -178,19 +183,34 @@ impl Operandi {
             )
             .show(|ui| ui.label(why));
         }
-        self.graph_window.level.over = out.hover.node.map(|n| n.0);
+        let banks = model.boxes.iter().find(|b| b.id.0 == COLUMNS);
+        let banks = banks.and_then(|b| b.banks);
+        let pointer = self.graph_window.level.shell.pointer;
+        let column = banks.and_then(|b| column_at(pinned.1, &b, out.transform.zoom, pointer));
+        let node = out.hover.node.map(|n| n.0);
+        self.graph_window.level.over = column.map(|c| end_key(c).to_owned()).or(node);
         for event in out.events {
-            if let Some(event) = self.graph_window.level.shell.take_selection(event) {
-                self.material_event(event);
-            }
+            self.material_canvas_event(event);
         }
         // Tab adds at the pointer, or into the selected wire (NG-170).
-        // Taken before egui's focus moves with it.
         if ui.rect_contains_pointer(out.response.rect)
+            && column.is_none()
             && self.graph_window.level.adding.is_none()
-            && crate::add_browser::tab_pressed_over_graph(ui)
+            && self.take_add_key(ui)
         {
             self.material_add_key();
+        }
+    }
+
+    /// What the canvas reported: the selection first, as every level does,
+    /// then the rest with the columns' ports named as the level names them.
+    pub(super) fn material_canvas_event(&mut self, event: CanvasEvent) {
+        let shell = &mut self.graph_window.level.shell;
+        let event = shell.take_selection(event);
+        // The columns are no node: a box round everything leaves them out.
+        shell.selected.remove(COLUMNS);
+        if let Some(event) = event {
+            self.material_event(event_on_level(event));
         }
     }
 
@@ -213,6 +233,8 @@ impl Operandi {
             CanvasEvent::WireDropped { from, lifted, drop } => {
                 self.material_wire_dropped(&from, lifted, drop);
             }
+            // Nothing is added under a column.
+            CanvasEvent::ContextMenu { .. } if self.material_over_column() => {}
             // On empty space, or into the wire under it (NG-457, NG-458).
             CanvasEvent::ContextMenu { hits, page, screen } if hits.node.is_none() => {
                 let to = hits.wire.map_or(AddTo::At(page), AddTo::Into);
@@ -234,6 +256,12 @@ impl Operandi {
         }
     }
 
+    /// Whether the pointer is on one of the two columns.
+    fn material_over_column(&self) -> bool {
+        let over = self.graph_window.level.over.as_deref();
+        over.is_some_and(|key| [true, false].map(end_key).contains(&key))
+    }
+
     /// Nodes let go at new places (NG-311d), one undo step.
     fn material_move(&mut self, moved: &[(String, [f32; 2])]) {
         match self.material_places(moved) {
@@ -253,9 +281,12 @@ impl Operandi {
         let level = self.material_level()?;
         let model = self.graph_window.level.model(&level);
         let mut places = Vec::new();
-        let widths = closed_sizes(&level, None).into_iter().map(|size| size.x);
-        let boxes = model.boxes.iter().zip(widths);
-        for (b, width) in boxes.filter(|(b, _)| b.movable) {
+        let nodes = level.graph.nodes.iter().map(|n| n.key.to_string());
+        let widths: BTreeMap<String, f32> = nodes
+            .zip(closed_sizes(&level, None).into_iter().map(|size| size.x))
+            .collect();
+        for b in model.boxes.iter().filter(|b| b.movable) {
+            let width = widths.get(&b.id.0).copied().unwrap_or(b.rect[2]);
             let own = moved.iter().find(|(key, _)| *key == b.id.0);
             let at = own.map_or([b.rect[0], b.rect[1]], |(_, to)| *to);
             places.push(placed(self.material_node_at(&b.id.0)?, at, width));

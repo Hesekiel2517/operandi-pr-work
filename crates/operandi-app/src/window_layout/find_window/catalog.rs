@@ -73,7 +73,7 @@ pub(super) struct CommandRow {
 
 /// The tool bar's tabs in the order they are searched, so a command on
 /// several is found where it is at home; the menus follow.
-const TABS: [&str; 13] = [
+const TABS: [&str; 15] = [
     "toolbox.vertex",
     "toolbox.edge",
     "toolbox.polygon",
@@ -85,6 +85,8 @@ const TABS: [&str; 13] = [
     "toolbox.curve",
     "toolbox.topology",
     "toolbox.items",
+    "toolbox.center",
+    "toolbox.pivot",
     "toolbox.uv",
     "toolbox.sculpt",
 ];

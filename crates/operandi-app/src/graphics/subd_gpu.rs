@@ -145,7 +145,8 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
   out.world = w;
   out.rel = eye_relative(w);
   out.local = (place.local * vec4<f32>(built, 1.0)).xyz;
-  if (place.sel.x > 0.5) { out.color = mix(out.color, place.sel_fill, place.sel.w); out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 1.0) { out.color = mix(out.color, place.sel_fill, place.sel.w); out.map = vec4<f32>(out.map.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 2.0) { out.map.a = op_whole_mark(out.map.a); }
   return out;
 }
 fn p_curve(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {

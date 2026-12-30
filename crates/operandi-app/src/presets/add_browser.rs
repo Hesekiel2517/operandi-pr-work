@@ -19,6 +19,10 @@ use crate::unavailable::Gate;
 use eframe::egui::{self, Id, Pos2, Rect, Sense, Ui, vec2};
 use std::collections::BTreeSet;
 
+/// Add Operator's top folders (AB-01).
+pub(crate) const MESH_OPERATIONS: &str = "Mesh Operations";
+pub(crate) const DEFORMERS: &str = "Deformers";
+
 /// One thing the browser can add.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -106,31 +110,6 @@ impl Catalog {
         }
         out
     }
-}
-
-fn tab_note(ctx: &egui::Context) -> Id {
-    Id::new(("tab-opens-add-browser", ctx.viewport_id()))
-}
-
-/// Whether Tab was pressed over a graph whose Add browser it opens (NG-170,
-/// NG-456). Call it only while the pointer is over that graph: it also
-/// tells the app to leave the next Tab to the graph, which would otherwise
-/// go to the shortcut bound to Tab (Sub-D).
-pub(crate) fn tab_pressed_over_graph(ui: &Ui) -> bool {
-    let ctx = ui.ctx();
-    let pass = ctx.cumulative_pass_nr();
-    // Read before the lock: the key asks the context for its window.
-    let note = tab_note(ctx);
-    ctx.data_mut(|d| d.insert_temp(note, pass));
-    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
-}
-
-/// Whether the last frame drew the pointer over such a graph.
-pub(crate) fn graph_takes_tab(ctx: &egui::Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    let note = tab_note(ctx);
-    ctx.data(|d| d.get_temp::<u64>(note))
-        .is_some_and(|at| pass.saturating_sub(at) <= 1)
 }
 
 /// AB-30 view modes; List is the default.
@@ -793,6 +772,13 @@ fn entry_icon(e: &Entry) -> crate::icons::Icon {
     e.icon.unwrap_or(crate::icons::Icon::Cube)
 }
 
+/// Mesh operations and deformers wear the Mesh Stack's icon colours.
+fn is_operation(e: &Entry) -> bool {
+    e.folder
+        .first()
+        .is_some_and(|f| f == MESH_OPERATIONS || f == DEFORMERS)
+}
+
 fn directories(ui: &mut Ui, c: &Catalog, s: &mut State) {
     ui.spacing_mut().item_spacing.y = 0.;
     let current = s.current(c);
@@ -909,7 +895,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                         40. + 18.,
                         selected,
                         entry_icon(e),
-                        e.folder.first().is_some_and(|s| s == "Mesh Operations"),
+                        is_operation(e),
                         &e.label,
                         false,
                     );
@@ -964,12 +950,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                                 egui::Align2::CENTER_CENTER,
                             )
                         };
-                        crate::icons::paint_role(
-                            ui,
-                            icon_rect,
-                            entry_icon(e),
-                            e.folder.first().is_some_and(|s| s == "Mesh Operations"),
-                        );
+                        crate::icons::paint_role(ui, icon_rect, entry_icon(e), is_operation(e));
                         let room = if wide {
                             rect.right() - text_at.x - 4.
                         } else {

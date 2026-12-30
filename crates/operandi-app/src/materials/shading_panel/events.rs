@@ -90,6 +90,9 @@ impl Operandi {
         };
         // Render: the trunk, the root row (bold).
         let mut render = section("Render", Some(!s.render_collapsed));
+        // A kit renderer's own name while it is picked ("Octane Renderer").
+        render.name =
+            operandi_core::kit_render::render_item_name(&self.editor.scene.render.renderer);
         render.style.bold = true;
         render.accepts_children = true;
         if self.render_item_selected() {
@@ -415,7 +418,6 @@ impl Operandi {
                 // Selects the layer and shows its Texture Locator sub-tab.
                 self.shading.selected = vec![layer];
                 self.shading.anchor = Some(layer);
-                self.shading.layer_tab = LayerTab::TextureLocator;
                 self.properties_tab = super::LOCATOR_TAB.into();
             }
             ShaderKey::Environment(id) => {
