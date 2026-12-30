@@ -535,11 +535,11 @@ fn a_click_in_the_add_operator_browser_over_a_view_stays_in_the_browser() {
     }
 }
 
-/// Replace a number field's text and confirm it with Return.
 /// Tall enough that the Select by Plane rows fit on screen.
-const TALL: Vec2 = vec2(1440., 1800.);
+pub(super) const TALL: Vec2 = vec2(1440., 1800.);
 
-fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
+/// Replace a number field's text and confirm it with Return.
+pub(super) fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
     draw(a, ctx, TALL, vec![Event::PointerMoved(at)]);
     draw(
         a,
