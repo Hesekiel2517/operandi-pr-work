@@ -5,7 +5,7 @@
 ## Build log
 
 - Edges to polygons goes by corners: a polygon comes out when every corner is
-  on a selected edge (CVS-01, 02; Jason, 2026-12-30, branch
+  on a selected edge (CVS-01, 02; #2959, Jason, 2026-12-30, branch
   convert-edges-to-polygons). It needed every edge before.
   `selections/selection.rs` `convert`, `borrowed_selection.rs`
   `whole_polygons`; the message is `convert_ui.rs` (CVS-13). Tests:
