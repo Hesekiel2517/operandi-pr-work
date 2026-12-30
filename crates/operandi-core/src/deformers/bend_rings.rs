@@ -248,6 +248,21 @@ fn slopes(at: &[f64], value: &[f64]) -> Vec<f64> {
     slope
 }
 
+/// How much of the current ring's size and twist shows at each share of the
+/// box: the blend of a ring at 1 with every other one at 0.
+pub(super) struct RingReach(Blend);
+impl RingReach {
+    pub fn new(rings: &BendRings) -> Self {
+        let current = rings.list.get(rings.current).map(|r| r.at);
+        Self(Blend::new(rings, |r| {
+            f64::from(u8::from(Some(r.at) == current))
+        }))
+    }
+    pub fn value(&self, share: f64) -> f64 {
+        self.0.value(share).clamp(0., 1.)
+    }
+}
+
 /// The rings ready to move many points.
 pub(super) struct RingShape {
     size: Blend,

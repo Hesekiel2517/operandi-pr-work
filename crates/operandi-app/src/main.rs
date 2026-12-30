@@ -677,6 +677,8 @@ operandi_state! {
     show_falloffs: bool = true,
     /// The shown falloff's weights, kept until they change.
     falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Bend++'s ring shading, the same way.
+    ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
