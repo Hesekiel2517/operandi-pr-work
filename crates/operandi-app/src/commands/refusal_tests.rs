@@ -1,7 +1,6 @@
 //! A refused line fails for the script that ran it: every line here only
 //! wrote the refusal on the status line, so `operandi.run` answered True.
 use crate::tests::box_app;
-use crate::*;
 use operandi_core::Source;
 
 /// Each line names something that isn't there, or a value the command
