@@ -11,9 +11,10 @@
 //! three are ignored here and greyed in the panel (BRI-Q08, provisional).
 //! When two sides face opposite ways the only valid bridge would cross
 //! itself, so it is refused with a reason instead.
+use crate::bridge::bridge_falloff::ring_fraction;
 use crate::bridge::{
-    Facing, bridged_kind, chain_spans, derivatives, hermite_point, pair_ends, set_new_kind,
-    span_corners,
+    Facing, RingPoint, bridged_kind, chain_spans, derivatives, hermite_point, pair_ends,
+    set_new_kind, span_corners,
 };
 use crate::edge_commands::{CornerBlend, OutFace, corner_among, edge_uses, finish, rebuild};
 use crate::topology::edge_key;
@@ -342,6 +343,7 @@ fn plan_grid(
     runs: &[EdgeRun],
     plan: &Plan,
     p: &BridgeParameters,
+    weights: Option<&[f64]>,
     vertices: &mut Vec<DVec3>,
 ) -> Result<Grid> {
     let rows = p.segments.max(1) as usize;
@@ -353,15 +355,22 @@ fn plan_grid(
     for (&(i, j), &t) in plan.columns.iter().zip(&tangents) {
         let (from, to) = (plan.a_seq[i], plan.b_seq[j]);
         let (x, y) = (mesh.vertices[from as usize], mesh.vertices[to as usize]);
-        let ring: Vec<DVec3> = (1..rows)
-            .map(|r| hermite_point(x, y, t, p.tension, r as f64 / rows as f64))
+        let fraction = |r: usize| ring_fraction(r as f64 / rows as f64, (from, to), weights);
+        let ring: Vec<RingPoint> = (1..rows)
+            .map(|r| {
+                Ok(match fraction(r) {
+                    at if at <= 0. => RingPoint::At(from),
+                    at if at >= 1. => RingPoint::At(to),
+                    at => RingPoint::New(hermite_point(x, y, t, p.tension, at)?),
+                })
+            })
             .collect::<Result<_>>()?;
         inner.push(ring);
         let ua = corner_among(mesh, &ra.faces, from, mesh.normal(ra.faces[0]));
         let ub = corner_among(mesh, &rb.faces, to, mesh.normal(rb.faces[0]));
         let mut uv_column = vec![ua.map(|c| vec![(c, 1.)])];
         for r in 1..rows {
-            let t = r as f64 / rows as f64;
+            let t = fraction(r);
             uv_column.push(ua.zip(ub).map(|(c0, c1)| vec![(c0, 1. - t), (c1, t)]));
         }
         uv_column.push(ub.map(|c| vec![(c, 1.)]));
@@ -370,9 +379,13 @@ fn plan_grid(
     }
     for r in 0..rows - 1 {
         for (column, ring) in grid.iter_mut().zip(&inner) {
-            let id = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-            vertices.push(ring[r]);
-            column.push(id);
+            column.push(match ring[r] {
+                RingPoint::At(end) => end,
+                RingPoint::New(point) => {
+                    vertices.push(point);
+                    u32::try_from(vertices.len() - 1).map_err(|_| "Mesh point budget exceeded")?
+                }
+            });
         }
     }
     for (column, &(_, j)) in grid.iter_mut().zip(&plan.columns) {
@@ -495,6 +508,7 @@ pub(crate) fn bridge_edge_runs(
     mesh: &Mesh,
     edges: &[(u32, u32)],
     p: BridgeParameters,
+    weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
     mesh.validate()?;
     if p.segments > MAX_SEGMENTS {
@@ -519,10 +533,14 @@ pub(crate) fn bridge_edge_runs(
         .collect();
     let kept = faces.len();
     for plan in &plans {
-        let (grid, uv_grid) = plan_grid(mesh, &runs, plan, &p, &mut vertices)?;
+        let (grid, uv_grid) = plan_grid(mesh, &runs, plan, &p, weights, &mut vertices)?;
         let ra = &runs[plan.a];
         let first = faces.len();
         for corners in span_corners(&grid, ra.closed) {
+            // Rings on an end (falloff weight 0) leave nothing between them.
+            if corners.len() < 3 {
+                continue;
+            }
             let template = template_face(ra, grid[corners[0].0][0]);
             faces.push(OutFace {
                 template,

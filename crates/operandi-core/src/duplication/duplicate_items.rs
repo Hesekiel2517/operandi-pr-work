@@ -139,7 +139,7 @@ pub(crate) fn local_transform(parent_world: DMat4, world: DMat4) -> Result<crate
 
 /// A fresh copy of `item` with id `id`: an instance of `mesh_source` or an
 /// ordinary copy.
-fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
+pub(crate) fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
     let mut copy = item.clone();
     copy.id = id;
     copy.source_id = None;
@@ -175,7 +175,7 @@ impl Ids {
 /// Copies of `root`'s descendants (all levels, item-list order) under
 /// `new_root`, keeping their local transforms. Mesh children become
 /// instances when `instance` is set.
-fn copy_descendants(
+pub(crate) fn copy_descendants(
     scene: &Scene,
     root: u64,
     new_root: u64,

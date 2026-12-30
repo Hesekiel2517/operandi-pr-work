@@ -99,3 +99,15 @@ While **Poly Haul** is active, the numeric keypad picks its **Mode**:
 **0** Offset, **1** Extrude, **2** Split, **4** Scale and **5** Bevel. The
 keys only change the mode; drag to use it. Drop the tool and they do their
 usual jobs again.
+
+## Poly Haul with a falloff
+
+With a [falloff](../interface/falloffs.md) on, **Extrude**, **Offset** and
+**Bevel** go by its strength at each corner: a corner at half strength goes half
+as far. On an edge, **Bevel** goes by the strength at each end, and on a point by
+the strength there. A corner the falloff doesn't reach stays where it is, and
+the sides there close into triangles.
+
+You can pick the falloff before or after you haul, and drag its handles to see
+the corners follow. **Scale**, **Split**, **Remove**, **Tear** and **Slide**
+work as usual and ignore it.

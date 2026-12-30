@@ -144,24 +144,26 @@ impl Operandi {
             return Ok(());
         }
         let name = entry.name().to_owned();
-        let mut doc = entry.doc().clone();
+        let mut next = entry.clone();
+        let mut doc = next.doc_as_left();
         doc.keys = keys;
-        let same = entry.shipped.as_ref().is_some_and(|s| s.same_as(&doc));
+        next.remember(doc, false);
         let active = name == self.layouts.current;
         if !active {
-            if same {
+            if let Some(doc) = &next.user {
+                self.write_user_layout(doc)
+                    .map_err(|e| format!("Could not save layout {name}: {e}"))?;
+            } else {
                 let path = self.layout_file(&name).ok_or("No layouts folder")?;
                 match std::fs::remove_file(path) {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => return Err(format!("Could not remove layout {name}: {e}")),
                 }
-            } else {
-                self.write_user_layout(&doc)
-                    .map_err(|e| format!("Could not save layout {name}: {e}"))?;
             }
         }
-        self.layouts.find_mut(&name).expect("found above").user = (!same).then_some(doc);
+        *self.layouts.find_mut(&name).expect("found above") = next;
+        self.write_layout_views();
         if active {
             // The next write captures the window with these keys.
             self.layouts_saved_clear();

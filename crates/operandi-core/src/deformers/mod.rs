@@ -4,6 +4,8 @@
 
 pub mod bend;
 pub mod bend_box;
+mod bend_curve;
+pub mod bend_rings;
 pub mod deform;
 pub mod deform_box;
 pub mod deform_finish;
@@ -19,6 +21,7 @@ pub mod falloff_screen;
 pub mod heat_weight;
 pub mod laplacian_smooth;
 pub mod poly_haul;
+mod poly_haul_falloff;
 pub mod poly_haul_modes;
 pub(crate) mod poly_haul_pick;
 pub(crate) mod smooth_preserve;

@@ -270,6 +270,7 @@ impl Key {
             outline_width,
             materials,
             env_picture,
+            point_values,
             topology,
             kinds,
         } = world;
@@ -381,6 +382,7 @@ impl Key {
         // "Changes whenever anything below does" (gpu_scene.rs).
         self.word(materials.as_ref().map_or(0, |m| m.generation));
         self.word(env_picture.as_ref().map_or(0, |p| p.key));
+        self.word(point_values.as_ref().map_or(0, |v| v.generation));
         self.flag(*topology);
         Some(())
     }
@@ -435,6 +437,7 @@ mod tests {
             outline_width: 2.,
             materials: None,
             env_picture: None,
+            point_values: None,
             topology: false,
             kinds: Vec::new(),
         }

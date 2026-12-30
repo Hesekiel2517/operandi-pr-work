@@ -5662,8 +5662,8 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   metal, height, opacity and similar maps rendered darker than meant. Now
   only colour inputs (base, subsurface radius, specular tint, emission
   colour) read as sRGB; the rest read as plain data, as Blender's
-  Non-Color does. The realtime viewport still uploads every image as sRGB
-  (`material_gpu.rs`); not changed here.
+  Non-Color does. The realtime viewport follows the same rule since 2026-12-30
+  (`gpu_scene/picture_reads.rs`).
 - **BMC-Q09 Packed AO order (loader).** The texture-set loader put a packed
   ARM map's AO multiply below the base colour, where it was covered and
   did nothing. Fixed in the shared module (preset/texture_set.rs) the same
@@ -7533,7 +7533,7 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
-- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 500,000 points show none, and the view says so (20,000 until 2026-12-29, silently). Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; there is no limit on the mesh's size short of 67 million points (the graphics card looks the weights up since 2026-12-30; 500,000 before that, and 20,000, silently, until 2026-12-29). Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
 
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 

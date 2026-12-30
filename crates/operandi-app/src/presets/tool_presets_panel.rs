@@ -289,7 +289,7 @@ impl Operandi {
     pub(crate) fn tool_preset_command(&mut self, command: &str, rest: &str) {
         let (preset, row) = split_args(rest);
         let Some(preset) = preset else {
-            self.status = format!("{command} needs preset:<id>");
+            self.refuse(&format!("{command} needs preset:<id>"));
             return;
         };
         // NG-299: the one row the line changes, before and after.
@@ -329,7 +329,7 @@ impl Operandi {
             Ok(()) => {
                 self.editor.record_tool_presets(label, before, after, None);
             }
-            Err(e) => self.status = e,
+            Err(e) => self.refuse(&e),
         }
     }
 

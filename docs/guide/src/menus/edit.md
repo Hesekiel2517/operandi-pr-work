@@ -41,9 +41,6 @@ The entries of the **Edit** menu, in order. A **▸** opens a submenu. Keys in b
 - **Lock Unselected** (**Shift+J**) · `Lock Unselected`
 - **Lock Invert** (**Ctrl+J**) · `Lock Invert`
 - **Unlock** (**I**) · `Unlock`
-- **Input Map…** · `operandi.inputMap`
-- **Preferences…** (**Ctrl+,**) · `Preferences`
-- **Reset Preferences…** · `Reset Preferences`
 
 ## Related
 

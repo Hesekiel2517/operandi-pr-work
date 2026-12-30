@@ -133,7 +133,7 @@ impl Operandi {
         self.mini_properties = None;
         self.status = format!(
             "Space drops the tool or steps through Vertices, Edges and Polygons; \
-             Mini Properties is on {} (Edit > Input Map…)",
+             Mini Properties is on {} (System > Input Map…)",
             match self.global_keys.actions.get(mini_properties::ACTION) {
                 Some(chord) if !chord.is_empty() => input::display_chord(chord),
                 _ => "no key".into(),
@@ -173,7 +173,7 @@ impl Operandi {
         } else if let Some(other) = on_space.first() {
             Some(format!(
                 "Space runs {other}, so your keys are as they were. To step through \
-                 the modes with a key, set Select Next Mode in Edit > Input Map…"
+                 the modes with a key, set Select Next Mode in System > Input Map…"
             ))
         } else {
             let mut keys = self.global_keys.clone();
@@ -276,7 +276,7 @@ impl Operandi {
 /// The offer's two buttons (UIC-04: every button has a tooltip).
 fn offer_buttons(ui: &mut Ui) -> Option<SpaceAnswer> {
     let modes = ui.button("Use Space for Modes").on_hover_text(
-        "Put Select Next Mode on Space and move Mini Properties (Edit > Input Map…)",
+        "Put Select Next Mode on Space and move Mini Properties (System > Input Map…)",
     );
     let keep = ui
         .button("Keep Mini Properties")
@@ -291,7 +291,7 @@ fn offer_buttons(ui: &mut Ui) -> Option<SpaceAnswer> {
 /// The button under what changed: the keys stay as they are now.
 fn ok_button(ui: &mut Ui) -> Option<SpaceAnswer> {
     ui.button("OK")
-        .on_hover_text("Close this note. Change the keys in Edit > Input Map…")
+        .on_hover_text("Close this note. Change the keys in System > Input Map…")
         .clicked()
         .then_some(SpaceAnswer::KeepMiniProperties)
 }

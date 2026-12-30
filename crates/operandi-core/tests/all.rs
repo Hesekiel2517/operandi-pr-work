@@ -165,6 +165,8 @@ mod bake_textures;
 mod bend;
 #[path = "bend_box.rs"]
 mod bend_box;
+#[path = "bend_box_step.rs"]
+mod bend_box_step;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -202,6 +204,8 @@ mod box_haul;
 mod bridge_clean_spec;
 #[path = "bridge_edges.rs"]
 mod bridge_edges;
+#[path = "bridge_falloff.rs"]
+mod bridge_falloff;
 #[path = "bridge_kind.rs"]
 mod bridge_kind;
 #[path = "bridge_parity_spec.rs"]
@@ -437,6 +441,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_split.rs"]
 mod edge_split;
+#[path = "edge_weight_falloff.rs"]
+mod edge_weight_falloff;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
@@ -1291,6 +1297,8 @@ mod point_stream;
 mod poly_flip_clean_spec;
 #[path = "poly_haul_clean_spec.rs"]
 mod poly_haul_clean_spec;
+#[path = "poly_haul_falloff.rs"]
+mod poly_haul_falloff;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
@@ -1380,6 +1388,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "propagate_kit.rs"]
+mod propagate_kit;
 #[path = "push_apart.rs"]
 mod push_apart;
 #[cfg(operandi_specs)]
@@ -1401,6 +1411,8 @@ mod render_outputs;
 mod render_outputs_d;
 #[path = "render_passes.rs"]
 mod render_passes;
+#[path = "replica_center.rs"]
+mod replica_center;
 #[path = "replicator.rs"]
 mod replicator;
 #[path = "replicator_any_item.rs"]

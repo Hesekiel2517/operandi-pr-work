@@ -7,6 +7,7 @@ pub mod click_select;
 pub mod element_state;
 pub mod instance_select;
 pub mod mesh_picks;
+pub(crate) mod mode_button;
 pub(crate) mod mode_eligibility;
 #[cfg(test)]
 mod mode_undo_tests;

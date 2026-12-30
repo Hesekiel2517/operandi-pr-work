@@ -47,3 +47,7 @@
 247 shot_actions
 248 boolean_close_holes
 249 polygon_bridges
+250 instance_centers
+251 stack_end
+252 nested_layer_masks
+253 replica_centers

@@ -315,9 +315,11 @@ impl crate::Operandi {
         all
     }
 
+    /// A built-in preset as this user and the open layout want it.
     pub(crate) fn fit_to_preferences(&self, preset: &mut Preset) {
         if let Some(drawing) = preset.drawing.as_mut().filter(|_| preset.built_in) {
             drawing.grid = self.viewport_preferences.grid_visibility;
+            drawing.inactive_same_as_active |= self.layouts.shades_every_mesh();
         }
     }
 

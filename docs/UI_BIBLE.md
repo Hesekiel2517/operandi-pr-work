@@ -484,7 +484,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exception. The user can change any tool's setting in the Tool Chain, and
   a preference can force one value for every tool. Picking and dropping a
   tool never changes the mesh, and with a tool that starts live neither does
-  a click without a drag (typed values, **Apply** and drags do). A builder adding a tool
+  a click without a drag (typed values, **Apply** and drags do). One
+  exception: with Bend++ a click on the mesh sets where the bend starts, so a
+  bend already made follows (the maintainer, 2026-12-30). A builder adding a tool
   applies the rule; if it's unclear which kind a tool is, log a spec
   question. [OP] (the maintainer, 2026-11-24; click without a drag and the
   longer list 2026-12-29: "unless the tool requires a click to set an action
@@ -1543,7 +1545,9 @@ TMB-32, TMB-43..45.
   "Auto-hide tool tabs" switch or hide delay; `operandi.toolbox.pinTabs`
   stays for old scripts and changes nothing.
 - **TMB-28** The Transform row, Mesh Cleanup and New Mesh show only in
-  Open; their keys work in every mode.
+  Open; their keys work in every mode. The Setup tabs add a
+  **Compensation** checkbox under them, so it's in view on every Setup
+  tab (#938, the maintainer's OK 2026-12-30).
 - **TMB-29 / TMB-30** In Compact the tool bar is its icon column only and
   the view gets the room; only the views beside the bar take or give
   width, the other panels keep theirs and stay resizable. In Compact and

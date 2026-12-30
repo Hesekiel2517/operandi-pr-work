@@ -658,7 +658,7 @@ fn image_map_layer(a: &mut Operandi, rest: &str) -> Option<u64> {
     };
     let layer = layer.filter(|&l| paint::layer_image(&a.editor.scene, l).is_some());
     if layer.is_none() {
-        a.status = "Name an Image Map layer with an image: layer:<id>".into();
+        a.refuse("Name an Image Map layer with an image: layer:<id>");
     }
     layer
 }
@@ -670,7 +670,7 @@ fn run_psd_layer(a: &mut Operandi, c: &Call<'_>) {
     let name = word(c.rest, "name", usize::MAX).filter(|n| !n.is_empty() && n != "Composite");
     let mut scene = a.editor.scene.clone();
     if let Err(e) = paint::set_psd_layer(&mut scene, layer, name) {
-        a.status = e;
+        a.refuse(&e);
         return;
     }
     let node = scene.shader_tree.get(layer).expect("checked").clone();
@@ -820,14 +820,10 @@ impl Operandi {
         }
     }
 
-    /// An image by id or name.
+    /// An image by name, path or id.
     fn find_image(&self, word: &str) -> Option<u64> {
         let word = word.trim().trim_matches('"');
-        let images = &self.editor.scene.images;
-        word.parse::<u64>()
-            .ok()
-            .filter(|id| images.iter().any(|i| i.id == *id))
-            .or_else(|| images.iter().find(|i| i.name == word).map(|i| i.id))
+        self.editor.scene.image_called(word).ok().map(|i| i.id)
     }
 
     /// The line's `image:` or the current image; says why when neither.

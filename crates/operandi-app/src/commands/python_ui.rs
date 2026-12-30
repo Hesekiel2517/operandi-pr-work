@@ -46,6 +46,8 @@ pub(crate) struct PythonConsole {
     pub(crate) kit_job: Option<String>,
     /// What the running script asks the person (script_ask.rs).
     pub(crate) ask: crate::script_ask::ScriptAsk,
+    /// What the line just run made, for the script that ran it.
+    pub(crate) answer: Option<serde_json::Value>,
     /// The last finished script, for tests and the bridge.
     pub(crate) last: Option<Outcome>,
 }
@@ -104,9 +106,13 @@ impl Host for AppHost<'_> {
         if let Some(refused) = operandi_python::check_undo_redo(&self.0.editor, line) {
             refused?;
         }
+        self.0.python.answer = None;
         self.0
             .execute_reporting(operandi_core::Source::Script, line)
             .map(|()| None)
+    }
+    fn answered(&mut self) -> Option<serde_json::Value> {
+        self.0.python.answer.take()
     }
     fn editor(&mut self) -> &mut operandi_core::Editor {
         &mut self.0.editor
@@ -251,7 +257,10 @@ pub(crate) fn register(r: &mut Commands) {
             let folder = a.scripts_folder();
             let _ = std::fs::create_dir_all(&folder);
             if !a.choose(
-                crate::file_chooser::Choose::Script { folder },
+                crate::file_chooser::Choose::Script {
+                    folder,
+                    title: "Run Script",
+                },
                 crate::file_chooser::Purpose::RunScript,
             ) {
                 a.refuse("No file panel is available; use operandi.python.run file:<path>");

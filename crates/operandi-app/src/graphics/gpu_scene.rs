@@ -16,6 +16,7 @@ mod diffuse_tests;
 mod diffuse;
 mod face_looks;
 mod graph_views;
+mod picture_reads;
 pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
@@ -63,8 +64,11 @@ pub struct WorldVertex {
 /// 255 for a falloff's weight; -; 255 where the mesh has the map), coloured
 /// per pixel in the shader (`TINT_WGSL`); `distortion` = the polygon's UV
 /// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied,
-/// or under a falloff the polygon's unselected colour, with alpha 0 so it
-/// never shows as distortion.
+/// or under a falloff the polygon's unselected colour. A falloff's corner
+/// holds no weight: `weight` is its point's or polygon's number, and
+/// `distortion`'s alpha says which (`of_point`, `of_polygon`); the vertex
+/// stage looks the weight up (gpu/point_values.rs) and sets that alpha to 0,
+/// so it never shows as distortion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -76,10 +80,32 @@ impl Tint {
         let w = if w.is_finite() { w.clamp(-1., 1.) } else { 0. };
         [((w + 1.) * 127.).round() as u8, 0, 0, 255]
     }
-    /// A falloff's weight (0 to 1), which has colours of its own.
+    /// A falloff's weight (0 to 1), which has colours of its own, as the
+    /// card spells it once looked up (gpu/point_values.wgsl).
+    #[cfg(test)]
     pub fn falloff(w: f64) -> [u8; 4] {
         let [w, _, b, a] = Self::weight(w);
         [w, 255, b, a]
+    }
+    /// `distortion`'s alpha when `weight` is a point's number, and a
+    /// polygon's. The distortion colours' own alpha is far above both.
+    pub const POINT: u8 = 1;
+    pub const POLYGON: u8 = 2;
+    /// A corner whose weight the graphics card looks up for point `point`,
+    /// on a polygon of colour `own`.
+    fn of_point(point: u32, own: Color32) -> Tint {
+        Self::numbered(point, own, Self::POINT)
+    }
+    /// The same for polygon `f`'s average (subdivided pieces and patches).
+    fn of_polygon(f: usize, own: Color32) -> Tint {
+        Self::numbered(f as u32, own, Self::POLYGON)
+    }
+    fn numbered(number: u32, own: Color32, kind: u8) -> Tint {
+        let [r, g, b, _] = own.to_array();
+        Tint {
+            weight: number.to_le_bytes(),
+            distortion: [r, g, b, kind],
+        }
     }
     /// A Color32 (premultiplied) as unpremultiplied RGBA8.
     pub fn colour(c: Color32) -> [u8; 4] {
@@ -164,15 +190,17 @@ pub struct Tints {
     /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
     /// plain fills differed only there (2026-12-04).
     pub checker: bool,
-    /// FS-01: the active falloff's weight on each point of one item,
-    /// shown in the Falloff Range colours in place of the falloff dots.
-    pub falloff: Option<FalloffTint>,
+    /// FS-01: the item the active falloff shades, in the Falloff Range
+    /// colours. Its corners only name their points: the weights go to the
+    /// card as a list of their own (gpu/point_values.rs), so a changed
+    /// weight builds nothing again.
+    pub falloff: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
     /// to its own item, so a falloff drag never rebuilds the others.
     fn for_item(mut self, id: u64) -> Tints {
-        if self.falloff.as_ref().is_some_and(|f| f.item != id) {
+        if self.falloff.is_some_and(|item| item != id) {
             self.falloff = None;
         }
         self
@@ -1633,6 +1661,15 @@ impl KeyMesh {
             Self::Packed(_) => None,
         }
     }
+    /// Whether `item`'s mesh numbers its points and polygons as this one:
+    /// the same mesh, or one whose points only moved.
+    fn numbered_as(&self, item: &Item) -> bool {
+        self.cache_id() == item.mesh.cache_id()
+            || !item.mesh.has_packed()
+                && self
+                    .open()
+                    .is_some_and(|mesh| Shared::same(&mesh.faces, &item.mesh.faces))
+    }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
         match self {
@@ -1770,6 +1807,8 @@ pub struct MaterialLooks {
     /// Image id → its pixels and average linear colour (`None`: not
     /// readable).
     images: std::collections::BTreeMap<u64, Option<Arc<ImageData>>>,
+    /// Which reads of the scene's images take their plain numbers.
+    plain_reads: picture_reads::PlainReads,
     /// The scene's Texture Locators. The viewport shows an image's average,
     /// so only the projection type matters (a Solid image covers nothing);
     /// placement isn't drawn (provisional).
@@ -1865,6 +1904,7 @@ impl MaterialLooks {
             .filter_map(|i| Some((i.id, i.parent?)))
             .collect();
         looks.images = scene.images.iter().map(|i| (i.id, image(i))).collect();
+        looks.plain_reads = picture_reads::plain_reads(scene, &looks.images);
         // Graph layers (MaterialX stage 5): their pictures, and each mesh's
         // Generated and world coordinates.
         if let Some(tree) = looks
@@ -1996,7 +2036,10 @@ impl MaterialLooks {
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
         self.in_context(item, material, part, sets, |ctx| {
-            self.with_graphs(tree, ctx, tree.evaluate_for_viewport(ctx))
+            // Twice: what the layers read, for the graphs to take in, then
+            // the layers above a graph, folded again.
+            let layers = self.with_picture_reads(tree.evaluate_for_viewport(ctx));
+            self.with_picture_reads(self.with_graphs(tree, ctx, layers))
         })
     }
     /// The surface as its layers fold, its Node Materials not drawn yet.
@@ -2009,7 +2052,7 @@ impl MaterialLooks {
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
         self.in_context(item, material, part, sets, |ctx| {
-            tree.evaluate_for_viewport(ctx)
+            self.with_picture_reads(tree.evaluate_for_viewport(ctx))
         })
     }
     /// `fold` for one polygon context, `None` for the plain fill.
@@ -2088,9 +2131,12 @@ impl MaterialLooks {
         // Linear colour to the gamma-encoded vertex colour.
         Some(Color32::from(eframe::egui::Rgba::from_rgb(r, g, b)))
     }
-    /// An image's average (mid grey when unreadable).
+    /// An image's average as `id` reads it (`picture_reads`), mid grey
+    /// when unreadable.
     fn image_average(&self, id: u64, textures: bool) -> [f64; 4] {
-        match self.images.get(&id).and_then(|i| i.as_ref()?.average) {
+        let (id, plain) = picture_reads::read_of(id);
+        let average = |i: &Option<Arc<ImageData>>| i.as_ref()?.average_as(plain);
+        match self.images.get(&id).and_then(average) {
             Some(c) if textures => c,
             Some(_) => [0.; 4],
             None => [0.5, 0.5, 0.5, if textures { 1. } else { 0. }],
@@ -2482,7 +2528,8 @@ pub const MAX_IMAGE_SIDE: u32 = 4096;
 
 /// A picture file read for the viewport: its pixels (sRGB-encoded RGBA,
 /// row 0 at the top, scaled to fit `MAX_IMAGE_SIDE`) for the GPU texture,
-/// and its average linear colour and alpha for the CPU colour path.
+/// and its average linear colour and alpha for the CPU colour path. A
+/// number effect reads the same pixels as plain numbers (`picture_reads`).
 /// Equal when it is the same read (`key`).
 #[derive(Clone)]
 pub struct ImageData {
@@ -2494,10 +2541,16 @@ pub struct ImageData {
     pub rgba: Vec<u8>,
     /// `None` when the file can't be read (the texture is mid grey).
     pub average: Option<[f64; 4]>,
-    /// Per 64 × 64 block of pixels, its linear colour and alpha summed:
-    /// `average` adds them up, so a patch (`patched`) recounts only the
-    /// blocks it touched.
-    sums: Vec<[f64; 4]>,
+    /// The average colour of the pixels as they are, not decoded.
+    plain_average: [f64; 3],
+    /// The pixels hold linear numbers put through the sRGB curve (painted
+    /// float images, the grey of an unreadable file): decoding gives the
+    /// real numbers back, so no read takes them as they are.
+    encoded_linear: bool,
+    /// Per 64 × 64 block of pixels, its sums: `average` and
+    /// `plain_average` add them up, so a patch (`patched`) recounts only
+    /// the blocks it touched.
+    sums: Vec<BlockSum>,
 }
 
 /// A rectangle of pixels: (x0, y0, x1, y1), inclusive.
@@ -2517,10 +2570,15 @@ fn linear_lut() -> &'static [f32; 256] {
     })
 }
 
-/// Block (bx, by)'s summed linear colour and alpha.
-fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> [f64; 4] {
+/// A block's pixels summed: linear colour and alpha, then the colour as
+/// plain numbers.
+type BlockSum = [f64; 7];
+
+/// Block (bx, by)'s sums.
+fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> BlockSum {
     let linear = linear_lut();
     let mut sum = [0f64; 4];
+    let mut plain = [0u64; 3];
     let (x0, y0) = (bx * SUM_BLOCK, by * SUM_BLOCK);
     let (x1, y1) = ((x0 + SUM_BLOCK).min(width), (y0 + SUM_BLOCK).min(height));
     for y in y0..y1 {
@@ -2528,22 +2586,27 @@ fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> [f64; 4]
         for px in rgba[row].as_chunks::<4>().0 {
             for c in 0..3 {
                 sum[c] += f64::from(linear[px[c] as usize]);
+                plain[c] += u64::from(px[c]);
             }
             sum[3] += f64::from(px[3]) / 255.;
         }
     }
-    sum
+    let [r, g, b, a] = sum;
+    let [pr, pg, pb] = plain.map(|v| v as f64 / 255.);
+    [r, g, b, a, pr, pg, pb]
 }
 
-fn average_of(sums: &[[f64; 4]], pixels: usize) -> [f64; 4] {
+/// The average linear colour and alpha, and the average plain colour.
+fn average_of(sums: &[BlockSum], pixels: usize) -> ([f64; 4], [f64; 3]) {
     let n = pixels.max(1) as f64;
-    let mut total = [0f64; 4];
+    let mut total = [0f64; 7];
     for s in sums {
-        for c in 0..4 {
-            total[c] += s[c];
+        for (t, v) in total.iter_mut().zip(s) {
+            *t += v;
         }
     }
-    total.map(|v| v / n)
+    let [r, g, b, a, pr, pg, pb] = total.map(|v| v / n);
+    ([r, g, b, a], [pr, pg, pb])
 }
 impl PartialEq for ImageData {
     fn eq(&self, other: &Self) -> bool {
@@ -2570,7 +2633,7 @@ impl ImageData {
     /// these pixels under it (a finished stroke, written in as it went).
     pub fn with_key(key: u64, width: u32, height: u32, rgba: Vec<u8>) -> Self {
         let (across, down) = (width.div_ceil(SUM_BLOCK), height.div_ceil(SUM_BLOCK));
-        let sums: Vec<[f64; 4]> = if rgba.len() == (width * height * 4) as usize {
+        let sums: Vec<BlockSum> = if rgba.len() == (width * height * 4) as usize {
             (0..down)
                 .flat_map(|by| (0..across).map(move |bx| (bx, by)))
                 .map(|(bx, by)| block_sum(width, height, &rgba, bx, by))
@@ -2578,11 +2641,14 @@ impl ImageData {
         } else {
             Vec::new()
         };
+        let (average, plain_average) = average_of(&sums, rgba.len() / 4);
         Self {
             key,
             width,
             height,
-            average: Some(average_of(&sums, rgba.len() / 4)),
+            average: Some(average),
+            plain_average,
+            encoded_linear: false,
             rgba,
             sums,
         }
@@ -2624,7 +2690,9 @@ impl ImageData {
             }
         }
         if data.average.is_some() {
-            data.average = Some(average_of(&data.sums, data.rgba.len() / 4));
+            let (average, plain) = average_of(&data.sums, data.rgba.len() / 4);
+            data.average = Some(average);
+            data.plain_average = plain;
         }
         data
     }
@@ -2634,6 +2702,7 @@ impl ImageData {
         let grey = eframe::egui::ecolor::gamma_u8_from_linear_f32(0.5);
         Self {
             average: None,
+            encoded_linear: true,
             ..Self::new(1, 1, vec![grey, grey, grey, 255])
         }
     }
@@ -2715,7 +2784,7 @@ fn paint_unchanged(last: &LookInputs, scene: &operandi_core::Scene) -> bool {
 /// A painted image's pixels for the viewport: 8- and 16-bit samples are
 /// taken as stored (sRGB, as image files are), floats as linear.
 pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData {
-    match painted_scale(px.width, px.height) {
+    let data = match painted_scale(px.width, px.height) {
         Some(k) => {
             let (w, h) = (px.width / k, px.height / k);
             ImageData::new(w, h, painted_view_rgba(px, (0, 0, w - 1, h - 1), k))
@@ -2725,6 +2794,10 @@ pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData
             px.height,
             painted_rgba(px, (0, 0, px.width - 1, px.height - 1)),
         ),
+    };
+    ImageData {
+        encoded_linear: px.depth.is_float(),
+        ..data
     }
 }
 
@@ -3184,6 +3257,9 @@ pub struct GpuMaterials {
     /// Per instance, how much light its shadow lets through
     /// (`Programs::shadow`).
     pub shadow: Vec<[f32; 4]>,
+    /// Per image, whether its texture gives the pixels as plain numbers
+    /// (`picture_reads`) rather than decoded to linear colour.
+    pub plain: Vec<bool>,
     /// The painted images among `images`: (image id, picture key). The
     /// card keeps their mip levels so a stroke rewrites only its rectangle.
     pub painted: Vec<(u64, u64)>,
@@ -3441,6 +3517,8 @@ pub struct Resident {
     /// Changed rectangles waiting to be written into the views' painted
     /// textures: (picture key, texture rectangle, its RGBA8 rows).
     painted_patches: Vec<(u64, PixelRect, Vec<u8>)>,
+    /// The value per point last sent (`point_values`).
+    point_values: crate::gpu::point_values::PointValuesMemo,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
     gpu_materials: Option<(u64, u64, Arc<GpuMaterials>)>,
@@ -3987,7 +4065,7 @@ impl Resident {
             .map(|id| {
                 looks
                     .images
-                    .get(id)
+                    .get(&picture_reads::read_of(*id).0)
                     .cloned()
                     .flatten()
                     .unwrap_or_else(|| Arc::new(ImageData::unreadable()))
@@ -4009,7 +4087,15 @@ impl Resident {
             painted: table
                 .images
                 .iter()
-                .filter_map(|id| Some((*id, *self.painted_images.get(id)?)))
+                .filter_map(|id| {
+                    let (id, _) = picture_reads::read_of(*id);
+                    Some((id, *self.painted_images.get(&id)?))
+                })
+                .collect(),
+            plain: table
+                .images
+                .iter()
+                .map(|id| picture_reads::read_of(*id).1)
                 .collect(),
             images,
         });
@@ -4243,6 +4329,30 @@ impl Resident {
         };
         self.drawn_at(item, origin, key, &inputs, false, true)
             .map(|drawn| placed(drawn, matrix))
+    }
+
+    /// The value per point the card looks up while `falloff` shades its
+    /// item, drawn as the item given.
+    ///
+    /// A giant mesh whose polygons just changed still shows as it was while
+    /// it is built behind the frames (`built_behind`). Its corners then name
+    /// the old mesh's points, so the list made for that one stays too.
+    pub(crate) fn point_values(
+        &mut self,
+        falloff: Option<(&FalloffTint, &Item)>,
+    ) -> Option<crate::gpu::point_values::PointValues> {
+        let Some((tint, item)) = falloff else {
+            self.point_values.clear();
+            return None;
+        };
+        let drawn = self.items.get(&item.id).map(|e| &e.key);
+        if drawn.is_some_and(|key| !key.mesh.numbered_as(item))
+            && let Some(last) = self.point_values.last()
+        {
+            return Some(last);
+        }
+        let cage = drawn.is_some_and(|key| key.subdivision.is_some());
+        Some(self.point_values.falloff(tint, cage.then_some(item)))
     }
 
     /// What `item`'s geometry depends on (`Key`).
@@ -6156,9 +6266,8 @@ struct Source<'a> {
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
-    /// FS-01: the falloff's weight on each point, which wins over the
-    /// weight map while a falloff shows.
-    falloff: Option<std::sync::Arc<[f32]>>,
+    /// FS-01: a falloff shades the item, which wins over the weight map.
+    falloff: bool,
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
@@ -6276,8 +6385,32 @@ fn tints() -> Tints {
     TINTS.with(|c| c.borrow().clone())
 }
 thread_local! {
+    /// FS-01: the falloff's weights the views show, set each frame beside the
+    /// tints, which only say that they show.
+    static FALLOFF: std::cell::RefCell<Option<FalloffTint>> =
+        const { std::cell::RefCell::new(None) };
+}
+pub fn set_falloff(falloff: Option<FalloffTint>) {
+    FALLOFF.with(|c| *c.borrow_mut() = falloff);
+}
+pub fn falloff() -> Option<FalloffTint> {
+    FALLOFF.with(|c| c.borrow().clone())
+}
+thread_local! {
     /// LCK-25: the viewport's Show Locked Mesh Items, set each frame.
     static SHOW_LOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+#[cfg(test)]
+thread_local! {
+    /// Tests: a falloff's corners carry these weights themselves, as they did
+    /// before the card looked them up (gpu/point_values_tests.rs compares
+    /// the two pictures).
+    static BAKED_FALLOFF: std::cell::RefCell<Option<std::sync::Arc<[f32]>>> =
+        const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub fn set_baked_falloff(weights: Option<std::sync::Arc<[f32]>>) {
+    BAKED_FALLOFF.with(|c| *c.borrow_mut() = weights);
 }
 #[cfg(test)]
 thread_local! {
@@ -6343,34 +6476,29 @@ pub fn set_show_locked(on: bool) {
 fn show_locked() -> bool {
     SHOW_LOCKED.with(std::cell::Cell::get)
 }
+/// The weight `at` gives polygon `f`'s point `point`, or its points' average.
+fn weight_at(mesh: &Mesh, f: usize, point: Option<u32>, at: impl Fn(u32) -> f64) -> f64 {
+    point.map_or_else(
+        || {
+            let v = &mesh.faces[f].vertices;
+            v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
+        },
+        &at,
+    )
+}
 impl<'a> Source<'a> {
     /// Polygon `f`'s tints at its point `point` (`None`: the polygon's
     /// average weight, for subdivision pieces and patches). Points missing
     /// from the weight map count as 0 (HT-5).
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
-        let mesh = &self.item.mesh;
-        // The weight at polygon `f`'s point, or its points' average.
-        let weight_of = |at: &dyn Fn(u32) -> f64| match point {
-            Some(v) => at(v),
-            None => {
-                let v = &mesh.faces[f].vertices;
-                v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
-            }
-        };
-        // FS-01: points the falloff doesn't list (a tool that adds points)
-        // count as 0. The corner brings the polygon's unselected colour,
-        // for the falloff to start from where the fill is a highlight's (a
-        // whole selected item turns into one in the shader).
-        if let Some(weights) = &self.falloff {
-            let at = |v: u32| weights.get(v as usize).copied().unwrap_or(0.) as f64;
-            let [r, g, b, _] = self.own_colour(f).to_array();
-            return Tint {
-                weight: Tint::falloff(weight_of(&at)),
-                distortion: [r, g, b, 0],
-            };
+        if self.falloff {
+            return self.falloff_tint(f, point);
         }
+        let mesh = &self.item.mesh;
         let weight = self.weights.map_or([0; 4], |map| {
-            Tint::weight(weight_of(&|v| map.get(&v).copied().unwrap_or(0.)))
+            Tint::weight(weight_at(mesh, f, point, |v| {
+                map.get(&v).copied().unwrap_or(0.)
+            }))
         });
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
@@ -6384,6 +6512,28 @@ impl<'a> Source<'a> {
             all.get(f).copied().unwrap_or([0; 4])
         });
         Tint { weight, distortion }
+    }
+    /// FS-01: `tint` under a falloff. The corner names its point, whose
+    /// weight the card looks up. It brings the polygon's unselected colour,
+    /// for the falloff to start from where the fill is a highlight's (a whole
+    /// selected item turns into one in the shader).
+    ///
+    /// Out of `tint`'s way: a 491,401-point mesh without a falloff rebuilt
+    /// about 3% slower with this inside, 1% with it here (M1 Max).
+    #[cold]
+    #[inline(never)]
+    fn falloff_tint(&self, f: usize, point: Option<u32>) -> Tint {
+        let own = self.own_colour(f);
+        #[cfg(test)]
+        if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
+            let [r, g, b, _] = own.to_array();
+            let at = |v: u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
+            return Tint {
+                weight: Tint::falloff(weight_at(&self.item.mesh, f, point, at)),
+                distortion: [r, g, b, 0],
+            };
+        }
+        point.map_or_else(|| Tint::of_polygon(f, own), |v| Tint::of_point(v, own))
     }
     /// Corner `c`'s UVs in the selected map on `m`'s polygon `f`, for the
     /// Checker; `NO_UV` without.
@@ -6494,15 +6644,10 @@ impl<'a> Source<'a> {
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
             checker: false,
             weights: None,
-            falloff: None,
+            falloff: shown.falloff == Some(item.id),
             distortion: None,
         };
         source.checker = shown.checker;
-        source.falloff = shown
-            .falloff
-            .as_ref()
-            .filter(|f| f.item == item.id)
-            .map(|f| f.weights.clone());
         source.weights = shown
             .weights
             .as_ref()

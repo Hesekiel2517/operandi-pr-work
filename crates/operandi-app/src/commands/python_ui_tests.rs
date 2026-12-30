@@ -191,3 +191,65 @@ print(round(operandi.material_get('Sichtbeton')['channels']['roughness'], 3))"
         .map_or(0, |c| c.curve.keys.len());
     assert_eq!(keys, 3);
 }
+
+/// A face kit's script (reported 2026-12-30): it loads numbered frames,
+/// puts them on a layer by the path of the first one, and sets their speed
+/// by the id the layer answers. The layer got a second, still image of
+/// frame 0, and nothing said that the last line had failed.
+#[cfg(feature = "python")]
+#[test]
+fn a_kit_puts_an_image_sequence_on_a_layer_and_sets_its_speed() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("operandi-kit-frames-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..3 {
+        image::RgbImage::from_pixel(4, 2, image::Rgb([n * 80, 0, 0]))
+            .save(dir.join(format!("frame_{n:04}.png")))
+            .unwrap();
+    }
+    let first = dir.join("frame_0000.png").display().to_string();
+    let ctx = Context::default();
+    let mut a = box_app();
+    let code = format!(
+        "import operandi as O
+first = r'{first}'
+loaded = O.run('operandi.clip.addSequence', filename=first)
+O.material_set('gnmVideo', roughness=0.5)
+layer = O.shader_layer_add('image_map', material='gnmVideo', image=first, effect='Diffuse Color')['layer']
+image = O.shader_tree_get(layer)['image']
+O.run('operandi.clip.sequence', image=str(image), speed=0.4, end='hold')
+print(loaded == dict(id=image, name='frame_[####]'))
+rows = O.query('image.list')['images']
+print([(r['id'] == image, r['name'], r['width'], r['height'], r['sequence']) for r in rows])
+for bad in (dict(image='99', speed=2), dict(image=str(image), end='sideways')):
+    try:
+        O.run('operandi.clip.sequence', **bad)
+    except O.CommandError as e:
+        print(e)
+for name in ('rename', 'delete', 'replace'):
+    print(O.run('operandi.clip.' + name, image='99', name='x', filename=first, check=False))
+print(O.run('clip.reload', image='99', check=False), O.run('clip.reload', image=str(image)))
+print(O.run('clip.addStill', filename=first + '.gone', check=False))
+still = O.run('clip.addStill', filename=first)
+print(still['id'] != image, still['name'])"
+    );
+    let out = run_script(&mut a, &ctx, &code);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.ok, "{:?}", out.error);
+    assert_eq!(
+        out.output,
+        "True
+[(True, 'frame_[####]', 4, 2, True)]
+No scene image 99
+end takes hold, repeat or mirror
+False
+False
+False
+False True
+False
+True frame_0000
+"
+    );
+    let sequence = a.editor.scene.images[0].sequence.as_ref().unwrap();
+    assert_eq!(sequence.settings.fps_multiplier, 0.4);
+}

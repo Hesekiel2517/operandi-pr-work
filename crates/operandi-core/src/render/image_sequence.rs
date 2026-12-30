@@ -234,6 +234,25 @@ impl ImageSequence {
         self.files.dedup_by_key(|f| f.number);
     }
 
+    /// Whether `file` is one of these files, when `beside` is any of them.
+    pub(crate) fn has_file(&self, beside: &Path, file: &Path) -> bool {
+        let Some(span) = hashes(&self.pattern) else {
+            return false;
+        };
+        let digits = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix(&self.pattern[..span.start]))
+            .and_then(|n| n.strip_suffix(&self.pattern[span.end..]))
+            .filter(|d| d.bytes().all(|b| b.is_ascii_digit()));
+        file.parent() == beside.parent()
+            && digits.is_some_and(|d| {
+                self.files
+                    .iter()
+                    .any(|f| f.digits == d.len() && d.parse() == Ok(f.number))
+            })
+    }
+
     /// How many files exist.
     pub fn file_count(&self) -> usize {
         self.files.len()

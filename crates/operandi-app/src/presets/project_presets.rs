@@ -74,7 +74,7 @@ impl Operandi {
                 std::fs::create_dir_all(folder)?;
             }
             let bytes = match preset {
-                Preset::Layout => self.layout_json(ctx).into_bytes(),
+                Preset::Layout => self.shared_layout_json(ctx).into_bytes(),
                 Preset::ViewportDisplay => {
                     return self.viewport_preferences.save(&path);
                 }
@@ -92,6 +92,41 @@ impl Operandi {
         };
     }
 
+    /// The open layout as a project shares it: its whole file (LAY-71), and
+    /// beside it the side-panel entries older builds read.
+    fn shared_layout_json(&self, ctx: &Context) -> String {
+        let old = self.layout_json(ctx);
+        let Some(mut layout) = self.capture_layout() else {
+            return old;
+        };
+        layout.own_arrangement = false;
+        let (Ok(serde_json::Value::Object(mut file)), Ok(serde_json::Value::Object(old))) =
+            (serde_json::to_value(layout), serde_json::from_str(&old))
+        else {
+            return old;
+        };
+        for (key, value) in old {
+            file.entry(key).or_insert(value);
+        }
+        serde_json::Value::Object(file).to_string()
+    }
+
+    /// Put a project's layout on the open one. A file from before the whole
+    /// layout was saved sets the side panels only.
+    fn load_shared_layout(
+        &mut self,
+        ctx: &Context,
+        path: &std::path::Path,
+    ) -> std::result::Result<(), String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if value.get("frame").is_none() {
+            self.load_layout_from(ctx, path);
+            return Ok(());
+        }
+        self.replace_open_layout(crate::layouts::read_layout(&text)?)
+    }
+
     /// Replace your `preset` with the project's copy and keep it as yours.
     pub(crate) fn load_project_preset(&mut self, ctx: &Context, preset: Preset) {
         let Some(path) = self.project_preset_path(preset).filter(|p| p.is_file()) else {
@@ -104,11 +139,8 @@ impl Operandi {
             .is_some_and(|v| v.is_object());
         let saved = match preset {
             _ if !readable => Err("the file is damaged".to_string()),
-            Preset::Layout => {
-                self.load_layout_from(ctx, &path);
-                // persist_layout writes it to your file on the next frame.
-                Ok(())
-            }
+            // persist_layout writes it to your file on the next frame.
+            Preset::Layout => self.load_shared_layout(ctx, &path),
             Preset::ViewportDisplay => match viewport_preferences::ViewportPreferences::read(&path)
             {
                 None => Err("the file is damaged".to_string()),

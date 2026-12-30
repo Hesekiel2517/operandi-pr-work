@@ -773,6 +773,9 @@ pub enum Command {
         ray: Option<crate::drop_action::Ray>,
     },
     Mode(Mode),
+    /// A click on a mode's button: like `Mode`, but an open tool finishes its
+    /// result and stays on (mode_button.rs).
+    ModeButton(Mode),
     /// Polygon tag selection mode (note 04): Polygon mode where a click
     /// selects whole tagged regions of `Editor::polygon_tag_kind`.
     /// `convert` (Alt+click) grows the current selection to its regions.
@@ -1147,6 +1150,12 @@ pub enum Command {
     MeshStackUnplug {
         op: crate::mesh_stack_editor::OpRef,
         on: bool,
+    },
+    /// End a stack at a step, or at Base Mesh (`operandi.meshStack.end`,
+    /// NG-467a; meshops/stack_end.rs).
+    MeshStackEnd {
+        item: u64,
+        op: Option<u64>,
     },
     /// Edit Base Mesh on or off (`deformer.selectBaseMesh`).
     MeshOpEditBase {

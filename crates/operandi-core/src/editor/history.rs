@@ -30,7 +30,10 @@ impl Editor {
         // With none of its own steps left, Undo undoes the tool's
         // activation: the tool closes, geometry stays (MU-MID-02/03), and a
         // drawn primitive's unfinished preview goes with it (U1).
-        if let Some(label) = self.close_tool_by_undo()? {
+        // A tool a mode's button kept on was never picked, so its closing
+        // is part of undoing the mode change (LSW-37).
+        let kept = std::mem::take(&mut self.session.kept_by_mode_button);
+        if let Some(label) = self.close_tool_by_undo()?.filter(|_| !kept) {
             if let Some(report) = report {
                 report.effect = crate::HistoryEffect::ToolClosed {
                     label: label.into(),
@@ -177,6 +180,7 @@ impl Editor {
         falloff: Option<super::falloff_history::FalloffChange>,
         tool_presets: Option<super::preset_history::PresetChange>,
     ) {
+        let before = self.before_whole_mesh(before);
         let outside = falloff.is_some() || tool_presets.is_some();
         let scene_changed = !outside || before != self.scene;
         if scene_changed {

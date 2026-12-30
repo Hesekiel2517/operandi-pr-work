@@ -122,3 +122,9 @@ Each change is one undo step.
   end:hold|repeat|mirror hold:on|off` (leave out what stays the same)
 - `clip.addStill filename:<path>` (Load Image…) and `clip.reload <name>`
   (Reload)
+- `image.list`
+
+`<name>` can also be the image's file or its id, the number `image.list`
+gives a script. If the word fits more than one, the name wins, then the file, then
+the id. For kits, see
+[Load pictures and image sequences](../kits/python.md#load-pictures-and-image-sequences).
