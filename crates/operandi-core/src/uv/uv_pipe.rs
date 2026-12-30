@@ -596,7 +596,7 @@ pub fn action_frame(
 ) -> Result<crate::ActionFrame> {
     use crate::CenterMode;
     let center = match context.center {
-        CenterMode::Origin => DVec3::ZERO,
+        CenterMode::Origin | CenterMode::LastItem => DVec3::ZERO,
         CenterMode::Element(p) => p.point() * DVec3::new(1., 1., 0.),
         _ => {
             let fallback = crate::ActionContext {

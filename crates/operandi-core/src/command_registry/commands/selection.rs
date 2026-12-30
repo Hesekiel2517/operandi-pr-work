@@ -294,4 +294,9 @@ pub(super) const COMMANDS: &[Entry] = &[
             N,
         )])
         .example("action center origin").ui(),
+    // The World and Local buttons (WORLD-LOCAL.md, WLT-01..04).
+    action("operandi.transform.axes", Tools, "Turns the World or Local button on, or off when it is on: Move, Rotate and Scale then work along the World's axes, or along each item's own.")
+        .operandi()
+        .args(&[arg("to", ArgType::Choice(&["world", "local"]), N)])
+        .example("operandi.transform.axes world").ui(),
 ];

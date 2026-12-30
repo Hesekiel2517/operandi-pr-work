@@ -414,7 +414,7 @@ fn pie_phrase_choices_match_the_registry() {
 }
 
 /// The `action center` command's choices are core's table of modes: each
-/// is a pick the menu makes too (or Part), and runs.
+/// is a pick the menu makes too (or Part, or the World button), and runs.
 #[test]
 fn action_center_choices_are_the_tables() {
     let ArgType::Choice(choices) = registry::find("Action Center").unwrap().args[0].ty else {
@@ -423,7 +423,8 @@ fn action_center_choices_are_the_tables() {
     assert_eq!(choices, operandi_core::ACTION_CENTER_PHRASES);
     for phrase in choices {
         assert!(
-            *phrase == "part" || crate::view::action_center_menu::Pick::named(phrase).is_some(),
+            ["part", "world axis"].contains(phrase)
+                || crate::view::action_center_menu::Pick::named(phrase).is_some(),
             "{phrase}"
         );
         let mut a = box_app();

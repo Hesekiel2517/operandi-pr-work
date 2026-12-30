@@ -55,6 +55,15 @@ pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
 }
 
 impl Operandi {
+    /// Whether component tools' handles sit at the world origin: Origin, or
+    /// the World button, which is the same in a component mode.
+    fn origin_center(&self) -> bool {
+        matches!(
+            self.editor.action_context.center,
+            CenterMode::Origin | CenterMode::LastItem
+        )
+    }
+
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
     /// (plane 0 is XZ, 1 YZ, 2 XY).
     pub(crate) fn axis_rotate_axis(&self) -> Option<usize> {
@@ -377,7 +386,7 @@ impl Operandi {
             HandleAnchor::Position => self.shape_to_world(l.params.position),
             HandleAnchor::PolygonStage => polygon_symmetry_centre.unwrap_or_else(|| {
                 let frame = l.action_frame;
-                if self.editor.action_context.center == CenterMode::Origin {
+                if self.origin_center() {
                     frame.map(|f| f.center).unwrap_or(DVec3::ZERO)
                 } else if self.editor.action_context.center == CenterMode::Selection
                     || (l.tool == Tool::Bevel && self.editor.scene.selection.faces.len() > 1)
@@ -424,13 +433,11 @@ impl Operandi {
         // Face-center origins above are item-local; map them to world.
         let local_origin = card.anchor.item_local()
             || (l.tool == Tool::Bevel
-                && self.editor.action_context.center != CenterMode::Origin
+                && !self.origin_center()
                 && self.editor.action_context.center != CenterMode::Selection
                 && self.editor.scene.selection.faces.len() <= 1);
         let origin = if polygon_symmetry_centre.is_none()
-            && (local_origin
-                || (l.tool.is_smooth_shift()
-                    && self.editor.action_context.center != CenterMode::Origin))
+            && (local_origin || (l.tool.is_smooth_shift() && !self.origin_center()))
         {
             item.and_then(|i| self.editor.scene.world_matrix(i.id).ok())
                 .map(|m| m.transform_point3(origin))

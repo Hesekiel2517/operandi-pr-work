@@ -1,4 +1,4 @@
-<!-- help-ids: Action Center ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Action Center, operandi.transform.axes ; template: concept ; since: 0.1.0 -->
 # Action Centers
 
 The Action Center decides where a tool turns and scales from, and which way its
@@ -101,6 +101,22 @@ With **Automatic**, these are in [Tool Properties](../panels/tool-properties.md)
 | **Center X**, **Y**, **Z** | Type where the handle sits |
 | **Axis X**, **Y**, **Z** | Sets the main direction |
 | **Handle** | Adds a handle in the view that turns the arrows |
+
+## The World and Local buttons
+
+The **Setup** and **Animation** tool sets have a **World** and a **Local** button
+at the top, for moving whole items in **Items** mode. Click the lit one again to
+turn it off.
+
+| Button | Arrows | With several items |
+| --- | --- | --- |
+| **World** | The world's directions | They turn and spread around the item you picked last |
+| **Local** | The item's own | Each one stays where it is and turns about its own center |
+| Neither | The parent's | Each one stays where it is and turns about its own center |
+
+**Scale** always changes the item's own X, Y or Z size, whichever button is on.
+With polygons, edges or points, **World** is the same as **Origin** and **Local**
+the same as **Local** above.
 
 ## Keys
 

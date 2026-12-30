@@ -541,7 +541,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
-| `Action Center center:none\|automatic\|selection\|selection border\|selection center auto axis\|element\|screen\|origin\|parent\|local\|pivot\|pivot center parent axis\|item world\|item local\|item parent\|center automatic\|center selection\|center selection border\|center element\|center screen\|center origin\|center parent\|center local\|center pivot\|axis automatic\|axis selection\|axis element\|axis screen\|axis origin\|axis parent\|axis local\|axis pivot\|selection auto axis\|part` | Sets the action centre: a named mode (both its centre and its axis), or center &lt;rule> / axis &lt;rule> for one part. Element then picks, and screen places, on each press with a transform tool on. Needs the window. | `action center origin` |
+| `Action Center center:none\|automatic\|selection\|selection border\|selection center auto axis\|element\|screen\|origin\|parent\|local\|pivot\|pivot center parent axis\|item world\|item local\|item parent\|center automatic\|center selection\|center selection border\|center element\|center screen\|center origin\|center parent\|center local\|center pivot\|axis automatic\|axis selection\|axis element\|axis screen\|axis origin\|axis parent\|axis local\|axis pivot\|selection auto axis\|part\|world axis` | Sets the action centre: a named mode (both its centre and its axis), or center &lt;rule> / axis &lt;rule> for one part. Element then picks, and screen places, on each press with a transform tool on. Needs the window. | `action center origin` |
 | `Add Loop` | Arms Add Loop, or disarms it: click an edge to add a loop (Ctrl: middle). Starts a tool. | `Add Loop` |
 | `Add Point` | Arms Add Point, or disarms it: click an edge to add a point (Ctrl: middle). Starts a tool. | `Add Point` |
 | `Advanced Handles` | Sets the tool handle style to Advanced. Needs the window. | `Advanced Handles` |
@@ -636,6 +636,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Mesh Paint Instancer` | Turns Mesh Paint Instancer on or off: Mesh Paint adding its copies to one Instancer per source mesh (missing-tools-g8 RP-7, MPR-02). Needs the window. Also: `Mesh Paint Replica`. | `Mesh Paint Instancer` |
 | `Mirror` | Starts Mirror. Starts a tool. | `Mirror` |
 | `Move` | Starts Move. Starts a tool. | `Move` |
+| `operandi.transform.axes to:world\|local` | Turns the World or Local button on, or off when it is on: Move, Rotate and Scale then work along the World's axes, or along each item's own. Needs the window. | `operandi.transform.axes world` |
 | `Paste Tool` | Toggles the Paste tool. Starts a tool. | `Paste Tool` |
 | `Peeler` | Starts Peeler: lays clean quad strips out as a regular grid, cut at the selected edges. Starts a tool. | `Peeler` |
 | `Pen Clone` | Starts Pen Clone: copies at each point of a straight-line path. Starts a tool. | `Pen Clone` |
