@@ -81,6 +81,17 @@ pub(crate) fn keep_copies(scene: &mut Scene, id: u64, old: DMat4, new: DMat4, re
     }
 }
 
+impl Replicator {
+    /// The copied meshes have new ids (`to`: old to new): what keeps their
+    /// copies in place goes with them. A mesh without a new id is left out.
+    pub(crate) fn renumber_centers(&mut self, to: impl Fn(u64) -> Option<u64>) {
+        self.center_offsets = std::mem::take(&mut self.center_offsets)
+            .into_iter()
+            .filter_map(|(id, kept)| Some((to(id)?, kept)))
+            .collect();
+    }
+}
+
 /// A kept matrix this close to identity is dropped, so moving a center
 /// there and back leaves the file as it was.
 const KEPT_EPSILON: f64 = 1e-12;

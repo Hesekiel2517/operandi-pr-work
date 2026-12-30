@@ -16,6 +16,8 @@
 //! 7. Save and reopen keep the setting and the matrices, and the file says
 //!    it needs the `replica_centers` scene feature. With the setting off a
 //!    scene saves as before.
+//! 8. Loading the Instancer from a preset, where every item gets a new id,
+//!    shows the copies where they were saved.
 use glam::{DMat3, DMat4, DVec3};
 use operandi_core::duplication::generator::Generator;
 use operandi_core::evaluate::Purpose;
@@ -396,4 +398,34 @@ fn save_and_reopen_keep_the_copies_in_place() {
         .as_deref()
         .unwrap();
     assert!(!r.center_offsets[&proto].abs_diff_eq(DMat4::IDENTITY, 1e-9));
+}
+
+#[test]
+fn an_instancer_from_a_preset_keeps_its_copies_in_place() {
+    let (mut e, proto, _) = scene(false);
+    e.dispatch(Command::SelectItem(Some(proto))).unwrap();
+    run(&mut e, "operandi.center.toBounds side:bottom");
+    let copies = shown(&e);
+    let all = e.scene.items.iter().map(|i| i.id).collect();
+    e.dispatch(Command::SelectItems(all)).unwrap();
+    let built = preset::PresetSource::Items.build(&e.scene).unwrap();
+    // A scene whose own items take the first ids.
+    let mut other = Editor::default();
+    for _ in 0..7 {
+        other.dispatch(Command::NewMesh).unwrap();
+    }
+    other
+        .dispatch(Command::LoadPreset {
+            preset: Box::new(built.preset),
+            group: None,
+        })
+        .unwrap();
+    let mut loaded = other.scene.items.iter().filter(|i| i.replicator.is_some());
+    let r = loaded.next().unwrap().replicator.as_deref().unwrap();
+    assert_ne!(r.prototype, proto, "the mesh has a new id");
+    assert_eq!(
+        r.center_offsets.keys().copied().collect::<Vec<_>>(),
+        [r.prototype]
+    );
+    assert!(same(&shown(&other), &copies), "every copy stays");
 }
