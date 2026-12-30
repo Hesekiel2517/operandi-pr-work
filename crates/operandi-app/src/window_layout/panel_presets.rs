@@ -68,7 +68,7 @@ impl Operandi {
     /// menus). `None` where presets don't apply (nothing selected, a
     /// Mesh Stack op).
     pub(crate) fn panel_preset_kind(&self) -> Option<(String, String)> {
-        if self.mesh_op_tab() {
+        if self.mesh_op_tab() || self.shown_rig_node().is_some() {
             return None;
         }
         let first = *self.property_tabs().first()?;

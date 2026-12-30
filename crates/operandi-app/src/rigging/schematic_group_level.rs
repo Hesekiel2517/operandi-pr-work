@@ -69,6 +69,7 @@ impl Operandi {
         }
         self.schematic.inside = target;
         self.schematic.selected_nodes.clear();
+        self.rig_node = None;
         self.schematic.selected_wires.clear();
         self.schematic.selected_port_wires.clear();
     }

@@ -305,7 +305,7 @@ impl Operandi {
     fn tab_has_name_row(&self, tab: &str) -> bool {
         use crate::environment_ui::EnvironmentRow;
         use crate::material_layout::{TAGS_TAB, USER_CHANNELS_TAB};
-        if self.mesh_op_tab() {
+        if self.mesh_op_tab() || self.shown_rig_node().is_some() {
             return false;
         }
         if !self.shader_properties_active() {
@@ -325,6 +325,8 @@ impl Operandi {
             self.shading_properties(ui);
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
+        } else if let Some(piece) = self.shown_rig_node() {
+            self.rig_node_properties(ui, piece);
         } else {
             // A tab only kits fill has no rows of Operandi's.
             if self.kit_property_tabs().iter().any(|t| t == tab) {

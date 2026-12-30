@@ -18,6 +18,8 @@ tab and the Schematic window. Core is
   Mesh Stack level and unfolded stacks (NG-95): which channel each row
   edits, and the Channels list's command for it. The cell itself is
   `node_canvas/value_cell.rs`.
+- `rig_node_props.rs`: the Properties tab of the rig node picked on the
+  Schematic (NG-221), from the node's own channels.
 - `material_add.rs`: new nodes on a Node Material's graph (NG-311e, #2726): the Add browser on empty space, from a wire and into a wire
 - `material_arrange.rs`: Arrange on that graph (NG-212)
 - `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out

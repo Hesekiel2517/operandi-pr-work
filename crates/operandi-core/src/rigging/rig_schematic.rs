@@ -170,11 +170,22 @@ pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
     out
 }
 
-/// The width an item node's widest value needs (NG-91, NG-95). A rig
-/// piece's node has no value column: its ports aren't channels.
+/// The width a node's widest value needs (NG-91, NG-95). A modifier's
+/// inputs are numbers; a constraint's are items, so it has no value column.
 pub fn value_w(scene: &Scene, n: &Node) -> f32 {
-    if n.piece || driver_projection::parse(&n.key).is_some() {
+    if driver_projection::parse(&n.key).is_some() {
         return 0.;
+    }
+    if n.piece {
+        let modifier = n
+            .kind
+            .as_deref()
+            .is_some_and(|k| rig::modifier(k).is_some());
+        return if modifier && !n.inputs.is_empty() {
+            crate::rigging::node_rows::value_width(&crate::nodes::graph_model::PortType::Number)
+        } else {
+            0.
+        };
     }
     let ports = n.inputs.iter().chain(&n.outputs);
     ports

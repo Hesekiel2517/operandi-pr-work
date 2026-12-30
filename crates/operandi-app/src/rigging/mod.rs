@@ -33,6 +33,9 @@ pub(crate) mod preset_canvas;
 pub(crate) mod preset_canvas_tests;
 mod preset_notes;
 mod preset_values;
+pub(crate) mod rig_node_props;
+#[cfg(test)]
+mod rig_node_props_tests;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]

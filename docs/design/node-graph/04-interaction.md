@@ -678,7 +678,10 @@ the material board; this section makes them one.
   record anywhere else. Its settings (a Math node's operation, an Expression's formula, a Clamp's
   limits) and every input's own value appear there, in the same form as
   any other Properties page. The canvas and Properties edit **the same
-  value** (UIC-244).
+  value** (UIC-244). A rig node (modifier or constraint) shows on a
+  **Node** tab while it is the only node selected, until another item is
+  selected; the scene's selection doesn't change (NG-164). The Shader Tree
+  and Mesh Stack keep Properties while in front, as over an item.
 - **NG-221a** **The mapping in properties** (Sylvain's mockup,
   2026-12-12). A node's properties list its ports one per row: the port
   name, a **channel dropdown** (which channel of the target the port is

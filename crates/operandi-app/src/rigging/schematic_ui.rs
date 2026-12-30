@@ -295,7 +295,7 @@ pub(super) fn place_arg<'a>(
 const EXPRESSION_FIELD_WIDTH: f32 = 320.;
 
 /// A Math operation's name in the Schematic's menu (#1193).
-fn math_op_label(op: &str) -> &'static str {
+pub(super) fn math_op_label(op: &str) -> &'static str {
     operandi_core::nodes::value_nodes::math_op(Some(op)).label
 }
 

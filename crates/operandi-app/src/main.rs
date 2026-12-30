@@ -848,6 +848,9 @@ operandi_state! {
     /// The rig row (piece, skin or influence) last clicked in the Items
     /// list.
     rig_row: Option<items_tree::ItemKey>,
+    /// The rig node picked on the Schematic, whose settings Properties
+    /// shows (NG-221).
+    rig_node: Option<rigging::rig_node_props::Pick>,
     /// The Items list's scene root row: collapsed, and where it was drawn.
     scene_collapsed: bool,
     /// While a rename of a never-saved scene opens Save As: the name it

@@ -136,7 +136,10 @@ impl Operandi {
 
     /// The sections for the active item, all tabs.
     fn active_item_sections(&self) -> Vec<&KitSection> {
-        if self.kit_ui.sections.is_empty() || self.shader_properties_active() || self.mesh_op_tab()
+        if self.kit_ui.sections.is_empty()
+            || self.shader_properties_active()
+            || self.mesh_op_tab()
+            || self.shown_rig_node().is_some()
         {
             return Vec::new();
         }

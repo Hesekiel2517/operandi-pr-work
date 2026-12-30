@@ -78,7 +78,9 @@ disagree, the specs win until we've talked.
   scale.
 - **NG-261** A modifier's settings (Math operation, Expression formula,
   Clamp limits) show in Properties (NG-221). PR #1196 adds the first
-  two on the canvas.
+  two on the canvas. On an expanded node, an unwired input shows and edits
+  the setting it reads (NG-95), and a wired one shows the number it
+  receives. An input with no setting reads 0 and shows no value.
 - **NG-261a** **A plain link is a wire** (Sylvain, 2026-12-16). A direct
   link (one channel copies another) has no node: it is drawn as a wire
   from the driver item's channel to the driven item's channel. Deleting

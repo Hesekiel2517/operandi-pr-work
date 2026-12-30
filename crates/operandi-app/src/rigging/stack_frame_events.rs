@@ -401,6 +401,7 @@ impl Operandi {
             return false;
         }
         self.schematic.selected_nodes.clear();
+        self.rig_node = None;
         self.schematic.selected_wires.clear();
         self.schematic.selected_port_wires.clear();
         self.schematic.selected_elbow = None;

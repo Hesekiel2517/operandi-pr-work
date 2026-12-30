@@ -153,7 +153,9 @@ On an expanded node, the middle column holds each channel's value, the same one 
 - **Click** a number or a text to type. **Enter** keeps what you typed, **Esc** drops it.
 - Click a checkbox to switch it, and a choice to pick from its list.
 - Only a wire **into** the input stops you: the row then shows the number it receives, in grey. Point at it to see what drives it. A channel whose output is wired still edits, and everything it drives follows.
-- A vector, a colour or a transform shows no value. Constraint and modifier nodes show none either: edit them in Properties.
+- A vector, a colour or a transform shows no value.
+- A modifier node (Math, Blend, Clamp...) shows the value of each input that has one of its own, such as Min and Max on a Clamp. A wired input shows the number it receives, in grey. An input that has no value of its own reads 0 until you wire it.
+- Click one constraint or modifier node to see all its settings in **Properties**, on the **Node** tab: whether it is enabled, a Math node's operation, an Expression's formula, a constraint's influence and offsets. Your selected items stay selected. Select another item to see that item's properties again. While the **Shader Tree** is in front, Properties keeps showing the shading.
 
 Zoomed out below 60%, values are plain text. Compact nodes have no value column: double-click one to expand it.
 
