@@ -110,15 +110,17 @@ fn map_names() -> BTreeSet<String> {
 /// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
 /// the rename.* commands by COMMANDS 2026-12-30;
 /// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30;
-/// the poly.pcr* and item.pcr* commands by CONTROLS 2026-12-30.
+/// the poly.pcr*, item.pcr*, cmdRegions.disable and gesture.enable commands by CONTROLS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
     "transform.freeze",
     "layout.restore",
+    "cmdRegions.disable",
     "cmds.batch",
     "cmds.undoTo",
     "deform.lattice.create",
+    "gesture.enable",
     "hardedge.select",
     "hardedge.set",
     "history.clear",
