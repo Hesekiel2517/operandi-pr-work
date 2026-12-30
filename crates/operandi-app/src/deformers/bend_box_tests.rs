@@ -278,3 +278,47 @@ fn a_click_on_the_mesh_starts_the_bend_there() {
     drag(&mut a, &ctx, empty, Vec2::ZERO);
     assert_eq!(options(&a).area, fitted);
 }
+
+/// Jason, 2026-12-30: the mesh shades where the current ring acts.
+#[test]
+fn the_current_ring_shades_its_reach() {
+    let ctx = Context::default();
+    let mut a = started(&ctx);
+    let id = a.editor.scene.active().unwrap().id;
+    let start = vertices(&a);
+    let shaded = |a: &Operandi, wanted: fn(DVec3) -> f32| {
+        let tint = a.falloff_tint().expect("shading");
+        assert_eq!((tint.item, tint.weights.len()), (id, start.len()));
+        for (p, w) in start.iter().zip(tint.weights.iter()) {
+            assert!((w - wanted(*p)).abs() < 1e-5, "{p}: {w}");
+        }
+        tint.weights
+    };
+    // The top ring is current at the start.
+    let first = shaded(&a, |p| f32::from(u8::from(p.y > 0.)));
+    // Bending and sizing work nothing out again: the reach is the same.
+    a.execute("tool.attr operandi.bendBox strength 40");
+    a.execute("tool.attr operandi.bendBox ringSize 0.5");
+    assert_ne!(vertices(&a), start, "{}", a.status);
+    let same = a.falloff_tint().unwrap().weights;
+    assert!(std::sync::Arc::ptr_eq(&first, &same));
+    a.execute("tool.attr operandi.bendBox ringCurrent 0");
+    shaded(&a, |p| f32::from(u8::from(p.y < 0.)));
+    // The falloff shading's own switch hides it, and a real falloff wins.
+    a.show_falloffs = false;
+    assert!(a.falloff_tint().is_none());
+    a.show_falloffs = true;
+    a.editor.spatial_falloff = Some(operandi_core::Falloff::Linear(
+        operandi_core::LinearFalloff {
+            start: DVec3::X * -1.,
+            end: DVec3::X,
+            ..Default::default()
+        },
+    ));
+    let tint = a.falloff_tint().expect("the falloff's own shading");
+    let side = |v: usize| (tint.weights[v] - (1. - start[v].x as f32) / 2.).abs() < 1e-5;
+    assert!((0..start.len()).all(side), "{:?}", tint.weights);
+    a.editor.spatial_falloff = None;
+    a.run(Command::Drop);
+    assert!(a.falloff_tint().is_none());
+}

@@ -14,7 +14,7 @@
 //!
 //! Before it bends, the rings along the box (`bend_rings.rs`) widen, narrow
 //! and twist it.
-use crate::deformers::bend_rings::{BendRings, RingShape};
+use crate::deformers::bend_rings::{BendRings, RingReach, RingShape};
 use crate::deformers::deform_box::DeformBox;
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
@@ -110,6 +110,28 @@ impl BendBoxOptions {
             up: self.area.along(),
             length: self.area.length(),
         }
+    }
+
+    /// How strongly the current ring acts on points, ready for many.
+    pub(crate) fn reach(&self) -> BendReach<'_> {
+        BendReach {
+            placer: self.placer(),
+            share: RingReach::new(&self.rings),
+        }
+    }
+
+    /// These settings with what [`Self::reach`] doesn't read at its start
+    /// value.
+    pub(crate) fn for_reach(&self) -> Self {
+        let mut o = Self {
+            strength: 0.,
+            direction: 0.,
+            ..self.clone()
+        };
+        for ring in &mut o.rings.list {
+            (ring.size, ring.twist) = (1., 0.);
+        }
+        o
     }
 
     /// Where world point `p` goes. For more than a few points keep the
@@ -325,6 +347,26 @@ impl BendPlacer<'_> {
     }
 }
 
+/// See [`BendBoxOptions::reach`].
+pub(crate) struct BendReach<'a> {
+    placer: BendPlacer<'a>,
+    share: RingReach,
+}
+impl BendReach<'_> {
+    /// 1 where the current ring sits to 0 where it does nothing, for a
+    /// point at `p` in the world before the bend.
+    pub fn at(&self, p: DVec3) -> f64 {
+        let placer = &self.placer;
+        let height = (p - placer.bottom).dot(placer.up);
+        let outside =
+            placer.options.mode == BendMode::WithinBox && !placer.options.area.contains(p);
+        if outside || placer.stays(height) {
+            return 0.;
+        }
+        self.share.value(height / placer.length)
+    }
+}
+
 /// Bend `points` of `mesh` (local coordinates under `world`) with `place`,
 /// a world-space move. With `weights` each point goes its weight's share of
 /// the way, as the other Deform tools.
@@ -492,6 +534,34 @@ mod tests {
         o.origin = BendOrigin::Top;
         near(o.curve_direction(1.), DVec3::Y);
         near(o.curve_direction(0.), DVec3::new(-1., 0., 0.));
+    }
+
+    #[test]
+    fn the_current_ring_reaches_to_its_neighbours() {
+        let mut o = standing(60.);
+        o.rings.add(0.5).unwrap();
+        o.rings.add(0.75).unwrap();
+        o.rings.current = 1;
+        let at = |o: &BendBoxOptions, y: f64| o.reach().at(DVec3::new(0.4, y, 0.));
+        assert!((at(&o, 1.) - 1.).abs() < 1e-9);
+        for y in [-1., 0., 1.5, 1.7, 2., 3.] {
+            assert!(at(&o, y).abs() < 1e-9, "{y}: {}", at(&o, y));
+        }
+        assert!(at(&o, 0.5) > 0.3 && at(&o, 0.5) < 0.7);
+        assert!(at(&o, 0.8) > at(&o, 0.6));
+        // The far end's ring carries on past it; the start's doesn't.
+        o.rings.current = 3;
+        assert_eq!(at(&o, 3.), 1.);
+        o.rings.current = 0;
+        assert_eq!((at(&o, 0.), at(&o, -0.1)), (1., 0.));
+        o.mode = BendMode::Unlimited;
+        assert_eq!(at(&o, -0.1), 1.);
+        o.mode = BendMode::WithinBox;
+        assert_eq!(at(&o, -0.1), 0.);
+        // Neither the bend nor the rings' values count.
+        let mut other = o.clone();
+        (other.strength, other.rings.list[1].size) = (10., 3.);
+        assert_eq!(other.for_reach(), o.for_reach());
     }
 
     #[test]

@@ -69,6 +69,7 @@ mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
+pub(crate) use bend_ring_shading::RingReachMemo;
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
@@ -90,6 +91,7 @@ mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
 pub(crate) mod bend_box_view;
+pub(crate) mod bend_ring_shading;
 pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;

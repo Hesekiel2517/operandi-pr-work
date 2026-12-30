@@ -148,8 +148,11 @@ impl Operandi {
     /// Falloff Range sets others, in place of the per-point
     /// dots testers found ugly and hard to read (2026-12-14). `None` when
     /// no falloff shows, FO-06 Show Falloffs is off, or FO-47 Show Vertex
-    /// is off.
+    /// is off. Without a falloff, Bend++'s current ring shades its reach.
     pub(crate) fn falloff_tint(&self) -> Option<crate::gpu_scene::FalloffTint> {
+        if self.shown_falloff().is_none() {
+            return self.ring_reach_tint();
+        }
         let shown = self.falloff_weights()?;
         let (show_vertex, _) = shows(self.shown_falloff()?);
         show_vertex.then(|| crate::gpu_scene::FalloffTint {

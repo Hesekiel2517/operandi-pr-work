@@ -24,6 +24,8 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 
 Hold **Ctrl** on the ball or a ring to turn in steps of **Rotation Snap Angle**, and on a green square to size in steps of 5 %.
 
+The mesh is shaded where the current ring acts: strongest at the ring, fading out toward the rings beside it. **View > Show Falloffs** turns this off and on, and a falloff you set shows its own shading instead. Wireframe views don't show it.
+
 ### Shapes to try
 
 - **Taper**: drag the top ring's green square in.
