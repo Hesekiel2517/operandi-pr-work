@@ -287,4 +287,13 @@ fn picked_components_follow_the_shown_geometry() {
     row(&mut e, Some(cube));
     assert!(e.picked_components(tri.item).is_empty());
     assert_eq!(e.picked_count(), 0);
+    // The Base Mesh's own selection doesn't show on the result.
+    e.scene.selection.faces = vec![0].into();
+    assert_eq!(e.picked_count(), 0);
+    e.dispatch(Command::MeshOpEditBase {
+        item: tri.item,
+        on: true,
+    })
+    .unwrap();
+    assert_eq!(e.picked_count(), 1);
 }

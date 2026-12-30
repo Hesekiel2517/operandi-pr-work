@@ -287,17 +287,16 @@ impl Editor {
         }
     }
 
-    /// How many components the selection mode has selected over every
-    /// active mesh, picks on a Mesh Stack's result included (MSS-30).
+    /// How many components the selection mode has picked over every active
+    /// mesh, as the viewport shows them: a mesh that selects on its Mesh
+    /// Stack counts the picks made there, not its Base Mesh's (MSS-30).
     pub fn picked_count(&self) -> usize {
         let selection = &self.scene.selection;
-        let on_stack = self.stack_selection().map_or(0, |s| match selection.mode {
-            Mode::Vertex => s.vertices.len(),
-            Mode::Edge => s.edges.len(),
-            Mode::Polygon => s.faces.len(),
-            Mode::Item | Mode::Center | Mode::Pivot => 0,
-        });
-        selection.component_count() + on_stack
+        let primary = selection
+            .item
+            .map_or(0, |item| self.picked_components(item).count(selection.mode));
+        let others = selection.others.values();
+        primary + others.map(|c| c.count(selection.mode)).sum::<usize>()
     }
 
     /// The viewport's view of the scene (Display and Pick, AR-01): the active mesh
