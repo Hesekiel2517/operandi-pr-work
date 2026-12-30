@@ -16,7 +16,6 @@
 //!
 //! The forms are menus that stay open while typing (#1378) and close on OK
 //! or a click outside, like the Sculpt form's New Weight Map….
-use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::color_maps::ColorKind;
 use operandi_core::morph_maps::MorphKind;
@@ -396,12 +395,8 @@ impl Operandi {
                     .on_hover_text("Replace the move a point has instead of adding to it");
                 ui.checkbox(&mut push.push_existing, "Push Existing Directions")
                     .on_hover_text("Push along the move a point already has, where it has one");
-                // MCG-03: how much farther an uneven corner goes isn't
-                // measured (docs/questions/morph-push.md).
-                ui.gated(
-                    Some("Not ready yet: corners will go farther so every face moves out evenly"),
-                    egui::Checkbox::new(&mut false, "Angle Correction"),
-                );
+                ui.checkbox(&mut push.angle_correction, "Angle Correction")
+                    .on_hover_text("Push corners and folds farther than flat parts");
                 if ui.button("Apply").clicked() {
                     let push = self.vertex_maps.drafts.push;
                     self.run_ok(Command::PushMorph(push));

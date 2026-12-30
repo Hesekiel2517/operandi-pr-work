@@ -976,6 +976,98 @@ fn morph_push_matches_the_measured_corner() {
     }
 }
 
+/// Angle Correction's test numbers (MCG-03): how far a push of 1 moves
+/// point 0 of a mesh.
+#[test]
+fn angle_correction_matches_the_measured_lengths() {
+    let pushed = |points: Vec<DVec3>, faces: Vec<Vec<u32>>, how: serde_json::Value| {
+        let mut e = cube();
+        let face = |vertices| Face {
+            vertices,
+            ..cube_mesh().faces[0].clone()
+        };
+        let mesh = Mesh {
+            vertices: points.into(),
+            faces: faces.into_iter().map(face).collect::<Vec<_>>().into(),
+            ..cube_mesh()
+        };
+        e.scene.active_mut().unwrap().mesh = mesh.into();
+        e.synchronize_identities().unwrap();
+        new_morph(&mut e, "M", MorphKind::Relative);
+        select_points(&mut e, &[0]);
+        push(&mut e, how).unwrap();
+        values(&e, "M")[0].unwrap().length()
+    };
+    let on = || serde_json::json!({"distance": 1., "angleCorrection": true});
+    // A strip folded along the edge from point 0.
+    for (bend, want) in [
+        (30_f64, 1.06488),
+        (60., 1.22474),
+        (90., 1.41421),
+        (120., 1.22474),
+        (150., 1.06488),
+    ] {
+        let (s, c) = bend.to_radians().sin_cos();
+        let points = vec![
+            DVec3::ZERO,
+            DVec3::Z,
+            DVec3::new(-1., 0., 1.),
+            DVec3::new(-1., 0., 0.),
+            DVec3::new(c, -s, 0.),
+            DVec3::new(c, -s, 1.),
+        ];
+        let faces = vec![vec![0, 3, 2, 1], vec![0, 1, 5, 4]];
+        let got = pushed(points, faces, on());
+        assert!((got - want).abs() < 1e-5, "bend {bend}: {got}");
+    }
+    // The tip of a cone.
+    for (sides, height, want) in [
+        (3_u32, 1., 1.54919),
+        (4, 1., 1.63299),
+        (5, 1., 1.44505),
+        (6, 1., 1.30931),
+        (8, 1., 1.12434),
+        (5, 0.5, 1.),
+    ] {
+        let mut points = vec![DVec3::new(0., height, 0.)];
+        points.extend((0..sides).map(|i| {
+            let a = std::f64::consts::TAU * f64::from(i) / f64::from(sides);
+            DVec3::new(a.sin(), 0., a.cos())
+        }));
+        let faces: Vec<Vec<u32>> = (0..sides)
+            .map(|i| vec![0, 1 + i, 1 + (i + 1) % sides])
+            .collect();
+        let got = pushed(points.clone(), faces.clone(), on());
+        assert!((got - want).abs() < 1e-5, "{sides} sides: {got}");
+        let plain = pushed(points, faces, serde_json::json!({"distance": 1.}));
+        assert!((plain - 1.).abs() < 1e-9);
+    }
+}
+
+/// Angle Correction at the measured cube corner, with each other switch.
+#[test]
+fn angle_correction_matches_the_measured_corner() {
+    for (absolute, existing, want) in [
+        (false, false, [-0.1, 0.1, 0.1]),
+        (true, false, [-0.1, -0.1, 0.1]),
+        (false, true, [0., 0.3732, 0.]),
+        (true, true, [0., 0.1732, 0.]),
+    ] {
+        let mut e = cube();
+        new_morph(&mut e, "M", MorphKind::Relative);
+        let mesh = &mut e.scene.active_mut().unwrap().mesh;
+        let map = mesh.attributes.relative_morphs.get_mut("M").unwrap();
+        map.insert(3, [0., 0.2, 0.].into());
+        select_points(&mut e, &[3]);
+        let args = serde_json::json!({
+            "distance": 0.1, "absolute": absolute, "pushExisting": existing,
+            "angleCorrection": true
+        });
+        push(&mut e, args).unwrap();
+        near(values(&e, "M")[3], want);
+    }
+}
+
 /// MCG-04, MCG-05: the map picked first, the selection's points, and a
 /// message with no map.
 #[test]

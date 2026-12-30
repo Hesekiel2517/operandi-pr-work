@@ -13,6 +13,8 @@ pub struct MorphPush {
     pub absolute: bool,
     /// A point that has a move is pushed along it, not along its normal.
     pub push_existing: bool,
+    /// A point where polygons meet at an angle is pushed farther (MCG-03).
+    pub angle_correction: bool,
 }
 
 /// Every point's outward direction: the average of its polygons' normals,
@@ -39,10 +41,49 @@ fn directions(mesh: &Mesh) -> Vec<DVec3> {
     sums.into_iter().map(DVec3::normalize_or_zero).collect()
 }
 
+/// How much farther Angle Correction pushes each point (MCG-03): the square
+/// root of the number of polygons meeting there minus, for each edge two of
+/// them share, the cosine of the angle between their normals without its
+/// sign; never below 1. A polygon that shares no edge there doesn't count.
+fn lengths(mesh: &Mesh) -> Vec<f64> {
+    // Per point, each edge there: its other end and the polygon it is on.
+    let mut spokes: Vec<Vec<(u32, u32)>> = vec![Vec::new(); mesh.vertices.len()];
+    let faces = mesh.faces.iter().enumerate();
+    for (f, face) in faces.filter(|(f, _)| !mesh.is_polyline(*f)) {
+        let corners = &face.vertices;
+        for (i, &a) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % corners.len()];
+            if a != b {
+                spokes[a as usize].push((b, f as u32));
+                spokes[b as usize].push((a, f as u32));
+            }
+        }
+    }
+    (spokes.iter_mut())
+        .map(|around| {
+            around.sort_unstable();
+            around.dedup();
+            let mut joined = Vec::new();
+            let mut flat = 0.;
+            for pair in around.windows(2) {
+                let ((a, f), (b, g)) = (pair[0], pair[1]);
+                if a == b {
+                    flat += (mesh.normal(f as usize).dot(mesh.normal(g as usize))).abs();
+                    joined.extend([f, g]);
+                }
+            }
+            joined.sort_unstable();
+            joined.dedup();
+            (joined.len() as f64 - flat).max(1.).sqrt()
+        })
+        .collect()
+}
+
 /// Pushes `points` of morph `name`. Direction and length come from the whole
 /// base mesh, whatever the points (MCG-05).
 fn push(mesh: &mut Mesh, name: &str, points: &[u32], how: MorphPush) {
     let normals = directions(mesh);
+    let lengths = how.angle_correction.then(|| lengths(mesh));
     let Some(old) = morph_maps::offsets(mesh, name) else {
         return;
     };
@@ -60,7 +101,8 @@ fn push(mesh: &mut Mesh, name: &str, points: &[u32], how: MorphPush) {
                 return None;
             }
             let start = if how.absolute { DVec3::ZERO } else { had };
-            let moved = start + along * how.distance;
+            let farther = lengths.as_ref().map_or(1., |l| l[v as usize]);
+            let moved = start + along * (how.distance * farther);
             Some((v, mesh.vertices[v as usize] + moved))
         })
         .collect();

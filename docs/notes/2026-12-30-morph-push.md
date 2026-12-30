@@ -5,8 +5,9 @@
 ## Build log
 
 - Morph Push (Jason, 2026-12-30: "lets get those going"), from MORPH-PUSH.md
-  (MCG-01..05): `morph.push distance absolute pushExisting`
+  (MCG-01..05): `morph.push distance absolute pushExisting
+  angleCorrection`
   (`scene_items/morph_push.rs`), adding to the first picked morph.
-- Angle Correction is greyed out and the morph cage isn't built; neither is
-  fully measured (`docs/questions/morph-push.md`).
+- Angle Correction's length is MCG-03. The morph cage isn't built yet
+  (`docs/questions/morph-push.md`).
 - Tests: the measured table in `tests/morph_maps.rs`.

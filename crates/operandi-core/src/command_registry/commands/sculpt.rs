@@ -168,12 +168,14 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("distance", "number", "Meters outward (default 0); negative pushes inward."),
                 jopt("absolute", "boolean", "Replace the stored move instead of adding to it (default false)."),
                 jopt("pushExisting", "boolean", "Push along the move a point already has, where it has one (default false)."),
+                jopt("angleCorrection", "boolean", "Push a point farther where polygons meet at an angle: 1.73 times at a box corner (default false)."),
             ],
         )
         .args(&[
             opt("distance", FLOAT, N, Some("0")),
             opt("absolute", BOOL, N, Some("false")),
             opt("pushExisting", BOOL, N, Some("false")),
+            opt("angleCorrection", BOOL, N, Some("false")),
         ])
         .undo()
         .example("morph.push 0.1"),

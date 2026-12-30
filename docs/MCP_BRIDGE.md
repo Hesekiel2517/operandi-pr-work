@@ -2969,6 +2969,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `distance` (number): Meters outward (default 0); negative pushes inward.
   - `absolute` (boolean): Replace the stored move instead of adding to it (default false).
   - `pushExisting` (boolean): Push along the move a point already has, where it has one (default false).
+  - `angleCorrection` (boolean): Push a point farther where polygons meet at an angle: 1.73 times at a box corner (default false).
 - **`operandi.morph.mirror`** — Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.
   - `source` (string, required): The morph map to mirror.
   - `dest` (string): The map to write into: the source (default), another morph of the same kind, or a new name.

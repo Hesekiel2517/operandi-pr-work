@@ -289,7 +289,8 @@ those points move.
 - **Absolute** replaces the move a point already has instead of adding to it.
 - **Push Existing Directions** pushes a point farther along the move it
   already has. A point that doesn't have one still goes outward.
-- **Angle Correction** isn't ready yet.
+- **Angle Correction** pushes corners and folds farther than flat parts, so a
+  pushed box keeps the same gap to every side.
 
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.

@@ -489,6 +489,7 @@ pub(crate) fn script_command(
             distance: a.get("distance").map_or(Ok(0.), num)?,
             absolute: opt_bool(a, "absolute")?.unwrap_or(false),
             push_existing: opt_bool(a, "pushExisting")?.unwrap_or(false),
+            angle_correction: opt_bool(a, "angleCorrection")?.unwrap_or(false),
         }),
         "operandi.morph.mirror" => {
             // `dest` defaults to the source.
