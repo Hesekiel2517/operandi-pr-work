@@ -323,29 +323,50 @@ fn the_current_ring_shades_its_reach() {
     assert!(a.falloff_tint().is_none());
 }
 
+/// Every shape Bend++ paints with the pointer at `hover`.
+fn painted(a: &Operandi, ctx: &Context, hover: Option<Pos2>) -> usize {
+    let (r, layer) = (a.viewport_rect, egui::LayerId::background());
+    ctx.graphics_mut(|g| *g.entry(layer) = Default::default());
+    a.draw_bend_box(&egui::Painter::new(ctx.clone(), layer, r), r, hover);
+    ctx.graphics(|g| g.get(layer).map_or(0, |list| list.all_entries().count()))
+}
+
 /// Jason, 2026-12-30: the view was busy, so the box's outline is a switch,
 /// off to start with; the handles stay and the choice is remembered.
 #[test]
 fn the_box_outline_is_off_until_asked_for() {
     let ctx = Context::default();
     let mut a = started(&ctx);
-    let r = a.viewport_rect;
-    let shapes = |a: &Operandi| {
-        let layer = egui::LayerId::background();
-        let painter = egui::Painter::new(ctx.clone(), layer, r);
-        ctx.graphics_mut(|g| *g.entry(layer) = Default::default());
-        a.draw_bend_box(&painter, r, None);
-        ctx.graphics(|g| g.get(layer).map_or(0, |list| list.all_entries().count()))
-    };
     assert!(!options(&a).show_box);
-    let without = shapes(&a);
+    let without = painted(&a, &ctx, None);
     assert!(without > 0, "the handles");
     a.execute("tool.attr operandi.bendBox showBox true");
     assert!(options(&a).show_box, "{}", a.status);
-    assert!(shapes(&a) > without);
-    let ball = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
-    assert_eq!(a.bend_box_hit(ball, r), Some(BoxPart::Strength));
+    assert!(painted(&a, &ctx, None) > without);
     a.run(Command::Drop);
     a.execute("tool.set operandi.bendBox on");
     assert!(options(&a).show_box, "remembered");
+}
+
+/// Only the current ring and the one pointed at show an arrow and a green
+/// square; the others' appear before a press can take them.
+#[test]
+fn a_ring_shows_its_handles_when_pointed_at() {
+    let ctx = Context::default();
+    let mut a = started(&ctx);
+    let r = a.viewport_rect;
+    let quiet = painted(&a, &ctx, None);
+    let o = options(&a);
+    let square = |a: &Operandi, i| screen(a, a.bend_size_square(&options(a), i, r).unwrap());
+    for (at, more) in [
+        (screen(&a, o.on_curve(0., DVec3::ZERO)), true),
+        (square(&a, 0), true),
+        (square(&a, 1), false),
+    ] {
+        assert!(a.bend_box_hit(at, r).is_some());
+        assert_eq!(painted(&a, &ctx, Some(at)) > quiet, more, "{at}");
+    }
+    // The same number whichever ring is current: one shows them all.
+    a.execute("tool.attr operandi.bendBox ringCurrent 0");
+    assert_eq!(painted(&a, &ctx, None), quiet);
 }

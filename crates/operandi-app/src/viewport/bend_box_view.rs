@@ -42,8 +42,6 @@ const BALL_RADIUS: f32 = 6.;
 const SQUARE_HALF: f32 = 5.;
 /// Pieces the curve is drawn in.
 const CURVE_SEGMENTS: usize = 48;
-/// The straight box's opacity beside the bent one.
-const START_BOX_OPACITY: f32 = 0.35;
 /// A ring's opacity when it isn't the current one.
 const OTHER_RING_OPACITY: f32 = 0.55;
 /// Strength per point of a sideways drag: 100 points turn 1 radian.
@@ -557,27 +555,18 @@ impl Operandi {
         }
     }
 
-    /// The box where it started, then in its new shape.
+    /// The box in its new shape.
     fn draw_bend_outline(&self, painter: &Painter, r: Rect, o: &BendBoxOptions) {
         let [_, _, line] = palette::handles();
         let placer = o.placer();
-        let shaped = o.strength != 0. || !o.rings.is_plain();
-        let faint = if shaped {
-            line.gamma_multiply(START_BOX_OPACITY)
-        } else {
-            line
-        };
-        for edge in outline(&o.area, |p| p) {
-            self.draw_world_line(painter, r, &edge, Stroke::new(1_f32, faint));
-        }
-        if shaped {
-            for edge in outline(&o.area, |p| placer.place_on_box(p)) {
-                self.draw_world_line(painter, r, &edge, Stroke::new(1_f32, line));
-            }
+        for edge in outline(&o.area, |p| placer.place_on_box(p)) {
+            self.draw_world_line(painter, r, &edge, Stroke::new(1_f32, line));
         }
     }
 
-    /// Ring `index`: its line and arrow, red middle and green square.
+    /// Ring `index`: its line and red middle; on the current ring and the
+    /// one under the pointer also its arrow and green square (Jason,
+    /// 2026-12-30: all of them at once was a lot).
     fn draw_bend_ring(
         &self,
         painter: &Painter,
@@ -588,6 +577,11 @@ impl Operandi {
     ) {
         let [middle_colour, size_colour, ring_colour] = palette::handles();
         let current = index == o.rings.current;
+        let pointed = matches!(
+            lit,
+            Some(BoxPart::Size(i) | BoxPart::Middle(i) | BoxPart::Turn(i)) if i == index
+        );
+        let all = current || pointed;
         let colour = |part: BoxPart, normal: Color32| {
             if lit == Some(part) {
                 palette::handle_active()
@@ -605,7 +599,7 @@ impl Operandi {
         let Some(from) = self.on_screen(middle, r) else {
             return;
         };
-        if let Some(radius) = self.bend_ring_radius(o, index, r) {
+        if all && let Some(radius) = self.bend_ring_radius(o, index, r) {
             let out = o.area.direction(arrow_degrees(o, index)) * (radius * ring.size);
             if let Some(to) = self.on_screen(o.on_curve(ring.at, out), r) {
                 painter.arrow(from, to - from, line);
@@ -619,9 +613,10 @@ impl Operandi {
                 paint,
             );
         };
-        if let Some(at) = self
-            .bend_size_square(o, index, r)
-            .and_then(|p| self.on_screen(p, r))
+        if all
+            && let Some(at) = self
+                .bend_size_square(o, index, r)
+                .and_then(|p| self.on_screen(p, r))
         {
             let paint = colour(BoxPart::Size(index), size_colour);
             painter.line_segment([from, at], Stroke::new(1_f32, paint));
