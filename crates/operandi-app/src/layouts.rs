@@ -41,7 +41,8 @@ use crate::panel_dot::LayoutLocks;
 use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
-    DockPanel, EMPTY, Frame, Pane, Slot, ToolboxState, UV_VIEW, VIEW_3D, WindowLayout,
+    DockPanel, EMPTY, Frame, Pane, Slot, TimelineState, ToolboxState, UV_VIEW, VIEW_3D,
+    WindowLayout,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -279,6 +280,9 @@ pub(super) struct Live {
     category: toolbox::Category,
     tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip (UIC-195), and as the open command left it.
+    timeline: TimelineState,
+    timeline_default: TimelineState,
     uv_tab: bool,
     side: (f32, f32),
     tool_split: f32,
@@ -350,6 +354,8 @@ pub(super) struct Layouts {
     pub uv_tab: bool,
     pub tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip as the open command left it.
+    pub(super) timeline_default: TimelineState,
     /// The side columns' widths as fractions of the window width.
     pub side: (f32, f32),
     /// `side` waits to be applied to the panels next frame.
@@ -606,6 +612,7 @@ impl Layouts {
             uv_tab: false,
             tool_set: ToolSet::Model,
             toolbox_default: MODEL_TOOLS,
+            timeline_default: crate::timeline::Timeline::hidden(),
             side: (
                 layout::LEFT_DEFAULT / window_state::DEFAULT_SIZE[0],
                 layout::RIGHT_DEFAULT / window_state::DEFAULT_SIZE[0],
@@ -966,7 +973,7 @@ impl Operandi {
         let scrolling = ctx.input(|i| {
             i.smooth_scroll_delta != egui::Vec2::ZERO || i.raw_scroll_delta != egui::Vec2::ZERO
         });
-        if self.navigation.is_some() || scrolling {
+        if self.navigation.is_some() || scrolling || self.timeline.resizing() {
             ctx.request_repaint();
             return;
         }
@@ -1148,6 +1155,8 @@ impl Operandi {
             tab: self.tab_key(tab),
             uv_tab,
         });
+        let timeline = self.timeline.state();
+        let timeline = (timeline != self.layouts.timeline_default).then_some(timeline);
         let mut views = self.views.clone();
         // Viewport zones are kept per layout on their own (window_pie.rs).
         self.strip_zones(&mut views);
@@ -1188,6 +1197,7 @@ impl Operandi {
                 frame,
                 windows,
                 toolbox,
+                timeline,
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1217,6 +1227,7 @@ impl Operandi {
             frame,
             windows,
             toolbox,
+            timeline,
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1238,6 +1249,21 @@ impl Operandi {
                 _ => None,
             })
             .max()
+    }
+
+    /// Put an edited copy of the open layout on the window, without its
+    /// open command: the toolbox tab and the timeline stay as they are.
+    pub(super) fn apply_edited_layout(
+        &mut self,
+        mut doc: WindowLayout,
+    ) -> std::result::Result<(), String> {
+        doc.open_command = None;
+        doc.timeline = Some(self.timeline.state());
+        // The file keeps its open command, so it still compares with that.
+        let default = self.layouts.timeline_default;
+        let result = self.apply_layout_doc(&doc);
+        self.layouts.timeline_default = default;
+        result
     }
 
     /// Put a layout file on the window: everything is checked before
@@ -1372,6 +1398,10 @@ impl Operandi {
             uv_tab: false,
             tool_set: ToolSet::Model,
             toolbox_default: MODEL_TOOLS,
+            // Hidden unless this layout shows it: the last one's doesn't
+            // stay (UIC-195).
+            timeline: crate::timeline::Timeline::hidden(),
+            timeline_default: crate::timeline::Timeline::hidden(),
             side,
             tool_split: tool_split.clamp(0., 1.),
             scene_fraction: scene_fraction.clamp(0.25, 0.65),
@@ -1402,6 +1432,10 @@ impl Operandi {
             self.execute(line);
         }
         self.layouts.toolbox_default = self.toolbox_selection();
+        self.layouts.timeline_default = self.timeline.state();
+        if let Some(saved) = doc.timeline {
+            self.timeline.set_state(saved);
+        }
         if let Some(saved) = &doc.toolbox
             && let Some(set) = ToolSet::named(&saved.set)
             && let Some(tab) = Category::named(&saved.tab)
@@ -1444,6 +1478,8 @@ impl Operandi {
             uv_tab: self.layouts.uv_tab,
             tool_set: self.layouts.tool_set,
             toolbox_default: self.layouts.toolbox_default,
+            timeline: self.timeline.state(),
+            timeline_default: self.layouts.timeline_default,
             side: self.layouts.side,
             tool_split: self.tool_split,
             scene_fraction: self.scene_fraction,
@@ -1476,6 +1512,8 @@ impl Operandi {
         self.layouts.uv_tab = live.uv_tab;
         self.layouts.tool_set = live.tool_set;
         self.layouts.toolbox_default = live.toolbox_default;
+        self.timeline.set_state(live.timeline);
+        self.layouts.timeline_default = live.timeline_default;
         self.layouts.side = live.side;
         self.layouts.side_pending = true;
         self.tool_split = live.tool_split;

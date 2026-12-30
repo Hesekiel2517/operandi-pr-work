@@ -496,9 +496,7 @@ impl Operandi {
         replace_views(&mut doc.frame, &Frame::Panel(Slot::new(EMPTY)));
         doc.windows.clear();
         doc.group_piece = None;
-        // The window keeps its toolbox tab: no open command.
-        doc.open_command = None;
-        self.apply_layout_doc(&doc)?;
+        self.apply_edited_layout(doc)?;
         self.layouts_saved_clear();
         self.status = format!("{} layout cleared", self.layouts.current);
         Ok(())
@@ -700,10 +698,8 @@ impl Operandi {
                 && let Some(mut doc) = self.capture_layout()
                 && apply_piece_to_doc(&mut doc, piece)
             {
-                // The view area's panels are this window's: rebuild it,
-                // without the layout's open command.
-                doc.open_command = None;
-                let _ = self.apply_layout_doc(&doc);
+                // The view area's panels are this window's: rebuild it.
+                let _ = self.apply_edited_layout(doc);
             }
             return;
         }

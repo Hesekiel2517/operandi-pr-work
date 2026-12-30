@@ -266,6 +266,10 @@ pub struct WindowLayout {
     /// The toolbox selection when it differs from the open command (UIC-195).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolbox: Option<ToolboxState>,
+    /// The timeline strip when it isn't as the open command leaves it
+    /// (UIC-195, UIC-199); hidden for a layout without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<TimelineState>,
     /// Set when this file is a palette (layouts stage 6, LAY-50): the
     /// frame is the palette's contents, shown in its own floating window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -297,6 +301,14 @@ pub struct ToolboxState {
     pub tab: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub uv_tab: bool,
+}
+
+/// The full-width timeline strip in one layout.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimelineState {
+    pub open: bool,
+    /// In points.
+    pub height: f32,
 }
 
 /// What makes a layout file a palette (LAY-50, LAY-51).
@@ -908,6 +920,7 @@ mod tests {
             windows: Vec::new(),
             palette: None,
             toolbox: None,
+            timeline: None,
             mode_bar_bottom: false,
             toolbar_mode: None,
             compact_buttons: None,
@@ -1054,6 +1067,7 @@ mod tests {
             windows: Vec::new(),
             palette: None,
             toolbox: None,
+            timeline: None,
         };
         assert!(mk(0.169_44).same_as(&mk(0.169_444_4)));
         assert!(!mk(0.2).same_as(&mk(0.3)));
