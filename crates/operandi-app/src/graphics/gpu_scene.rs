@@ -63,8 +63,11 @@ pub struct WorldVertex {
 /// 255 for a falloff's weight; -; 255 where the mesh has the map), coloured
 /// per pixel in the shader (`TINT_WGSL`); `distortion` = the polygon's UV
 /// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied,
-/// or under a falloff the polygon's unselected colour, with alpha 0 so it
-/// never shows as distortion.
+/// or under a falloff the polygon's unselected colour. A falloff's corner
+/// holds no weight: `weight` is its point's or polygon's number, and
+/// `distortion`'s alpha says which (`of_point`, `of_polygon`); the vertex
+/// stage looks the weight up (gpu/point_values.rs) and sets that alpha to 0,
+/// so it never shows as distortion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -76,10 +79,32 @@ impl Tint {
         let w = if w.is_finite() { w.clamp(-1., 1.) } else { 0. };
         [((w + 1.) * 127.).round() as u8, 0, 0, 255]
     }
-    /// A falloff's weight (0 to 1), which has colours of its own.
+    /// A falloff's weight (0 to 1), which has colours of its own, as the
+    /// card spells it once looked up (gpu/point_values.wgsl).
+    #[cfg(test)]
     pub fn falloff(w: f64) -> [u8; 4] {
         let [w, _, b, a] = Self::weight(w);
         [w, 255, b, a]
+    }
+    /// `distortion`'s alpha when `weight` is a point's number, and a
+    /// polygon's. The distortion colours' own alpha is far above both.
+    pub const POINT: u8 = 1;
+    pub const POLYGON: u8 = 2;
+    /// A corner whose weight the graphics card looks up for point `point`,
+    /// on a polygon of colour `own`.
+    fn of_point(point: u32, own: Color32) -> Tint {
+        Self::numbered(point, own, Self::POINT)
+    }
+    /// The same for polygon `f`'s average (subdivided pieces and patches).
+    fn of_polygon(f: usize, own: Color32) -> Tint {
+        Self::numbered(f as u32, own, Self::POLYGON)
+    }
+    fn numbered(number: u32, own: Color32, kind: u8) -> Tint {
+        let [r, g, b, _] = own.to_array();
+        Tint {
+            weight: number.to_le_bytes(),
+            distortion: [r, g, b, kind],
+        }
     }
     /// A Color32 (premultiplied) as unpremultiplied RGBA8.
     pub fn colour(c: Color32) -> [u8; 4] {
@@ -164,15 +189,17 @@ pub struct Tints {
     /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
     /// plain fills differed only there (2026-12-04).
     pub checker: bool,
-    /// FS-01: the active falloff's weight on each point of one item,
-    /// shown in the Falloff Range colours in place of the falloff dots.
-    pub falloff: Option<FalloffTint>,
+    /// FS-01: the item the active falloff shades, in the Falloff Range
+    /// colours. Its corners only name their points: the weights go to the
+    /// card as a list of their own (gpu/point_values.rs), so a changed
+    /// weight builds nothing again.
+    pub falloff: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
     /// to its own item, so a falloff drag never rebuilds the others.
     fn for_item(mut self, id: u64) -> Tints {
-        if self.falloff.as_ref().is_some_and(|f| f.item != id) {
+        if self.falloff.is_some_and(|item| item != id) {
             self.falloff = None;
         }
         self
@@ -183,10 +210,19 @@ impl Tints {
 /// point number. The views draw it over the surface: the mesh's own colour
 /// where the falloff leaves a point alone, the selection's where it moves it
 /// fully (Preferences > Display > Colors > Falloff Range changes both).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FalloffTint {
     pub item: u64,
     pub weights: std::sync::Arc<[f32]>,
+}
+impl PartialEq for FalloffTint {
+    /// The same list first: every item and view asks every frame, and a big
+    /// mesh's weights are a million numbers.
+    fn eq(&self, other: &Self) -> bool {
+        self.item == other.item
+            && (std::sync::Arc::ptr_eq(&self.weights, &other.weights)
+                || self.weights == other.weights)
+    }
 }
 
 /// Whether this frame's geometry carries a falloff tint (FS-01), so the
@@ -1623,6 +1659,15 @@ impl KeyMesh {
             Self::Open(mesh, _) => Some(&mesh.0),
             Self::Packed(_) => None,
         }
+    }
+    /// Whether `item`'s mesh numbers its points and polygons as this one:
+    /// the same mesh, or one whose points only moved.
+    fn numbered_as(&self, item: &Item) -> bool {
+        self.cache_id() == item.mesh.cache_id()
+            || !item.mesh.has_packed()
+                && self
+                    .open()
+                    .is_some_and(|mesh| Shared::same(&mesh.faces, &item.mesh.faces))
     }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
@@ -3412,6 +3457,8 @@ pub struct Resident {
     /// Changed rectangles waiting to be written into the views' painted
     /// textures: (picture key, texture rectangle, its RGBA8 rows).
     painted_patches: Vec<(u64, PixelRect, Vec<u8>)>,
+    /// The value per point last sent (`point_values`).
+    point_values: crate::gpu::point_values::PointValuesMemo,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
     gpu_materials: Option<(u64, u64, Arc<GpuMaterials>)>,
@@ -4208,6 +4255,30 @@ impl Resident {
         };
         self.drawn_at(item, origin, key, &inputs, false, true)
             .map(|drawn| placed(drawn, matrix))
+    }
+
+    /// The value per point the card looks up while `falloff` shades its
+    /// item, drawn as the item given.
+    ///
+    /// A giant mesh whose polygons just changed still shows as it was while
+    /// it is built behind the frames (`built_behind`). Its corners then name
+    /// the old mesh's points, so the list made for that one stays too.
+    pub(crate) fn point_values(
+        &mut self,
+        falloff: Option<(&FalloffTint, &Item)>,
+    ) -> Option<crate::gpu::point_values::PointValues> {
+        let Some((tint, item)) = falloff else {
+            self.point_values.clear();
+            return None;
+        };
+        let drawn = self.items.get(&item.id).map(|e| &e.key);
+        if drawn.is_some_and(|key| !key.mesh.numbered_as(item))
+            && let Some(last) = self.point_values.last()
+        {
+            return Some(last);
+        }
+        let cage = drawn.is_some_and(|key| key.subdivision.is_some());
+        Some(self.point_values.falloff(tint, cage.then_some(item)))
     }
 
     /// What `item`'s geometry depends on (`Key`).
@@ -6121,9 +6192,8 @@ struct Source<'a> {
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
-    /// FS-01: the falloff's weight on each point, which wins over the
-    /// weight map while a falloff shows.
-    falloff: Option<std::sync::Arc<[f32]>>,
+    /// FS-01: a falloff shades the item, which wins over the weight map.
+    falloff: bool,
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
@@ -6241,8 +6311,32 @@ fn tints() -> Tints {
     TINTS.with(|c| c.borrow().clone())
 }
 thread_local! {
+    /// FS-01: the falloff's weights the views show, set each frame beside the
+    /// tints, which only say that they show.
+    static FALLOFF: std::cell::RefCell<Option<FalloffTint>> =
+        const { std::cell::RefCell::new(None) };
+}
+pub fn set_falloff(falloff: Option<FalloffTint>) {
+    FALLOFF.with(|c| *c.borrow_mut() = falloff);
+}
+pub fn falloff() -> Option<FalloffTint> {
+    FALLOFF.with(|c| c.borrow().clone())
+}
+thread_local! {
     /// LCK-25: the viewport's Show Locked Mesh Items, set each frame.
     static SHOW_LOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+#[cfg(test)]
+thread_local! {
+    /// Tests: a falloff's corners carry these weights themselves, as they did
+    /// before the card looked them up (gpu/point_values_tests.rs compares
+    /// the two pictures).
+    static BAKED_FALLOFF: std::cell::RefCell<Option<std::sync::Arc<[f32]>>> =
+        const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub fn set_baked_falloff(weights: Option<std::sync::Arc<[f32]>>) {
+    BAKED_FALLOFF.with(|c| *c.borrow_mut() = weights);
 }
 #[cfg(test)]
 thread_local! {
@@ -6322,17 +6416,22 @@ impl<'a> Source<'a> {
                 v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
             }
         };
-        // FS-01: points the falloff doesn't list (a tool that adds points)
-        // count as 0. The corner brings the polygon's unselected colour,
-        // for the falloff to start from where the fill is a highlight's (a
-        // whole selected item turns into one in the shader).
-        if let Some(weights) = &self.falloff {
-            let at = |v: u32| weights.get(v as usize).copied().unwrap_or(0.) as f64;
-            let [r, g, b, _] = self.own_colour(f).to_array();
-            return Tint {
-                weight: Tint::falloff(weight_of(&at)),
-                distortion: [r, g, b, 0],
-            };
+        // FS-01: the corner names its point, whose weight the card looks
+        // up. It brings the polygon's unselected colour, for the falloff to
+        // start from where the fill is a highlight's (a whole selected item
+        // turns into one in the shader).
+        if self.falloff {
+            let own = self.own_colour(f);
+            #[cfg(test)]
+            if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
+                let [r, g, b, _] = own.to_array();
+                let at = |v: u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
+                return Tint {
+                    weight: Tint::falloff(weight_of(&at)),
+                    distortion: [r, g, b, 0],
+                };
+            }
+            return point.map_or_else(|| Tint::of_polygon(f, own), |v| Tint::of_point(v, own));
         }
         let weight = self.weights.map_or([0; 4], |map| {
             Tint::weight(weight_of(&|v| map.get(&v).copied().unwrap_or(0.)))
@@ -6459,15 +6558,10 @@ impl<'a> Source<'a> {
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
             checker: false,
             weights: None,
-            falloff: None,
+            falloff: shown.falloff == Some(item.id),
             distortion: None,
         };
         source.checker = shown.checker;
-        source.falloff = shown
-            .falloff
-            .as_ref()
-            .filter(|f| f.item == item.id)
-            .map(|f| f.weights.clone());
         source.weights = shown
             .weights
             .as_ref()

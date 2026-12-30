@@ -73,6 +73,7 @@ use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
 };
+pub(crate) use falloff_weights::FalloffWeightsMemo;
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
@@ -101,6 +102,7 @@ mod deform_box_view;
 mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+pub(crate) mod falloff_weights;
 #[cfg(test)]
 mod fill_between_click_tests;
 #[cfg(test)]

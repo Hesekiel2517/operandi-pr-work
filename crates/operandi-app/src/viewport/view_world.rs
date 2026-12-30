@@ -186,6 +186,7 @@ impl<'a> WorldFrame<'a> {
         self.add_instanced(&mut draw, &pass);
         // Image layers the items' polygons asked for, drawn per pixel.
         draw.materials = self.resident_cache.gpu_materials();
+        draw.point_values = self.point_values();
         draw.replica_boxes = self.marked_boxes(draw.outline);
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
@@ -200,6 +201,16 @@ impl<'a> WorldFrame<'a> {
             self.ctx.request_repaint();
         }
         draw
+    }
+
+    /// The falloff's weights as the list its item's corners look up.
+    fn point_values(&mut self) -> Option<crate::gpu::point_values::PointValues> {
+        let falloff = crate::gpu_scene::falloff();
+        let shown = falloff.as_ref().and_then(|tint| {
+            let item = self.display_scene.item(tint.item)?;
+            Some((tint, self.placed(item, glam::DMat4::IDENTITY).0))
+        });
+        self.resident_cache.point_values(shown)
     }
 
     /// `item` as this frame draws it: a mesh a component transform moves
@@ -331,6 +342,7 @@ impl<'a> WorldFrame<'a> {
             xray_edges: Vec::new(),
             outline: selections_drawn && self.display.settings.drawing.selected_outline,
             materials: None,
+            point_values: None,
             env_picture: None,
             whole_selected: Default::default(),
             whole_dots: self.editor.scene.selection.mode == Mode::Polygon,
