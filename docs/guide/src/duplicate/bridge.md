@@ -83,6 +83,18 @@ join them two at a time instead: the first to the second, the third to the
 fourth, and so on. **Close Bridges** also joins the last section back to the
 first, closing the ring.
 
+## With a falloff
+
+With a [falloff](../interface/falloffs.md) on, the rows of the bridge move towards the
+side where the falloff is weaker, so you get more detail there. The two sides
+themselves stay put. You need two or more **Segments** to see it.
+
+You can pick the falloff before or after you make the bridge. While Bridge is open,
+drag the falloff's handles and the rows follow. Where the falloff has no effect at all
+on one side, the rows end up on that side and the bridge has a single row.
+
+A falloff doesn't change a bridge from a polygon to a curve.
+
 ## Properties
 
 | Name | What it does | Default |

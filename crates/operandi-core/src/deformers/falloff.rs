@@ -667,6 +667,12 @@ impl ActiveFalloff {
     pub fn reaches(&self) -> bool {
         self.layers().any(|f| f.reaches())
     }
+    /// Whether a layer's weights come from walking the mesh or its selection
+    /// (or from a kit) rather than from each point's place or value: those
+    /// take much longer on a big mesh, too long for every frame of a drag.
+    pub fn walks_the_mesh(&self) -> bool {
+        self.layers().any(|f| f.reads_points() && !f.stamped())
+    }
     /// The weight of point `point` of a mesh at world position `world`;
     /// `inputs` holds that mesh's selected weight map, selection rings and
     /// per-layer weights, where the stack reads them.

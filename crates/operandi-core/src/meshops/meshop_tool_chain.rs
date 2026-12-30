@@ -174,6 +174,7 @@ pub const FALLOFF_OPS: &[&str] = &[
     "curve.star.item",
     // MSF-08: every deformer step (provisional until Jason's OK).
     "deform.bend.item",
+    "deform.bendBox.item",
     "deform.bezier.item",
     "deform.curveConstraint.item",
     "deform.lattice.item",

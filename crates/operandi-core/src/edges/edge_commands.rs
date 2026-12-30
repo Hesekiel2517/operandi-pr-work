@@ -2034,7 +2034,7 @@ pub fn edge_bridge(
     edges: &[(u32, u32)],
     p: crate::BridgeParameters,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    crate::edges::bridge_runs::bridge_edge_runs(mesh, edges, p)
+    crate::edges::bridge_runs::bridge_edge_runs(mesh, edges, p, None)
 }
 
 /// The constant UV shift from polygon `t` to a lower-numbered polygon

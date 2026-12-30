@@ -237,6 +237,7 @@ mod tests {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         };
         VolumeDrive {
             proxy: None,

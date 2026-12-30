@@ -187,6 +187,8 @@ pub(crate) struct BoxLook {
     /// step's place in the chain, NG-460); `None` draws none. Card look
     /// only.
     pub badge: Option<Badge>,
+    /// The badge drawn grey: a step that doesn't run (NG-467a).
+    pub badge_off: bool,
     /// A mark drawn in the card's mark colour before the icon in a frame's title chip
     /// (an unfolded stack's ▾ fold mark, NG-465). Card look only.
     pub lead: Option<char>,

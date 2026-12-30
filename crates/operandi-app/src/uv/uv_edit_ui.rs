@@ -324,11 +324,11 @@ impl Operandi {
     /// `operandi.uv.preset <id> <click>`: what a click on an E7 button does.
     pub(crate) fn island_run(&mut self, id: &str, click: IslandClick) {
         let Some(row) = tool_preset::row(id) else {
-            self.status = format!("No UV button called {id}");
+            self.refuse(&format!("No UV button called {id}"));
             return;
         };
         let Some(preset) = row.actor.uv else {
-            self.status = format!("{id} isn't a UV button");
+            self.refuse(&format!("{id} isn't a UV button"));
             return;
         };
         let click = match click {

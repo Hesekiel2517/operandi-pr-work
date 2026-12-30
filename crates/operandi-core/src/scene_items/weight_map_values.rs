@@ -169,15 +169,46 @@ fn jittered(
     out
 }
 
+/// Each point's share of a new weight under the falloff; the whole of it
+/// without one.
+#[derive(Clone, Copy)]
+pub(crate) struct FalloffShare<'a>(pub Option<&'a [f64]>);
+
+impl FalloffShare<'_> {
+    pub(crate) fn point(self, v: u32) -> f64 {
+        self.0
+            .map_or(1., |w| w.get(v as usize).copied().unwrap_or(1.))
+    }
+
+    pub(crate) fn edge(self, (a, b): (u32, u32)) -> f64 {
+        self.0.map_or(1., |_| (self.point(a) + self.point(b)) / 2.)
+    }
+}
+
+/// `old` with `share` of `value` added (`additive`), or `share` of the way to
+/// `value`. The reference lifts a half-weighted edge more than a whole one
+/// with Additive on; ours treats edges as points (FET-51).
+pub(crate) fn weight_over(old: f64, value: f64, additive: bool, share: f64) -> f64 {
+    if additive {
+        old + share * value
+    } else if share == 1. {
+        value
+    } else {
+        old + share * (value - old)
+    }
+}
+
 /// WX-90, WX-91, the Weight tool: every point in `chosen` (empty: every
 /// point) gets `weight`, or `weight` added to its value with `additive`; a
-/// point with no value counts as 0 and gets one. No limits.
+/// point with no value counts as 0 and gets one. No limits. Under a falloff a
+/// point goes its `share` of the way, and none leaves it as it is (FET-14).
 pub(crate) fn set_weights(
     mesh: &mut Mesh,
     name: &str,
     chosen: &BTreeSet<u32>,
     weight: f64,
     additive: bool,
+    share: FalloffShare,
 ) -> Result<()> {
     if !weight.is_finite() {
         return Err("Weight must be a number".into());
@@ -190,8 +221,11 @@ pub(crate) fn set_weights(
         .get_mut(name)
         .ok_or_else(|| format!("No weight map \u{201c}{name}\u{201d}"))?;
     let mut set = |v: u32| {
+        if share.point(v) == 0. {
+            return;
+        }
         let value = map.entry(v).or_insert(0.);
-        *value = if additive { *value + weight } else { weight };
+        *value = weight_over(*value, weight, additive, share.point(v));
     };
     if chosen.is_empty() {
         (0..n).for_each(&mut set);
