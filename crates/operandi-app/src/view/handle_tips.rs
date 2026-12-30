@@ -213,8 +213,8 @@ impl crate::Operandi {
         r: eframe::egui::Rect,
     ) -> Option<String> {
         if let Some(i) = self.falloff_hit(pos, r)
-            && let Some(f) = self.editor.spatial_falloff.as_ref().and_then(falloff_kind)
-            && let Some(&(_, h)) = self.falloff_handles(r).get(i)
+            && let Some((_, field, h)) = self.falloff_handle_layer(i, r)
+            && let Some(f) = falloff_kind(&field)
         {
             return Some(tip(TipKind::Falloff(f, h)));
         }

@@ -340,9 +340,10 @@ pub(super) fn world_check(i: usize) -> tf::Field<FalloffP> {
 }
 
 /// FO-05: the next press in the view draws this falloff.
-fn draw_button() -> tf::Button<FalloffP> {
-    tf::Button::run("Draw in View", |app: &mut Operandi| {
+fn draw_button(i: usize) -> tf::Button<FalloffP> {
+    tf::Button::run("Draw in View", move |app: &mut Operandi| {
         app.falloff_draw_armed = true;
+        app.falloff_draw_layer = i;
         app.status = "Press and drag in the view to draw the falloff".into();
     })
     .tip("The next press in the view sets the falloff's origin; drag to size it")
@@ -355,6 +356,27 @@ pub(crate) fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>)
     let Some(field) = layer_mut(&mut stack, i) else {
         return;
     };
+    match fitted_to_selection(app, *field, axis) {
+        None => return,
+        Some(Ok(fit)) => *field = fit,
+        Some(Err(e)) => {
+            app.status = e;
+            return;
+        }
+    }
+    if app.publish_form::<FalloffFields>(stack, vec![]) && i == 0 {
+        // The fit places the primary handles. The next tool drag should use them.
+        app.falloff_draw_armed = false;
+    }
+}
+
+/// `field` fitted to the selection: a Linear along `axis`, a Radial or
+/// Cylinder with none. `None` for the kinds Auto Size doesn't fit.
+fn fitted_to_selection(
+    app: &mut Operandi,
+    field: Falloff,
+    axis: Option<usize>,
+) -> Option<operandi_core::Result<Falloff>> {
     // UVT-132: with a tool working in a UV view, Linear and Radial are
     // placed in U and V, so Auto Size fits the UV proxy (its points are
     // the UVs, its selection the tool's) rather than the 3D mesh. UV
@@ -367,35 +389,27 @@ pub(crate) fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>)
         Some(proxy) => (&proxy.scene, operandi_core::Symmetry::OFF),
         None => (&app.editor.scene, app.editor.active_symmetry()),
     };
-    let fitted = match (*field, axis) {
-        (Falloff::Linear(l), Some(a)) => l
-            .auto_size_with_symmetry(scene, a, symmetry)
-            .map(Falloff::Linear),
-        (Falloff::Radial(r), None) => r
-            .auto_size_with_symmetry(scene, symmetry)
-            .map(Falloff::Radial),
-        (Falloff::Cylinder(c), None) => c
-            .auto_size_with_symmetry(scene, symmetry)
-            .map(Falloff::Cylinder),
-        _ => return,
-    };
-    match fitted {
-        Ok(fit) => *field = fit,
-        Err(e) => {
-            app.status = e;
-            return;
-        }
-    }
-    if app.publish_form::<FalloffFields>(stack, vec![]) && i == 0 {
-        // The fit places the primary handles. The next tool drag should use them.
-        app.falloff_draw_armed = false;
+    match (field, axis) {
+        (Falloff::Linear(l), Some(a)) => Some(
+            l.auto_size_with_symmetry(scene, a, symmetry)
+                .map(Falloff::Linear),
+        ),
+        (Falloff::Radial(r), None) => Some(
+            r.auto_size_with_symmetry(scene, symmetry)
+                .map(Falloff::Radial),
+        ),
+        (Falloff::Cylinder(c), None) => Some(
+            c.auto_size_with_symmetry(scene, symmetry)
+                .map(Falloff::Cylinder),
+        ),
+        _ => None,
     }
 }
 
 /// FO-40.
 fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) {
     let world = || world_check(i);
-    let draw = draw_button;
+    let draw = || draw_button(i);
     let LayerRows {
         fields, buttons, ..
     } = rows;
@@ -467,9 +481,7 @@ fn linear_rows(i: usize, l: operandi_core::LinearFalloff, rows: &mut LayerRows) 
         .tip("Mirror the ramp about Start or End"),
     );
     fields.push(world());
-    if i == 0 {
-        buttons.push(draw());
-    }
+    buttons.push(draw());
     fields.extend(layer_shape(i, SHAPE, l.shape));
 }
 
@@ -504,7 +516,7 @@ fn solid_core_field(i: usize) -> tf::Field<FalloffP> {
 /// FO-41.
 fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) {
     let world = || world_check(i);
-    let draw = draw_button;
+    let draw = || draw_button(i);
     let LayerRows {
         fields, buttons, ..
     } = rows;
@@ -541,9 +553,7 @@ fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) 
             .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
-    if i == 0 {
-        buttons.push(draw());
-    }
+    buttons.push(draw());
     fields.extend(layer_shape(i, SHAPE, r.shape));
     fields.push(solid_core_field(i));
 }
@@ -551,7 +561,7 @@ fn radial_rows(i: usize, r: operandi_core::RadialFalloff, rows: &mut LayerRows) 
 /// FO-42.
 fn cylinder_rows(i: usize, c: CylinderFalloff, rows: &mut LayerRows) {
     let world = || world_check(i);
-    let draw = draw_button;
+    let draw = || draw_button(i);
     let LayerRows {
         fields, buttons, ..
     } = rows;
@@ -605,9 +615,7 @@ fn cylinder_rows(i: usize, c: CylinderFalloff, rows: &mut LayerRows) {
             .tip("Fit the falloff to the selection's bounds"),
     );
     fields.push(world());
-    if i == 0 {
-        buttons.push(draw());
-    }
+    buttons.push(draw());
     fields.extend(layer_shape(i, SHAPE, c.shape));
     fields.push(solid_core_field(i));
 }
@@ -853,7 +861,7 @@ fn coplanar_rows(i: usize, c: CoplanarFalloff, rows: &mut LayerRows) {
 
 /// FO-43.
 fn screen_rows(i: usize, rows: &mut LayerRows) {
-    let draw = draw_button;
+    let draw = || draw_button(i);
     let LayerRows {
         fields, buttons, ..
     } = rows;
@@ -910,7 +918,7 @@ fn screen_rows(i: usize, rows: &mut LayerRows) {
 
 /// FO-52.
 fn lasso_rows(i: usize, rows: &mut LayerRows) {
-    let draw = draw_button;
+    let draw = || draw_button(i);
     let LayerRows {
         fields, buttons, ..
     } = rows;
@@ -1593,12 +1601,7 @@ impl Operandi {
     /// in Tool Properties (FO-Q10).
     pub(crate) fn falloff_menu(&mut self, ui: &mut Ui) {
         self.menu_owned_input = true;
-        let enabled = self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_none_or(|l| self.editor.takes_falloff(l.tool));
+        let enabled = self.editor.open_tool_takes_falloff();
         if !enabled {
             ui.weak("Drop the current tool to change the falloff.");
         }
@@ -1646,9 +1649,7 @@ impl Operandi {
                         let own = self.add_choices();
                         for f in own.into_iter().chain(kit_falloff_panel::add_choices()) {
                             if ui.button(f.label()).clicked() {
-                                let mut added = self.editor.added_falloffs.clone();
-                                added.push((f, MixMode::Multiply));
-                                self.run(Command::AddedFalloffs(added));
+                                self.stack_falloff(f);
                                 ui.close();
                             }
                         }
@@ -1775,11 +1776,23 @@ impl Operandi {
         self.run(Command::AddedFalloffs(added));
     }
 
+    /// The Falloff menu's Add: `f` on top of the stack. A Radial or Cylinder
+    /// is fitted to the selection at once (TWF-10), so its handles show up
+    /// around it; with nothing to fit it stays where it was.
+    pub(crate) fn stack_falloff(&mut self, f: Falloff) {
+        let fitted = fitted_to_selection(self, f, None);
+        let f = fitted.and_then(|fit| fit.ok()).unwrap_or(f);
+        let mut added = self.editor.added_falloffs.clone();
+        added.push((f, MixMode::Multiply));
+        self.run(Command::AddedFalloffs(added));
+    }
+
     pub(crate) fn choose_tool_falloff(&mut self, next: Option<Falloff>) {
         let next = next.map(|f| fitted_on_choose(&self.editor, f));
         let started = self.editor.begin_falloff_edit();
         if self.run_ok(Command::SpatialFalloff(next)) {
             // FO-05/53: drawn kinds wait for a press, Path for clicks.
+            self.falloff_draw_layer = 0;
             self.falloff_draw_armed = next.is_some_and(|f| {
                 f.has_handles() || matches!(f, Falloff::Screen(_) | Falloff::Lasso(_))
             });

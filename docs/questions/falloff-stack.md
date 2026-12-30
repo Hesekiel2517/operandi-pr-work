@@ -1,0 +1,16 @@
+# Falloffs: two at once, and with a tool open
+
+- **FO-Q15 (answered 2026-12-29, TWF-01..03).** Both falloffs show their
+  handles and all of them work at once. Where they overlap the tool's handle
+  wins, then the falloff added first.
+- **FO-Q16 (answered 2026-12-29, TWF-20..25).** A falloff that was already on
+  reshapes the open Spike step when it is edited. One *added* after the spikes
+  are made does too here, a chosen difference: the reference leaves those spikes
+  as they are and shows no handles until the next drag (`spike_editor.rs`).
+- **FO-Q17 (open).** Which axis does an added Linear lie along? Add fits a
+  Radial and a Cylinder to the selection (TWF-10); a Linear keeps its last
+  place (`falloff_panel.rs` `stack_falloff`, 2026-12-29).
+- **FO-Q18 (open, ours to decide).** With Move, Bevel and the other live tools,
+  *adding* a falloff in the reference ends the step and leaves what was made
+  unweighted (TWF-21, TWF-22). Here it weights the last drag at once.
+  Kept as it was.

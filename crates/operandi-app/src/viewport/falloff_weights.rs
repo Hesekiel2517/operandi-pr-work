@@ -93,7 +93,7 @@ impl Operandi {
     /// The falloff the viewport shows, if any. CS-01: nothing is drawn
     /// for an armed tool.
     pub(super) fn shown_falloff(&self) -> Option<Falloff> {
-        if self.editor.is_armed() {
+        if self.editor.is_armed() || self.editor.active_falloff().is_none() {
             return None;
         }
         self.editor.spatial_falloff

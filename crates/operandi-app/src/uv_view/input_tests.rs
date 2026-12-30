@@ -397,6 +397,48 @@ fn uv_radial_falloff_size_handle_drags_in_u() {
     assert_eq!(f.center, glam::DVec3::new(0.25, 0.25, 0.));
 }
 
+/// With two falloffs on, the second has its own handles in the UV view too,
+/// and dragging one leaves the first falloff alone (Greg, 2026-12-29).
+#[test]
+fn uv_second_falloff_drags_by_its_own_handles() {
+    let mut input = UvInput::new();
+    input.app.run(Command::Activate(Tool::Move));
+    let first = Falloff::Linear(operandi_core::LinearFalloff {
+        start: glam::DVec3::new(0.05, 0.9, 0.),
+        end: glam::DVec3::new(0.95, 0.9, 0.),
+        ..Default::default()
+    });
+    let radial = operandi_core::RadialFalloff {
+        center: glam::DVec3::new(0.25, 0.25, 0.),
+        size: glam::DVec3::new(0.1, 0.1, 0.1),
+        ..Default::default()
+    };
+    input.app.run(Command::SpatialFalloff(Some(first)));
+    input.app.run(Command::AddedFalloffs(vec![(
+        Falloff::Radial(radial),
+        operandi_core::MixMode::Multiply,
+    )]));
+    input.frame(Modifiers::NONE, vec![]);
+    let from = input.screen(0.35, 0.25);
+    let to = input.screen(0.45, 0.25);
+    input.press(from, PointerButton::Primary, Modifiers::NONE);
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(input.app.editor.spatial_falloff, Some(first));
+    let Falloff::Radial(f) = input.app.editor.added_falloffs[0].0 else {
+        panic!("falloff lost");
+    };
+    assert!(
+        (f.size - glam::DVec3::new(0.2, 0.1, 0.1)).length() < 1e-9,
+        "{f:?}"
+    );
+    input.app.run(Command::Undo);
+    assert_eq!(
+        input.app.editor.added_falloffs[0].0,
+        Falloff::Radial(radial)
+    );
+}
+
 /// Bend in a UV view has the 3D view's handles, flattened (uv_bend.rs):
 /// dragging the ring sideways sets Angle (BRD-10), the marker moves the spine's end, and a press off
 /// both moves the centre (BN-10..31; Jason, 2026-12-17).

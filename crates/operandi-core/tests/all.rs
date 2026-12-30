@@ -475,6 +475,8 @@ mod eval_drivers;
 mod eval_graph;
 #[path = "eval_probe.rs"]
 mod eval_probe;
+#[path = "every_tool_falloff.rs"]
+mod every_tool_falloff;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
 #[cfg(operandi_specs)]
