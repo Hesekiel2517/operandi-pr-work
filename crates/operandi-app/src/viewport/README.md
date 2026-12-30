@@ -48,7 +48,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   `uv_view/uv_pointer.rs`).
 - `falloff_view.rs`, `falloff_screen_view.rs`, `falloff_drag.rs`:
   falloffs in the view. `kit_falloff_view.rs`: the handles of falloffs from
-  kits.
+  kits. `falloff_weights.rs`: the weights the views shade by, kept until
+  something changes, and the mesh sizes they stop at.
 - `base_memo.rs`: values computed once per drag (`BaseMemo`).
 
 ## Testing
