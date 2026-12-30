@@ -25,6 +25,13 @@ middle = { sideways = "loop_slice_current", up = "loop_slice_inset" }
 right = { sideways = "loop_slice_count" }
 
 [[tool]]
+tool = "BendBox"
+# Left is Bend++'s own drag (Strength). Middle steps through its rings, as
+# Loop Slice's does through its slices; right shapes the current one.
+middle = { sideways = "ringCurrent", up = "ringCount" }
+right = { sideways = "ringTwist", up = "ringSize" }
+
+[[tool]]
 tool = "Bevel"
 right = { sideways = "bevel_segments" }
 

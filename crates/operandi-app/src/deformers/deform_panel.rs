@@ -80,7 +80,7 @@ pub(crate) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Para
         return;
     }
     if tool == Tool::BendBox {
-        crate::deformers::bend_box_panel::bend_box_form(f);
+        crate::deformers::bend_box_panel::bend_box_form(p, f);
         return;
     }
     if matches!(

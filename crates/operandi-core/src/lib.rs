@@ -439,6 +439,7 @@ pub use deform_finish::{
     RelaxMeshOptions,
 };
 pub use deformers::bend_box::{BendBoxOptions, BendMode, BendOrigin};
+pub use deformers::bend_rings::{BendRing, BendRings, RingBlend};
 pub use editor::*;
 pub use element_center::{CenterPress, element_axes, element_frame};
 pub use falloff::{

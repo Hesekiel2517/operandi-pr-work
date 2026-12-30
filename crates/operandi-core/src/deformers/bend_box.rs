@@ -11,6 +11,10 @@
 //! The box's Axis curls onto a circle and keeps its length: Strength is how
 //! far the box turns from one end to the other. Its moving end leans toward
 //! Direction.
+//!
+//! Before it bends, the rings along the box (`bend_rings.rs`) widen, narrow
+//! and twist it.
+use crate::deformers::bend_rings::{BendRings, RingShape};
 use crate::deformers::deform_box::DeformBox;
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
@@ -18,6 +22,18 @@ use std::collections::BTreeSet;
 
 /// Less bend than this (radians) changes nothing.
 const NO_BEND: f64 = 1e-12;
+/// Places along the box where [`BendBoxOptions::may_fold`] looks, besides
+/// the rings.
+const FOLD_CHECKS: usize = 32;
+/// Places per box length where [`BendBoxOptions::share_at`] looks, and how
+/// many box lengths past each end.
+const SHARE_CHECKS: i32 = 48;
+const SHARE_REACH: i32 = 1;
+/// The start stays this share of the box's length short of the far end.
+const START_ROOM: f64 = 0.01;
+/// How far past an end ring a point still counts as level with it, as a
+/// share of the box's length: only for rounding.
+const LEVEL_WITH_RING: f64 = 1e-6;
 
 /// What happens to points outside the box.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -47,7 +63,7 @@ pub enum BendOrigin {
 }
 
 /// Bend++'s settings, in world space.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BendBoxOptions {
     pub area: DeformBox,
@@ -57,6 +73,10 @@ pub struct BendBoxOptions {
     pub direction: f64,
     pub mode: BendMode,
     pub origin: BendOrigin,
+    /// Size and twist along the box.
+    pub rings: BendRings,
+    /// Whether the views draw the box's outline; the handles always show.
+    pub show_box: bool,
 }
 
 impl BendBoxOptions {
@@ -64,6 +84,7 @@ impl BendBoxOptions {
         if !(self.strength.is_finite() && self.direction.is_finite()) {
             return Err("Bend++ values must be finite".into());
         }
+        self.rings.validate()?;
         self.area.validate()
     }
 
@@ -82,26 +103,147 @@ impl BendBoxOptions {
         self.origin != BendOrigin::Top
     }
 
-    /// Where world point `p` goes.
-    pub fn place(&self, p: DVec3) -> DVec3 {
-        let turn = self.strength.to_radians();
-        if turn.abs() < NO_BEND || (self.mode == BendMode::WithinBox && !self.area.contains(p)) {
-            return p;
+    /// These settings ready to move many points.
+    pub fn placer(&self) -> BendPlacer<'_> {
+        BendPlacer {
+            options: self,
+            rings: (!self.rings.is_plain()).then(|| RingShape::new(&self.rings)),
+            bottom: self.area.end(false),
+            up: self.area.along(),
+            length: self.area.length(),
         }
-        self.curl(p, turn)
     }
 
-    /// [`Self::place`] without the box test, so the box's own outline and
-    /// the handles bend whatever the Mode.
-    pub fn place_on_box(&self, p: DVec3) -> DVec3 {
+    /// Where world point `p` goes. For more than a few points keep the
+    /// [`Self::placer`].
+    pub fn place(&self, p: DVec3) -> DVec3 {
+        self.placer().place(p)
+    }
+
+    /// Where a step `out` from the box's middle line, at `share` (0 bottom
+    /// to 1 top) of its length, ends up when only the bend acts: what the
+    /// curve and the rings are drawn with.
+    pub fn on_curve(&self, share: f64, out: DVec3) -> DVec3 {
+        let along = self.area.along() * (self.area.length() * share);
+        self.curl(self.area.end(false) + along + out)
+    }
+
+    /// The way the curve runs at `share`, from the bottom to the top.
+    pub fn curve_direction(&self, share: f64) -> DVec3 {
+        let lean = self.area.direction(self.direction);
+        let across = self.area.along().cross(lean);
+        let leans = self.on_curve(share, lean) - self.on_curve(share, DVec3::ZERO);
+        leans.cross(across).normalize_or_zero()
+    }
+
+    /// How far up the box point `p` of the bent mesh was before it bent, as
+    /// a share of its length, with how far it is from the curve there. The
+    /// rings keep a point at its height, so only the bend matters.
+    fn share_at(&self, p: DVec3) -> Option<(f64, f64)> {
+        // How far `p` is ahead of the curve's cross-section at `share`.
+        let ahead =
+            |share: f64| (p - self.on_curve(share, DVec3::ZERO)).dot(self.curve_direction(share));
+        let (low, high) = (-SHARE_REACH as f64, 1. + SHARE_REACH as f64);
+        let mut found = Vec::new();
+        // Straight on past where it looks.
+        let length = self.area.length();
+        let (first, last) = (ahead(low), ahead(high));
+        if first <= 0. {
+            found.push(low + first / length);
+        }
+        if last >= 0. {
+            found.push(high + last / length);
+        }
+        let share = |i: i32| i as f64 / SHARE_CHECKS as f64;
+        for i in -SHARE_REACH * SHARE_CHECKS..(1 + SHARE_REACH) * SHARE_CHECKS {
+            let (mut from, mut to) = (share(i), share(i + 1));
+            if !(ahead(from) >= 0. && ahead(to) < 0.) {
+                continue;
+            }
+            for _ in 0..f64::MANTISSA_DIGITS {
+                let half = (from + to) / 2.;
+                if ahead(half) >= 0. {
+                    from = half;
+                } else {
+                    to = half;
+                }
+            }
+            found.push(from);
+        }
+        found
+            .into_iter()
+            .map(|s| (s, p.distance(self.on_curve(s, DVec3::ZERO))))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// The same bend starting where point `p` of the bent mesh is (Jason,
+    /// 2026-12-30). The far end stays where it was before the bend; with a
+    /// Center origin the whole box moves along itself. `mirror` is the other
+    /// place `p` may stand for, with Symmetry on.
+    pub fn started_at(&self, p: DVec3, mirror: Option<DVec3>) -> Result<Self> {
+        let (share, _) = [Some(p), mirror]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| self.share_at(p))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .ok_or("The bend can't start there")?;
+        let length = self.area.length();
+        let mut o = self.clone();
+        let room = match self.origin {
+            BendOrigin::Bottom => {
+                o.area = self.area.with_end_moved(false, share * length);
+                1. - share
+            }
+            BendOrigin::Top => {
+                o.area = self.area.with_end_moved(true, (share - 1.) * length);
+                share
+            }
+            BendOrigin::CenterC | BendOrigin::CenterS => {
+                o.area.center += self.area.along() * ((share - 0.5) * length);
+                1.
+            }
+        };
+        if room < START_ROOM {
+            return Err("Click before the far end of the box to start the bend there".into());
+        }
+        Ok(o)
+    }
+
+    /// Whether the box is bent so tightly for its width that its inner side
+    /// turns over: what is there would go through itself.
+    pub fn may_fold(&self) -> bool {
+        let bend_per_metre = self.strength.to_radians() / self.area.length();
+        if bend_per_metre == 0. {
+            return false;
+        }
+        let shape = RingShape::new(&self.rings);
+        let up = self.area.along();
+        let lean = self.area.direction(self.direction);
+        let checks = (0..=FOLD_CHECKS).map(|i| i as f64 / FOLD_CHECKS as f64);
+        checks
+            .chain(self.rings.list.iter().map(|r| r.at))
+            .any(|share| {
+                let leans = if self.origin == BendOrigin::CenterS && share < 0.5 {
+                    -bend_per_metre
+                } else {
+                    bend_per_metre
+                };
+                let middle = self.area.at(0., 0., 0.);
+                [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+                    .into_iter()
+                    .any(|(side, other)| {
+                        let corner = self.area.at(0., side, other) - middle;
+                        shape.place(share, corner, up).dot(lean) * leans > 1.
+                    })
+            })
+    }
+
+    /// The bend alone.
+    fn curl(&self, p: DVec3) -> DVec3 {
         let turn = self.strength.to_radians();
         if turn.abs() < NO_BEND {
             return p;
         }
-        self.curl(p, turn)
-    }
-
-    fn curl(&self, p: DVec3, turn: f64) -> DVec3 {
         let up = self.area.along();
         let lean = self.area.direction(self.direction);
         let start = self.start();
@@ -134,6 +276,54 @@ impl BendBoxOptions {
         let high = (radius - side) * sin + beyond * cos;
         let sideways = radius - (radius - side) * cos + beyond * sin;
         start + across + up * (high * runs) + lean * sideways
+    }
+}
+
+/// [`BendBoxOptions`] with what every point shares worked out once.
+pub struct BendPlacer<'a> {
+    options: &'a BendBoxOptions,
+    /// `None` when the rings change nothing.
+    rings: Option<RingShape>,
+    bottom: DVec3,
+    up: DVec3,
+    length: f64,
+}
+impl BendPlacer<'_> {
+    /// Where world point `p` goes.
+    pub fn place(&self, p: DVec3) -> DVec3 {
+        if self.options.mode == BendMode::WithinBox && !self.options.area.contains(p) {
+            return p;
+        }
+        self.place_on_box(p)
+    }
+
+    /// [`Self::place`] without the box test, so the box's own outline
+    /// follows whatever the Mode.
+    pub fn place_on_box(&self, p: DVec3) -> DVec3 {
+        let Some(rings) = &self.rings else {
+            return self.options.curl(p);
+        };
+        let from = p - self.bottom;
+        let height = from.dot(self.up);
+        if self.stays(height) {
+            return p;
+        }
+        let along = self.up * height;
+        let side = rings.place(height / self.length, from - along, self.up);
+        self.options.curl(self.bottom + along + side)
+    }
+
+    /// Whether a point `height` up from the bottom end is past the end the
+    /// bend starts from, where that end's ring doesn't reach either (Jason,
+    /// 2026-12-30). Points level with the ring are the ring's.
+    fn stays(&self, height: f64) -> bool {
+        let slack = self.length * LEVEL_WITH_RING;
+        self.options.mode == BendMode::Limited
+            && match self.options.origin {
+                BendOrigin::Bottom => height < -slack,
+                BendOrigin::Top => height > self.length + slack,
+                BendOrigin::CenterC | BendOrigin::CenterS => false,
+            }
     }
 }
 
@@ -236,7 +426,7 @@ mod tests {
         // In the box all three agree.
         for p in [DVec3::new(0.5, 2., -0.5), DVec3::new(-0.3, 0.7, 0.1)] {
             let all = [BendMode::Limited, BendMode::WithinBox, BendMode::Unlimited]
-                .map(|mode| BendBoxOptions { mode, ..o }.place(p));
+                .map(|mode| BendBoxOptions { mode, ..o.clone() }.place(p));
             near(all[0], all[1]);
             near(all[0], all[2]);
         }
@@ -267,5 +457,118 @@ mod tests {
         flat.area.size.y = 0.;
         assert!(flat.validate().is_err());
         assert!(standing(f64::NAN).validate().is_err());
+    }
+
+    use crate::deformers::bend_rings::BendRing;
+
+    fn ring(at: f64, size: f64, twist: f64) -> BendRing {
+        BendRing { at, size, twist }
+    }
+
+    #[test]
+    fn rings_size_and_twist_without_a_bend() {
+        let mut o = standing(0.);
+        o.rings.list = vec![ring(0., 1., 0.), ring(1., 0.5, 90.)];
+        near(o.place(DVec3::X * 0.5), DVec3::X * 0.5);
+        // The top is half as wide and a quarter turn round, at its height.
+        near(o.place(DVec3::new(0.5, 2., 0.)), DVec3::new(0., 2., -0.25));
+        // Past the top the top ring's values hold.
+        near(o.place(DVec3::new(0.5, 3., 0.)), DVec3::new(0., 3., -0.25));
+        o.mode = BendMode::WithinBox;
+        near(o.place(DVec3::new(0.5, 3., 0.)), DVec3::new(0.5, 3., 0.));
+        // The middle line itself never moves sideways.
+        near(o.place(DVec3::Y * 1.3), DVec3::Y * 1.3);
+    }
+
+    #[test]
+    fn a_ring_shapes_first_and_then_the_bend_carries_it() {
+        let mut o = standing(90.);
+        o.rings.list = vec![ring(0., 1., 0.), ring(0.5, 2., 0.), ring(1., 1., 0.)];
+        let plain = standing(90.);
+        let p = DVec3::new(0.2, 1., -0.3);
+        near(o.place(p), plain.place(DVec3::new(0.4, 1., -0.6)));
+        near(o.on_curve(0.5, DVec3::ZERO), plain.place(DVec3::Y));
+        // The curve leaves straight up and ends level.
+        near(o.curve_direction(0.), DVec3::Y);
+        near(o.curve_direction(1.), DVec3::X);
+        o.origin = BendOrigin::Top;
+        near(o.curve_direction(1.), DVec3::Y);
+        near(o.curve_direction(0.), DVec3::new(-1., 0., 0.));
+    }
+
+    #[test]
+    fn past_the_start_nothing_changes_whatever_its_ring_does() {
+        for strength in [0., 70.] {
+            let mut o = standing(strength);
+            for ring in &mut o.rings.list {
+                (ring.size, ring.twist) = (0.4, 30.);
+            }
+            let below = DVec3::new(0.5, -0.1, 0.3);
+            let level = DVec3::new(0.5, 0., 0.);
+            near(o.place(below), below);
+            assert!((o.place(level).length() - 0.2).abs() < 1e-9);
+            // Past the far end it follows, as wide as the ring there.
+            let wide = o.place(DVec3::new(0.5, 3., 0.)) - o.place(DVec3::Y * 3.);
+            assert!((wide.length() - 0.2).abs() < 1e-9);
+            o.origin = BendOrigin::Top;
+            let above = DVec3::new(0.5, 2.1, 0.3);
+            near(o.place(above), above);
+            assert!((o.place(below) - below).length() > 0.1);
+            // Unlimited has no such end.
+            o.mode = BendMode::Unlimited;
+            assert!((o.place(above) - above).length() > 0.1);
+        }
+    }
+
+    #[test]
+    fn a_click_moves_the_start_and_keeps_the_far_end() {
+        for strength in [0., 70., -200., 300.] {
+            let mut o = standing(strength);
+            o.direction = 25.;
+            o.rings.list[1].size = 0.7;
+            o.rings.list[1].twist = 40.;
+            // A point near the middle line, 0.5 m up before the bend. Not on
+            // the side: 300 degrees folds the box there, and a point where
+            // two parts of the mesh meet has no one height.
+            let p = o.place(DVec3::new(0.2, 0.5, 0.1));
+            let moved = o.started_at(p, None).unwrap();
+            near(moved.start(), DVec3::Y * 0.5);
+            near(moved.area.end(true), DVec3::Y * 2.);
+            assert_eq!((moved.strength, &moved.rings), (strength, &o.rings));
+            // Below the box it grows to there.
+            let lower = o.started_at(DVec3::new(0.1, -3., 0.), None).unwrap();
+            near(lower.start(), DVec3::Y * -3.);
+            // At or past the far end there is nothing left to bend.
+            assert!(
+                o.started_at(o.place(DVec3::new(0.1, 2., 0.)), None)
+                    .is_err()
+            );
+        }
+        let mut o = standing(50.);
+        o.origin = BendOrigin::Top;
+        let p = o.place(DVec3::new(0.3, 1.5, 0.));
+        let moved = o.started_at(p, None).unwrap();
+        near(moved.start(), DVec3::Y * 1.5);
+        near(moved.area.end(false), DVec3::ZERO);
+        o.origin = BendOrigin::CenterC;
+        let p = o.place(DVec3::new(0.3, 1.5, 0.));
+        let moved = o.started_at(p, None).unwrap();
+        near(moved.area.center, DVec3::Y * 1.5);
+        assert_eq!(moved.area.size, o.area.size);
+    }
+
+    #[test]
+    fn a_tight_bend_or_a_wide_ring_may_fold() {
+        // 1 m wide and 2 m long: the inside runs out at 4 radians.
+        assert!(!standing(0.).may_fold());
+        assert!(!standing(228.).may_fold());
+        assert!(standing(231.).may_fold() && standing(-231.).may_fold());
+        let mut o = standing(150.);
+        o.rings.list.insert(1, ring(0.5, 1.6, 0.));
+        assert!(o.may_fold());
+        o.origin = BendOrigin::CenterS;
+        assert!(o.may_fold());
+        o.rings.list[1].size = 0.5;
+        assert!(!o.may_fold());
     }
 }

@@ -4,6 +4,7 @@
 
 pub mod bend;
 pub mod bend_box;
+pub mod bend_rings;
 pub mod deform;
 pub mod deform_box;
 pub mod deform_finish;

@@ -112,6 +112,10 @@ impl Operandi {
         } else if self.editor.session.cone.is_some() {
             self.begin_solid_draw(true, pos, r)
         } else if let Some(kind) =
+            self.bend_curve_double_click(pos, r, modifiers, press_time, double_click_delay)
+        {
+            kind
+        } else if let Some(kind) =
             self.copy_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
             // RP2-Q13: a double-click on an Instancer copy picks it alone,
