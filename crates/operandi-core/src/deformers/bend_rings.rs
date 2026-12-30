@@ -1,11 +1,12 @@
 //! Bend++'s rings (Jason, 2026-12-30): size and twist at places along the
 //! box, blended in between. One ring sits on each end of the box and more
-//! can go anywhere between them, so two rings taper, a third bulges.
+//! can go anywhere between them, so two rings taper, a third bulges. The
+//! ones between can also turn the way the bend leans from there on.
 //!
 //! A ring's place is its share of the box's length, so the rings follow the
 //! box when it is made longer or fitted again. Size and twist act round the
 //! box's middle line and keep each point at its height; the bend comes after
-//! (`bend_box.rs`).
+//! (`bend_box.rs`, `bend_curve.rs`).
 use crate::Result;
 use glam::DVec3;
 
@@ -22,6 +23,15 @@ pub struct BendRing {
     pub size: f64,
     /// Degrees the mesh turns here round the box's Axis.
     pub twist: f64,
+    /// Degrees the bend's Direction turns here, against the part before it.
+    /// Only the rings between the ends use it.
+    #[serde(default)]
+    pub turn: f64,
+    /// How gradually the bend starts or stops here, 0 to 1: the share of the
+    /// box over which it goes from nothing to full. Only the rings on the
+    /// ends use it.
+    #[serde(default)]
+    pub falloff: f64,
 }
 impl BendRing {
     const fn plain(at: f64) -> Self {
@@ -29,6 +39,8 @@ impl BendRing {
             at,
             size: 1.,
             twist: 0.,
+            turn: 0.,
+            falloff: 0.,
         }
     }
 }
@@ -66,12 +78,19 @@ impl Default for BendRings {
 
 impl BendRings {
     pub fn validate(&self) -> Result<()> {
-        let finite = |r: &BendRing| r.at.is_finite() && r.size.is_finite() && r.twist.is_finite();
+        let finite = |r: &BendRing| {
+            [r.at, r.size, r.twist, r.turn, r.falloff]
+                .iter()
+                .all(|v| v.is_finite())
+        };
         if !self.list.iter().all(finite) {
             return Err("Bend++ ring values must be finite".into());
         }
         if self.list.iter().any(|r| r.size < 0.) {
             return Err("A ring's Size can't be less than 0".into());
+        }
+        if self.list.iter().any(|r| !(0. ..=1.).contains(&r.falloff)) {
+            return Err("A ring's Falloff goes from 0 % to 100 %".into());
         }
         let ends = (self.list.first(), self.list.last());
         if self.list.len() < 2
@@ -86,13 +105,62 @@ impl BendRings {
         Ok(())
     }
 
-    /// The rings leave everything as it was.
+    /// The rings size and twist nothing.
     pub fn is_plain(&self) -> bool {
         self.list.iter().all(|r| r.size == 1. && r.twist == 0.)
     }
 
     pub fn is_end(&self, index: usize) -> bool {
         index == 0 || index + 1 >= self.list.len()
+    }
+
+    /// How tight the bend is at `share` of the box by the end rings'
+    /// falloffs: 0 to 1, not yet evened out to the whole turn.
+    pub(super) fn tightness(&self, share: f64) -> f64 {
+        let ramp = |ring: &BendRing, past: f64| {
+            if past >= ring.falloff {
+                1.
+            } else {
+                past.max(0.) / ring.falloff
+            }
+        };
+        let (first, last) = (&self.list[0], &self.list[self.list.len() - 1]);
+        ramp(first, share) * ramp(last, 1. - share)
+    }
+
+    /// The share of the whole turn the bend has made by `share` of the box:
+    /// `share` itself without falloffs.
+    pub(super) fn turned_by(&self, share: f64) -> f64 {
+        let (first, last) = (self.list[0].falloff, self.list[self.list.len() - 1].falloff);
+        // Between the places where a ramp ends the tightness is at most a
+        // square, for which Simpson's rule is exact.
+        let mut ends = [0., first.min(1. - last), first.max(1. - last), 1.];
+        ends.sort_by(f64::total_cmp);
+        let up_to = |x: f64| -> f64 {
+            let area = |w: &[f64]| {
+                let (a, b) = (w[0].min(x), w[1].min(x));
+                let at = |t: f64| self.tightness(a + (b - a) * t);
+                (b - a) / 6. * (at(0.) + 4. * at(0.5) + at(1.))
+            };
+            ends.windows(2).map(area).sum()
+        };
+        up_to(share.clamp(0., 1.)) / up_to(1.)
+    }
+
+    /// Whether ring `index` turns the bend.
+    pub(super) fn turns(&self, index: usize) -> bool {
+        !self.is_end(index) && self.list[index].turn != 0.
+    }
+
+    /// How far round ring `index` its turn blends in, to each side: halfway
+    /// to the next ring that turns, or to the end.
+    pub(super) fn turn_reach(&self, index: usize) -> f64 {
+        let at = self.list[index].at;
+        let others = (0..self.list.len()).filter(|&i| i != index);
+        let gaps = others
+            .filter(|&i| self.is_end(i) || self.turns(i))
+            .map(|i| (self.list[i].at - at).abs());
+        gaps.fold(1., f64::min) / 2.
     }
 
     /// The current ring's values.
@@ -105,7 +173,7 @@ impl BendRings {
     }
 
     /// A new ring at `at`, current, with the size and twist the mesh has
-    /// there already.
+    /// there already. The bend goes on through it as it did.
     pub fn add(&mut self, at: f64) -> Result<()> {
         if !at.is_finite() || self.list.iter().any(|r| (r.at - at).abs() < MIN_RING_GAP) {
             return Err("There is already a ring here".into());
@@ -114,12 +182,14 @@ impl BendRings {
             return Err("A ring must be between the ends of the box".into());
         }
         let shape = RingShape::new(self);
+        let index = self.list.partition_point(|r| r.at < at);
         let ring = BendRing {
             at,
             size: shape.size.value(at),
             twist: shape.twist.value(at),
+            turn: 0.,
+            falloff: 0.,
         };
-        let index = self.list.partition_point(|r| r.at < at);
         self.list.insert(index, ring);
         self.current = index;
         Ok(())
@@ -296,6 +366,8 @@ mod tests {
                     at,
                     size,
                     twist: 0.,
+                    turn: 0.,
+                    falloff: 0.,
                 })
                 .collect(),
             ..Default::default()
@@ -340,6 +412,30 @@ mod tests {
         let bulge = rings(sets[0]);
         assert!(size(&bulge, 0.25) > 1.35);
         assert!((size(&bulge, 0.501) - 1.6).abs() < 1e-4);
+    }
+
+    #[test]
+    fn falloffs_ramp_the_turn_from_each_end() {
+        let mut r = rings(&[(0., 1.), (0.3, 1.), (1., 1.)]);
+        for x in [0., 0.2, 1.] {
+            assert!((r.turned_by(x) - x).abs() < 1e-12);
+        }
+        r.list[0].falloff = 1.;
+        assert!((r.turned_by(0.5) - 0.25).abs() < 1e-12);
+        r.list[2].falloff = 1.;
+        assert!((r.turned_by(0.5) - 0.5).abs() < 1e-12);
+        (r.list[0].falloff, r.list[2].falloff) = (0.7, 0.6);
+        let mut sum = 0.;
+        let whole: f64 = (0..10000)
+            .map(|i| r.tightness((f64::from(i) + 0.5) / 1e4))
+            .sum();
+        for i in 0..10000 {
+            sum += r.tightness((f64::from(i) + 0.5) / 1e4) / whole;
+            let by = r.turned_by(f64::from(i + 1) / 1e4);
+            assert!((by - sum).abs() < 1e-6, "{i}: {by} {sum}");
+        }
+        r.list[0].falloff = 1.1;
+        assert!(r.validate().is_err());
     }
 
     #[test]

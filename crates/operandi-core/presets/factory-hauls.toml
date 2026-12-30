@@ -27,8 +27,10 @@ right = { sideways = "loop_slice_count" }
 [[tool]]
 tool = "BendBox"
 # Left is Bend++'s own drag (Strength). Middle steps through its rings, as
-# Loop Slice's does through its slices; right shapes the current one.
-middle = { sideways = "ringCurrent", up = "ringCount" }
+# Loop Slice's does through its slices, and sets how softly the bend starts
+# or stops at an end one; right shapes the current one. A double-click on the curve adds rings, so Count has
+# no drag of its own to start with.
+middle = { sideways = "ringCurrent", up = "ringFalloff" }
 right = { sideways = "ringTwist", up = "ringSize" }
 
 [[tool]]
