@@ -633,6 +633,13 @@ fn edit_answers(r: &mut Commands) {
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.menuBar.is", |a, c| {
+        CommandState::unless(crate::unavailable::unless(
+            a.menu_bar_is(c.rest),
+            "The menus aren't there",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     // Subdivide and Center wait for the active tool, as their buttons did.
     for name in [
         "SDS Subdivide",
@@ -2208,6 +2215,13 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
             format!("The selection mode is one of: {}", c.rest.trim())
         } else {
             format!("The selection mode isn't any of: {}", c.rest.trim())
+        };
+    });
+    on_words(r, &["operandi.menuBar.is"], |a, _| {
+        a.status = if a.menus_in_system_bar() {
+            "The menus are in the system's menu bar".into()
+        } else {
+            "The menus are in Operandi's window".into()
         };
     });
     on(r, &["faceted subdivide"], |a, _| {

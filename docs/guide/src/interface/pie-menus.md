@@ -201,7 +201,7 @@ way it was. On a pie you made, the same button deletes it.
 
 ## Giving a pie a key
 
-Every pie, yours too, has a row in the **Input Map** (**Edit > Input
+Every pie, yours too, has a row in the **Input Map** (**System > Input
 Map…**) named **Pie:** and its name.
 
 1. In the Form Editor, open the pie, click the empty space around the

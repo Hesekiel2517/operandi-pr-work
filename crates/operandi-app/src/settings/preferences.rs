@@ -1237,7 +1237,7 @@ impl crate::Operandi {
         }
         results
     }
-    /// Every page back to factory values (Edit > Reset Preferences…). The
+    /// Every page back to factory values (Reset Preferences… in the menus). The
     /// input map, saved colour schemes and viewport presets are kept.
     pub(crate) fn reset_all_preferences(&mut self) {
         let mut unsaved = None;
