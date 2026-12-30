@@ -1,6 +1,7 @@
 ## What's new
 
 - **Bend++** has rings along a curve up its middle: each one makes the mesh wider, narrower or twisted where it sits. Double-click the curve to add one. Dragging the curve moves the whole box, and a click on the mesh sets where the bend starts.
+- **Show Box** in **Bend++** draws the outline of its box. It is off to start with.
 - Four new tips show how to bend, taper, twist and bulge with **Bend++**.
 
 ## Build log

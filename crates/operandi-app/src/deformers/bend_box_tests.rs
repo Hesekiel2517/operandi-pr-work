@@ -278,3 +278,30 @@ fn a_click_on_the_mesh_starts_the_bend_there() {
     drag(&mut a, &ctx, empty, Vec2::ZERO);
     assert_eq!(options(&a).area, fitted);
 }
+
+/// Jason, 2026-12-30: the view was busy, so the box's outline is a switch,
+/// off to start with; the handles stay and the choice is remembered.
+#[test]
+fn the_box_outline_is_off_until_asked_for() {
+    let ctx = Context::default();
+    let mut a = started(&ctx);
+    let r = a.viewport_rect;
+    let shapes = |a: &Operandi| {
+        let layer = egui::LayerId::background();
+        let painter = egui::Painter::new(ctx.clone(), layer, r);
+        ctx.graphics_mut(|g| *g.entry(layer) = Default::default());
+        a.draw_bend_box(&painter, r, None);
+        ctx.graphics(|g| g.get(layer).map_or(0, |list| list.all_entries().count()))
+    };
+    assert!(!options(&a).show_box);
+    let without = shapes(&a);
+    assert!(without > 0, "the handles");
+    a.execute("tool.attr operandi.bendBox showBox true");
+    assert!(options(&a).show_box, "{}", a.status);
+    assert!(shapes(&a) > without);
+    let ball = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
+    assert_eq!(a.bend_box_hit(ball, r), Some(BoxPart::Strength));
+    a.run(Command::Drop);
+    a.execute("tool.set operandi.bendBox on");
+    assert!(options(&a).show_box, "remembered");
+}
