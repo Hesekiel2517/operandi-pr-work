@@ -44,6 +44,9 @@ const SQUARE_HALF: f32 = 5.;
 const CURVE_SEGMENTS: usize = 48;
 /// A ring's opacity when it isn't the current one.
 const OTHER_RING_OPACITY: f32 = 0.55;
+/// How far outside a ring's line the pointer can go before the handles it
+/// brought up go away again.
+const RING_KEEP: f32 = 24.;
 /// Strength per point of a sideways drag: 100 points turn 1 radian.
 const RADIANS_PER_POINT: f64 = 0.01;
 
@@ -515,6 +518,51 @@ impl Operandi {
         ((pos - start).dot(out) / out.length_sq()) as f64
     }
 
+    /// The ring whose handles the pointer brings up: the one it is on, then
+    /// that one still while the pointer is in or near it, so they don't
+    /// vanish on the way from the red square to the green one (Jason,
+    /// 2026-12-30).
+    fn ring_pointed_at(
+        &self,
+        o: &BendBoxOptions,
+        r: Rect,
+        hover: Option<Pos2>,
+        lit: Option<BoxPart>,
+    ) -> Option<usize> {
+        let on = match lit {
+            Some(BoxPart::Size(i) | BoxPart::Middle(i) | BoxPart::Turn(i)) => Some(i),
+            _ => None,
+        };
+        // Another view, or a drag, leaves the last one as it was.
+        let Some(at) = hover else {
+            return on;
+        };
+        let last = self.bend_ring_pointed.get();
+        let kept = last.filter(|&i| i < o.rings.list.len()).filter(|&i| {
+            // Another ring's line may cross the way to the green square.
+            let crossing = matches!(lit, Some(BoxPart::Turn(other)) if other != i);
+            if crossing {
+                self.on_size_arm(o, i, at, r)
+            } else {
+                on.is_none() && near_ring(&self.bend_box_ring(o, i, r), at)
+            }
+        });
+        let pointed = kept.or(on);
+        self.bend_ring_pointed.set(pointed);
+        pointed
+    }
+
+    /// Whether `pos` is on the line from ring `index`'s middle to its green
+    /// square.
+    fn on_size_arm(&self, o: &BendBoxOptions, index: usize, pos: Pos2, r: Rect) -> bool {
+        let middle = o.on_curve(o.rings.list[index].at, DVec3::ZERO);
+        let ends = self.on_screen(middle, r).zip(
+            self.bend_size_square(o, index, r)
+                .and_then(|p| self.on_screen(p, r)),
+        );
+        ends.is_some_and(|(a, b)| input::segment_distance(pos, a, b) <= RING_GRAB)
+    }
+
     pub(crate) fn draw_bend_box(&self, painter: &Painter, r: Rect, hover: Option<Pos2>) {
         let Some(o) = self.bend_box_params().map(|p| p.bend_box) else {
             return;
@@ -540,8 +588,10 @@ impl Operandi {
         // The current ring draws last, on top of any it overlaps.
         let mut rings: Vec<usize> = current_first(&o.rings).collect();
         rings.reverse();
+        let pointed = self.ring_pointed_at(&o, r, hover, lit);
         for index in rings {
-            self.draw_bend_ring(painter, r, &o, index, lit);
+            let handles = index == o.rings.current || pointed == Some(index);
+            self.draw_bend_ring(painter, r, &o, index, lit, handles);
         }
         if let Some(ball) = self.bend_box_ball(&o, r)
             && let Some(at) = self.on_screen(ball, r)
@@ -574,14 +624,10 @@ impl Operandi {
         o: &BendBoxOptions,
         index: usize,
         lit: Option<BoxPart>,
+        handles: bool,
     ) {
         let [middle_colour, size_colour, ring_colour] = palette::handles();
         let current = index == o.rings.current;
-        let pointed = matches!(
-            lit,
-            Some(BoxPart::Size(i) | BoxPart::Middle(i) | BoxPart::Turn(i)) if i == index
-        );
-        let all = current || pointed;
         let colour = |part: BoxPart, normal: Color32| {
             if lit == Some(part) {
                 palette::handle_active()
@@ -599,7 +645,7 @@ impl Operandi {
         let Some(from) = self.on_screen(middle, r) else {
             return;
         };
-        if all && let Some(radius) = self.bend_ring_radius(o, index, r) {
+        if handles && let Some(radius) = self.bend_ring_radius(o, index, r) {
             let out = o.area.direction(arrow_degrees(o, index)) * (radius * ring.size);
             if let Some(to) = self.on_screen(o.on_curve(ring.at, out), r) {
                 painter.arrow(from, to - from, line);
@@ -613,7 +659,7 @@ impl Operandi {
                 paint,
             );
         };
-        if all
+        if handles
             && let Some(at) = self
                 .bend_size_square(o, index, r)
                 .and_then(|p| self.on_screen(p, r))
@@ -624,6 +670,22 @@ impl Operandi {
         }
         square(from, colour(BoxPart::Middle(index), middle_colour));
     }
+}
+
+/// Whether `pos` is inside the closed screen line `ring` or near it.
+fn near_ring(ring: &[Pos2], pos: Pos2) -> bool {
+    let mut inside = false;
+    for s in ring.windows(2) {
+        let (a, b) = (s[0], s[1]);
+        if input::segment_distance(pos, a, b) <= RING_KEEP {
+            return true;
+        }
+        if (a.y > pos.y) != (b.y > pos.y) && pos.x < a.x + (b.x - a.x) * (pos.y - a.y) / (b.y - a.y)
+        {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// The status line for the current ring.

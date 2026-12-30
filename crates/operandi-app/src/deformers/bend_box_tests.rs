@@ -366,6 +366,22 @@ fn a_ring_shows_its_handles_when_pointed_at() {
         assert!(a.bend_box_hit(at, r).is_some());
         assert_eq!(painted(&a, &ctx, Some(at)) > quiet, more, "{at}");
     }
+    // On the way from the red square to the green one they stay, whatever
+    // is in between; well away from the ring they go.
+    let (from, to) = (screen(&a, o.on_curve(0., DVec3::ZERO)), square(&a, 0));
+    assert!(from.distance(to) > 40., "{from} {to}");
+    for step in 0..=20 {
+        let at = from.lerp(to, step as f32 / 20.);
+        assert!(painted(&a, &ctx, Some(at)) > quiet, "step {step}");
+    }
+    let away = r.left_top() + vec2(40., 40.);
+    assert_eq!(a.bend_box_hit(away, r), None);
+    assert_eq!(painted(&a, &ctx, Some(away)), quiet);
+    // Between the squares, but not come from a ring: nothing shows.
+    assert_eq!(
+        painted(&a, &ctx, Some(from.lerp(to, 0.5) + vec2(0., 12.))),
+        quiet
+    );
     // The same number whichever ring is current: one shows them all.
     a.execute("tool.attr operandi.bendBox ringCurrent 0");
     assert_eq!(painted(&a, &ctx, None), quiet);
