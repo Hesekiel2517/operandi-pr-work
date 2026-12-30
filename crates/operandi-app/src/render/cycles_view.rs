@@ -8,7 +8,8 @@ use super::cycles_view_settings::{self, Navigation, Quality, UNAVAILABLE};
 use super::preview::{self, Effect, Lut, Request};
 use super::preview_ui::SETTLE;
 use crate::commands::command_handlers::{Commands, on_word, on_words};
-use crate::graphics::storm_gpu::ViewportPicture;
+use crate::graphics::reuse_light::{self, LivePixels, PictureCamera};
+use crate::graphics::storm_gpu::{LiveLight, ViewportPicture};
 use crate::{Camera, Operandi, camera::View};
 use eframe::egui::{self, FontId, Pos2, Rect, Ui, Vec2, pos2};
 use live_worker::{Job, LiveWorker};
@@ -119,6 +120,15 @@ impl ViewRequest {
         self.preview.scene_serial == next.preview.scene_serial
             && self.preview.width == next.preview.width
             && self.preview.height == next.preview.height
+    }
+
+    /// The two differ in nothing but the camera's place and angle.
+    fn shares_light_with(&self, next: &Self) -> bool {
+        let mut moved = self.clone();
+        moved.preview.view = next.preview.view;
+        // How coarse the moving pictures are changes no light.
+        moved.quality.navigation = next.quality.navigation;
+        moved == *next
     }
 
     #[cfg(test)]
@@ -246,6 +256,9 @@ struct SentJob {
     wanted: ViewRequest,
     block: u32,
     sent_at: Instant,
+    /// Pictures of jobs with the same one differ only in the camera, so
+    /// they can share light (reuse_light.rs).
+    light_epoch: u64,
 }
 
 pub(crate) struct CyclesView {
@@ -263,6 +276,7 @@ pub(crate) struct CyclesView {
     cover: bool,
     sent: Vec<SentJob>,
     next_job: u64,
+    light_epoch: u64,
     // Pictures of jobs before this one are dropped (scene or size changed).
     first_job: u64,
     // The newest job a picture was shown from.
@@ -284,6 +298,9 @@ pub(crate) struct CyclesView {
     // Benchmark only: our own Auto block sizes on the processor too.
     #[cfg(test)]
     blocks_on_cpu: bool,
+    // Benchmark only: off shows every picture as it came.
+    #[cfg(test)]
+    reuses_light: bool,
     // Auto navigation's block size on a graphics card.
     divider: u32,
     note: Option<&'static str>,
@@ -303,6 +320,7 @@ impl CyclesView {
             cover: false,
             sent: Vec::new(),
             next_job: 1,
+            light_epoch: 0,
             first_job: 1,
             pictured_job: 0,
             held: None,
@@ -324,12 +342,15 @@ impl CyclesView {
                 perspective: true,
                 near_or_range: 0.,
                 own_sky: true,
+                light: None,
             },
             error: None,
             export_time: Duration::ZERO,
             gpu: false,
             #[cfg(test)]
             blocks_on_cpu: false,
+            #[cfg(test)]
+            reuses_light: true,
             divider: INITIAL_DIVIDER,
             note: None,
         }
@@ -406,6 +427,9 @@ impl CyclesView {
             }
             let edited = old.preview.scene_serial != request.preview.scene_serial;
             let compatible = old.picture_compatible_with(&request);
+            if !old.shares_light_with(&request) {
+                self.light_epoch += 1;
+            }
             let camera_changed = old.preview.view != request.preview.view;
             let moving = if edited {
                 self.export_time <= LIVE_EXPORT_BUDGET
@@ -499,6 +523,7 @@ impl CyclesView {
             wanted,
             block,
             sent_at: Instant::now(),
+            light_epoch: self.light_epoch,
         });
         let extra = self.sent.len().saturating_sub(KEPT_JOBS);
         self.sent.drain(..extra);
@@ -548,6 +573,9 @@ impl CyclesView {
             .picture_job()
             .is_some_and(|job| job.generation == Some(progress.generation) && self.is_wanted(job));
         self.finished = current && progress.done;
+        if self.finished {
+            self.drop_old_light();
+        }
         self.picture.clone()
     }
 
@@ -598,22 +626,41 @@ impl CyclesView {
         self.pictured_job = self.pictured_job.max(job.id);
         self.picture_generation = Some(picture.generation);
         self.picture_current = self.is_wanted(&job) && picture.width == view_width;
+        let light = live_light(&job, &picture, self.gpu);
+        #[cfg(test)]
+        let light = light.filter(|_| self.reuses_light);
+        // The graphics card turns reused light into display colours.
+        let rgba = if light.is_some() {
+            Vec::new()
+        } else {
+            preview::display_pixels(&picture.rgba, Effect::Shading, Lut::Srgb)
+        };
         self.picture = Some(ViewportPicture {
             pixel_size: (job.block * stretch.max(1)).max(1),
             hide_overlays: false,
             key: self.next_key,
             width: picture.width,
             height: picture.height,
-            rgba: Arc::new(preview::display_pixels(
-                &picture.rgba,
-                Effect::Shading,
-                Lut::Srgb,
-            )),
+            rgba: Arc::new(rgba),
+            light,
             depth: None,
             perspective: true,
             near_or_range: 0.,
             own_sky: true,
         });
+    }
+
+    /// The picture is finished: shows it as Cycles made it, with no light
+    /// left from earlier ones.
+    fn drop_old_light(&mut self) {
+        if let Some(picture) = &mut self.picture
+            && let Some(light) = &mut picture.light
+            && !light.pixels.stands_alone()
+        {
+            light.pixels.worth = reuse_light::worth(0, false, true);
+            self.next_key += 1;
+            picture.key = self.next_key;
+        }
     }
 
     fn hide_overlays(&self) -> bool {
@@ -629,11 +676,62 @@ impl CyclesView {
     fn displayed_picture(&self) -> Option<ViewportPicture> {
         if let Some(mut frame) = self.picture.clone() {
             frame.hide_overlays = self.hide_overlays();
+            if let (Some(light), Some((wanted, _))) = (&mut frame.light, &self.wanted) {
+                light.camera = picture_camera(&wanted.preview.view);
+            }
             Some(frame)
         } else {
             (self.cover && self.error.is_none()).then(|| self.background.clone())
         }
     }
+}
+
+fn picture_camera(view: &operandi_cycles::View) -> PictureCamera {
+    PictureCamera {
+        eye: view.position,
+        right: view.right,
+        up: view.up,
+        forward: view.forward,
+        half_height_tan: view.half_height_tan,
+    }
+}
+
+/// `picture` as one that shares light with the ones before it; `None`
+/// when Cycles didn't say how far away its pixels are.
+fn live_light(job: &SentJob, picture: &LivePicture, on_gpu: bool) -> Option<LiveLight> {
+    use half::slice::HalfFloatSliceExt;
+    let size = [picture.width, picture.height];
+    if picture.distance.len() != size[0] as usize * size[1] as usize {
+        return None;
+    }
+    let wanted = &job.wanted.preview;
+    let view = [wanted.width, wanted.height];
+    let texel = if job.block > 1 {
+        // Our own blocks: whole ones, past the view's edge if need be.
+        [job.block as f32; 2]
+    } else {
+        // Cycles' start resolution shrinks the whole frame.
+        std::array::from_fn(|i| view[i] as f32 / size[i] as f32)
+    };
+    let mut light = vec![half::f16::ZERO; picture.rgba.len()];
+    light.convert_from_f32_slice(&picture.rgba);
+    let camera = picture_camera(&wanted.view);
+    let quality = job.wanted.for_device(on_gpu).quality;
+    let denoised = quality.denoise && picture.samples >= quality.denoise_start_sample;
+    Some(LiveLight {
+        pixels: LivePixels {
+            epoch: job.light_epoch,
+            pose: job.id,
+            camera,
+            view,
+            size,
+            texel,
+            light: Arc::new(light),
+            distance: Arc::clone(&picture.distance),
+            worth: reuse_light::worth(picture.samples, denoised, false),
+        },
+        camera,
+    })
 }
 
 fn perspective(camera: &Camera) -> Option<operandi_cycles::View> {
@@ -1008,6 +1106,7 @@ mod tests {
             wanted: cycles.wanted.as_ref().unwrap().0.clone(),
             block,
             sent_at: Instant::now(),
+            light_epoch: cycles.light_epoch,
         });
         generation
     }
@@ -1180,6 +1279,67 @@ mod tests {
         cycles.take_picture(&ctx, later);
         assert!(!cycles.displayed_picture().unwrap().hide_overlays);
         assert!(cycles.finished);
+    }
+
+    /// Old light is only right for the same scene and settings.
+    #[test]
+    fn cycles_view_reuses_light_across_camera_moves_only() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let now = Instant::now();
+        let mut epoch_after = |change: fn(&mut ViewRequest)| {
+            let before = cycles.light_epoch;
+            change(&mut request);
+            cycles.update_request(request.clone(), now);
+            cycles.light_epoch - before
+        };
+        assert_eq!(epoch_after(|r| r.preview.view.position.x += 1.), 0);
+        assert_eq!(epoch_after(|r| r.quality.navigation = Navigation::Half), 0);
+        assert_eq!(epoch_after(|r| r.preview.scene_serial += 1), 1);
+        assert_eq!(epoch_after(|r| r.quality.denoise ^= true), 1);
+        assert_eq!(epoch_after(|r| r.plain ^= true), 1);
+        assert_eq!(epoch_after(|r| r.preview.width += 1), 1);
+    }
+
+    /// The picture goes to the graphics card with its distances, and is
+    /// shown from the newest camera; the finished one is Cycles' own.
+    #[test]
+    fn cycles_view_hands_over_light_with_its_distances() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        let now = Instant::now();
+        let generation = took(cycles, (request.clone(), 1, false));
+        let count = (PIXELS[0] * PIXELS[1]) as usize;
+        let (rgba, distance) = ([0., 1., 0., 1.].repeat(count), vec![3.; count]);
+        let feed = cycles.worker.as_ref().unwrap().feed();
+        feed.receive_picture_with(generation, &rgba, Some(&distance), PIXELS, 2);
+        let shown = cycles.take_picture(&ctx, now).unwrap();
+        assert!(shown.rgba.is_empty());
+        let light = shown.light.unwrap();
+        assert!(!light.pixels.stands_alone());
+        assert_eq!(light.pixels.distance[0], 3.);
+
+        let first = request.clone();
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), now);
+        let light = cycles.displayed_picture().unwrap().light.unwrap();
+        assert_eq!(light.camera.eye, request.preview.view.position);
+        assert_ne!(light.pixels.camera, light.camera);
+
+        cycles.update_request(first, now);
+        let feed = cycles.worker.as_ref().unwrap().feed();
+        feed.receive_progress(generation, 8, 8, DONE, None);
+        let finished = cycles.take_picture(&ctx, now).unwrap();
+        assert!(finished.key > shown.key);
+        assert!(finished.light.unwrap().pixels.stands_alone());
     }
 
     #[test]
@@ -1442,13 +1602,15 @@ mod tests {
                     && cycles.finished
                 {
                     assert_eq!([frame.width, frame.height], size);
+                    // Cycles knows its pixels' distances; the finished
+                    // picture is its own.
+                    let light = &frame.light.unwrap().pixels;
+                    assert!(light.stands_alone());
+                    let pixels = light.light.as_chunks::<4>().0;
                     assert!(
-                        frame
-                            .rgba
-                            .as_chunks::<4>()
-                            .0
+                        pixels
                             .iter()
-                            .any(|pixel| pixel[..3] != [0; 3])
+                            .any(|p| p[..3].iter().any(|c| c.to_f32() > 0.))
                     );
                     return;
                 }
@@ -1998,6 +2160,7 @@ mod tests {
                 perspective: false,
                 near_or_range: 100.,
                 own_sky: true,
+                light: None,
             });
             // At this pose and full size: Operandi's overlays draw with it
             // (otherwise the view shows only the picture).
@@ -2057,6 +2220,7 @@ mod tests {
                 perspective: false,
                 near_or_range: 100.,
                 own_sky,
+                light: None,
             });
             cycles.picture_current = true;
             draw(&mut app, &ctx, size, vec![]);

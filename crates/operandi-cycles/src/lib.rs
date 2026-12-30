@@ -4552,7 +4552,8 @@ mod abi {
     /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
     /// v54: an error thrown on Cycles' render thread ends the render with a
     /// message instead of closing the app; OC_TEST_THROW_* commands.
-    pub const OC_ABI_VERSION: u32 = 54;
+    /// v55: OcControl.on_live hands over distances and samples.
+    pub const OC_ABI_VERSION: u32 = 55;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {

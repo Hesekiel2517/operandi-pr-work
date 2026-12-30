@@ -82,6 +82,9 @@ mod packed_dots_tests;
 pub(crate) mod particle_draw_tests;
 pub(crate) mod particle_gpu;
 pub(crate) mod process_memory;
+pub(crate) mod reuse_light;
+#[cfg(test)]
+pub(crate) mod reuse_light_tests;
 #[cfg(test)]
 mod selection_dots_tests;
 pub(crate) mod session_draw;
