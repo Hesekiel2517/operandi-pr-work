@@ -487,8 +487,27 @@ pub(crate) fn category_text(
 
 /// The size of the key on a command's button and on an icon cell.
 const KEY_SIZE: f32 = 9.;
-/// The least room between a tool's name and its key, and right of the key.
-const KEY_CLEARANCE: f32 = 7.;
+/// The least room between a tool's name and its key.
+const KEY_CLEARANCE: f32 = 2.;
+/// A key's distance from the button's bottom-right corner.
+const KEY_CORNER: Vec2 = vec2(3., 2.);
+/// The room the triangle of a button with a list takes beside the key.
+const CUE_ROOM: f32 = 7.;
+
+/// How far a key sits from the button's bottom-right corner: beside the
+/// triangle when a list is behind the button (`cue`).
+fn key_corner(cue: bool) -> Vec2 {
+    KEY_CORNER + vec2(if cue { CUE_ROOM } else { 0. }, 0.)
+}
+
+/// A key's font: a tool row's (`tall`) is as large as its name.
+fn key_font(tall: bool) -> FontId {
+    FontId::proportional(if tall {
+        crate::typography::STANDARD_SIZE
+    } else {
+        KEY_SIZE
+    })
+}
 
 /// How wide `text` is drawn in `font`.
 pub(crate) fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
@@ -600,6 +619,9 @@ pub(crate) struct CommandButton<'a> {
     pub unavailable: Option<&'a str>,
     /// Input-map action whose binding is drawn on the button.
     pub shortcut: Option<&'a str>,
+    /// A list is behind it: its key leaves the corner to the triangle
+    /// (UIC-25), which the caller draws.
+    pub cue: bool,
 }
 
 /// Paints the picture from disk of a button of look `style`; a disabled
@@ -641,6 +663,7 @@ impl<'a> CommandButton<'a> {
             active: false,
             unavailable: None,
             shortcut: Some(key),
+            cue: false,
         }
     }
 }
@@ -712,6 +735,12 @@ impl Operandi {
         // (Sylvain, 2026-11-30); they stay in the tooltips.
         let keys = !self.toolbar.drawing_popout
             && (!self.toolbar.drawing_compact || self.toolbar.compact_keys);
+        // A tool's row has its key in the bottom-right corner, as large as
+        // the name (Bevel's B, DForm's Ctrl+E; Jason, 2026-12-31). A short
+        // command row has no room under its name: there it is in line.
+        let tall = label_x.is_some() && rect.height() >= row_height();
+        let key_font = key_font(tall);
+        let corner = key_corner(button.cue);
         let binding = button
             .shortcut
             .filter(|_| keys)
@@ -720,8 +749,9 @@ impl Operandi {
             .filter(|key| {
                 label_x.is_none_or(|x| {
                     let key = crate::input::display_chord(key);
-                    let key = text_width(ui, &key, &FontId::proportional(KEY_SIZE));
-                    x + text_width(ui, button.label, &font) + key < rect.width() - KEY_CLEARANCE
+                    let key = text_width(ui, &key, &key_font);
+                    x + text_width(ui, button.label, &font) + key
+                        < rect.width() - KEY_CLEARANCE - corner.x
                 })
             });
         match button.style {
@@ -783,8 +813,9 @@ impl Operandi {
             }
             let (at, align) = match button.style {
                 ButtonStyle::Cell(_) | ButtonStyle::PictureCell(_) | ButtonStyle::Initials => {
-                    (rect.right_bottom() - vec2(3., 2.), Align2::RIGHT_BOTTOM)
+                    (rect.right_bottom() - corner, Align2::RIGHT_BOTTOM)
                 }
+                _ if tall => (rect.right_bottom() - corner, Align2::RIGHT_BOTTOM),
                 ButtonStyle::IconRow(_)
                 | ButtonStyle::CommandRow(..)
                 | ButtonStyle::TextRow
@@ -798,7 +829,7 @@ impl Operandi {
                 at,
                 align,
                 crate::input::display_chord(binding),
-                FontId::proportional(KEY_SIZE),
+                key_font,
                 text,
             );
         }
@@ -953,9 +984,9 @@ impl Operandi {
             let name = crate::typography::standard_font();
             let fits = icon_only
                 || row_text() + text_width(ui, face.label, &name) + text_width(ui, &key, &font)
-                    < rect.width() - KEY_CLEARANCE;
+                    < rect.width() - KEY_CLEARANCE - KEY_CORNER.x;
             if fits {
-                let at = rect.right_bottom() - vec2(3., 2.);
+                let at = rect.right_bottom() - KEY_CORNER;
                 ui.painter().text(at, Align2::RIGHT_BOTTOM, key, font, text);
             }
         }

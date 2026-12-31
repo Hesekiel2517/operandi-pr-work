@@ -162,6 +162,46 @@ fn measure_opens_a_menu_of_its_tools() {
     assert!(a.line_state("Ruler").unwrap().on, "{}", a.status);
 }
 
+/// Every tool row has its key in the bottom-right corner, where Bevel's B
+/// is, and beside the triangle of a button with a list (Jason,
+/// 2026-12-31).
+#[test]
+fn keys_sit_in_the_bottom_right_corner() {
+    fn key_rect(shape: &Shape, key: &str) -> Option<Rect> {
+        match shape {
+            Shape::Text(text) if text.galley.text() == key => Some(text.visual_bounding_rect()),
+            Shape::Vec(shapes) => shapes.iter().find_map(|s| key_rect(s, key)),
+            _ => None,
+        }
+    }
+    let (mut a, ctx) = create(Mode::Polygon);
+    for (tab, line, cue) in [
+        (toolbox::Category::Create, "Bevel", false),
+        (toolbox::Category::Create, "DForm", false),
+        (toolbox::Category::Deform, "Soft Drag", true),
+    ] {
+        a.category = tab;
+        crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+        let out = crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+        let button = a.form_rects.get(line).copied();
+        let button = button.unwrap_or_else(|| a.toolbox_rects[line]);
+        let key = crate::input::display_chord(a.bindings.get(line).unwrap());
+        let at = out
+            .shapes
+            .iter()
+            .filter_map(|s| key_rect(&s.shape, &key))
+            .find(|r| button.contains_rect(*r))
+            .unwrap_or_else(|| panic!("{line}: no {key} on the button"));
+        assert!(
+            at.center().y > button.center().y + 3.,
+            "{line}: {at:?} in {button:?}"
+        );
+        let right = button.right() - at.right();
+        let room = if cue { 8.0..12. } else { 1.0..5. };
+        assert!(room.contains(&right), "{line}: {right}");
+    }
+}
+
 /// TMB-11: the collapsed pop-out lists one tool per row, and words that
 /// have an icon in Open's rows (Cut, Copy, Paste, Measure, Snaps) are rows
 /// like the tools' own, icon first. Center's letters stay letters.

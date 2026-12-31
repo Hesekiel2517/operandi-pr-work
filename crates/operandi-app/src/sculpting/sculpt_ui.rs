@@ -1272,6 +1272,7 @@ impl Operandi {
             active: self.sculpt.brush == Some(brush),
             unavailable: brush.unavailable_on(&self.editor.scene, &self.sculpt_targets()),
             shortcut: Some(key),
+            cue: pinch,
         };
         let response = self.command_button(ui, button);
         let mut chosen = None;

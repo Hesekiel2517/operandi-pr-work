@@ -1474,7 +1474,7 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
 Added 2026-11-28, the maintainer's OK (Sylvain's proposal). The full rule
 set is TMB-01..45 in the build spec; rules bind as each build step lands.
 Steps 1 and 2: TMB-01..11, TMB-13, TMB-15, TMB-21..26, TMB-28..30,
-TMB-32, TMB-43..45.
+TMB-32, TMB-43..46.
 - **TMB-01** The tool bar has modes: **Open** (default; icon and name per
   button, group labels, Tool Properties below), **Compact** (one column
   of icons, Tool Properties as a popover) and **Collapsed** (the tabs
@@ -1489,6 +1489,11 @@ TMB-32, TMB-43..45.
   open with them inside the Toolbox. Updates UIC-197 (the set buttons
   stay in the tool set bar). Each name has 5 points of room at both ends,
   less only when the strip is too short for that (the maintainer,
+  2026-12-31).
+- **TMB-46** A tool button's key sits in its bottom-right corner, long or
+  short (B, Ctrl+E), left of the triangle when a list is behind it
+  (UIC-25). A key that would cover the name shows only in the tooltip. A
+  short command row has its key in line with its name (the maintainer,
   2026-12-31).
 - **TMB-03 / TMB-04** Compact keeps Open's order and grouping (groups split
   by a gap instead of a label), never two buttons on a row. Its buttons

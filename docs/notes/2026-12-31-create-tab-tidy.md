@@ -4,6 +4,7 @@
 - With the tool bar **Collapsed**, you can have a tab's tools side by side, as in **Open**: pick **Same as Open** under **Tool Bar Buttons** in the **Form Editor**.
 - The tool set buttons at the top left stay in full when the tool bar is **Compact** or **Collapsed**.
 - The names on the tool tabs have more room around them.
+- A tool's shortcut always sits in the bottom-right corner of its button.
 
 ## Build log
 

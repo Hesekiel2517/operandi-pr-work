@@ -1570,6 +1570,7 @@ impl Operandi {
             unavailable: state.unavailable.as_deref(),
             // The key hint belongs to what shows (OPS-05).
             shortcut: Some(line),
+            cue: true,
             // Keyed by the face whatever it shows.
             ..CommandButton::row(
                 ui,
@@ -1740,6 +1741,7 @@ impl Operandi {
             active: states.iter().any(|s| s.on),
             unavailable: why.as_deref(),
             shortcut: (!controls[0].no_shortcut).then_some(line),
+            cue: true,
             ..CommandButton::row(ui, line, shown_label(&controls[0], line, shown), style)
         };
         let response = self.command_button(ui, cell);
