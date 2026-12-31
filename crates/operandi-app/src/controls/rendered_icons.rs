@@ -340,6 +340,7 @@ mod tests {
     fn satin_icons_share_the_same_artwork_in_both_sets() {
         for icon in [
             Icon::AutoKey,
+            Icon::BendPlusPlus,
             Icon::EdgeOffsetCut,
             Icon::KeyActor,
             Icon::Cube,
