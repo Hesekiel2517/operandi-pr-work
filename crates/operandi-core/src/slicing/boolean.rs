@@ -1893,7 +1893,12 @@ fn rebuild_result(
         .collect();
     let mut mesh = rebuilt_blending(&g.combined, vertices, faces, copies.as_slice(), what)?;
     cuts.fill(&mut mesh, g);
-    let seam = boolean_seam::crossing_edges(&mesh, &sources, &g.combined);
+    let inputs = boolean_seam::Inputs {
+        mesh: &g.combined,
+        drivers: g.drivers.iter().map(|d| &d.faces[..]).collect(),
+        tolerance: place.tolerance,
+    };
+    let seam = boolean_seam::crossing_edges(&mesh, &sources, &inputs);
     boolean_seam::set_boolean_seam(&mut mesh, seam);
     set_kinds(&mut mesh, &sources, g, kinds);
     if rim_uvs && !matches!(op, BooleanOp::Add | BooleanOp::UnionAll) {

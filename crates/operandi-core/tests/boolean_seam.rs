@@ -103,6 +103,39 @@ fn union_all_keeps_the_line_between_its_own_pieces() {
     is_the_reference_loop(mesh(&e, ids[0]));
 }
 
+/// A cutter in two parts that touch side to side, as some letters are: the
+/// line where the parts met was there before the cut.
+#[test]
+fn where_the_cutters_own_parts_touch_is_no_seam() {
+    let part = |x: f64| {
+        let middle = DVec3::new(x, 0., 1.);
+        Mesh::box_mesh(middle, DVec3::new(0.5, 0.5, 1.), 0).unwrap()
+    };
+    let (mut e, ids) = cubes(&[(-1., 1.), (0., 1.)]);
+    let mut cutter = part(-0.25);
+    let count = cutter.vertices.len() as u32;
+    let other = part(0.25);
+    cutter.vertices.extend(other.vertices.iter());
+    let mut faces = cutter.faces.to_vec();
+    faces.extend(other.faces.iter().cloned().map(|mut f| {
+        f.vertices.iter_mut().for_each(|v| *v += count);
+        f
+    }));
+    cutter.faces = faces.into();
+    e.scene.item_mut(ids[1]).unwrap().mesh = cutter.into();
+    boolean(&mut e, BooleanOp::Subtract);
+    let m = mesh(&e, ids[0]);
+    // That line is still an edge of the hole's floor.
+    let met = |p: u32| (m.vertices[p as usize] * DVec3::new(1., 0., 1.)) == DVec3::Z * 0.5;
+    assert!(m.edges().iter().any(|&(a, b)| met(a) && met(b)));
+    let seam = boolean_seam(m).unwrap();
+    assert!(!seam.is_empty());
+    for &(a, b) in seam {
+        let [a, b] = [a, b].map(|p| m.vertices[p as usize]);
+        assert!(a.z == 1. && b.z == 1., "{a} {b}");
+    }
+}
+
 #[test]
 fn one_command_selects_it_as_one_undo_step() {
     let (mut e, ids) = cubes(&[(-1., 1.), (0., 2.)]);
