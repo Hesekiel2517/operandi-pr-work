@@ -114,7 +114,7 @@ pub use slicing::{
 #[allow(unused_imports)]
 pub(crate) use slicing::{
     boolean_pieces, boolean_sides, boolean_smoothing, boolean_targets, boolean_uvs, drill_front,
-    support_edges,
+    drill_open, drill_split, support_edges,
 };
 mod meshops;
 pub use meshops::add_deformer;
@@ -152,7 +152,7 @@ pub use meshops::{
     meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
     meshop_strand_grow, meshop_strand_tubes, meshop_tool_chain, meshop_tool_pipe, meshop_types,
     meshop_uv_transform, meshop_wrap, procedural, screw_parts, screw_thread, script_mesh,
-    splat_stack, stack_level, stack_steps, stack_values,
+    splat_stack, stack_level, stack_steps, stack_values, step_switch,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{

@@ -371,12 +371,22 @@ pub(super) fn uv_polygons(
 /// polygons without UVs there. The 3D view tints with exactly these, so
 /// the two views always agree.
 pub(crate) fn polygon_distortion(mesh: &operandi_core::Mesh, map: &str) -> Vec<Option<Color32>> {
-    let polygons = uv_polygons(mesh, map);
-    let mut out = vec![None; mesh.faces.len()];
-    for ((f, _, _), c) in polygons.iter().zip(distortion_colours(mesh, &polygons)) {
-        out[*f as usize] = Some(c);
-    }
-    out
+    use rayon::prelude::*;
+    // Every polygon again at each step of a drag, so nothing is copied
+    // (`uv_polygons`) and every core helps.
+    let rows = mesh.uv_maps.get(map);
+    let areas: Vec<Option<(f64, f64)>> = (mesh.faces.par_iter().enumerate())
+        .map(|(f, face)| {
+            let row = rows?.get(f)?;
+            let mapped = row.len() == face.vertices.len() && row.iter().all(Option::is_some);
+            let uv = |i: usize| row[i].unwrap_or_default();
+            mapped.then(|| polygon_areas(mesh, &face.vertices, uv))
+        })
+        .collect();
+    let total = distortion_total(areas.iter().flatten());
+    (areas.par_iter())
+        .map(|pair| pair.map(|pair| distortion_colour(pair, total)))
+        .collect()
 }
 
 /// The polygons of `mesh` that have UVs in `map`, its seam segments and
@@ -608,42 +618,60 @@ pub(super) fn distortion_colours(
     mesh: &operandi_core::Mesh,
     polygons: &[(u32, Vec<u32>, Vec<DVec2>)],
 ) -> Vec<Color32> {
-    let area3 = |v: &[u32]| {
-        let p: Vec<DVec3> = v.iter().map(|&i| mesh.vertices[i as usize]).collect();
-        (1..p.len().saturating_sub(1))
-            .map(|i| 0.5 * (p[i] - p[0]).cross(p[i + 1] - p[0]).length())
-            .sum::<f64>()
-    };
-    let area_uv = |u: &[DVec2]| {
-        fan(u)
-            .map(|t| 0.5 * (t[1] - t[0]).perp_dot(t[2] - t[0]).abs())
-            .sum::<f64>()
-    };
     let pairs: Vec<(f64, f64)> = polygons
         .iter()
-        .map(|p| (area3(&p.1), area_uv(&p.2)))
+        .map(|(_, points, uv)| polygon_areas(mesh, points, |i| uv[i]))
         .collect();
-    let (t3, tu) = pairs.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
-    let total = if t3 > 0.0 { tu / t3 } else { 1.0 };
+    let total = distortion_total(&pairs);
+    pairs
+        .iter()
+        .map(|&pair| distortion_colour(pair, total))
+        .collect()
+}
+
+/// The area in 3D and in UV space of a polygon with `points`, `uv` giving
+/// each corner's place in the map.
+fn polygon_areas(
+    mesh: &operandi_core::Mesh,
+    points: &[u32],
+    uv: impl Fn(usize) -> DVec2,
+) -> (f64, f64) {
+    let p = |i: usize| mesh.vertices[points[i] as usize];
+    let fan = 1..points.len().saturating_sub(1);
+    let area3 = (fan.clone())
+        .map(|i| 0.5 * (p(i) - p(0)).cross(p(i + 1) - p(0)).length())
+        .sum::<f64>();
+    let area_uv = fan
+        .map(|i| 0.5 * (uv(i) - uv(0)).perp_dot(uv(i + 1) - uv(0)).abs())
+        .sum::<f64>();
+    (area3, area_uv)
+}
+
+/// The whole map's UV-to-3D area ratio, from every polygon's `areas`. Added
+/// in order, so both views round alike.
+fn distortion_total<'a>(areas: impl IntoIterator<Item = &'a (f64, f64)>) -> f64 {
+    let sum = |s: (f64, f64), p: &(f64, f64)| (s.0 + p.0, s.1 + p.1);
+    let (t3, tu) = areas.into_iter().fold((0.0, 0.0), sum);
+    if t3 > 0.0 { tu / t3 } else { 1.0 }
+}
+
+/// The colour of a polygon with areas `a3` and `au` (`polygon_areas`), in a
+/// map whose own ratio is `total`.
+fn distortion_colour((a3, au): (f64, f64), total: f64) -> Color32 {
     let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
         let c = |i: usize| ((a[i] + (b[i] - a[i]) * t) * 255.) as u8;
         Color32::from_rgba_unmultiplied(c(0), c(1), c(2), 150)
     };
-    pairs
-        .iter()
-        .map(|&(a3, au)| {
-            if a3 <= 0.0 || total <= 0.0 {
-                return mix(NEUTRAL, NEUTRAL, 0.);
-            }
-            // Doubling or halving the share is full colour.
-            let r = ((au / a3) / total).max(1e-12).log2().clamp(-1., 1.) as f32;
-            if r < 0. {
-                mix(NEUTRAL, SMALL, -r)
-            } else {
-                mix(NEUTRAL, LARGE, r)
-            }
-        })
-        .collect()
+    if a3 <= 0.0 || total <= 0.0 {
+        return mix(NEUTRAL, NEUTRAL, 0.);
+    }
+    // Doubling or halving the share is full colour.
+    let r = ((au / a3) / total).max(1e-12).log2().clamp(-1., 1.) as f32;
+    if r < 0. {
+        mix(NEUTRAL, SMALL, -r)
+    } else {
+        mix(NEUTRAL, LARGE, r)
+    }
 }
 
 fn point_in_polygon(p: DVec2, poly: &[DVec2]) -> bool {

@@ -115,8 +115,8 @@
             "look": "flat"
           },
           {
-            "command": "Bend++",
-            "label": "Bend++",
+            "command": "DForm",
+            "label": "DForm",
             "icon": "bend-plus-plus",
             "look": "flat"
           },

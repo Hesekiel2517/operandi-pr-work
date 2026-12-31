@@ -1322,6 +1322,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::VertexNormalTools => "vertex_normal_tools",
         PanelKind::SmoothingGroups => "smoothing_groups",
         PanelKind::Statistics => "statistics",
+        PanelKind::Tips => "tips",
         PanelKind::RenderPasses => "render_passes",
         PanelKind::BakeItems => "bake_items",
         PanelKind::Shots => "shots",

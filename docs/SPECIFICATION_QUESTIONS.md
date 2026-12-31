@@ -9467,8 +9467,9 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   polygons hidden from the relax.
 - **MOQ-54 UV Unwrap and Relax op, provisional.** Unwrap step as the UV
   Unwrap op (MOQ-26), then Relax; Relax Mode default Adaptive.
-- **MOQ-55 Convert UV to Mesh op, provisional.** Result is the layout
-  alone (the command makes a new item).
+- **MOQ-55 Convert UV to Mesh op, answered 2026-12-31** (LXO-MESH-OPERATIONS
+  `p4-uv`): the mesh stays and the layout is added. Steps saved before keep
+  the layout alone (Keep Mesh off). Open: a step with a Selection.
 - **MOQ-56 Create Vertex Map types, provisional.** Weight, UV, Morph, RGB,
   RGBA by position; blank name adds nothing.
 - **MOQ-57 Set Weight blank map, provisional.** Blank Map Name = first
@@ -12138,6 +12139,9 @@ until Research answers.
   (or twice in one direction) fails the mesh check, so that Copy is
   refused. Should the copy keep the record for the edges it takes (and
   the current UV map when the copy has that map)?
+  The bad-edge half is answered (#3109, 2026-12-31): a tester's scene is
+  mirrored whole in the reference app, so a copy keeps the record for the
+  edges it takes. The UV map choice and Solid Sketch are still open.
 - MC-Q5: a polygon that keeps only some of its corners in such a copy (Cut
   in Vertex mode) keeps its material, part, smoothing, kind and smoothing
   label but leaves its polygon sets and the degenerate-polygon list
@@ -12819,9 +12823,8 @@ Not built; each waits for research (no guessed behaviour):
   light-blue square; Operandi shows the snapping marker, a filled ring)
   and what edge and grid targets show on hover. Only vertex targets mark
   on hover; polygon targets show nothing, as measured.
-- **AS-Q2:** Element's hover highlight in Vertices and Edges mode, and
-  when the pick would be an edge or a point. Only Polygons mode
-  highlights, and only when the pick is a polygon.
+- **AS-Q2 (answered 2026-12-31, ELP-15):** Element's hover highlight. The
+  point, edge or polygon a click would pick lights up, in every mode.
 - **AS-Q3 / AS-08 for Move:** measured "the centre stayed at the placed
   point" after a handle drag. Operandi's Move handle travels with what it
   moved (it never goes back to the selection's middle). Whether Modo's

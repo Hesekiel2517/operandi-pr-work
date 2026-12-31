@@ -272,6 +272,7 @@ impl Key {
             env_picture,
             point_values,
             point_colours,
+            polygon_colours,
             topology,
             kinds,
         } = world;
@@ -385,6 +386,7 @@ impl Key {
         self.word(env_picture.as_ref().map_or(0, |p| p.key));
         self.word(point_values.as_ref().map_or(0, |v| v.generation));
         self.word(point_colours.as_ref().map_or(0, |v| v.generation));
+        self.word(polygon_colours.as_ref().map_or(0, |v| v.generation));
         self.flag(*topology);
         Some(())
     }
@@ -441,6 +443,7 @@ mod tests {
             env_picture: None,
             point_values: None,
             point_colours: None,
+            polygon_colours: None,
             topology: false,
             kinds: Vec::new(),
         }

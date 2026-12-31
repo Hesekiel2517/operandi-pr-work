@@ -36,7 +36,7 @@ impl Operandi {
             // A selected Bezier node's tangents.
             input::GestureKind::NodeTangent(grab)
         } else if let Some(kind) = self.bend_step_press(&press) {
-            // The picked Bend++ step's handles.
+            // The picked DForm step's handles.
             kind
         } else if modifiers.is_none()
             && !self.free_handle_hit(pos, r)
@@ -570,9 +570,8 @@ impl Operandi {
             && (!modifiers.shift || continues)
             && !modifiers.alt
             && !modifiers.mac_cmd
-        // HM-10 / HM-20 / HM-32 / HM-40: Ctrl hauls are
-        // constrained (axis lock, snapped turns; Scale's
-        // haul is uniform either way).
+        // HM-10 / HM-20 / CSC-02 / HM-40: Ctrl hauls are
+        // constrained (axis lock, snapped turns).
         {
             // Off the handles (a press on a handle was taken
             // above, so a handle always wins): the Action

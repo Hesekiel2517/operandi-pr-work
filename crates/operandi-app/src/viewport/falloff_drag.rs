@@ -214,7 +214,7 @@ impl Operandi {
     /// Falloff Range sets others, in place of the per-point
     /// dots testers found ugly and hard to read (2026-12-14). `None` when
     /// no falloff shows, FO-06 Show Falloffs is off, or FO-47 Show Vertex
-    /// is off. Without a falloff, Bend++'s current ring shades its reach.
+    /// is off. Without a falloff, DForm's current ring shades its reach.
     pub(crate) fn falloff_tint(&self) -> Option<crate::gpu_scene::FalloffTint> {
         // Asked first: with no falloff it lets go of its last mesh.
         let shown = self.falloff_weights();

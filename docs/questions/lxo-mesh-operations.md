@@ -55,9 +55,8 @@ MERGE-SOURCES.md v2 (MMS-xx). Code: `lxo/mesh_stack_import.rs`.
 - **LMO-Q16 (open).** Sweeps (LMO-147 to 152). A Curve Extrude with chosen
   edges comes in switched off, as the step here sweeps polygons; one of type
   Edge on several polygons with nothing chosen sweeps the polygons, and the
-  report says so. Where the sweep turns about with an Angle, how Automatic
-  spaces the sections, Pivot, Reverse X and Y, Offset X and Y: ours differ or
-  aren't there. A Radial Sweep that would put three polygons on one edge
+  report says so. Angle, Automatic and Pivot are answered
+  (`curve-extrude.md`); Reverse X and Y and Offset X and Y aren't there. A Radial Sweep that would put three polygons on one edge
   keeps points of its own.
 - **LMO-Q17 (open).** What the picks in a Bridge's list mean (LMO-114), and a
   text list whose separator isn't `word`. Both are named in the report.

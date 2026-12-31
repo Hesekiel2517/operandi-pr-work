@@ -50,6 +50,9 @@ pub(super) struct CommandRow {
     pub name: String,
     /// The tab or menu it was found in.
     pub place: String,
+    /// Other names it answers to, such as the one it had before: they find
+    /// it, but the row doesn't show them.
+    pub also: String,
     /// The line it runs, as its button does.
     pub line: String,
     /// The Input Map action whose key it shows.
@@ -222,12 +225,12 @@ impl Operandi {
         };
         let tool = tool_info::by_name(&line.to_lowercase());
         let takes = tool.map(|t| t.card().takes);
-        let entry = operandi_core::command_registry::find_line(line).map(|(e, _)| e.name);
+        let entry = operandi_core::command_registry::find_line(line).map(|(e, _)| e);
         let modes = match takes {
             Some(Takes::Points) => Modes::only(Mode::Vertex),
             Some(Takes::Edges) => Modes::only(Mode::Edge),
             Some(Takes::Polygons | Takes::PolygonModeOnly) => Modes::only(Mode::Polygon),
-            _ => [Some(line), entry]
+            _ => [Some(line), entry.map(|e| e.name)]
                 .into_iter()
                 .flatten()
                 .find_map(Modes::of_action)
@@ -240,6 +243,7 @@ impl Operandi {
             } else {
                 self.fill_title(&form.label, "", None)
             },
+            also: entry.map_or_else(String::new, |e| e.aliases.join(" ")),
             line: line.to_owned(),
             keys: control.shortcut.clone().unwrap_or_else(|| line.to_owned()),
             icon: crate::toolbox_form::control_icon(control, line).or_else(|| {

@@ -159,6 +159,8 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bad_edges.rs"]
+mod bad_edges;
 #[path = "bake_items.rs"]
 mod bake_items;
 #[path = "bake_textures.rs"]
@@ -338,6 +340,8 @@ mod doors;
 mod drag_cost_probe;
 #[path = "drag_creation_clean_spec.rs"]
 mod drag_creation_clean_spec;
+#[path = "drill_open_cutters.rs"]
+mod drill_open_cutters;
 #[path = "drills.rs"]
 mod drills;
 #[path = "driven_actions.rs"]
@@ -444,6 +448,8 @@ mod edge_relax_chains;
 mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
+#[path = "edge_slide_corners.rs"]
+mod edge_slide_corners;
 #[path = "edge_slide_duplicate.rs"]
 mod edge_slide_duplicate;
 #[cfg(operandi_specs)]
@@ -862,6 +868,8 @@ mod mesh_stack_selops;
 mod mesh_stack_stress;
 #[path = "mesh_stack_tools.rs"]
 mod mesh_stack_tools;
+#[path = "mesh_step_measured.rs"]
+mod mesh_step_measured;
 #[path = "mesh_wrap.rs"]
 mod mesh_wrap;
 #[path = "meshblend.rs"]
@@ -908,6 +916,8 @@ mod meshop_curve_fill;
 mod meshop_curve_rebuild;
 #[path = "meshop_curve_rebuild_spans.rs"]
 mod meshop_curve_rebuild_spans;
+#[path = "meshop_curve_sections.rs"]
+mod meshop_curve_sections;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
 #[path = "meshop_curve_sweep_keys.rs"]
@@ -952,6 +962,8 @@ mod meshop_falloff_stack;
 mod meshop_falloff_weight_map;
 #[path = "meshop_freeze.rs"]
 mod meshop_freeze;
+#[path = "meshop_freeze_curves.rs"]
+mod meshop_freeze_curves;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
@@ -1668,6 +1680,8 @@ mod state_query;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "step_switch.rs"]
+mod step_switch;
 #[path = "stitch.rs"]
 mod stitch;
 #[path = "straight_skeleton.rs"]
@@ -1727,6 +1741,8 @@ mod tool_switch_drop;
 mod tool_uvs;
 #[path = "tools_arent_modal.rs"]
 mod tools_arent_modal;
+#[path = "tools_near_bad_edges.rs"]
+mod tools_near_bad_edges;
 #[path = "tools_with_curves_1868.rs"]
 mod tools_with_curves_1868;
 #[path = "topology_cleanup.rs"]

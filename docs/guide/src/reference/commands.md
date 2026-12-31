@@ -606,7 +606,6 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `B-Spline Instancer` | Starts B-Spline Instancer: one Instancer of the selected items, a point per copy (missing-tools-g8 RP-6). Starts a tool. Also: `B-Spline Replica`. | `B-Spline Instancer` |
 | `B-Spline Transform` | Starts B-Spline Transform: moves the selected items along a B-Spline path. Starts a tool. | `B-Spline Transform` |
 | `Bend` | Starts Bend: curls the selection into an arc along its spine. Starts a tool. | `Bend` |
-| `Bend++` | Starts Bend++: bends the selection in a box fitted to it, with a handle for how much and one for which way. Starts a tool. | `Bend++` |
 | `Bevel` | Starts Bevel. Starts a tool. | `Bevel` |
 | `Bezier Clone` | Starts Bezier Clone: copies along a Bezier path. Starts a tool. | `Bezier Clone` |
 | `Bezier Curve` | Starts the Bezier draw tool. Starts a tool. Also: `Bezier`. | `Bezier Curve` |
@@ -639,6 +638,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `curve.clone` | Starts the bare Curve Clone tool (the buttons are its presets). Starts a tool. | `curve.clone` |
 | `curve.extrude` | Starts the bare Curve Extrude tool (the buttons are its presets). Starts a tool. | `curve.extrude` |
 | `Cylinder` | Starts the Cylinder tool. Starts a tool. | `Cylinder` |
+| `DForm` | Starts DForm: bends, twists, tapers and bulges the selection in a box fitted to it. Starts a tool. Also: `Bend++`. | `DForm` |
 | `Dimensions` | Starts Dimensions. Starts a tool. | `Dimensions` |
 | `Drag Snap` | Element Move with snapping: drag an element onto another. Starts a tool. | `Drag Snap` |
 | `Drag Snap Rigid` | Drag Snap moving everything connected rigidly. Starts a tool. | `Drag Snap Rigid` |
@@ -2074,7 +2074,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.help.navigation` | Shows the mouse navigation of the current preset in the status line. Needs the window. | `operandi.help.navigation` |
 | `operandi.help.reportBug [screenshot:bool=true] [toolState:bool=true] [commands:bool=true] [log:bool=true]` | Opens the bug report form on GitHub in the browser, filled in with this build and system and, as chosen, the tool and selection, recent commands and recent log; a screenshot of the window is saved in the reports folder and put on the clipboard to paste in. The form links to the idea form. Nothing is sent until you submit it there. Give all four options to skip the dialog. Needs the window. | `operandi.help.reportBug screenshot:false toolState:true commands:true log:true` |
 | `operandi.help.starOnGitHub` | Opens Operandi's page on GitHub in the browser, where you can give it a star. Needs the window. | `operandi.help.starOnGitHub` |
-| `operandi.help.tips` | Opens the Tips window with every tip in it, from the one seen last. Needs the window. | `operandi.help.tips` |
+| `operandi.help.tips` | Opens the Tips window with every tip in it, those not seen yet first, or brings the Tips panel to the front. Needs the window. | `operandi.help.tips` |
 | `operandi.help.whatsThis` | Help mode: the next click on any control, panel or view opens its page in the User Guide instead of using it. Esc or a right-click leaves without opening anything; run it again to leave too. Needs the window. Also: `What's This?`. | `operandi.help.whatsThis` |
 | `operandi.update.check` | Asks GitHub for the newest build on the Update Channel (Preferences > Defaults > Application) and offers to open its download page when it is newer than this one. Always reports back. Nothing is downloaded or installed. Needs the window. | `operandi.update.check` |
 

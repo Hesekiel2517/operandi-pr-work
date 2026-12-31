@@ -95,7 +95,7 @@ fn deform_tab_lists_its_rows_in_order() {
         "Rotate Tools".into(),
         "Twist".into(),
         "Bend".into(),
-        "Bend++".into(),
+        "DForm".into(),
         "Vortex".into(),
         "Swirl".into(),
         "Scale Tools".into(),
