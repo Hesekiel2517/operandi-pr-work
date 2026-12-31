@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT
- * Example kit for Operandi: two modeling tools written in C.
+ * Example kit for Operandi: three modeling tools written in C.
  *
- * Each tool is one function. It gets the mesh from before the tool as a mesh
+ * Each tool is one function. For Lift and Poke it gets the mesh from before the tool as a mesh
  * packet and writes its result as another. Operandi does the drags, the
  * handles, Tool Properties, undo, Apply and cancel
- * (docs/guide/src/kits/native-tools.md). */
+ * (docs/guide/src/kits/native-tools.md). Pin hears the clicks themselves. */
 #include "operandi_mesh_packet.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit) {
@@ -258,5 +259,86 @@ OP_EXPORT OpStatus op_mesh_evaluate_poke(const OpHostV4 *host, const OpMeshCall 
     }
     free(streams);
     free(chosen);
+    return status;
+}
+
+/* What Pin remembers between two events. Operandi keeps it, so after an Undo
+   it is the older one; a global would still have the newer one. */
+#define MAX_PINS 256
+typedef struct Pins {
+    uint64_t count;
+    uint64_t held; /* the pin the button holds, or MAX_PINS */
+    double at[MAX_PINS][3];
+} Pins;
+
+/* Room for one pin in the answer: a plan entry and a mark, with six numbers
+   of at most 24 characters. */
+#define PIN_TEXT 512
+
+/* Every pin since the tool was picked, as a plan and as marks to take hold
+   of. */
+static void write_pins(const Pins *pins, char *text) {
+    int at = sprintf(text, "{\"plan\":[");
+    for (uint64_t p = 0; p < pins->count; ++p) {
+        const double *pin = pins->at[p];
+        at += sprintf(text + at,
+                      "%s{\"kind\":\"item\",\"key\":\"pin%u\",\"type\":\"locator\","
+                      "\"name\":\"Pin\",\"position\":[%.17g,%.17g,%.17g]}",
+                      p ? "," : "", (unsigned)p, pin[0], pin[1], pin[2]);
+    }
+    at += sprintf(text + at, "],\"draw\":[");
+    for (uint64_t p = 0; p < pins->count; ++p) {
+        const double *pin = pins->at[p];
+        at += sprintf(text + at,
+                      "%s{\"handle\":%u,\"primitive\":{\"kind\":\"point\","
+                      "\"position\":[%.17g,%.17g,%.17g]}}",
+                      p ? "," : "", (unsigned)p, pin[0], pin[1], pin[2]);
+    }
+    sprintf(text + at, "]}");
+}
+
+/* Pin: puts a locator where you click. Each time it answers with every pin
+   since the tool was picked, so it never has to take one back. */
+OP_EXPORT OpStatus op_tool_event_pin(const OpHostV4 *host, const OpToolEventCall *event) {
+    static Pins pins; /* Filled anew on every call; too big for the stack. */
+    memset(&pins, 0, sizeof(pins));
+    pins.held = MAX_PINS;
+    if (event->state.count == sizeof(pins)) {
+        memcpy(&pins, event->state.data, sizeof(pins));
+    }
+    int there = (event->given & OP_GIVEN_POSITION) != 0;
+    switch (event->kind) {
+    case OP_EVENT_PRESS:
+        if (event->given & OP_GIVEN_HANDLE) {
+            pins.held = event->handle;
+        } else if (there) {
+            if (pins.count == MAX_PINS) {
+                return op_fail(host, event->call->call, "Pin has room for 256 pins");
+            }
+            pins.held = pins.count++;
+        } else {
+            pins.held = MAX_PINS;
+        }
+        break;
+    case OP_EVENT_DRAG:
+        break;
+    case OP_EVENT_KEY:
+        pins.count -= pins.count > 0;
+        there = 0;
+        break;
+    default:
+        return OP_OK; /* Nothing moved since the last drag. */
+    }
+    if (there && pins.held < pins.count) {
+        memcpy(pins.at[pins.held], event->position, sizeof(event->position));
+    }
+    char *text = (char *)malloc((size_t)(pins.count + 1) * PIN_TEXT);
+    if (!text) {
+        return op_fail(host, event->call->call, "There isn't enough memory");
+    }
+    write_pins(&pins, text);
+    OpStatus status =
+        op_tool_step(host, event->call->call, text, &pins, sizeof(pins), 0, NULL);
+    free(text);
     return status;
 }

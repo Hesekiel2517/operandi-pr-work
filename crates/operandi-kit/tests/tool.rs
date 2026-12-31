@@ -2,16 +2,21 @@
 //! Tools written with the crate, called through the C interface by a small
 //! host of the test's own. The app's `tests/kit_worker.rs` runs the example
 //! kit in a real kit process.
-use operandi_kit::{Call, Domain, Edit, NONE, Polygons, Result};
+use operandi_kit::{
+    Answer, Call, Domain, Edit, Event, EventKind, ItemId, Mark, NONE, NewItem, Plan, Polygons,
+    Result,
+};
 use operandi_kit_api::abi::{
     Buffer, Call as Number, HostV4, KitV4, MAJOR, MESH_EVALUATE_REVISION, MINOR, MeshCall,
-    NamedValue, Span, Status, TableHeader, TaggedValue, Text, ValuePayload,
+    NamedValue, Span, Status, TableHeader, TaggedValue, Text, ToolEventCall, ToolStepHeader,
+    ValuePayload,
 };
 use operandi_kit_api::mesh_packet::{Label, MAIN, Packet, Writer, domain, flag, stream};
 use std::cell::RefCell;
 
 operandi_kit::export!(
-    unchanged, moved, grown, maps, refuses, breaks, wrong_key, selects
+    unchanged, moved, grown, maps, refuses, breaks, wrong_key, selects;
+    events: pins, looks
 );
 
 fn unchanged(call: &Call) -> Result<Edit> {
@@ -73,6 +78,40 @@ fn selects(call: &Call) -> Result<Edit> {
     let mut edit = call.mesh().edit();
     edit.select_edges(vec![[0, 1]]);
     Ok(edit)
+}
+
+/// A new mesh with a point per press.
+fn pins(event: &Event, call: &Call, pins: &mut Vec<[f64; 3]>) -> Result<Answer> {
+    if event.kind == EventKind::Press {
+        pins.extend(event.position);
+    }
+    if pins.len() > 2 {
+        return Err("No more than two".into());
+    }
+    assert!(call.mesh().points().is_empty(), "no mesh = true, no mesh");
+    let mut mesh = Edit::new();
+    for &pin in pins.iter() {
+        mesh.add_point(pin);
+    }
+    let mut plan = Plan::new();
+    plan.item("pins", NewItem::new("mesh").name("Pins"));
+    plan.mesh_of("shape", "pins", mesh);
+    plan.channel("up", ItemId(7), "pos.Y", 1.5);
+    let marks = pins.iter().zip(0..);
+    let marks = marks.map(|(&pin, number)| Mark::point(pin).handle(number));
+    Ok(Answer::new().plan(plan).draw(marks).value("count", 2))
+}
+
+/// Answers nothing, and checks what it was told.
+fn looks(event: &Event, _: &Call, _: &mut u32) -> Result<Answer> {
+    let hit = event.hit.expect("a hit");
+    assert_eq!((hit.item, hit.polygon, hit.normal), (4, None, [0., 1., 0.]));
+    assert_eq!((event.snapped, event.handle), (None, Some(0)));
+    assert_eq!(event.key.as_deref(), Some("enter"));
+    assert!(event.shift && event.command && !event.alt && !event.control);
+    let there = event.to_world([1., 0., 0.]);
+    assert_eq!((there, event.to_item(there)), ([12., 0., 0.], [1., 0., 0.]));
+    Ok(Answer::new())
 }
 
 thread_local! {
@@ -341,4 +380,134 @@ fn a_host_without_the_evaluators_is_turned_down() {
     let status = unsafe { op_kit_open(&old, &mut kit) };
     assert_eq!(status, Status::INCOMPATIBLE);
     assert_eq!(kit.mesh_evaluate_revision, 0);
+}
+
+/// An answer's JSON, state and meshes.
+type Heard = (serde_json::Value, Option<Vec<u8>>, Vec<u8>);
+
+/// Tells `tool` about an event that `set` fills in, with the state it gave
+/// before. Its answer's JSON, state and meshes; `None` for no answer.
+fn hear(
+    tool: unsafe extern "C" fn(*const HostV4, *const ToolEventCall) -> Status,
+    state: Option<&[u8]>,
+    set: impl FnOnce(&mut ToolEventCall),
+) -> Result<Option<Heard>, String> {
+    RESULT.take();
+    let call = MeshCall {
+        header: header::<MeshCall>(),
+        call: Number { value: 1 },
+        mesh: Span {
+            data: std::ptr::null(),
+            count: 0,
+        },
+        values: Span {
+            data: std::ptr::null(),
+            count: 0,
+        },
+        flags: MeshCall::TOOL,
+        reserved: 0,
+        seconds: 0.0,
+        action_center: Default::default(),
+        symmetry: Default::default(),
+    };
+    // SAFETY: every field of the table may be zero.
+    let mut event: ToolEventCall = unsafe { std::mem::zeroed() };
+    event.header = header::<ToolEventCall>();
+    event.call = &call;
+    if let Some(state) = state {
+        event.given = ToolEventCall::STATE;
+        event.state = Span {
+            data: state.as_ptr(),
+            count: state.len() as u64,
+        };
+    }
+    set(&mut event);
+    // SAFETY: both tables are complete and live until it returns.
+    match unsafe { tool(&host(), &event) } {
+        Status::OK => {}
+        Status::FAILED => return Err(EXPLAINED.take()),
+        other => panic!("{other:?}"),
+    }
+    let bytes: Vec<u8> = RESULT.with_borrow(|r| r.iter().flat_map(|w| w.to_ne_bytes()).collect());
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let word = |at: usize| u64::from_ne_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+    let step_at = size_of::<ToolStepHeader>();
+    let state_at = (step_at + word(0)).next_multiple_of(8);
+    let meshes_at = (state_at + word(8)).next_multiple_of(8);
+    let step = serde_json::from_slice(&bytes[step_at..][..word(0)]).unwrap();
+    let state = (bytes[16] == 1).then(|| bytes[state_at..][..word(8)].to_vec());
+    Ok(Some((step, state, bytes[meshes_at..].to_vec())))
+}
+
+unsafe extern "C" {
+    fn op_tool_event_pins(host: *const HostV4, event: *const ToolEventCall) -> Status;
+    fn op_tool_event_looks(host: *const HostV4, event: *const ToolEventCall) -> Status;
+}
+
+#[test]
+fn a_tool_hears_presses_and_gets_its_state_back() {
+    let press = |x: f64| {
+        move |event: &mut ToolEventCall| {
+            event.kind = ToolEventCall::PRESS;
+            event.given |= ToolEventCall::POSITION;
+            event.position = [x, 0., 0.];
+        }
+    };
+    let (_, first, _) = hear(op_tool_event_pins, None, press(1.)).unwrap().unwrap();
+    let first = first.expect("a changed state is given");
+    let answer = hear(op_tool_event_pins, Some(&first), press(2.)).unwrap();
+    let (step, second, meshes) = answer.unwrap();
+    let plan = &step["plan"];
+    assert_eq!(plan[0]["type"], "mesh");
+    assert_eq!(plan[1]["item"], "pins");
+    assert_eq!(plan[2]["item"], 7);
+    assert_eq!(step["draw"][1]["handle"], 1);
+    assert_eq!(step["draw"][1]["role"], "handle");
+    assert_eq!(step["values"]["count"], 2);
+    let length = plan[1]["packet"][1].as_u64().unwrap() as usize;
+    let packet = Packet::read(&meshes[..length]).unwrap();
+    let points = packet.find(MAIN, stream::POSITIONS).unwrap();
+    assert_eq!((packet.basis, points.rows), (0, 2));
+
+    // The same state again isn't given.
+    let second = second.unwrap();
+    let release = |event: &mut ToolEventCall| event.kind = ToolEventCall::RELEASE;
+    let (_, same, _) = hear(op_tool_event_pins, Some(&second), release)
+        .unwrap()
+        .unwrap();
+    assert_eq!(same, None);
+    // The first state is an undo; a refusal is a sentence.
+    let (step, ..) = hear(op_tool_event_pins, Some(&first), release)
+        .unwrap()
+        .unwrap();
+    assert_eq!(step["draw"].as_array().unwrap().len(), 1);
+    let refused = hear(op_tool_event_pins, Some(&second), press(3.)).unwrap_err();
+    assert_eq!(refused, "No more than two");
+    let old = hear(op_tool_event_pins, Some(b"{}"), release).unwrap_err();
+    assert!(old.contains("older build"), "{old}");
+}
+
+#[test]
+fn an_event_is_read_and_an_empty_answer_asks_for_no_memory() {
+    let key = "enter";
+    let told = hear(op_tool_event_looks, None, |event| {
+        event.kind = ToolEventCall::KEY;
+        event.given = ToolEventCall::HIT | ToolEventCall::HANDLE;
+        event.modifiers = ToolEventCall::SHIFT | ToolEventCall::COMMAND;
+        event.hit_item = ItemId(4);
+        event.hit_normal = [0., 1., 0.];
+        event.key = Text {
+            data: key.as_ptr(),
+            count: key.len() as u64,
+        };
+        for (at, value) in [(0, 2.), (5, 2.), (10, 2.), (12, 10.), (15, 1.)] {
+            event.world[at] = value;
+        }
+    });
+    assert!(told.unwrap().is_none());
+    // A kind of event a later Operandi adds changes nothing.
+    let later = hear(op_tool_event_looks, None, |event| event.kind = 99);
+    assert!(later.unwrap().is_none());
 }

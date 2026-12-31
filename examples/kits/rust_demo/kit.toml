@@ -5,7 +5,7 @@ version = "1.0.0"
 api_version = 4
 licence = "MIT"
 authors = ["Operandi contributors"]
-description = "Example kit: two modeling tools written in Rust."
+description = "Example kit: three modeling tools written in Rust."
 
 # package.py builds src/lib.rs for the computer it runs on.
 [runtime.native]
@@ -49,3 +49,11 @@ kind = "distance"
 default = 0.0
 haul = "left-y"
 hint = "How far the new point stands out"
+
+[[tool]]
+id = "pin"
+label = "Pin (Rust)"
+hint = "Click to put a locator there, drag a pin to move it, Backspace takes the last one away"
+events = "pin"
+keys = ["backspace"]
+layers = ["snapping"]

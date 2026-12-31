@@ -7,6 +7,13 @@ license = "MIT"
 description = "Write modeling tools and Mesh Stack steps for Operandi in Rust"
 repository = "https://github.com/operandi3d/operandi"
 
+[features]
+default = ["events"]
+# Tools that hear clicks. Their answers and their state are JSON; without
+# this a kit builds from this crate and operandi-kit-api alone.
+events = ["operandi-kit-api/wire", "dep:serde", "dep:serde_json"]
+
 [dependencies]
-# No other crates: a kit builds from these two alone.
 operandi-kit-api = { path = "../operandi-kit-api", default-features = false }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }

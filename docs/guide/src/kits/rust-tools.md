@@ -19,7 +19,8 @@ script, Python 3.
 ## Try the example
 
 [`rust_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/rust_demo)
-is a whole kit with two tools, **Lift** and **Poke**. Build it from a copy of
+is a whole kit with three tools: **Lift**, **Poke** and **Pin**, which
+[hears clicks](#tools-that-react-to-clicks). Build it from a copy of
 Operandi's repository:
 
 ```sh
@@ -50,8 +51,8 @@ operandi-kit = { git = "https://github.com/operandi3d/operandi" }
 
 The first build downloads Operandi's repository, about 800 MB, once. If you
 already have a copy of it, write
-`operandi-kit = { path = "<copy>/crates/operandi-kit" }` instead. The library
-needs no other crates, so building a kit takes seconds.
+`operandi-kit = { path = "<copy>/crates/operandi-kit" }` instead. Building a
+kit takes seconds.
 
 `src/lib.rs`:
 
@@ -187,6 +188,66 @@ edit.set_polygons(polygons);
 
 **Poke** in the example does this for a whole mesh.
 
+## Tools that react to clicks
+
+A pen or a placer needs the clicks themselves. Such a tool names a function
+with `events` in place of `evaluate`, and Operandi calls it for every press,
+drag, release and key.
+[Tools that react to clicks](click-tools.md) explains the table in
+`kit.toml`, what the tool hears and what it answers. In Rust the function
+looks like this:
+
+```rust
+use operandi_kit::{Answer, Call, Event, EventKind, NewItem, Plan, Result};
+
+operandi_kit::export!(events: pin);
+
+/// Puts a locator where you click.
+fn pin(event: &Event, call: &Call, pins: &mut Vec<[f64; 3]>) -> Result<Answer> {
+    match event.kind {
+        EventKind::Press => pins.extend(event.position),
+        EventKind::Drag => {
+            if let (Some(pin), Some(position)) = (pins.last_mut(), event.position) {
+                *pin = position;
+            }
+        }
+        _ => return Ok(Answer::new()), // Nothing changes.
+    }
+    let mut plan = Plan::new();
+    for (n, &position) in pins.iter().enumerate() {
+        plan.item(&format!("pin{n}"), NewItem::new("locator").position(position));
+    }
+    Ok(Answer::new().plan(plan))
+}
+```
+
+A kit with both kinds of tool lists them as
+`export!(lift, poke; events: pin)`.
+
+- The third argument is the tool's **state**: what it remembers between two
+  events. Change it and Operandi keeps it. Undo hands you the older one, so
+  never keep such a thing in a `static`. It starts as the type's default. A
+  type of your own needs `#[derive(Default, Serialize, Deserialize)]` and
+  `serde = { version = "1", features = ["derive"] }` in `Cargo.toml`.
+- The plan is **everything** the tool made since it was picked. To take
+  something away, leave it out.
+- One press, with its drag and release, is one undo step while the tool is
+  on, as for a Python kit. After **Drop**, the whole use is one step.
+
+| To do this | Write |
+|---|---|
+| Add an item | `plan.item("key", NewItem::new("mesh").name("Studs"))` |
+| Fill that item's mesh | `plan.mesh_of("shape", "key", mesh)`, with a mesh from `Edit::new()` |
+| Change the active mesh, with `mesh = true` | `plan.mesh("key", edit)`, with an edit from `call.mesh().edit()` |
+| Set a value of an item | `plan.channel("key", item, "pos.Y", 1.5)` |
+| Select | `plan.select_polygons("key", polygons)` and its siblings |
+| Leave a part of the last plan as it was | `plan.keep("key")` |
+| Draw marks | `Answer::new().draw([Mark::point(position).handle(0)])` |
+| Change one of the tool's values | `Answer::new().value("size", 0.2)` |
+
+Event positions are in the world, in meters. `event.to_item(point)` takes
+one to the active mesh's own space, and `event.to_world(point)` back.
+
 ## When something goes wrong
 
 - To refuse, return a sentence for the person using the tool:
@@ -201,7 +262,7 @@ edit.set_polygons(polygons);
 
 ## Not there yet
 
-- Tools that hear clicks, falloffs, item drawings and channel drivers. Those
+- Falloffs, item drawings and channel drivers. Those
   need a Python kit.
 - Operandi's own tools, such as **Bevel**, can't be called from a kit's tool.
 

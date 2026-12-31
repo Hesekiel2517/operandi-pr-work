@@ -228,6 +228,101 @@ impl MeshCall {
 /// for means the mesh stays as it is.
 pub type EvaluateMesh = unsafe extern "C" fn(*const HostV4, *const MeshCall) -> Status;
 
+/// One event for a tool that hears clicks (`op_tool_event_<name>`, since
+/// 4.1). Positions are in the world, in metres. Later minors only append
+/// fields.
+#[repr(C)]
+pub struct ToolEventCall {
+    pub header: TableHeader,
+    /// The call's number, the tool's values and what is around it. Its mesh
+    /// is empty for a tool without `mesh = true`.
+    pub call: *const MeshCall,
+    /// [`ToolEventCall::START`] and its siblings.
+    pub kind: u32,
+    /// [`ToolEventCall::POSITION`] and its siblings: which fields are set.
+    pub given: u32,
+    /// [`ToolEventCall::LEFT`] and its siblings, or 0.
+    pub button: u32,
+    /// [`ToolEventCall::SHIFT`] and its siblings.
+    pub modifiers: u32,
+    /// The best guess at what was meant.
+    pub position: [f64; 3],
+    pub snapped: [f64; 3],
+    /// Where the pointer meets the work plane.
+    pub plane: [f64; 3],
+    pub hit_position: [f64; 3],
+    pub hit_normal: [f64; 3],
+    pub hit_item: ItemId,
+    pub hit_polygon: u32,
+    pub reserved: u32,
+    pub ray_origin: [f64; 3],
+    pub ray_direction: [f64; 3],
+    pub screen: [f64; 2],
+    /// The number of the drawn mark the press took hold of.
+    pub handle: u64,
+    /// The key, by its name in the manifest; empty for no key.
+    pub key: Text,
+    pub active_item: ItemId,
+    /// The active mesh's world matrix, column by column.
+    pub world: [f64; 16],
+    /// The kit's own bytes from its last answer, at a multiple of 8.
+    pub state: Span<u8>,
+}
+
+impl ToolEventCall {
+    pub const START: u32 = 1;
+    pub const VALUES: u32 = 2;
+    pub const PRESS: u32 = 3;
+    pub const DRAG: u32 = 4;
+    pub const RELEASE: u32 = 5;
+    pub const MOVE: u32 = 6;
+    pub const KEY: u32 = 7;
+
+    pub const POSITION: u32 = 1;
+    pub const SNAPPED: u32 = 2;
+    pub const PLANE: u32 = 4;
+    /// `hit_item`, `hit_position` and `hit_normal`.
+    pub const HIT: u32 = 8;
+    pub const HIT_POLYGON: u32 = 16;
+    pub const RAY: u32 = 32;
+    pub const SCREEN: u32 = 64;
+    pub const HANDLE: u32 = 128;
+    pub const ACTIVE_ITEM: u32 = 256;
+    /// The kit gave a state, which may be 0 bytes long.
+    pub const STATE: u32 = 512;
+
+    pub const LEFT: u32 = 1;
+    pub const MIDDLE: u32 = 2;
+    pub const RIGHT: u32 = 3;
+
+    pub const SHIFT: u32 = 1;
+    pub const CONTROL: u32 = 2;
+    pub const ALT: u32 = 4;
+    pub const COMMAND: u32 = 8;
+}
+
+/// What an event's answer starts with. After it come, each at the next
+/// multiple of 8: the step as JSON, the state, and the plan's meshes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ToolStepHeader {
+    pub step_bytes: u64,
+    pub state_bytes: u64,
+    /// [`ToolStepHeader::STATE`] or 0.
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+impl ToolStepHeader {
+    /// The answer has a state, which takes the place of the last one.
+    pub const STATE: u32 = 1;
+}
+
+/// `op_tool_event_<name>`: the `events` of a `[[tool]]` in a compiled kit.
+/// The pointers live for the call. The answer goes into memory from
+/// [`ReserveResult`]; none asked for means nothing changes.
+pub type HearEvent = unsafe extern "C" fn(*const HostV4, *const ToolEventCall) -> Status;
+
 /// Optional `op_mesh_positions_<callback>` symbol requested by the manifest.
 /// JSON arguments and input bytes live for the call. On success the kit fills
 /// the entire host-owned XYZ buffer. It must not retain any of the pointers.

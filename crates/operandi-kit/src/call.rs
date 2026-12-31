@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! What a tool's function is called with.
+use crate::edit::Edit;
 use crate::error::{Error, Result};
 use crate::mesh::Mesh;
 use operandi_kit_api::abi::{
@@ -7,6 +8,7 @@ use operandi_kit_api::abi::{
 };
 use operandi_kit_api::identity::ItemId;
 use operandi_kit_api::mesh_packet::{MAIN, Packet, stream};
+use std::sync::OnceLock;
 
 /// One call of a tool or step: its mesh, its values and what Operandi knows
 /// around them. It lives until the function returns, and threads can share
@@ -44,7 +46,7 @@ enum Value<'a> {
 /// # Safety
 ///
 /// `span` points at `count` readable values that live for 'a, or is empty.
-unsafe fn slice<'a, T>(span: Span<T>) -> &'a [T] {
+pub(crate) unsafe fn slice<'a, T>(span: Span<T>) -> &'a [T] {
     if span.data.is_null() || span.count == 0 {
         return &[];
     }
@@ -55,7 +57,7 @@ unsafe fn slice<'a, T>(span: Span<T>) -> &'a [T] {
 /// # Safety
 ///
 /// As [`slice`].
-unsafe fn text<'a>(text: Text) -> &'a str {
+pub(crate) unsafe fn text<'a>(text: Text) -> &'a str {
     let Text { data, count } = text;
     // SAFETY: the caller's promise.
     std::str::from_utf8(unsafe { slice(Span { data, count }) }).unwrap_or_default()
@@ -83,6 +85,20 @@ unsafe fn value<'a>(value: &NamedValue) -> Option<(&'a str, Value<'a>)> {
     }
 }
 
+/// A mesh packet without points, at a multiple of 8.
+fn empty_mesh() -> &'static [u8] {
+    static EMPTY: OnceLock<Vec<u64>> = OnceLock::new();
+    let words = EMPTY.get_or_init(|| {
+        let mesh = Edit::new().packed();
+        let mut bytes = vec![0; mesh.bytes];
+        mesh.write(&mut bytes);
+        let words = bytes.as_chunks().0.iter();
+        words.map(|word| u64::from_ne_bytes(*word)).collect()
+    });
+    // SAFETY: the numbers' bytes, which live as long as the program.
+    unsafe { std::slice::from_raw_parts(words.as_ptr().cast(), size_of_val(words.as_slice())) }
+}
+
 impl<'a> Call<'a> {
     /// # Safety
     ///
@@ -102,6 +118,12 @@ impl<'a> Call<'a> {
             let values = values.iter().filter_map(|named| value(named)).collect();
             (slice(raw.mesh), values)
         };
+        // A tool that hears clicks has a mesh only with `mesh = true`.
+        let bytes = if bytes.is_empty() {
+            empty_mesh()
+        } else {
+            bytes
+        };
         Ok(Self {
             packet: Packet::read(bytes)?,
             bytes,
@@ -114,7 +136,8 @@ impl<'a> Call<'a> {
     }
 
     /// The mesh from before the tool, never the last result: work out the
-    /// whole change every time.
+    /// whole change every time. A tool that hears clicks has one with
+    /// `mesh = true` in its table, and an empty one without.
     pub fn mesh(&self) -> Mesh<'_> {
         self.mesh_at(MAIN)
     }

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
-//! Example kit for Operandi: two modeling tools written in Rust, the same
-//! two as `native_demo` in C.
+//! Example kit for Operandi: three modeling tools written in Rust, the same
+//! three as `native_demo` in C.
 //!
-//! Each tool is one function. It gets the mesh from before the tool and
+//! Each tool is one function. For Lift and Poke it gets the mesh from before the tool and
 //! gives back what it changed. Operandi does the drags, the handles, Tool
 //! Properties, undo, Apply and cancel (docs/guide/src/kits/rust-tools.md).
-use operandi_kit::{Call, Edit, Mesh, Polygons, Result};
+//! Pin hears the clicks themselves.
+use operandi_kit::{
+    Answer, Call, Edit, Event, EventKind, Mark, Mesh, NewItem, Plan, Polygons, Result,
+};
+use serde::{Deserialize, Serialize};
 
-operandi_kit::export!(lift, poke);
+operandi_kit::export!(lift, poke; events: pin);
 
 /// Lift: the points of the selected polygons move up by `height`, times the
 /// falloff.
@@ -79,4 +83,47 @@ fn middle_of(mesh: &Mesh, corners: &[u32], height: f64) -> [f64; 3] {
         0.0
     };
     std::array::from_fn(|axis| sum[axis] / count + normal[axis] * out)
+}
+
+/// What Pin remembers between two events. Operandi keeps it, so after an
+/// Undo it is the older one; a `static` would still have the newer one.
+#[derive(Default, Serialize, Deserialize)]
+struct Pins {
+    at: Vec<[f64; 3]>,
+    /// The pin the button holds.
+    held: Option<usize>,
+}
+
+/// Pin: puts a locator where you click. Each time it answers with every pin
+/// since the tool was picked, so it never has to take one back.
+fn pin(event: &Event, _: &Call, pins: &mut Pins) -> Result<Answer> {
+    match event.kind {
+        EventKind::Press => {
+            pins.held = event.handle.map(|mark| mark as usize);
+            if let (None, Some(position)) = (pins.held, event.position) {
+                pins.held = Some(pins.at.len());
+                pins.at.push(position);
+            }
+        }
+        EventKind::Drag => {
+            if let (Some(held), Some(position)) = (pins.held, event.position) {
+                pins.at[held] = position;
+            }
+        }
+        EventKind::Key => {
+            pins.at.pop();
+        }
+        // Nothing moved since the last drag.
+        _ => return Ok(Answer::new()),
+    }
+    let mut plan = Plan::new();
+    for (number, &position) in pins.at.iter().enumerate() {
+        plan.item(
+            &format!("pin{number}"),
+            NewItem::new("locator").name("Pin").position(position),
+        );
+    }
+    let marks = pins.at.iter().zip(0..);
+    let marks = marks.map(|(&position, number)| Mark::point(position).handle(number));
+    Ok(Answer::new().plan(plan).draw(marks))
 }
