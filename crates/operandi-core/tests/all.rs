@@ -159,6 +159,8 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bad_edges.rs"]
+mod bad_edges;
 #[path = "bake_items.rs"]
 mod bake_items;
 #[path = "bake_textures.rs"]
@@ -444,6 +446,8 @@ mod edge_relax_chains;
 mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
+#[path = "edge_slide_corners.rs"]
+mod edge_slide_corners;
 #[path = "edge_slide_duplicate.rs"]
 mod edge_slide_duplicate;
 #[cfg(operandi_specs)]
@@ -862,6 +866,8 @@ mod mesh_stack_selops;
 mod mesh_stack_stress;
 #[path = "mesh_stack_tools.rs"]
 mod mesh_stack_tools;
+#[path = "mesh_step_measured.rs"]
+mod mesh_step_measured;
 #[path = "mesh_wrap.rs"]
 mod mesh_wrap;
 #[path = "meshblend.rs"]
@@ -952,6 +958,8 @@ mod meshop_falloff_stack;
 mod meshop_falloff_weight_map;
 #[path = "meshop_freeze.rs"]
 mod meshop_freeze;
+#[path = "meshop_freeze_curves.rs"]
+mod meshop_freeze_curves;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]

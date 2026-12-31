@@ -132,7 +132,7 @@ fn the_lower_part_follows_the_selection_mode() {
         let (a, _) = create(mode);
         let now = ["Cube", "Text", "Polygon Pen", "Cut Selection"].map(|l| button_by_line(&a, l));
         assert_eq!(top, now, "{mode:?}: the top stays put");
-        for line in ["Center X", "Bend++", tool, "menu:Commands"] {
+        for line in ["Center X", "DForm", tool, "menu:Commands"] {
             assert!(a.form_rects.contains_key(line), "{mode:?}: {line}");
         }
         assert!(!a.form_rects.contains_key("item.create mesh"), "{mode:?}");

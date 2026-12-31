@@ -450,7 +450,7 @@
         "icons": "both",
         "controls": [
           {
-            "command": "Bend++",
+            "command": "DForm",
             "label": "DForm",
             "icon": "bend-plus-plus",
             "look": "flat"
@@ -650,7 +650,7 @@
         "icons": "both",
         "controls": [
           {
-            "command": "Bend++",
+            "command": "DForm",
             "label": "DForm",
             "icon": "bend-plus-plus",
             "look": "flat"
@@ -856,7 +856,7 @@
         "icons": "both",
         "controls": [
           {
-            "command": "Bend++",
+            "command": "DForm",
             "label": "DForm",
             "icon": "bend-plus-plus",
             "look": "flat"
