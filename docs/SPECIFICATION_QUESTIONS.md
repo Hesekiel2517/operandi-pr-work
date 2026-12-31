@@ -2470,6 +2470,9 @@ only; these readings are Operandi's own until measured.
   the click sets Distance 1. Unclear: which end is "start" for a click,
   whether the distance is per edge or along the clicked edge only, and
   what a drag does.
+  Answered in part 2026-12-31 (ALL-10, ALL-12, ALL-13, #3077): the distance
+  is counted on each edge by itself, with no upper limit. See
+  `docs/questions/add-loop-limits.md`.
 - **TA1-Q02 Both Sides.** Built: a second loop at 1 − Position (with
   Absolute Distance: Distance 2 from the opposite end) in the same edit;
   one loop when the two coincide (consistent with AL-05). Where the two
