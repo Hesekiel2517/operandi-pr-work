@@ -936,7 +936,7 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
     {
         return false;
     }
-    if crate::meshops::step_switch::is_switch(scene, key.item, &key.channel) {
+    if crate::rig::is_step_switch(scene, key.item, &key.channel) {
         return true;
     }
     let base = key.channel.split('.').next().unwrap_or("");
