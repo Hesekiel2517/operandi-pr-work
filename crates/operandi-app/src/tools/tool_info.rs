@@ -303,10 +303,9 @@ pub(crate) const TOOLS: [ToolInfo; 66] = [
         command_id: "xfrm.bend",
         names: &["bend"],
     },
-    // Placeholder icon: Bend's, until the icon studio makes its own.
     ToolInfo {
         tool: Tool::BendBox,
-        icon: icons::Icon::Bend,
+        icon: icons::Icon::BendPlusPlus,
         tooltip: "Bends, tapers and twists the selection in a box fitted to it. Drag the ball to bend, a green square to size and a ring to turn; double-click the curve to add a ring",
         command_id: "operandi.bendBox",
         names: &["bend++"],

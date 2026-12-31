@@ -20,6 +20,8 @@ distance units.
   the 5 mm step.
 - `symmetry.rs` (+ `symmetry_sides.rs`, `symmetry_support.rs`,
   `symmetry_fix.rs`, `symmetrize_tool.rs`): Symmetry and its tools.
+- `join_at_center.rs`: Symmetry's Join at Center (JC-01..31): dragged points
+  stop at the plane, and the pairs that meet there join when the drag ends.
 - `morph_mirror.rs`: Mirror Morph (copies morph values across the
   Symmetry plane; it lives here because it needs Symmetry).
 - `weight_map_mirror.rs`: the same for weight maps.

@@ -84,6 +84,17 @@ impl TransformStep {
         frame == live.action_frame && self.placed_centre == live.placed_centre
     }
 
+    /// JC-29b: the drag joined points at the center, so a plain drag goes on
+    /// from the joined points instead of taking them apart again.
+    fn joined_points(&self) -> bool {
+        self.after.items.iter().any(|now| {
+            self.base.item(now.id).is_some_and(|start| {
+                !Shared::same(start.mesh.shared(), now.mesh.shared())
+                    && start.mesh.vertices.len() != now.mesh.vertices.len()
+            })
+        })
+    }
+
     fn resume(&self, live: &Live) -> Live {
         let mut next = live.clone();
         next.base = self.base.clone();
@@ -108,6 +119,20 @@ impl TransformStep {
 }
 
 impl Editor {
+    /// When the drag in progress starts a new move, turn or scale from the
+    /// last one's result, the values it started from. `None` for the tool's
+    /// first drag and for one that goes on from the last one's values.
+    pub fn new_drag_start(&self) -> Option<Parameters> {
+        let live = self.session.live.as_ref()?;
+        let step = self.session.last_transform_step.as_deref()?;
+        let starts = live.applied && live.tool == step.tool && live.tool.transforms_items();
+        (starts && live.base == step.after).then(|| {
+            let mut params = live.params.clone();
+            params.forget_drag(live.tool);
+            params
+        })
+    }
+
     /// The last committed step of the live transform tool, if it is still
     /// the latest change and no drag is in progress.
     fn current_transform_step(&self) -> Option<(&Live, &TransformStep)> {
@@ -247,6 +272,7 @@ impl Editor {
                     && step.params.uv.is_none()
                     && step.base.selection.mode != Mode::Item
                     && step.left_handle_at(live)
+                    && !step.joined_points()
                     && step.takes(part)
             })
     }

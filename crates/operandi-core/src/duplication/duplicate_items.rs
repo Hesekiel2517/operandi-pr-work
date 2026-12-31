@@ -478,6 +478,7 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64, children: bool) -
     for (&id, &copy) in &made {
         scene.join_groups_of(id, copy);
     }
+    crate::node_tangents::join_node_steps(scene, &made)?;
     let picked: Vec<u64> = sources.iter().map(|id| made[id]).collect();
     scene.select_item(picked.first().copied());
     scene.selection.also = picked[1..].to_vec().into();

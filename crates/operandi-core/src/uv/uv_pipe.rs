@@ -597,6 +597,8 @@ pub fn action_frame(
     use crate::CenterMode;
     let center = match context.center {
         CenterMode::Origin => DVec3::ZERO,
+        // The World button; Local's handle sits on the selection.
+        CenterMode::LastItem if context.axis != crate::AxisOrientation::Local => DVec3::ZERO,
         CenterMode::Element(p) => p.point() * DVec3::new(1., 1., 0.),
         _ => {
             let fallback = crate::ActionContext {
@@ -606,7 +608,10 @@ pub fn action_frame(
             let context = match context.center {
                 // Screen and Work Plane fall back to the selection centre
                 // (UVT-133, build guess); Local's handle sits there too.
-                CenterMode::Screen(_) | CenterMode::Local | CenterMode::Part(_) => fallback,
+                CenterMode::Screen(_)
+                | CenterMode::Local
+                | CenterMode::LastItem
+                | CenterMode::Part(_) => fallback,
                 _ => crate::ActionContext {
                     axis: crate::AxisOrientation::default(),
                     ..context

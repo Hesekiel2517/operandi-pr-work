@@ -13,8 +13,9 @@
 //!
 //! - `op_params: array<vec4<f32>>` (storage, read), the parameters;
 //! - `op_img0` … `op_img{STACKS - 1}`: `texture_2d_array<f32>`, stacks of
-//!   pictures in linear colour (sRGB textures for 8-bit files), row 0 at
-//!   the top;
+//!   pictures in linear colour (sRGB textures for 8-bit files), or of the
+//!   plain numbers where the caller names a read as one
+//!   (`Surface::with_image_ids`), row 0 at the top;
 //! - samplers `op_smp_{n|l}_{r|m|c}`: nearest / linear filtering with
 //!   repeat / mirror-repeat / clamp-to-edge addressing.
 //!

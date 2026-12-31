@@ -600,8 +600,8 @@ fn mip_tables() -> &'static (Vec<f32>, Vec<u8>) {
 const MIP_STEPS: usize = 4096;
 
 /// Pixel (x, y) of the level below `above` (`w` x `h`): its 2 x 2 block
-/// averaged in linear light.
-pub(crate) fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
+/// averaged in linear light, or as they are when `plain`.
+pub(crate) fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32, plain: bool) -> [u8; 4] {
     let (decode, encode) = mip_tables();
     let mut sum = [0f32; 4];
     let mut count = 0.;
@@ -609,13 +609,22 @@ pub(crate) fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4]
         let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
         let i = ((sy * w + sx) * 4) as usize;
         for c in 0..3 {
-            sum[c] += decode[above[i + c] as usize];
+            let v = above[i + c];
+            sum[c] += if plain {
+                f32::from(v)
+            } else {
+                decode[v as usize]
+            };
         }
         sum[3] += f32::from(above[i + 3]);
         count += 1.;
     }
     let mut out = [0u8; 4];
     for c in 0..3 {
+        if plain {
+            out[c] = (sum[c] / count).round() as u8;
+            continue;
+        }
         let l = (sum[c] / count).clamp(0., 1.);
         out[c] = encode[(l * (MIP_STEPS - 1) as f32).round() as usize];
     }
@@ -624,8 +633,8 @@ pub(crate) fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4]
 }
 
 /// The mip levels below `rgba` (sRGB-encoded RGBA), each half the size
-/// (at least 1), averaged in linear light.
-pub fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
+/// (at least 1), averaged in linear light, or as they are when `plain`.
+pub fn mip_chain(width: u32, height: u32, rgba: &[u8], plain: bool) -> Vec<(u32, u32, Vec<u8>)> {
     let mut out: Vec<(u32, u32, Vec<u8>)> = Vec::new();
     let (mut w, mut h) = (width, height);
     while w > 1 || h > 1 {
@@ -635,7 +644,7 @@ pub fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>
         for y in 0..nh {
             for x in 0..nw {
                 let o = ((y * nw + x) * 4) as usize;
-                next[o..o + 4].copy_from_slice(&mip_pixel(above, w, h, x, y));
+                next[o..o + 4].copy_from_slice(&mip_pixel(above, w, h, x, y, plain));
             }
         }
         out.push((nw, nh, next));
@@ -669,7 +678,7 @@ mod tests {
                 [v, v, v, 255]
             })
             .collect();
-        let chain = super::mip_chain(4, 4, &rgba);
+        let chain = super::mip_chain(4, 4, &rgba, false);
         assert_eq!(
             chain.iter().map(|(w, h, _)| (*w, *h)).collect::<Vec<_>>(),
             vec![(2, 2), (1, 1)]
@@ -677,5 +686,8 @@ mod tests {
         let half = eframe::egui::ecolor::gamma_u8_from_linear_f32(0.5);
         assert!(chain[1].2[0].abs_diff(half) <= 1, "{}", chain[1].2[0]);
         assert_eq!(chain[1].2[3], 255);
+        // As plain numbers they average to the half way number.
+        let plain = super::mip_chain(4, 4, &rgba, true);
+        assert_eq!(plain[1].2, [128, 128, 128, 255]);
     }
 }

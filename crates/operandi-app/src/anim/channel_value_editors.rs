@@ -21,6 +21,7 @@ use crate::value_display::MIXED;
 use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::channels::{self, ChannelType, Target};
+use operandi_core::render_camera_channel;
 use operandi_core::rig::UserType;
 
 /// Values closer than this read as equal for "(mixed)" (CHL-31).
@@ -109,6 +110,9 @@ pub(crate) fn value_kind(scene: &operandi_core::Scene, key: &ChannelKey) -> Valu
             _ => ValueKind::Number,
         };
     }
+    if *key == render_camera_channel::key() {
+        return ValueKind::ItemRef;
+    }
     if key.transform_part().is_some() || key.layer_id().is_some() {
         return if crate::anim::channel_row::kind(scene, key).boolean {
             ValueKind::Bool
@@ -182,6 +186,9 @@ pub(crate) fn shown_text(scene: &operandi_core::Scene, key: &ChannelKey) -> Opti
             Some(u) => Some(u.text.clone()),
             None => channels::get(scene, Target::Item(key.item), &key.channel).ok(),
         },
+        ValueKind::ItemRef if *key == render_camera_channel::key() => {
+            Some(item_label(scene, scene.render_camera()))
+        }
         ValueKind::ItemRef => {
             let text = channels::get(scene, Target::Item(key.item), &key.channel).ok()?;
             Some(item_label(scene, text.trim().parse().ok()))
@@ -225,6 +232,9 @@ pub(crate) fn edit_line(
             )
         }
         Edit::Text(t) => format!("item.channel item:{item} name:{c} value:{}", quoted(t)),
+        Edit::Item(id) if *key == render_camera_channel::key() => {
+            format!("item.channel layer:0 name:{c} value:{}", (*id)?)
+        }
         Edit::Item(id) => format!(
             "item.channel item:{item} name:{c} value:{}",
             id.map_or_else(|| "none".to_string(), |i| i.to_string())
@@ -455,6 +465,14 @@ impl Operandi {
                     dropdown_cell(ui, id, &shown, &names, current.filter(|_| !mixed))
                 });
                 r.inner.map(Edit::Index)
+            }
+            ValueKind::ItemRef if keys[0] == render_camera_channel::key() => {
+                let cameras = self.camera_items();
+                let names: Vec<String> = cameras.iter().map(|(_, n)| n.clone()).collect();
+                let now = self.editor.scene.render_camera();
+                let current = cameras.iter().position(|(id, _)| Some(*id) == now);
+                let r = ui.gated_ui(why, |ui| dropdown_cell(ui, id, &shown, &names, current));
+                r.inner.map(|p| Edit::Item(Some(cameras[p].0)))
             }
             ValueKind::ItemRef => {
                 let scene = &self.editor.scene;

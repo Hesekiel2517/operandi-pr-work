@@ -322,7 +322,8 @@ pub(crate) struct Wire {
     /// Clicks and hovers pass through it: the Schematic's kit driver
     /// wires can't be picked (step 4, G4).
     pub ignores_pointer: bool,
-    /// Drawn dashed: nothing is linked past its port yet (NG-467).
+    /// Drawn dashed: nothing is linked past its port yet (NG-467), or the
+    /// level is read only (NG-105).
     pub dashed: bool,
     /// Points it passes through, in page units, from its output end
     /// (NG-135c). Layout only.

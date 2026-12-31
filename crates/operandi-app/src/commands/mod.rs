@@ -42,6 +42,16 @@ pub(crate) mod identity_audit;
 pub(crate) mod instance_commands;
 #[cfg(test)]
 pub(crate) mod items_toolbox_tests;
+pub(crate) mod macro_panel;
+pub(crate) mod macro_recorder;
+pub(crate) mod macro_run;
+#[cfg(test)]
+mod macro_run_tests;
+pub(crate) mod macro_selection;
+#[cfg(test)]
+pub(crate) mod macro_selection_tests;
+pub(crate) mod macro_store;
+pub(crate) mod macro_ui;
 #[cfg(test)]
 pub(crate) mod materials_toolbox_tests;
 pub(crate) mod mcp;
@@ -72,6 +82,8 @@ pub(crate) mod script_ask;
 mod script_ask_tests;
 #[cfg(test)]
 pub(crate) mod selection_with_tool_tests;
+pub(crate) mod smoothing_group_commands;
+pub(crate) mod transform_axes_commands;
 #[cfg(test)]
 pub(crate) mod ui_inventory;
 pub(crate) mod undo_dropped_notice;

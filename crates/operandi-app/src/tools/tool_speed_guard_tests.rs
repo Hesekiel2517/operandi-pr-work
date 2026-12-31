@@ -12,11 +12,11 @@
 //! compile until it is given a drag here (or a reason it has none).
 use crate::*;
 
-type Step = fn(&mut Parameters, f64);
+pub(crate) type Step = fn(&mut Parameters, f64);
 
 /// The mode a tool is dragged in and how one drag frame changes its value;
 /// `None` for tools without a value drag.
-fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
+pub(crate) fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
     Some(match tool {
         // Primitives and sketches create from clicks; nothing to drag on a
         // large mesh.
@@ -233,7 +233,7 @@ fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
 }
 
 /// `n` x `n` quads on a gentle wave, all Catmull-Clark.
-fn grid(n: u32) -> operandi_core::Mesh {
+pub(crate) fn grid(n: u32) -> operandi_core::Mesh {
     let mut mesh = operandi_core::Mesh::default();
     for j in 0..=n {
         for i in 0..=n {

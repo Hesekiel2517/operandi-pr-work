@@ -370,6 +370,9 @@ pub struct Drawing {
     /// view shows the copies of actors with onion skinning. On at first.
     #[serde(default = "shown")]
     pub onion_skins: bool,
+    /// How meshes shown at a morph draw (morph_cage_look.rs).
+    #[serde(default)]
+    pub morph_cage: super::morph_cage_look::MorphCageLook,
     /// MT7 Topology Mode (`view.topologyMode`, missing-tools-g3): the
     /// active meshes draw over the background meshes, see-through and
     /// flat, in the Topo colours (topology_mode.rs). Off by default.
@@ -647,6 +650,7 @@ impl Default for Drawing {
             distortion: false,
             edge_weights: false,
             onion_skins: true,
+            morph_cage: Default::default(),
             topology: false,
             smoothing: true,
             inactive_same_as_active: false,

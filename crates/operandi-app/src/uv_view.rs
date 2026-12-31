@@ -1124,7 +1124,11 @@ impl Operandi {
         let Some(tool) = self.editor.armed_tool() else {
             return true;
         };
-        if !operandi_core::uv_pipe::runs_on_uvs(tool) || !self.uv_tool_live() {
+        // The UV tab's own tools rest like this after a mode button
+        // (LSW-38), and always work on UVs.
+        let uv_tool = tool.card().family == operandi_core::tool_card::Family::Uv;
+        let on_uvs = operandi_core::uv_pipe::runs_on_uvs(tool) && self.uv_tool_live();
+        if !uv_tool && !on_uvs {
             return true;
         }
         self.run_ok(Command::ToolClick {

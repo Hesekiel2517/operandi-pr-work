@@ -63,7 +63,8 @@ says when it finished or why it failed.
 
 To run a script from a button or a menu, give it the command line
 `operandi.python.run file:{/path/to/script.py}`. Short code works too:
-`operandi.python.run code:{print(1 + 1)}`.
+`operandi.python.run code:{print(1 + 1)}`. On a pie, set a slot to **Script**
+and pick the file instead: see [Editing a pie](../interface/pie-menus.md#editing-a-pie).
 
 ## Your first script
 

@@ -51,6 +51,7 @@ fn stacked(images: &[ImageData]) -> crate::gpu_scene::GpuMaterials {
         m.stacks.push(crate::graphics::picture_stacks::Stack {
             size: [image.width, image.height],
             layers: 2,
+            plain: false,
         });
         m.images.push(Arc::new(small(image.width)));
         m.images.push(Arc::new(image.clone()));

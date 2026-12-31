@@ -918,7 +918,14 @@ fn lcs_channel_sets_come_in_with_order_members_and_the_current_set() {
             link("itemGroups", 2),
         ],
     );
-    group(&mut f, "Keys", 31, "keyset", &[member(10, "pos.Z", 0)]);
+    // KYS-20: a key set is written the same way, and holds whole items.
+    group(
+        &mut f,
+        "Keys",
+        31,
+        "keyset",
+        &[member(10, "pos.Z", 0), link("itemGroups", 2)],
+    );
     group(&mut f, "Empty", 32, "chanset", &[]);
     // The key set is current for its kind, the second channel set for
     // channel sets (LCS-12).
@@ -939,7 +946,12 @@ fn lcs_channel_sets_come_in_with_order_members_and_the_current_set() {
     let id = |n: &str| s.items.iter().find(|i| i.name == n).unwrap().id;
     let sets = &s.animation.channel_sets;
     let names: Vec<&str> = sets.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["Rig", "Empty"], "the key set is left out");
+    assert_eq!(names, ["Rig", "Empty"], "the key set is not one of them");
+    let keys = s.current_key_set().expect("the key set is current");
+    assert_eq!(keys.name, "Keys");
+    let z = operandi_core::animation::ChannelKey::new(id("LocA"), "pos.Z");
+    assert_eq!(keys.channels, [z]);
+    assert!(keys.items.iter().eq([&id("LocB")]));
     let rig: Vec<(u64, &str)> = sets[0]
         .members
         .iter()
@@ -2450,4 +2462,139 @@ fn action_layers_come_in_over_their_action() {
     assert_eq!(at(&soloed, "pos.X"), 2.);
     let muted = build(1, 1 + 8);
     assert!(muted.scene.animation.actors.list[0].actions[0].layers[1].muted);
+}
+
+// --- the render camera (RP-Q14) ---------------------------------------------
+
+const CAMERA_NAMES: [&str; 5] = ["type", "order", "visible", "cameraIndex", "enable"];
+const CAMERA_INDEX: u32 = 3;
+const RENDER_ITEM: u32 = 40;
+
+/// Cameras A (1), B (2) and C (3), in that item order; the render item
+/// lists them as `listed` and holds camera `index`.
+fn camera_scene(listed: &[u32], index: f64) -> File {
+    let mut f = File::new(&["Default"], &CAMERA_NAMES);
+    for (name, id) in [("Cam A", 1), ("Cam B", 2), ("Cam C", 3)] {
+        f.item("camera", name, id, &[]);
+    }
+    let mut subs: Vec<_> = listed.iter().map(|&c| link("shadeLoc", c)).collect();
+    subs.push(float_channel(CAMERA_INDEX, index));
+    f.item("polyRender", "Render", RENDER_ITEM, &subs);
+    f
+}
+
+/// A pass group carrying the render camera, with pass One (50).
+fn camera_pass(f: &mut File) {
+    let subs = [
+        member(RENDER_ITEM, "cameraIndex", 0),
+        link("itemGroups", 50),
+    ];
+    group(f, "Looks", 30, "render", &subs);
+    f.item("actionclip", "One", 50, &[tag(b"ACPA", "One")]);
+}
+
+fn editor(c: &lxo::Candidate) -> operandi_core::Editor {
+    operandi_core::Editor {
+        scene: c.scene.clone(),
+        ..Default::default()
+    }
+}
+
+fn camera_name(e: &operandi_core::Editor) -> String {
+    let id = e.scene.render_camera().expect("a render camera");
+    e.scene.item(id).expect("the camera").name.clone()
+}
+
+fn camera_at(e: &mut operandi_core::Editor, seconds: f64) -> String {
+    let t = operandi_core::time_tick::Tick::from_seconds(seconds);
+    operandi_core::animation::pose(&mut e.scene, t);
+    camera_name(e)
+}
+
+#[test]
+fn the_camera_index_counts_the_render_items_links() {
+    // The list is C, B, A while the items are A, B, C.
+    for (index, name) in [(0., "Cam C"), (1., "Cam B"), (2., "Cam A")] {
+        let mut f = camera_scene(&[3, 2, 1], index);
+        f.action("scene", 1, &[]);
+        let c = import(&f.bytes()).unwrap();
+        assert_eq!(camera_name(&editor(&c)), name, "index {index}");
+    }
+}
+
+#[test]
+fn a_render_pass_brings_its_camera() {
+    let mut f = camera_scene(&[3, 2, 1], 1.);
+    camera_pass(&mut f);
+    f.action("scene", 1, &[]);
+    let record = [owner(RENDER_ITEM), action_float(CAMERA_INDEX, 0.)];
+    f.pass_action("One", 2, &record);
+    let c = import(&f.bytes()).unwrap();
+    let mut e = editor(&c);
+    assert_eq!(camera_name(&e), "Cam B", "no pass is active");
+    let g = c.scene.render_passes.groups[0].clone();
+    operandi_core::render_passes::activate(&mut e, g.id, Some(g.passes[0].id)).unwrap();
+    assert_eq!(camera_name(&e), "Cam C");
+    operandi_core::render_passes::activate(&mut e, g.id, None).unwrap();
+    assert_eq!(camera_name(&e), "Cam B");
+    assert!(c.report.omissions.is_empty(), "{:?}", c.report.omissions);
+}
+
+#[test]
+fn keyed_cameras_cut_and_an_active_pass_wins() {
+    let mut f = camera_scene(&[1, 2, 3], 1.);
+    camera_pass(&mut f);
+    envelope(&mut f, 1, &[(0., 0., 0.), (1., 2., 0.), (2., 1., 0.)]);
+    let keys = [owner(RENDER_ITEM), keyed(CAMERA_INDEX, 1, 0.)];
+    f.action("scene", 1, &keys);
+    let record = [owner(RENDER_ITEM), action_float(CAMERA_INDEX, 1.)];
+    f.pass_action("One", 2, &record);
+    let c = import(&f.bytes()).unwrap();
+    let mut e = editor(&c);
+    let cuts = [(0., "Cam A"), (0.96, "Cam A"), (1., "Cam C"), (2., "Cam B")];
+    for (t, name) in cuts {
+        assert_eq!(camera_at(&mut e, t), name, "at {t} s");
+    }
+    let g = c.scene.render_passes.groups[0].clone();
+    operandi_core::render_passes::activate(&mut e, g.id, Some(g.passes[0].id)).unwrap();
+    for (t, _) in cuts {
+        assert_eq!(camera_at(&mut e, t), "Cam B", "the pass holds at {t} s");
+    }
+}
+
+#[test]
+fn camera_keys_without_a_camera_list_are_left_out_and_reported() {
+    let mut f = camera_scene(&[], 0.);
+    envelope(&mut f, 1, &[(0., 0., 0.), (1., 2., 0.)]);
+    let keys = [owner(RENDER_ITEM), keyed(CAMERA_INDEX, 1, 0.)];
+    f.action("scene", 1, &keys);
+    let c = import(&f.bytes()).unwrap();
+    let mut e = editor(&c);
+    assert_eq!(camera_at(&mut e, 0.), "Cam A");
+    assert_eq!(camera_at(&mut e, 1.), "Cam A");
+    let left = c.report.omissions.keys();
+    assert!(left.into_iter().any(|k| k.contains("render camera keys")));
+}
+
+#[test]
+fn an_action_brings_its_camera() {
+    let mut f = camera_scene(&[3, 2, 1], 1.);
+    let subs = [
+        member(RENDER_ITEM, "cameraIndex", 0),
+        link("itemGroups", 50),
+    ];
+    group(&mut f, "Cuts", 30, "actor", &subs);
+    f.item("actionclip", "One", 50, &[tag(b"ACPA", "One")]);
+    f.action("scene", SCENE_LAYER, &[]);
+    let record = [owner(RENDER_ITEM), action_float(CAMERA_INDEX, 2.)];
+    f.pass_action("One", WALK_LAYER, &record);
+    let c = import(&f.bytes()).unwrap();
+    let mut e = editor(&c);
+    assert_eq!(camera_name(&e), "Cam B");
+    let actor = &c.scene.animation.actors.list[0];
+    let (id, one) = (actor.id, actor.actions[0].id);
+    e.activate_action(id, Some(one)).unwrap();
+    assert_eq!(camera_name(&e), "Cam A");
+    e.activate_action(id, None).unwrap();
+    assert_eq!(camera_name(&e), "Cam B");
 }

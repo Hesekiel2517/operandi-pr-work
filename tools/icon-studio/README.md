@@ -457,6 +457,12 @@ active state (UIC-22, UIC-23).
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-through,lasso-partial,shortest-path-mode,auto-select}.opscene
 ```
 
+## Bend++
+
+`bend-plus-plus` is Bend's silver elbow with two raised ivory rings
+(maintainer's pick, 2026-12-30; UIC-22, UIC-23). Its installed renders came
+from the Gold & Ice studio, like the physics icons below.
+
 ## Preset browser
 
 The Folder Tiles layout uses `preset-browser-folder` and
@@ -472,6 +478,12 @@ for slug in preset-browser-folder preset-browser-parent-folder; do
 done
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
 ```
+
+## Game Navigation
+
+`game-navigation` is a pair of footprints under a turning arrow: walk, and
+look round (maintainer's pick, 2026-12-30; UIC-22, UIC-23). Its installed
+renders came from the Gold & Ice studio, like the physics icons below.
 
 ## Physics, cables and point items
 
@@ -491,3 +503,16 @@ The installed renders came from the Gold & Ice studio (`ink-satin-silver`,
 these scenes with `satin-silver.opscene` gives a slightly different picture.
 `item-list-point-shade` also carries four violet shades of its own, and only
 renders right with that scene as the studio.
+
+## Setup → Deformers
+
+The buttons of the Deformers tab use their own `deformer-*` artwork
+(maintainer's picks, 2026-12-30; UIC-22, UIC-23): a violet mesh, ivory or
+green controls and ice blue curves. Two reuse approved art: Wrap is
+`cage-deformer`, and `deformer-mdd-file` is a copy of `mesh-stack/play`, so
+it has no scene.
+
+The installed renders came from the Gold & Ice studio, like the physics icons
+above, so rendering these scenes with `satin-silver.opscene` gives a slightly
+different picture. The scenes in `icons/16`, `icons/20` and `icons/24` hold
+the framing for those sizes.

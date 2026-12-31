@@ -1,5 +1,5 @@
 //! A scene image's Colorspace (RP-02, spec render-prefs-2026-12-16): how
-//! renders read the picture's numbers.
+//! renders and the viewport read the picture's numbers.
 //!
 //! - Default: the rule renders always used, by what the picture is
 //!   plugged into (RP-02 "Operandi today"): colour effects read an 8-bit
@@ -13,8 +13,8 @@
 //!
 //! It belongs to the image, not to a layer: every Image Map showing the
 //! picture reads it the same way (the reference keeps it on the image's
-//! own settings, RP-02). Renders follow it (Cycles); the viewport draws
-//! every picture as before.
+//! own settings, RP-02). Renders follow it (Cycles), and so does the
+//! viewport (`operandi-app` `gpu_scene/picture_reads.rs`).
 use crate::channels::Target;
 use crate::shader_tree::{NodeKind, ShaderTreeEdit, TextureSource};
 use crate::{Command, Result, Scene};

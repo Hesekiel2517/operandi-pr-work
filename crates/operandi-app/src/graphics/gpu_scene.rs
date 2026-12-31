@@ -16,6 +16,7 @@ mod diffuse_tests;
 mod diffuse;
 mod face_looks;
 mod graph_views;
+mod picture_reads;
 pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
@@ -1810,6 +1811,8 @@ pub struct MaterialLooks {
     /// Images whose pixels are painted here, so strokes reach their picture
     /// as rectangles.
     painted: BTreeSet<u64>,
+    /// Which reads of the scene's images take their plain numbers.
+    plain_reads: picture_reads::PlainReads,
     /// The scene's Texture Locators. The viewport shows an image's average,
     /// so only the projection type matters (a Solid image covers nothing);
     /// placement isn't drawn (provisional).
@@ -1905,6 +1908,7 @@ impl MaterialLooks {
             .filter_map(|i| Some((i.id, i.parent?)))
             .collect();
         looks.images = scene.images.iter().map(|i| (i.id, image(i))).collect();
+        looks.plain_reads = picture_reads::plain_reads(scene, &looks.images);
         // Graph layers (MaterialX stage 5): their pictures, and each mesh's
         // Generated and world coordinates.
         if let Some(tree) = looks
@@ -2036,7 +2040,10 @@ impl MaterialLooks {
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
         self.in_context(item, material, part, sets, |ctx| {
-            self.with_graphs(tree, ctx, tree.evaluate_for_viewport(ctx))
+            // Twice: what the layers read, for the graphs to take in, then
+            // the layers above a graph, folded again.
+            let layers = self.with_picture_reads(tree.evaluate_for_viewport(ctx));
+            self.with_picture_reads(self.with_graphs(tree, ctx, layers))
         })
     }
     /// The surface as its layers fold, its Node Materials not drawn yet.
@@ -2049,7 +2056,7 @@ impl MaterialLooks {
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
         self.in_context(item, material, part, sets, |ctx| {
-            tree.evaluate_for_viewport(ctx)
+            self.with_picture_reads(tree.evaluate_for_viewport(ctx))
         })
     }
     /// `fold` for one polygon context, `None` for the plain fill.
@@ -2128,9 +2135,12 @@ impl MaterialLooks {
         // Linear colour to the gamma-encoded vertex colour.
         Some(Color32::from(eframe::egui::Rgba::from_rgb(r, g, b)))
     }
-    /// An image's average (mid grey when unreadable).
+    /// An image's average as `id` reads it (`picture_reads`), mid grey
+    /// when unreadable.
     fn image_average(&self, id: u64, textures: bool) -> [f64; 4] {
-        match self.images.get(&id).and_then(|i| i.as_ref()?.average) {
+        let (id, plain) = picture_reads::read_of(id);
+        let average = |i: &Option<Arc<ImageData>>| i.as_ref()?.average_as(plain);
+        match self.images.get(&id).and_then(average) {
             Some(c) if textures => c,
             Some(_) => [0.; 4],
             None => [0.5, 0.5, 0.5, if textures { 1. } else { 0. }],
@@ -2147,33 +2157,37 @@ impl MaterialLooks {
         let Some(tree) = &self.tree else {
             return;
         };
-        let layers = tree.nodes.iter().filter_map(|n| tree.layer_image(n.id));
+        let layers = tree.nodes.iter().filter_map(|n| self.layer_read(tree, n));
         let read: BTreeSet<u64> = layers.chain(self.graph_images.values().copied()).collect();
-        let wanted: Vec<Wanted> = read
-            .into_iter()
-            .map(|id| match self.images.get(&id).cloned().flatten() {
-                Some(image) => Wanted {
-                    id,
-                    key: image.key,
-                    size: [image.width, image.height],
-                    painted: self.painted.contains(&id),
-                },
-                // Drawn as one grey pixel (`Resident::gpu_materials`).
-                None => Wanted {
-                    id,
-                    key: u64::MAX - id,
-                    size: [1, 1],
-                    painted: false,
-                },
-            })
-            .collect();
+        let wanted: Vec<Wanted> = read.into_iter().map(|id| self.wanted(id)).collect();
         table.plan = Arc::new(Plan::new(&wanted, room));
+    }
+    /// What read `id` (`picture_reads`) asks of the graphics card.
+    fn wanted(&self, id: u64) -> Wanted {
+        let (image, plain) = picture_reads::read_of(id);
+        match self.images.get(&image).cloned().flatten() {
+            Some(data) => Wanted {
+                id,
+                key: data.key,
+                size: [data.width, data.height],
+                painted: self.painted.contains(&image),
+                plain,
+            },
+            // Drawn as one grey pixel (`Resident::gpu_materials`).
+            None => Wanted {
+                id,
+                key: u64::MAX - id,
+                size: [1, 1],
+                painted: false,
+                plain,
+            },
+        }
     }
     /// How the programs draw image `id`: from its texture, or as its
     /// average when the graphics card has no room for it.
     fn picture(&self, id: u64) -> operandi_core::shader_wgsl::Picture {
         use operandi_core::shader_wgsl::Picture;
-        match self.programs.lock().place_of(id) {
+        match self.programs.lock().place_of(id, || self.wanted(id)) {
             Some([stack, layer]) => Picture::Layer { stack, layer },
             None => Picture::Flat(self.image_average(id, true)),
         }
@@ -2554,7 +2568,8 @@ pub const MAX_IMAGE_SIDE: u32 = 4096;
 
 /// A picture file read for the viewport: its pixels (sRGB-encoded RGBA,
 /// row 0 at the top, scaled to fit `MAX_IMAGE_SIDE`) for the GPU texture,
-/// and its average linear colour and alpha for the CPU colour path.
+/// and its average linear colour and alpha for the CPU colour path. A
+/// number effect reads the same pixels as plain numbers (`picture_reads`).
 /// Equal when it is the same read (`key`).
 #[derive(Clone)]
 pub struct ImageData {
@@ -2566,10 +2581,16 @@ pub struct ImageData {
     pub rgba: Vec<u8>,
     /// `None` when the file can't be read (the texture is mid grey).
     pub average: Option<[f64; 4]>,
-    /// Per 64 × 64 block of pixels, its linear colour and alpha summed:
-    /// `average` adds them up, so a patch (`patched`) recounts only the
-    /// blocks it touched.
-    sums: Vec<[f64; 4]>,
+    /// The average colour of the pixels as they are, not decoded.
+    plain_average: [f64; 3],
+    /// The pixels hold linear numbers put through the sRGB curve (painted
+    /// float images, the grey of an unreadable file): decoding gives the
+    /// real numbers back, so no read takes them as they are.
+    encoded_linear: bool,
+    /// Per 64 × 64 block of pixels, its sums: `average` and
+    /// `plain_average` add them up, so a patch (`patched`) recounts only
+    /// the blocks it touched.
+    sums: Vec<BlockSum>,
 }
 
 /// A rectangle of pixels: (x0, y0, x1, y1), inclusive.
@@ -2589,10 +2610,15 @@ fn linear_lut() -> &'static [f32; 256] {
     })
 }
 
-/// Block (bx, by)'s summed linear colour and alpha.
-fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> [f64; 4] {
+/// A block's pixels summed: linear colour and alpha, then the colour as
+/// plain numbers.
+type BlockSum = [f64; 7];
+
+/// Block (bx, by)'s sums.
+fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> BlockSum {
     let linear = linear_lut();
     let mut sum = [0f64; 4];
+    let mut plain = [0u64; 3];
     let (x0, y0) = (bx * SUM_BLOCK, by * SUM_BLOCK);
     let (x1, y1) = ((x0 + SUM_BLOCK).min(width), (y0 + SUM_BLOCK).min(height));
     for y in y0..y1 {
@@ -2600,22 +2626,27 @@ fn block_sum(width: u32, height: u32, rgba: &[u8], bx: u32, by: u32) -> [f64; 4]
         for px in rgba[row].as_chunks::<4>().0 {
             for c in 0..3 {
                 sum[c] += f64::from(linear[px[c] as usize]);
+                plain[c] += u64::from(px[c]);
             }
             sum[3] += f64::from(px[3]) / 255.;
         }
     }
-    sum
+    let [r, g, b, a] = sum;
+    let [pr, pg, pb] = plain.map(|v| v as f64 / 255.);
+    [r, g, b, a, pr, pg, pb]
 }
 
-fn average_of(sums: &[[f64; 4]], pixels: usize) -> [f64; 4] {
+/// The average linear colour and alpha, and the average plain colour.
+fn average_of(sums: &[BlockSum], pixels: usize) -> ([f64; 4], [f64; 3]) {
     let n = pixels.max(1) as f64;
-    let mut total = [0f64; 4];
+    let mut total = [0f64; 7];
     for s in sums {
-        for c in 0..4 {
-            total[c] += s[c];
+        for (t, v) in total.iter_mut().zip(s) {
+            *t += v;
         }
     }
-    total.map(|v| v / n)
+    let [r, g, b, a, pr, pg, pb] = total.map(|v| v / n);
+    ([r, g, b, a], [pr, pg, pb])
 }
 impl PartialEq for ImageData {
     fn eq(&self, other: &Self) -> bool {
@@ -2642,7 +2673,7 @@ impl ImageData {
     /// these pixels under it (a finished stroke, written in as it went).
     pub fn with_key(key: u64, width: u32, height: u32, rgba: Vec<u8>) -> Self {
         let (across, down) = (width.div_ceil(SUM_BLOCK), height.div_ceil(SUM_BLOCK));
-        let sums: Vec<[f64; 4]> = if rgba.len() == (width * height * 4) as usize {
+        let sums: Vec<BlockSum> = if rgba.len() == (width * height * 4) as usize {
             (0..down)
                 .flat_map(|by| (0..across).map(move |bx| (bx, by)))
                 .map(|(bx, by)| block_sum(width, height, &rgba, bx, by))
@@ -2650,11 +2681,14 @@ impl ImageData {
         } else {
             Vec::new()
         };
+        let (average, plain_average) = average_of(&sums, rgba.len() / 4);
         Self {
             key,
             width,
             height,
-            average: Some(average_of(&sums, rgba.len() / 4)),
+            average: Some(average),
+            plain_average,
+            encoded_linear: false,
             rgba,
             sums,
         }
@@ -2696,7 +2730,9 @@ impl ImageData {
             }
         }
         if data.average.is_some() {
-            data.average = Some(average_of(&data.sums, data.rgba.len() / 4));
+            let (average, plain) = average_of(&data.sums, data.rgba.len() / 4);
+            data.average = Some(average);
+            data.plain_average = plain;
         }
         data
     }
@@ -2706,6 +2742,7 @@ impl ImageData {
         let grey = eframe::egui::ecolor::gamma_u8_from_linear_f32(0.5);
         Self {
             average: None,
+            encoded_linear: true,
             ..Self::new(1, 1, vec![grey, grey, grey, 255])
         }
     }
@@ -2787,7 +2824,7 @@ fn paint_unchanged(last: &LookInputs, scene: &operandi_core::Scene) -> bool {
 /// A painted image's pixels for the viewport: 8- and 16-bit samples are
 /// taken as stored (sRGB, as image files are), floats as linear.
 pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData {
-    match painted_scale(px.width, px.height) {
+    let data = match painted_scale(px.width, px.height) {
         Some(k) => {
             let (w, h) = (px.width / k, px.height / k);
             ImageData::new(w, h, painted_view_rgba(px, (0, 0, w - 1, h - 1), k))
@@ -2797,6 +2834,10 @@ pub fn painted_image(px: &operandi_core::paint::pixels::PaintImage) -> ImageData
             px.height,
             painted_rgba(px, (0, 0, px.width - 1, px.height - 1)),
         ),
+    };
+    ImageData {
+        encoded_linear: px.depth.is_float(),
+        ..data
     }
 }
 
@@ -3136,8 +3177,13 @@ struct Programs {
     version: u64,
 }
 impl Programs {
-    fn place_of(&mut self, id: u64) -> Option<[u32; 2]> {
-        let place = *self.plan.places.get(&id)?;
+    /// Where read `id` is on the card. One the plan didn't expect (a colour
+    /// picture whose cut-out is read as a number) gets a place now.
+    fn place_of(&mut self, id: u64, wanted: impl FnOnce() -> Wanted) -> Option<[u32; 2]> {
+        let place = match self.plan.places.get(&id) {
+            Some(place) => *place,
+            None => Arc::make_mut(&mut self.plan).add(&wanted())?,
+        };
         if !self.images.contains(&id) {
             self.images.push(id);
             self.places.push(place);
@@ -4077,7 +4123,7 @@ impl Resident {
             .map(|id| {
                 looks
                     .images
-                    .get(id)
+                    .get(&picture_reads::read_of(*id).0)
                     .cloned()
                     .flatten()
                     .unwrap_or_else(|| Arc::new(ImageData::unreadable()))
@@ -4099,7 +4145,10 @@ impl Resident {
             painted: table
                 .images
                 .iter()
-                .filter_map(|id| Some((*id, *self.painted_images.get(id)?)))
+                .filter_map(|id| {
+                    let (id, _) = picture_reads::read_of(*id);
+                    Some((id, *self.painted_images.get(&id)?))
+                })
                 .collect(),
             images,
             places: table.places.clone(),

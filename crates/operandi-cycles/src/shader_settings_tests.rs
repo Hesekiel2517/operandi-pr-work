@@ -330,3 +330,63 @@ fn constant_alpha_and_fog_reach_the_compiled_surface() {
     let fog = meshes[0].shader.as_ref().unwrap().look.fog.unwrap();
     assert_eq!((fog.kind, fog.use_environment), (1, false));
 }
+
+#[test]
+fn shader_surface_links_follow_masks_and_inherit_independently_of_visibility() {
+    use operandi_core::Editor;
+    let mut e = Editor::default();
+    let left = add_box(&mut e.scene, -DVec3::X, DVec3::ONE);
+    let right = add_box(&mut e.scene, DVec3::X, DVec3::ONE);
+    let lamp = e
+        .scene
+        .add_light(LightSettings::new(LightKind::Area), Default::default())
+        .unwrap();
+    let key = e.scene.new_group(Some("Key"), &[lamp]).unwrap();
+    let empty = e.scene.new_group(Some("Empty"), &[]).unwrap();
+    let tree = &mut e.scene.shader_tree;
+    let mask = insert(
+        tree,
+        0,
+        None,
+        NodeKind::Group(GroupMask {
+            item: ItemMask::Item(left),
+            ..Default::default()
+        }),
+    );
+    let local = insert(
+        tree,
+        1,
+        Some(mask),
+        NodeKind::Shader(ShaderChannels::default()),
+    );
+    let s = shader_mut(tree, local);
+    s.cast_shadows = false;
+    s.more.light_group = Some(key);
+    s.more.link_mode = LinkMode::Exclude;
+    let read = |e: &Editor, id: u64| {
+        let snap = super::snapshot_light_tests::ors_of(e);
+        let m = snap.meshes.iter().find(|m| m.id == id).unwrap();
+        let rule = snap.materials[m.material]
+            .light_links
+            .as_ref()
+            .map(|r| (r.mode.clone(), r.items.clone()));
+        (m.visibility.shadow, rule)
+    };
+    assert_eq!(
+        read(&e, left),
+        (false, Some(("exclude".into(), vec![lamp])))
+    );
+    assert_eq!(read(&e, right), (true, None));
+    let base = shader_mut(&mut e.scene.shader_tree, 3);
+    base.more.light_group = Some(empty);
+    base.more.link_mode = LinkMode::Include;
+    let s = shader_mut(&mut e.scene.shader_tree, local);
+    s.more.control_light_linking = false;
+    assert_eq!(read(&e, left), (false, Some(("include".into(), vec![]))));
+    shader_mut(&mut e.scene.shader_tree, local)
+        .more
+        .control_visibility = false;
+    assert_eq!(read(&e, left), (true, Some(("include".into(), vec![]))));
+    e.scene.delete_group(empty).unwrap();
+    assert_eq!(read(&e, left), (true, None));
+}

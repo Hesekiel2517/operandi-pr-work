@@ -9,6 +9,7 @@ fn wanted(sizes: &[[u32; 2]]) -> Vec<Wanted> {
             key: 1000 + k as u64,
             size,
             painted: false,
+            plain: false,
         })
         .collect()
 }
@@ -126,6 +127,7 @@ fn placed(images: &[Arc<ImageData>], painted: &[usize]) -> GpuMaterials {
             key: i.key,
             size: [i.width, i.height],
             painted: painted.contains(&k),
+            plain: false,
         })
         .collect();
     let plan = Plan::new(&list, &Room::default());
@@ -190,8 +192,8 @@ fn read(
 /// Every picture of `m` is in its place with all its levels.
 fn holds(gpu: (&wgpu::Device, &wgpu::Queue), stacks: &Stacks, m: &GpuMaterials) {
     for (image, &place) in m.images.iter().zip(&m.places) {
-        let size = m.stacks[place[0] as usize].size;
-        let levels = fitted([image.width, image.height], &image.rgba, size);
+        let Stack { size, plain, .. } = m.stacks[place[0] as usize];
+        let levels = fitted([image.width, image.height], &image.rgba, size, plain);
         assert_eq!(levels.len() as u32, levels_of(size));
         for (k, level) in levels.iter().enumerate() {
             assert!(
@@ -273,4 +275,86 @@ fn a_stretched_picture_takes_strokes() {
     images[k] = Arc::new(painted);
     m.images = images;
     holds(gpu, &stacks, &m);
+}
+
+/// A picture read as a colour and as plain numbers is on the card twice,
+/// each with its own mip levels, and a stroke reaches both.
+#[test]
+fn a_picture_read_both_ways_is_held_both_ways() {
+    let mut list = wanted(&[[40, 24]; 3]);
+    list[2] = Wanted {
+        id: 2,
+        plain: true,
+        ..list[0]
+    };
+    let plan = checked_reads(&list);
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    let gpu = (&state.device, &state.queue);
+    let mut stacks = Stacks::new(gpu.0, gpu.1, false);
+    let a = picture([40, 24], 90);
+    let mut m = GpuMaterials::for_pictures();
+    m.images = vec![a.clone(), picture([40, 24], 30), a.clone()];
+    m.places = (0..3).map(|k| plan.places[&k]).collect();
+    m.painted = vec![(0, a.key)];
+    m.stacks = plan.stacks;
+    stacks.sync(gpu.0, gpu.1, &m);
+    holds(gpu, &stacks, &m);
+    let mut painted = (*a).clone();
+    painted.rgba[..4].copy_from_slice(&[255, 0, 0, 255]);
+    assert!(stacks.patch(gpu.1, a.key, (0, 0, 0, 0), &[255, 0, 0, 255]));
+    assert_eq!(stacks.patches, 1);
+    let painted = Arc::new(painted);
+    (m.images[0], m.images[2]) = (painted.clone(), painted);
+    holds(gpu, &stacks, &m);
+}
+
+fn checked_reads(list: &[Wanted]) -> Plan {
+    let plan = Plan::new(list, &Room::default());
+    for w in list {
+        let stack = plan.stacks[plan.places[&w.id][0] as usize];
+        assert_eq!(stack.plain, w.plain, "a stack decodes all or none");
+    }
+    plan
+}
+
+/// Colours and plain numbers in more sizes than there are stacks still
+/// never share one.
+#[test]
+fn numbers_and_colours_never_share_a_stack() {
+    let sizes: Vec<_> = (0..40).map(|k| [100 + k * 7, 900 - k * 2]).collect();
+    let mut list = wanted(&sizes);
+    for w in list.iter_mut().step_by(3) {
+        w.plain = true;
+    }
+    checked(&list, &Room::default());
+    assert_eq!(checked_reads(&list).places.len(), 40);
+}
+
+/// A read the plan didn't expect gets a place without moving the others,
+/// even with every stack taken.
+#[test]
+fn a_late_picture_gets_a_place() {
+    let sizes: Vec<_> = (0..11).map(|k| [64 << (k % 4), 64 + k]).collect();
+    let list = wanted(&sizes);
+    let mut plan = checked(&list, &Room::default());
+    let before = plan.places.clone();
+    for (n, plain) in [(100, true), (101, true), (102, false)] {
+        let late = Wanted {
+            id: n,
+            key: n,
+            size: [500, 300],
+            painted: false,
+            plain,
+        };
+        let [stack, layer] = plan.add(&late).unwrap();
+        let stack = plan.stacks[stack as usize];
+        assert_eq!(stack.plain, plain);
+        assert_eq!(layer + 1, stack.layers);
+        assert_eq!(plan.add(&late), Some([plan.places[&n][0], layer]));
+    }
+    assert_eq!(plan.stacks.len(), STACKS);
+    assert!(before.iter().all(|(id, place)| plan.places[id] == *place));
 }

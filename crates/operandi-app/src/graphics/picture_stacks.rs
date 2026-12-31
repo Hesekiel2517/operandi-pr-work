@@ -8,7 +8,9 @@
 //! [`Plan`] says where each picture goes and how big it is there. Pictures
 //! of other sizes share a stack only when there are more sizes than stacks
 //! (stretched: a lookup's 0..1 still covers the whole picture, so every
-//! tiling mode works as before). When all of them together would take more
+//! tiling mode works as before). Pictures read as plain numbers
+//! (`gpu_scene/picture_reads.rs`) have stacks of their own, since a texture
+//! decodes sRGB for all its layers or for none. When all of them together would take more
 //! memory than the pictures' share of the card, the big ones are halved
 //! until they fit.
 use crate::gpu_scene::{GpuMaterials, ImageData, MAX_IMAGE_SIDE};
@@ -79,6 +81,11 @@ impl Room {
     }
 }
 
+/// A picture as the card holds it: its key (`ImageData::key`), and whether
+/// it gives the pixels as plain numbers rather than decoded to linear
+/// colour. A picture read both ways is there twice.
+type Read = (u64, bool);
+
 /// A picture to find a place for.
 #[derive(Clone, Copy, Debug)]
 pub struct Wanted {
@@ -88,20 +95,53 @@ pub struct Wanted {
     pub size: [u32; 2],
     /// Being painted: keeps its size, so strokes go straight in.
     pub painted: bool,
+    /// Read as plain numbers.
+    pub plain: bool,
+}
+impl Wanted {
+    fn read(&self) -> Read {
+        (self.key, self.plain)
+    }
+    /// Its size on the card when no side may be over `side`.
+    fn sized(&self, side: u32) -> [u32; 2] {
+        if self.painted {
+            self.size
+        } else {
+            halved(self.size, side)
+        }
+    }
 }
 
 /// Which stack and layer each picture is in.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub stacks: Vec<Stack>,
     /// By image id: (stack, layer). Pictures there is no room for even so
     /// (thousands) are left out.
     pub places: HashMap<u64, [u32; 2]>,
+    /// The place of each picture, for another image reading it.
+    held: HashMap<Read, [u32; 2]>,
+    room: Room,
+    /// No picture's side is over this, but painted ones'.
+    side: u32,
+}
+impl Default for Plan {
+    fn default() -> Self {
+        Self {
+            stacks: Vec::new(),
+            places: HashMap::new(),
+            held: HashMap::new(),
+            room: Room::default(),
+            side: MAX_IMAGE_SIDE,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stack {
     pub size: [u32; 2],
     pub layers: u32,
+    /// Its pictures are plain numbers, not sRGB colours.
+    pub plain: bool,
 }
 
 /// A picture's bytes on the card, with its mip levels.
@@ -128,19 +168,24 @@ fn near_power(v: u32) -> u32 {
     .max(1)
 }
 
-/// Pictures drawn at one size: their places in the list.
+/// Pictures drawn at one size, read one way: their places in the list.
 struct Class {
+    plain: bool,
     size: [u32; 2],
     members: Vec<usize>,
 }
 
-fn classes(sizes: &[[u32; 2]]) -> Vec<Class> {
-    let mut by: BTreeMap<[u32; 2], Vec<usize>> = BTreeMap::new();
-    for (i, &size) in sizes.iter().enumerate() {
-        by.entry(size).or_default().push(i);
+fn classes(pictures: &[(bool, [u32; 2])]) -> Vec<Class> {
+    let mut by: BTreeMap<(bool, [u32; 2]), Vec<usize>> = BTreeMap::new();
+    for (i, &picture) in pictures.iter().enumerate() {
+        by.entry(picture).or_default().push(i);
     }
     by.into_iter()
-        .map(|(size, members)| Class { size, members })
+        .map(|((plain, size), members)| Class {
+            plain,
+            size,
+            members,
+        })
         .collect()
 }
 
@@ -153,6 +198,9 @@ fn joined(mut all: Vec<Class>, room: &Room) -> Vec<Class> {
         let mut best: Option<(u64, usize, usize, [u32; 2], usize)> = None;
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate().skip(i + 1) {
+                if a.plain != b.plain {
+                    continue;
+                }
                 let size = [a.size[0].max(b.size[0]), a.size[1].max(b.size[1])];
                 let (na, nb) = (a.members.len(), b.members.len());
                 let saved =
@@ -179,26 +227,17 @@ fn joined(mut all: Vec<Class>, room: &Room) -> Vec<Class> {
 impl Plan {
     pub fn new(wanted: &[Wanted], room: &Room) -> Self {
         // One place for each file, however many images read it.
-        let mut first: HashMap<u64, usize> = HashMap::new();
+        let mut first: HashMap<Read, usize> = HashMap::new();
         let mut each: Vec<&Wanted> = Vec::new();
         for w in wanted {
-            first.entry(w.key).or_insert_with(|| {
+            first.entry(w.read()).or_insert_with(|| {
                 each.push(w);
                 each.len() - 1
             });
         }
         let mut side = MAX_IMAGE_SIDE;
         let chosen = loop {
-            let mut sizes: Vec<[u32; 2]> = each
-                .iter()
-                .map(|w| {
-                    if w.painted {
-                        w.size
-                    } else {
-                        halved(w.size, side)
-                    }
-                })
-                .collect();
+            let mut sizes: Vec<[u32; 2]> = each.iter().map(|w| w.sized(side)).collect();
             if sizes.iter().collect::<BTreeSet<_>>().len() > MANY_SIZES {
                 for (size, w) in sizes.iter_mut().zip(&each) {
                     if !w.painted {
@@ -206,7 +245,8 @@ impl Plan {
                     }
                 }
             }
-            let all = joined(classes(&sizes), room);
+            let pictures: Vec<_> = each.iter().map(|w| w.plain).zip(sizes).collect();
+            let all = joined(classes(&pictures), room);
             let stacks: usize = all
                 .iter()
                 .map(|c| c.members.len().div_ceil(room.stack_layers(c.size)))
@@ -220,7 +260,11 @@ impl Plan {
             }
             side /= 2;
         };
-        let mut plan = Self::default();
+        let mut plan = Self {
+            room: *room,
+            side,
+            ..Self::default()
+        };
         let mut placed: Vec<Option<[u32; 2]>> = vec![None; each.len()];
         for class in &chosen {
             for part in class.members.chunks(room.stack_layers(class.size)) {
@@ -233,14 +277,51 @@ impl Plan {
                 plan.stacks.push(Stack {
                     size: class.size,
                     layers: part.len() as u32,
+                    plain: class.plain,
                 });
             }
         }
         plan.places = wanted
             .iter()
-            .filter_map(|w| Some((w.id, placed[first[&w.key]]?)))
+            .filter_map(|w| Some((w.id, placed[first[&w.read()]]?)))
+            .collect();
+        plan.held = (each.iter().zip(&placed))
+            .filter_map(|(w, place)| Some((w.read(), (*place)?)))
             .collect();
         plan
+    }
+
+    /// A place for one more picture, the others staying where they are: on
+    /// the stack of its size, a new one, or the one nearest in size.
+    /// `None` when there is no room.
+    pub fn add(&mut self, w: &Wanted) -> Option<[u32; 2]> {
+        if let Some(&place) = self.held.get(&w.read()) {
+            self.places.insert(w.id, place);
+            return Some(place);
+        }
+        let size = w.sized(self.side);
+        let room = self.room;
+        let free =
+            |s: &Stack| s.plain == w.plain && (s.layers as usize) < room.stack_layers(s.size);
+        let mut open = self.stacks.iter().position(|s| s.size == size && free(s));
+        if open.is_none() && self.stacks.len() < STACKS {
+            self.stacks.push(Stack {
+                size,
+                layers: 0,
+                plain: w.plain,
+            });
+            open = Some(self.stacks.len() - 1);
+        }
+        let open = open.or_else(|| {
+            let away = |s: &Stack| picture_bytes(s.size).abs_diff(picture_bytes(size));
+            let near = self.stacks.iter().enumerate().filter(|(_, s)| free(s));
+            near.min_by_key(|(_, s)| away(s)).map(|(k, _)| k)
+        })?;
+        let place = [open as u32, self.stacks[open].layers];
+        self.stacks[open].layers += 1;
+        self.held.insert(w.read(), place);
+        self.places.insert(w.id, place);
+        Some(place)
     }
 }
 
@@ -249,8 +330,9 @@ struct Held {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: [u32; 2],
-    /// The picture (`ImageData::key`) in each layer.
-    keys: Vec<Option<u64>>,
+    plain: bool,
+    /// The picture in each layer.
+    keys: Vec<Option<Read>>,
 }
 
 /// One level of a picture: its sides and RGBA pixels.
@@ -271,7 +353,7 @@ pub struct Stacks {
     held: Vec<Held>,
     /// Bound where there is no stack.
     blank: wgpu::TextureView,
-    painted: HashMap<u64, Painted>,
+    painted: HashMap<Read, Painted>,
     /// OpenGL takes a texture's kind from its layer count: one layer is no
     /// array, and square ones in sixes are cubes.
     opengl: bool,
@@ -285,14 +367,23 @@ fn levels_of(size: [u32; 2]) -> u32 {
     size[0].max(size[1]).max(1).ilog2() + 1
 }
 
-fn array(device: &wgpu::Device, size: [u32; 2], layers: u32) -> (wgpu::Texture, wgpu::TextureView) {
+fn array(
+    device: &wgpu::Device,
+    size: [u32; 2],
+    layers: u32,
+    plain: bool,
+) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Operandi pictures"),
         size: extent(size[0], size[1], layers),
         mip_level_count: levels_of(size),
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format: if plain {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        },
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC,
@@ -346,8 +437,8 @@ fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, layer: u32, levels
 
 /// `rgba` at `size` with its mip levels, level 0 first: as it is, one of
 /// its own levels, or stretched.
-fn fitted([w, h]: [u32; 2], rgba: &[u8], size: [u32; 2]) -> Vec<Level> {
-    let chain = mip_chain(w, h, rgba);
+fn fitted([w, h]: [u32; 2], rgba: &[u8], size: [u32; 2], plain: bool) -> Vec<Level> {
+    let chain = mip_chain(w, h, rgba, plain);
     if [w, h] == size {
         return std::iter::once((w, h, rgba.to_vec()))
             .chain(chain)
@@ -361,7 +452,7 @@ fn fitted([w, h]: [u32; 2], rgba: &[u8], size: [u32; 2]) -> Vec<Level> {
     };
     let filter = image::imageops::FilterType::Triangle;
     let top = image::imageops::resize(&whole, size[0], size[1], filter).into_raw();
-    let chain = mip_chain(size[0], size[1], &top);
+    let chain = mip_chain(size[0], size[1], &top, plain);
     std::iter::once((size[0], size[1], top))
         .chain(chain)
         .collect()
@@ -377,7 +468,7 @@ struct Upload<'a> {
 impl Stacks {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, opengl: bool) -> Self {
         let grey = ImageData::unreadable();
-        let (texture, blank) = array(device, [1, 1], if opengl { 2 } else { 1 });
+        let (texture, blank) = array(device, [1, 1], if opengl { 2 } else { 1 }, false);
         write(queue, &texture, (0, 0), (0, 0), (1, 1), &grey.rgba);
         Self {
             held: Vec::new(),
@@ -416,31 +507,32 @@ impl Stacks {
     /// Puts `m`'s pictures in their places: those on the card at the right
     /// size stay or are copied there, new ones are sent.
     pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, m: &GpuMaterials) {
-        let mut want: Vec<Vec<Option<u64>>> = m
+        let mut want: Vec<Vec<Option<Read>>> = m
             .stacks
             .iter()
             .map(|s| vec![None; s.layers as usize])
             .collect();
         let mut images: HashMap<[u32; 2], &Arc<ImageData>> = HashMap::new();
         for (image, &place) in m.images.iter().zip(&m.places) {
-            want[place[0] as usize][place[1] as usize] = Some(image.key);
+            let plain = m.stacks[place[0] as usize].plain;
+            want[place[0] as usize][place[1] as usize] = Some((image.key, plain));
             images.insert(place, image);
         }
         let old = std::mem::take(&mut self.held);
         let painted: BTreeSet<u64> = m.painted.iter().map(|&(_, key)| key).collect();
         // Where the card has each picture now, by its size there. Not one
         // whose painted pixels were let go: strokes since then missed it.
-        let mut at: HashMap<(u64, [u32; 2]), (usize, u32)> = HashMap::new();
+        let mut at: HashMap<(Read, [u32; 2]), (usize, u32)> = HashMap::new();
         for (k, s) in old.iter().enumerate() {
             for (layer, key) in s.keys.iter().enumerate() {
                 if let Some(key) = key
-                    && (!painted.contains(key) || self.painted.contains_key(key))
+                    && (!painted.contains(&key.0) || self.painted.contains_key(key))
                 {
                     at.insert((*key, s.size), (k, layer as u32));
                 }
             }
         }
-        let wanted: BTreeSet<(u64, [u32; 2])> = m
+        let wanted: BTreeSet<(Read, [u32; 2])> = m
             .stacks
             .iter()
             .zip(&want)
@@ -449,7 +541,7 @@ impl Stacks {
         // A stack stays when nothing has to move into it or out of it.
         let stays = |k: usize, stack: &Stack| {
             old.get(k).is_some_and(|s| {
-                s.size == stack.size
+                (s.size, s.plain) == (stack.size, stack.plain)
                     && s.texture.depth_or_array_layers() == self.layers_for(stack)
                     && want[k].iter().zip(&s.keys).all(|(new, had)| {
                         new.is_none()
@@ -468,7 +560,8 @@ impl Stacks {
         let mut held = Vec::new();
         // The ones that stay last: the others copy from what `old` has.
         for (k, stack) in m.stacks.iter().enumerate() {
-            let fresh = (!staying[k]).then(|| array(device, stack.size, self.layers_for(stack)));
+            let fresh = (!staying[k])
+                .then(|| array(device, stack.size, self.layers_for(stack), stack.plain));
             for (layer, key) in want[k].iter().enumerate() {
                 let Some(key) = *key else {
                     continue;
@@ -488,7 +581,7 @@ impl Stacks {
                     (None, _) => uploads.push(Upload {
                         place,
                         image: images[&place],
-                        painted: painted.contains(&key),
+                        painted: painted.contains(&key.0),
                     }),
                 }
             }
@@ -503,6 +596,7 @@ impl Stacks {
                     texture,
                     view,
                     size: m.stacks[k].size,
+                    plain: m.stacks[k].plain,
                     keys: want[k].clone(),
                 },
                 None => {
@@ -516,7 +610,10 @@ impl Stacks {
             .collect();
         drop(old);
         self.send(device, queue, &uploads);
-        let places: HashMap<u64, [u32; 2]> = images.iter().map(|(p, i)| (i.key, *p)).collect();
+        let places: HashMap<Read, [u32; 2]> = images
+            .iter()
+            .map(|(p, i)| ((i.key, m.stacks[p[0] as usize].plain), *p))
+            .collect();
         self.painted.retain(|key, p| {
             places.get(key).is_some_and(|&place| {
                 p.place = place;
@@ -545,8 +642,9 @@ impl Stacks {
             let made: Vec<Vec<Level>> = now
                 .par_iter()
                 .map(|u| {
-                    let size = self.held[u.place[0] as usize].size;
-                    fitted([u.image.width, u.image.height], &u.image.rgba, size)
+                    let stack = &self.held[u.place[0] as usize];
+                    let native = [u.image.width, u.image.height];
+                    fitted(native, &u.image.rgba, stack.size, stack.plain)
                 })
                 .collect();
             for (u, levels) in now.iter().zip(made) {
@@ -559,7 +657,7 @@ impl Stacks {
                         .then(|| (native[0], native[1], u.image.rgba.clone()));
                     let place = u.place;
                     self.painted
-                        .insert(u.image.key, Painted { place, levels, own });
+                        .insert((u.image.key, stack.plain), Painted { place, levels, own });
                 }
             }
             if !rest.is_empty() {
@@ -580,7 +678,23 @@ impl Stacks {
         rect: (u32, u32, u32, u32),
         rgba: &[u8],
     ) -> bool {
-        let Some(p) = self.painted.get_mut(&key) else {
+        let mut written = false;
+        for plain in [false, true] {
+            written |= self.patch_read(queue, (key, plain), rect, rgba);
+        }
+        self.patches += u64::from(written);
+        written
+    }
+
+    /// [`Self::patch`] for the picture as one kind of read has it.
+    fn patch_read(
+        &mut self,
+        queue: &wgpu::Queue,
+        read: Read,
+        rect: (u32, u32, u32, u32),
+        rgba: &[u8],
+    ) -> bool {
+        let Some(p) = self.painted.get_mut(&read) else {
             return false;
         };
         let Some(stack) = self.held.get(p.place[0] as usize) else {
@@ -599,10 +713,9 @@ impl Stacks {
             own.2[to..to + (rw * 4) as usize]
                 .copy_from_slice(&rgba[from..from + (rw * 4) as usize]);
         }
-        self.patches += 1;
         let layer = p.place[1];
         if let Some((w, h, rgba)) = &p.own {
-            p.levels = fitted([*w, *h], rgba, stack.size);
+            p.levels = fitted([*w, *h], rgba, stack.size, stack.plain);
             write_levels(queue, &stack.texture, layer, &p.levels);
             return true;
         }
@@ -621,7 +734,7 @@ impl Stacks {
             let mut bytes = Vec::with_capacity((rw * rh * 4) as usize);
             for y in a.1..=b.1 {
                 for x in a.0..=b.0 {
-                    let px = mip_pixel(above, *aw, *ah, x, y);
+                    let px = mip_pixel(above, *aw, *ah, x, y, stack.plain);
                     let o = ((y * *nw + x) * 4) as usize;
                     next[o..o + 4].copy_from_slice(&px);
                     bytes.extend_from_slice(&px);
@@ -642,7 +755,9 @@ impl Stacks {
     /// Painted picture `key`'s top level as the card was sent it.
     #[cfg(test)]
     pub fn painted_pixels(&self, key: u64) -> Option<&[u8]> {
-        self.painted.get(&key).map(|p| p.levels[0].2.as_slice())
+        let read = |plain| self.painted.get(&(key, plain));
+        let p = read(false).or_else(|| read(true))?;
+        Some(p.levels[0].2.as_slice())
     }
 }
 

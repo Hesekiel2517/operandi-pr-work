@@ -227,7 +227,7 @@ fn ng298_a_factory_presets_graph_refuses_every_edit() {
     assert_eq!(app.status, pg::READ_ONLY);
     // The banner lights up, and the node stays selected (Sylvain's QA,
     // 2026-12-27).
-    assert!(std::mem::take(&mut app.schematic.preset.refused));
+    assert!(std::mem::take(&mut app.schematic.preset.refusal.asked));
     assert!(
         app.schematic
             .preset
@@ -238,7 +238,7 @@ fn ng298_a_factory_presets_graph_refuses_every_edit() {
     app.status.clear();
     event(&mut app, "Flex", CanvasEvent::Refused(pg::READ_ONLY.into()));
     assert_eq!(app.status, pg::READ_ONLY);
-    assert!(app.schematic.preset.refused);
+    assert!(app.schematic.preset.refusal.asked);
     event(
         &mut app,
         "Flex",

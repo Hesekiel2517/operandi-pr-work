@@ -34,6 +34,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -78,6 +79,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -122,6 +124,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -166,6 +169,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -210,6 +214,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -254,6 +259,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N
@@ -298,6 +304,7 @@ UI Build Mode	Ctrl+Shift+L (greyed: Finish the open dialog, menu or drag first)
   UV View (greyed: Finish the open dialog, menu or drag first)
   Form Editor (greyed: Finish the open dialog, menu or drag first)
   Vertex Normal Tools (greyed: Finish the open dialog, menu or drag first)
+  Smoothing Group Manager (greyed: Finish the open dialog, menu or drag first)
   Statistics (greyed: Finish the open dialog, menu or drag first)
   Kit Manager (greyed: Finish the open dialog, menu or drag first)
   Node View	Ctrl+Shift+N (greyed: Finish the open dialog, menu or drag first)
@@ -342,6 +349,7 @@ UI Build Mode	Ctrl+Shift+L
   UV View
   Form Editor
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Kit Manager
   Node View	Ctrl+Shift+N

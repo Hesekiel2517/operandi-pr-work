@@ -130,6 +130,7 @@ and their Rotation counterparts available for binding (UIC-162).
 | poly.freeze (new) | same | **new**, map name; opens the Freeze dialog. The old `freeze` phrase still runs Freeze directly | map options (`face`, `drill`, `disp`...) not built |
 | MCP only: **poly.flattenNgons** | @ppi_flatten_ngons.py | **renamed**, old aliased | – |
 | MCP only: mesh.new, item.delete/rename/visibility/parent/drop, symmetry.set | no toolbar row | kept | – |
+| select.element (new), operandi.select.elements (ours: many at once) | same | new | layer type mode index index2 index3 (MGP-20..27) |
 | **item.select** | select.item (Select Item) | **renamed**, old aliased (core registry, typed and MCP; planar-drag 2026-11-09, PD-Q12) | item; `mode` and `mask` accepted, not used yet |
 | transform.channel (new) | transform.channel (Transform Channel) | **new** in core's registry, typed and MCP; value `?` reads | name (pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ, provisional), value, item; map's `mode`, `filter`, `replace` refused for now |
 | transform.reset (new) | named by spec freeze-transforms-2026-11-14 §8 | **new** in core's registry, typed and MCP; Item Properties Reset and Item > Transform run it | `type` (positional or `type:`): translation, rotation, scale, all (default); shear reserved |

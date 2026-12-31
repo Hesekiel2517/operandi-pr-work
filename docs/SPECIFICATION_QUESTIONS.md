@@ -1383,8 +1383,8 @@ Built readings, all *provisional* until they are observed:
   budget). Cycles renders get the angle rule but not the amount.
 - SS-Q05 Material boundaries: there is only one default material, so
   polygons with different material tags still blend.
-- SS-Q07 Two untagged polygons blend by angle; an untagged and a tagged one
-  never blend (Crease and Force).
+- SS-Q07 (answered 2026-12-30, SMG-50/51) Two untagged polygons blend by
+  angle; an untagged and a tagged one never blend (Crease and Force).
 - SS-Q09 The subdivision preview keeps its fully smooth normals; the angle
   rule only applies to cage polygons.
 - SS-Q-OP01 (Operandi) Polygons carry an older per-polygon `smooth` flag (from
@@ -5662,8 +5662,8 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   metal, height, opacity and similar maps rendered darker than meant. Now
   only colour inputs (base, subsurface radius, specular tint, emission
   colour) read as sRGB; the rest read as plain data, as Blender's
-  Non-Color does. The realtime viewport still uploads every image as sRGB
-  (`material_gpu.rs`); not changed here.
+  Non-Color does. The realtime viewport follows the same rule since 2026-12-30
+  (`gpu_scene/picture_reads.rs`).
 - **BMC-Q09 Packed AO order (loader).** The texture-set loader put a packed
   ARM map's AO multiply below the base colour, where it was covered and
   did nothing. Fixed in the shared module (preset/texture_set.rs) the same
@@ -11003,7 +11003,7 @@ No spec; behaviour follows Leonard Billeke's PassMonkey kit (render_passes.rs).
 - RP-Q6 Rec leaves out selection, lock, label, tooltip, user tag, pick-walk, drop, redirect and target channels, and scene time.
 - RP-Q11 Items of a pass group (GitHub #188): an ordered item list saved with the group (native version 78). Membership changes no value; it feeds the Channels picker, Passes From Items with nothing selected, and selecting the group's items. Removing an item keeps its channels unless asked (`channels:true`); deleting an item drops it.
 - RP-Q12 Pass groups show in the Groups panel below the item groups, each with Passes / Items / Channels under it; clicking a pass activates it, its eye shows the active one. Drag and drop: items from the Items list or the 3D view, and channels by their label in Properties or the Channels panel, join the pass group they are let go over, anywhere on its rows (items go to Items, channels to Channels).
-- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, pass values on channels the group does not carry (left out), and a pass's render camera (`cameraIndex` on the render item, left out).
+- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, and pass values on channels the group does not carry (left out). A pass's render camera (answered: `cameraIndex` counts the render item's camera links, graph `shadeLoc`, in file order, not the scene's cameras or the item list. Measured 2026-12-28 on six scenes made for it: list order against item order, a pass over keys, and keys, which are cuts. With an empty list the first camera is used and its keys are left out). Open: what an index past the end of a list that isn't empty does (left out and reported), and a camera stored by an action, which is read like a pass's but wasn't measured.
 - RP-Q15 Render Passes panel List view (GitHub #2009, Leo 2026-12-22): a third tab beside Passes and Combinations shows RP-Q12's rows (groups, Passes / Items / Channels, no values) with the same clicks, menus, renames and drops. ⋯ gets Export CSV…, Export CSV for Excel (Semicolons)…, Import CSV… (a dry run shows what changes, Import applies it with missing passes made), Passes From Selected Items and Snapshot; Rec sits beside + Pass. CSV import reads `;` with decimal commas when the header has semicolons and no commas, skips a byte order mark, and finds a channel whose item id isn't in the scene by the item's name (label column or `Name:channel`; a name two items share finds neither).
 
 ## Steve's bug batch (GitHub #85 #86 #90-#93, 2026-11-28)
@@ -11896,7 +11896,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Setup Value entries and Assign Channel as Input/Output are left out
   (Operandi has none of those features); Add Channel to Schematic puts the
   channels on the Schematic's current page, making a first page when there
-  is none. CHL-83: Key Set is left out (no key sets).
+  is none. CHL-83: Key Set is in since
+  2026-12-30 (docs/questions/key-sets.md).
 - CHL-87 (provisional): Bake runs the current range with no range dialog and
   no ellipsis in its label.
 - CHL-91 (provisional): Input Items are the targets of the piece that

@@ -773,6 +773,11 @@ impl ShaderTree {
         match &node.kind {
             NodeKind::RenderOutput(e) => e.label().into(),
             NodeKind::Shader(s) => s.effect.label().into(),
+            // Shown so whatever its own effect, which it gets back when it
+            // is dragged out (NMK-32).
+            NodeKind::Texture(_) if self.is_nested_mask(node.id) => {
+                TextureEffect::LayerMask.label().into()
+            }
             NodeKind::Texture(t) => match &t.node_input {
                 Some(name) => name.to_string(),
                 None => t.effect.label().into(),
@@ -1299,6 +1304,10 @@ pub use layer_list::*;
 mod layers;
 pub use layers::*;
 
+#[path = "shader_tree/nested_mask.rs"]
+mod nested_mask;
+pub(crate) use nested_mask::has_nested_masks;
+
 #[path = "shader_tree/edits.rs"]
 mod edits;
 pub use edits::*;
@@ -1326,3 +1335,7 @@ mod image_name_tests;
 #[cfg(test)]
 #[path = "shader_tree/mask_tests.rs"]
 mod mask_tests;
+
+#[cfg(test)]
+#[path = "shader_tree/nested_mask_tests.rs"]
+mod nested_mask_tests;

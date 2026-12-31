@@ -2,8 +2,8 @@
 //! the selected pie, its eight slots placed as the pie opens them, drawn
 //! in the middle column. Click a slot to edit it in the Inspector on the
 //! right (command line typed or from the Command History,
-//! label, icon, sub-pie, a panel popover, or empty); drag a slot onto
-//! another to swap them.
+//! label, icon, sub-pie, a panel popover, a Python script, a macro, or
+//! empty); drag a slot onto another to swap them.
 //! Assign Key opens the Input Map on the pie's line (UIC-311), Export Pie
 //! writes it with its sub-pies (UIC-312). Every edit is an
 //! `operandi.form.*` or `operandi.pie.*` line (UIC-160, UIC-220).
@@ -51,6 +51,10 @@ pub(super) enum Kind {
     /// Opens a panel on its own as a popover: `operandi.panel.popover
     /// panel:<id>` (the Panels pie; Jason, 2026-11-28).
     Popover,
+    /// Runs a Python file: `operandi.python.run file:{<path>}`.
+    Script,
+    /// Runs a stored macro: `@{<name>}`.
+    Macro,
     Empty,
 }
 
@@ -63,6 +67,15 @@ fn kind_of(c: Option<&Control>) -> Kind {
                 .is_some() =>
         {
             Kind::Popover
+        }
+        Some(c) if c.command.as_deref().and_then(script::line_script).is_some() => Kind::Script,
+        Some(c)
+            if c.command
+                .as_deref()
+                .and_then(macro_slot::line_macro)
+                .is_some() =>
+        {
+            Kind::Macro
         }
         Some(c) if c.command.is_some() => Kind::Command,
         Some(c) if c.form.is_some() => Kind::SubPie,
@@ -309,12 +322,21 @@ impl Operandi {
                 Kind::Command => "Command",
                 Kind::SubPie => "Sub-pie",
                 Kind::Popover => "Panel popover",
+                Kind::Script => "Script",
+                Kind::Macro => "Macro",
                 Kind::Empty => "Empty",
             };
             crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-kind", &id, i))
                 .selected_text(label(showing))
                 .show_ui(ui, |ui| {
-                    for k in [Kind::Command, Kind::SubPie, Kind::Popover, Kind::Empty] {
+                    for k in [
+                        Kind::Command,
+                        Kind::SubPie,
+                        Kind::Popover,
+                        Kind::Script,
+                        Kind::Macro,
+                        Kind::Empty,
+                    ] {
                         if ui.selectable_label(k == showing, label(k)).clicked() {
                             picked = Some(k);
                         }
@@ -335,6 +357,12 @@ impl Operandi {
         let shows_line = showing == Kind::Command;
         if showing == Kind::Popover {
             self.pie_popover_pick(ui, &id, i, control.as_ref());
+        }
+        if showing == Kind::Script {
+            self.pie_script_pick(ui, &id, i, control.as_ref());
+        }
+        if showing == Kind::Macro {
+            self.pie_macro_pick(ui, &id, i, control.as_ref());
         }
         let label = control
             .as_ref()
@@ -722,6 +750,11 @@ mod tests {
             Kind::Command
         );
         assert_eq!(kind_of(Some(&control("Toggle Grid"))), Kind::Command);
+        assert_eq!(
+            kind_of(Some(&control("operandi.python.run file:{/a b.py}"))),
+            Kind::Script
+        );
+        assert_eq!(kind_of(Some(&control("@{My Macro}"))), Kind::Macro);
         assert_eq!(kind_of(None), Kind::Empty);
     }
 }

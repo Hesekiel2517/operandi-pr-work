@@ -15,6 +15,10 @@
   21 to 30% slower on the Mac, #2955). `Plan` places them; more sizes than
   stacks share one, stretched. Replaces `image_slots`, `room_for`,
   `make_room` and `remake_scene_layouts`.
+- Pictures read as plain numbers (`gpu_scene/picture_reads.rs`) have stacks of
+  their own: a texture decodes sRGB for all its layers or for none. A picture
+  read both ways is on the card twice, as before. `plan_pictures` goes by each
+  layer's effect; a read it didn't expect gets a place late (`Plan::add`).
 - The layer is a parameter, not code (`shader_wgsl.rs` `Picture::Layer`), so
   materials that differ only in their pictures share one shader function.
 - Memory: the pictures get two fifths of what the viewport may use

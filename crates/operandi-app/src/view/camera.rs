@@ -529,6 +529,13 @@ impl Camera {
         let (moved, ..) = self.basis();
         self.target += eye - moved;
     }
+    /// `look_around` by an angle, in degrees: right and down.
+    pub fn look_by(&mut self, right: f64, down: f64) {
+        self.look_around(
+            right.to_radians() / ORBIT_SPEED,
+            down.to_radians() / ORBIT_SPEED,
+        );
+    }
     /// NAV-02: bank the view about its own viewing axis. A render camera
     /// view has no roll.
     pub fn roll_by(&mut self, angle: f64) {
