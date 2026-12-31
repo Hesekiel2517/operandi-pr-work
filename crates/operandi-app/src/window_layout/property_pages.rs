@@ -7,8 +7,8 @@
 //! just sets it: `settle` then shows that tab alone, unless it is already
 //! on show. Not part of the document and not saved, like the single shown
 //! tab before it (PT-16).
-use crate::controls::search_field::Place;
 use crate::form::find_rows;
+use crate::window_layout::search_field::Place;
 use crate::*;
 
 /// Height of a tab's heading in a stacked page: a little taller than a
@@ -57,7 +57,7 @@ pub(crate) struct PropertyPages {
     /// another picked tab, so this one leaves them out (PT-10).
     pub(crate) shared_rows_elsewhere: bool,
     /// The search field at the panel's top (UIC-335); not saved.
-    pub(crate) search: crate::controls::search_field::Search,
+    pub(crate) search: crate::window_layout::search_field::Search,
 }
 
 impl PropertyPages {
@@ -254,7 +254,7 @@ impl Operandi {
             content.min + vec2(crate::form::layout::panel::LEFT_MARGIN, HEADER_TOP),
             pos2(
                 content.right() - room,
-                content.top() + HEADER_TOP + crate::controls::search_field::HEIGHT,
+                content.top() + HEADER_TOP + crate::window_layout::search_field::HEIGHT,
             ),
         );
         let menus = if self.panel_preset_kind().is_some() {
@@ -267,7 +267,7 @@ impl Operandi {
             // Opened in a narrow panel it has the line to itself.
             Place::WholeLine => line.width(),
             Place::Beside(width) => width,
-            Place::Glass => crate::controls::search_field::GLASS,
+            Place::Glass => crate::window_layout::search_field::GLASS,
         };
         let field = Rect::from_min_size(line.min, vec2(field_width, line.height()));
         let search = &mut self.property_pages.search;

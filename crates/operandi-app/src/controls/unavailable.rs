@@ -61,7 +61,7 @@ impl Gate for Ui {
         add: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<R> {
         let outer_ok = self.is_enabled();
-        let searched = crate::form::find_rows::mark(self);
+        let searched = super::found_rows::mark(self);
         let InnerResponse { inner, response } = self.add_enabled_ui(why.is_none(), add);
         let response = match why {
             // egui gives the hover to the (greyed) child under the pointer,
@@ -70,7 +70,7 @@ impl Gate for Ui {
             Some(why) if outer_ok => {
                 if let Some(mark) = searched {
                     // Its rows are among a search's results (UIC-335).
-                    crate::form::find_rows::greyed_since(mark, why);
+                    super::found_rows::greyed_since(mark, why);
                 }
                 let cover = self.interact(response.rect, response.id.with("why"), Sense::hover());
                 cover.on_hover_text(why);

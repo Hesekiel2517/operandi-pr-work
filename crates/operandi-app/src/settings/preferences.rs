@@ -328,7 +328,7 @@ pub struct PreferencesUi {
     /// What's typed in the Colors page's filter field (not saved).
     pub(crate) color_filter: String,
     /// The search field at the window's top (UIC-335; not saved).
-    pub(crate) search: crate::controls::search_field::Search,
+    pub(crate) search: crate::window_layout::search_field::Search,
     /// Reset Preferences… is asking for confirmation.
     pub confirm_reset: bool,
 }
@@ -504,7 +504,7 @@ impl crate::Operandi {
     }
     /// The window's title, with the search field at the right (UIC-335).
     fn preferences_heading(&mut self, ui: &mut egui::Ui) {
-        use crate::controls::search_field::{HEIGHT, Place};
+        use crate::window_layout::search_field::{HEIGHT, Place};
         const WIDTH: f32 = 240.;
         let title = ui.heading("Preferences").rect;
         let rect = egui::Rect::from_min_size(

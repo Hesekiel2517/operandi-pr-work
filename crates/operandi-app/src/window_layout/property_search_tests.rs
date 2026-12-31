@@ -1,6 +1,6 @@
 //! The search field in Properties and Preferences (UIC-335).
-use crate::controls::search_field::{GLASS, Place};
 use crate::tests::{box_app, draw, pointer};
+use crate::window_layout::search_field::{GLASS, Place};
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -279,9 +279,9 @@ fn every_preferences_page_has_rows_a_search_finds() {
 #[test]
 fn a_narrow_panel_shows_the_glass_and_a_click_opens_the_box() {
     let ctx = Context::default();
-    let mut search = crate::controls::search_field::Search::default();
+    let mut search = crate::window_layout::search_field::Search::default();
     let line = Rect::from_min_size(pos2(10., 10.), vec2(180., 20.));
-    let frame = |search: &mut crate::controls::search_field::Search, events: Vec<Event>| {
+    let frame = |search: &mut crate::window_layout::search_field::Search, events: Vec<Event>| {
         let mut place = Place::Glass;
         let _ = ctx.run(
             egui::RawInput {

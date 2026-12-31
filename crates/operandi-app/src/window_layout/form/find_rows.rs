@@ -14,6 +14,8 @@
 //! lists all of it.
 use super::layout::panel::{ROW_GAP, ROW_HEIGHT};
 use super::rows;
+pub(crate) use crate::controls::found_rows::unseen;
+use crate::controls::found_rows::{self, Found, end_at};
 use crate::window_layout::property_pages::found_page_heading;
 use eframe::egui::{Align, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use std::cell::RefCell;
@@ -41,19 +43,14 @@ struct Heading {
 struct Find {
     /// The typed words, in lower case.
     words: Vec<String>,
-    /// Where results show, and the next free line in it.
+    /// Where results show.
     clip: Rect,
-    left: f32,
-    width: f32,
-    next: f32,
     headings: Vec<Heading>,
     /// The name the last row gave the ones after it ("Position" for "Y").
     vector: Option<String>,
     found: usize,
     /// The page headings drawn, for their clicks.
     pages: Vec<(String, Rect)>,
-    /// Greyed rows drawn and why, for their hover text.
-    greyed: Vec<(Rect, String)>,
 }
 
 thread_local! {
@@ -86,25 +83,23 @@ pub(crate) fn show(ui: &mut Ui, text: &str, pages: impl FnOnce(&mut Ui)) -> Resu
     let find = Find {
         words: text.split_whitespace().map(str::to_lowercase).collect(),
         clip: ui.clip_rect(),
-        left: area.left(),
-        width: area.width(),
-        next: area.top(),
         headings: Vec::new(),
         vector: None,
         found: 0,
         pages: Vec::new(),
-        greyed: Vec::new(),
     };
     let outer = FIND.replace(Some(find));
+    let outer_rows = found_rows::replace(Some(Found::new(area, ROW_GAP)));
     pages(&mut unseen);
     let find = FIND.replace(outer).expect("no page ends the search");
-    let height = (find.next - area.top()).max(0.);
+    let rows = found_rows::replace(outer_rows).expect("no page ends the search");
+    let height = (rows.next() - area.top()).max(0.);
     ui.allocate_exact_size(vec2(area.width(), height), Sense::hover());
     if find.found == 0 {
         ui.weak(format!("Nothing matches \"{}\".", text.trim()));
     }
     // As `Gate::gated_ui` does over the rows where they usually are.
-    for (index, (rect, why)) in find.greyed.iter().enumerate() {
+    for (index, (rect, why)) in rows.greyed().iter().enumerate() {
         ui.interact(*rect, ui.id().with(("find-why", index)), Sense::hover())
             .on_hover_text(why);
     }
@@ -124,11 +119,6 @@ pub(crate) fn show(ui: &mut Ui, text: &str, pages: impl FnOnce(&mut Ui)) -> Resu
         found: find.found,
         opened,
     }
-}
-
-/// Whether `ui` is part of the unseen pages of a search.
-pub(crate) fn unseen(ui: &Ui) -> bool {
-    !ui.clip_rect().is_positive() && FIND.with_borrow(Option::is_some)
 }
 
 /// Whether the pointer at `at` is over the results.
@@ -226,11 +216,6 @@ impl Find {
         }
         self.words.iter().all(|w| words.contains(w.as_str()))
     }
-
-    /// Room for what comes next, `ROOM` high.
-    fn line(&self) -> Rect {
-        Rect::from_min_size(pos2(self.left, self.next), vec2(self.width, ROOM))
-    }
 }
 
 /// A visible column at `rect` with `ui`'s style, ids and enabled state.
@@ -253,8 +238,7 @@ fn draw_headings(ui: &mut Ui) {
     });
     for heading in headings.iter_mut().filter(|h| !h.drawn) {
         heading.drawn = true;
-        let line = FIND.with_borrow(|f| f.as_ref().expect("searching").line());
-        let mut at = visible(ui, line, clip);
+        let mut at = visible(ui, found_rows::line(ROOM), clip);
         // A greyed row doesn't grey the headings over it.
         at.set_opacity(1.);
         if heading.page {
@@ -263,13 +247,11 @@ fn draw_headings(ui: &mut Ui) {
             rows::found_section_bar(&mut at, &heading.name);
         }
         let rect = at.min_rect();
-        FIND.with_borrow_mut(|f| {
-            let f = f.as_mut().expect("searching");
-            f.next = rect.bottom() + ROW_GAP;
-            if heading.page {
-                f.pages.push((heading.name.clone(), rect));
-            }
-        });
+        end_at(rect.bottom());
+        if heading.page {
+            let page = (heading.name.clone(), rect);
+            FIND.with_borrow_mut(|f| f.as_mut().expect("searching").pages.push(page));
+        }
     }
     FIND.with_borrow_mut(|f| f.as_mut().expect("searching").headings = headings);
 }
@@ -286,20 +268,8 @@ fn place(ui: &mut Ui, label: &str) -> Option<Ui> {
     });
     found?;
     draw_headings(ui);
-    let (line, clip) = FIND.with_borrow(|f| {
-        let f = f.as_ref().expect("searching");
-        (f.line(), f.clip)
-    });
-    Some(visible(ui, line, clip))
-}
-
-/// The next line starts at `y`.
-fn end_at(y: f32) {
-    FIND.with_borrow_mut(|f| {
-        if let Some(f) = f {
-            f.next = y + ROW_GAP;
-        }
-    });
+    let clip = FIND.with_borrow(|f| f.as_ref().expect("searching").clip);
+    Some(visible(ui, found_rows::line(ROOM), clip))
 }
 
 /// Draws a row called `label`: as it is outside a search and when it
@@ -330,35 +300,6 @@ pub(super) fn take_line(ui: &mut Ui, label: &str) {
     shown.set_clip_rect(clip);
     *ui = shown;
     end_at(line.bottom());
-}
-
-/// What the row being drawn holds reaches down to `y` (a field's min/max
-/// labels).
-pub(crate) fn reaches(ui: &Ui, y: f32) {
-    if ui.clip_rect().is_positive() {
-        FIND.with_borrow_mut(|f| {
-            if let Some(f) = f {
-                f.next = f.next.max(y + ROW_GAP);
-            }
-        });
-    }
-}
-
-/// Where the results end now, for `greyed_since`; `None` when `ui` isn't
-/// searched.
-pub(crate) fn mark(ui: &Ui) -> Option<f32> {
-    unseen(ui).then(|| FIND.with_borrow(|f| f.as_ref().map_or(0., |f| f.next)))
-}
-
-/// The rows found since `mark` are greyed because of `why` (UIC-117).
-pub(crate) fn greyed_since(mark: f32, why: &str) {
-    FIND.with_borrow_mut(|f| {
-        if let Some(f) = f.as_mut().filter(|f| f.next > mark) {
-            let rect =
-                Rect::from_min_max(pos2(f.left, mark), pos2(f.left + f.width, f.next - ROW_GAP));
-            f.greyed.push((rect, why.to_owned()));
-        }
-    });
 }
 
 #[cfg(test)]
