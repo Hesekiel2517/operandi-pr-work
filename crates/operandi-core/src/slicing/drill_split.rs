@@ -5,7 +5,7 @@
 use crate::Result;
 use crate::drill::{area_2d, cross2, inside_2d, newell};
 use glam::{DVec2, DVec3};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// One frame per polygon: 2D coordinates in its Newell plane, CCW.
 pub(crate) struct Frame {
@@ -44,26 +44,42 @@ pub(crate) struct Node {
 pub(crate) struct Cut {
     pub(crate) nodes: Vec<Node>,
     pub(crate) pieces: Vec<Vec<usize>>,
+    /// The cut lines between nodes, when loose ends are tied.
+    pub(crate) lines: Vec<(usize, usize)>,
 }
 
 /// Split one polygon. `boundary` is its outline with edge cuts, CCW;
 /// `segments` the driver's crossings in 3D; `lift` maps a 2D point back
-/// onto the polygon.
+/// onto the polygon. A cut that ends inside the polygon separates nothing
+/// and is dropped, or with `tie_ends` its loose ends are tied to the outline.
 pub(crate) fn cut_polygon(
     boundary: Vec<Node>,
     segments: &[(DVec3, DVec3)],
     to_2d: &dyn Fn(DVec3) -> DVec2,
     lift: &dyn Fn(DVec2) -> DVec3,
     eps: f64,
+    tie_ends: bool,
 ) -> Result<Cut> {
     let nb = boundary.len();
     let mut nodes = boundary;
     let lines = place_lines(&mut nodes, nb, segments, to_2d, eps)?;
     add_crossings(&mut nodes, nb, &lines, lift, eps)?;
     let mut graph = split_lines(nodes, nb, &lines, eps)?;
-    graph.drop_dangling();
+    if !tie_ends {
+        graph.drop_dangling();
+    }
     graph.join_straight(eps);
-    graph.into_pieces(eps)
+    let mut lines = Vec::new();
+    if tie_ends {
+        lines.extend(graph.edges.difference(&graph.on_outline));
+        graph.tie_loose_ends(eps);
+    }
+    let (nodes, pieces) = graph.into_pieces(eps, tie_ends)?;
+    Ok(Cut {
+        nodes,
+        pieces,
+        lines,
+    })
 }
 
 /// Per cut line (and outline edge, which come first): the nodes at its ends.
@@ -176,7 +192,7 @@ fn add_crossings(
 /// Splits every line at the nodes on it.
 fn split_lines(nodes: Vec<Node>, nb: usize, lines: &Lines, eps: f64) -> Result<Graph> {
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let mut on_outline: HashSet<(usize, usize)> = HashSet::new();
+    let mut on_outline: BTreeSet<(usize, usize)> = BTreeSet::new();
     for (li, &(a, b)) in lines.iter().enumerate() {
         let (pa, pb) = (nodes[a].p, nodes[b].p);
         let ab = pb - pa;
@@ -223,7 +239,7 @@ struct Graph {
     nb: usize,
     edges: BTreeSet<(usize, usize)>,
     /// The edges that are the outline.
-    on_outline: HashSet<(usize, usize)>,
+    on_outline: BTreeSet<(usize, usize)>,
 }
 
 impl Graph {
@@ -284,17 +300,77 @@ impl Graph {
         }
     }
 
+    /// EOC-08: ties every loose end of a cut to the outline with the shortest
+    /// edge that crosses nothing, so a cut that ends inside the polygon still
+    /// makes ordinary ones. An end that another cut shuts in is tied to that.
+    fn tie_loose_ends(&mut self, eps: f64) {
+        let Self {
+            nodes,
+            nb,
+            edges,
+            on_outline,
+        } = self;
+        let nb = *nb;
+        let outline: Vec<DVec2> = nodes[..nb].iter().map(|n| n.p).collect();
+        let by_distance = |from: usize, to: &mut Vec<usize>| {
+            let far = |k: usize| nodes[k].p.distance(nodes[from].p);
+            to.sort_by(|&a, &b| far(a).total_cmp(&far(b)));
+        };
+        let degree = degrees(edges, nodes.len());
+        let mut ends: Vec<(f64, usize)> = (nb..nodes.len())
+            .filter(|&k| degree[k] == 1)
+            .map(|k| {
+                let far = (outline.iter()).map(|p| p.distance(nodes[k].p));
+                (far.fold(f64::MAX, f64::min), k)
+            })
+            .collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, end) in ends {
+            let (part, held) = cut_part(end, nb, nodes.len(), edges, on_outline);
+            // Two ties to one corner would leave a polygon that uses it twice.
+            let mut corners: Vec<usize> = (0..nb)
+                .filter(|k| {
+                    !held.contains(k) || (held.len() > 1 && !edges.contains(&key2(*k, end)))
+                })
+                .collect();
+            let degree = degrees(edges, nodes.len());
+            let mut others: Vec<usize> = (nb..nodes.len())
+                .filter(|k| degree[*k] > 0 && !part.contains(k))
+                .collect();
+            by_distance(end, &mut corners);
+            by_distance(end, &mut others);
+            let tie = (corners.into_iter().chain(others)).find(|&k| {
+                is_clear(nodes, edges.iter(), end, k, eps)
+                    && inside_2d(&outline, (nodes[end].p + nodes[k].p) * 0.5)
+            });
+            if let Some(k) = tie {
+                edges.insert(key2(end, k));
+            }
+        }
+    }
+
     /// The faces. Holes get two bridges each, then the faces are found again.
-    fn into_pieces(self, eps: f64) -> Result<Cut> {
+    /// With `untie`, so does a face that touches itself at a point.
+    fn into_pieces(self, eps: f64, untie: bool) -> Result<(Vec<Node>, Vec<Vec<usize>>)> {
         let Self {
             nodes,
             nb,
             mut edges,
             ..
         } = self;
-        for _round in 0..64 {
+        for _round in 0..64 + nodes.len() {
             let faces = extract_faces(&nodes, &edges);
             let holes = place_holes(&nodes, &edges, &faces, nb)?;
+            if holes.is_empty() && untie {
+                let ties: Vec<(usize, usize)> = (faces.iter())
+                    .filter(|(_, area)| *area > 0.)
+                    .filter_map(|(cycle, _)| untie_face(&nodes, &edges, cycle, eps))
+                    .collect();
+                if !ties.is_empty() {
+                    edges.extend(ties);
+                    continue;
+                }
+            }
             if holes.is_empty() {
                 let mut pieces = Vec::new();
                 for (cycle, area) in faces {
@@ -307,7 +383,7 @@ impl Graph {
                     }
                     pieces.push(cycle);
                 }
-                return Ok(Cut { nodes, pieces });
+                return Ok((nodes, pieces));
             }
             for (face, hole) in holes {
                 for bridge in bridges(&nodes, &edges, &faces, face, &hole, eps)? {
@@ -343,7 +419,7 @@ pub(crate) fn split_polygon(
         })
         .collect();
     let to_3d = |q: DVec2| lift(frame.o + frame.u * q.x + frame.v * q.y);
-    let cut = cut_polygon(boundary, segments, &|p| frame.flat(p), &to_3d, eps)?;
+    let cut = cut_polygon(boundary, segments, &|p| frame.flat(p), &to_3d, eps, false)?;
     let node = |k: usize| (cut.nodes[k].id, cut.nodes[k].p3);
     let ring = |piece: &Vec<usize>| piece.iter().map(|&k| node(k)).collect();
     Ok(cut.pieces.iter().map(ring).collect())
@@ -457,6 +533,121 @@ fn place_holes(
     Ok(out)
 }
 
+/// Can nodes `a` and `b` be joined without crossing or touching `edges`?
+fn is_clear<'a>(
+    nodes: &[Node],
+    edges: impl Iterator<Item = &'a (usize, usize)>,
+    a: usize,
+    b: usize,
+    eps: f64,
+) -> bool {
+    let (pa, pb) = (nodes[a].p, nodes[b].p);
+    let r = pb - pa;
+    let lr = r.length();
+    for &(u, v) in edges {
+        if (u == a || u == b) && (v == a || v == b) {
+            return false;
+        }
+        let (pu, pv) = (nodes[u].p, nodes[v].p);
+        let s = pv - pu;
+        let d1 = cross2(r, pu - pa);
+        let d2 = cross2(r, pv - pa);
+        let d3 = cross2(s, pa - pu);
+        let d4 = cross2(s, pb - pu);
+        let shares = u == a || u == b || v == a || v == b;
+        if shares {
+            // Only a fold back along the bridge is a problem.
+            let other = if u == a || u == b { v } else { u };
+            let po = nodes[other].p;
+            let t = (po - pa).dot(r) / (lr * lr);
+            if cross2(r, po - pa).abs() <= eps * lr && t > 0. && t < 1. {
+                return false;
+            }
+            continue;
+        }
+        let ls = s.length();
+        let straddles_r =
+            (d1 > eps * lr) != (d2 > eps * lr) || d1.abs() <= eps * lr || d2.abs() <= eps * lr;
+        let straddles_s = (d3 > 0.) != (d4 > 0.) || d3.abs() <= eps * ls || d4.abs() <= eps * ls;
+        if straddles_r && straddles_s {
+            // Possible touch or crossing: check the overlap of boxes.
+            let lo = pa.min(pb) - DVec2::splat(eps);
+            let hi = pa.max(pb) + DVec2::splat(eps);
+            let (ql, qh) = (pu.min(pv), pu.max(pv));
+            if (qh.cmpge(lo) & ql.cmple(hi)).all() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The cuts that hang together with node `end`, and the outline nodes they
+/// reach.
+fn cut_part(
+    end: usize,
+    nb: usize,
+    count: usize,
+    edges: &BTreeSet<(usize, usize)>,
+    on_outline: &BTreeSet<(usize, usize)>,
+) -> (HashSet<usize>, HashSet<usize>) {
+    let mut next_to: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for &(u, v) in edges.difference(on_outline) {
+        next_to[u].push(v);
+        next_to[v].push(u);
+    }
+    let mut part = HashSet::from([end]);
+    let mut held = HashSet::new();
+    let mut stack = vec![end];
+    while let Some(k) = stack.pop() {
+        for &n in &next_to[k] {
+            if n < nb {
+                held.insert(n);
+            } else if part.insert(n) {
+                stack.push(n);
+            }
+        }
+    }
+    (part, held)
+}
+
+/// The shortest clear tie across a face that comes back to one of its nodes,
+/// from the smallest part it goes round there to the rest of it.
+fn untie_face(
+    nodes: &[Node],
+    edges: &BTreeSet<(usize, usize)>,
+    cycle: &[usize],
+    eps: f64,
+) -> Option<(usize, usize)> {
+    let mut last: HashMap<usize, usize> = HashMap::new();
+    let mut round: Option<(usize, usize)> = None;
+    for (i, &k) in cycle.iter().enumerate() {
+        if let Some(before) = last.insert(k, i)
+            && round.is_none_or(|(from, to)| i - before < to - from)
+        {
+            round = Some((before, i));
+        }
+    }
+    let (from, to) = round?;
+    let knot = cycle[from];
+    let part: BTreeSet<usize> = cycle[from + 1..to].iter().copied().collect();
+    let rest: BTreeSet<usize> = (cycle.iter().copied())
+        .filter(|k| *k != knot && !part.contains(k))
+        .collect();
+    let outline: Vec<DVec2> = cycle.iter().map(|&k| nodes[k].p).collect();
+    let mut ties: Vec<(f64, usize, usize)> = (part.iter())
+        .flat_map(|&a| rest.iter().map(move |&b| (a, b)))
+        .map(|(a, b)| (nodes[a].p.distance(nodes[b].p), a, b))
+        .collect();
+    ties.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (ties.into_iter())
+        .find(|&(_, a, b)| {
+            is_clear(nodes, edges.iter(), a, b, eps)
+                && inside_2d(&outline, (nodes[a].p + nodes[b].p) * 0.5)
+        })
+        .map(|(_, a, b)| key2(a, b))
+}
+
 /// Two bridges from `hole` to the rest of `face`'s boundary that cross
 /// nothing, far apart on the hole (DRILL-16, Q1).
 fn bridges(
@@ -479,47 +670,11 @@ fn bridges(
         .filter(|k| edges.iter().any(|e| e.0 == *k || e.1 == *k))
         .collect();
     let clear = |a: usize, b: usize, extra: &[(usize, usize)]| -> bool {
-        let (pa, pb) = (nodes[a].p, nodes[b].p);
-        let r = pb - pa;
-        let lr = r.length();
-        for &(u, v) in edges.iter().chain(extra) {
-            if (u == a || u == b) && (v == a || v == b) {
-                return false;
-            }
-            let (pu, pv) = (nodes[u].p, nodes[v].p);
-            let s = pv - pu;
-            let d1 = cross2(r, pu - pa);
-            let d2 = cross2(r, pv - pa);
-            let d3 = cross2(s, pa - pu);
-            let d4 = cross2(s, pb - pu);
-            let shares = u == a || u == b || v == a || v == b;
-            if shares {
-                // Only a fold back along the bridge is a problem.
-                let other = if u == a || u == b { v } else { u };
-                let po = nodes[other].p;
-                let t = (po - pa).dot(r) / (lr * lr);
-                if cross2(r, po - pa).abs() <= eps * lr && t > 0. && t < 1. {
-                    return false;
-                }
-                continue;
-            }
-            let ls = s.length();
-            let straddles_r =
-                (d1 > eps * lr) != (d2 > eps * lr) || d1.abs() <= eps * lr || d2.abs() <= eps * lr;
-            let straddles_s =
-                (d3 > 0.) != (d4 > 0.) || d3.abs() <= eps * ls || d4.abs() <= eps * ls;
-            if straddles_r && straddles_s {
-                // Possible touch or crossing: check the overlap of boxes.
-                let lo = pa.min(pb) - DVec2::splat(eps);
-                let hi = pa.max(pb) + DVec2::splat(eps);
-                let (ql, qh) = (pu.min(pv), pu.max(pv));
-                if (qh.cmpge(lo) & ql.cmple(hi)).all() {
-                    return false;
-                }
-            }
+        if !is_clear(nodes, edges.iter().chain(extra), a, b, eps) {
+            return false;
         }
         // Inside the face, outside the hole.
-        let mid = (pa + pb) * 0.5;
+        let mid = (nodes[a].p + nodes[b].p) * 0.5;
         let hole_poly: Vec<DVec2> = hole.iter().map(|&k| nodes[k].p).collect();
         inside_2d(&outer_poly, mid) && !inside_2d(&hole_poly, mid)
     };

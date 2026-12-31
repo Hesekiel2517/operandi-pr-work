@@ -338,6 +338,8 @@ mod doors;
 mod drag_cost_probe;
 #[path = "drag_creation_clean_spec.rs"]
 mod drag_creation_clean_spec;
+#[path = "drill_open_cutters.rs"]
+mod drill_open_cutters;
 #[path = "drills.rs"]
 mod drills;
 #[path = "driven_actions.rs"]
