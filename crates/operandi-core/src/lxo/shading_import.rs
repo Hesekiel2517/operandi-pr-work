@@ -3,7 +3,7 @@
 use super::phase1::{Extras, RawItem, text};
 use super::preset_items::PresetItem;
 use super::texture_import::{self, Made, Source, is_texture, preset_item};
-use super::{Control, Error, Report, Result};
+use super::{Control, Error, Report, Result, environment_import};
 use crate::gradient::GradientInput;
 use crate::preset::lxp::{
     MATERIAL_TYPES, Target, blend_mode, driver_input, flag, layer_of, material_channels, num,
@@ -19,16 +19,18 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The imported Render tree and which layer each Modo item became (render
 /// passes name material channels through it, #1012).
 pub(super) struct Shaders {
-    pub(super) tree: ShaderTree,
+    /// `None`: no surface layer came in, so the scene keeps its own tree.
+    pub(super) tree: Option<ShaderTree>,
     /// Modo reference ID → layer id.
     pub(super) nodes: BTreeMap<u32, u64>,
     /// What the texture layers were made from, and their pictures and
     /// locators, for `texture_import::place`.
     pub(super) source: Source,
     pub(super) made: Made,
+    pub(super) environments: Vec<environment_import::Imported>,
 }
 
-type Children<'a> = BTreeMap<u32, Vec<(u32, &'a RawItem)>>;
+pub(super) type Children<'a> = BTreeMap<u32, Vec<(u32, &'a RawItem)>>;
 
 /// Every item's children by the `parent` links, bottom layer first (LSS-02).
 fn children_of<'a>(items: &'a BTreeMap<u32, RawItem>, c: &mut Control<'_>) -> Result<Children<'a>> {
@@ -48,12 +50,49 @@ fn children_of<'a>(items: &'a BTreeMap<u32, RawItem>, c: &mut Control<'_>) -> Re
     Ok(children)
 }
 
+/// Takes the layers of item `id` out of `children`, top first.
+pub(super) fn children_of_item<'a>(children: &mut Children<'a>, id: u32) -> Vec<&'a RawItem> {
+    let layers = children.remove(&id).into_iter().flatten().rev();
+    layers.map(|(_, item)| item).collect()
+}
+
+/// The file's shading: its environments and the layers in its Render tree.
 pub(super) fn build(
     items: &BTreeMap<u32, RawItem>,
     extras: &Extras,
     report: &mut Report,
     c: &mut Control<'_>,
 ) -> Result<Option<Shaders>> {
+    let mut children = children_of(items, c)?;
+    let source = Source::new(items, extras, report, c)?;
+    let mut made = Made::default();
+    let sky = environment_import::build(items, &mut children, &source, &mut made, report, c)?;
+    texture_import::report_unread(&source, &sky.nodes, report);
+    let surface = surfaces(items, children, &source, &mut made, report, c)?;
+    if surface.is_none() && sky.list.is_empty() {
+        return Ok(None);
+    }
+    let (tree, nodes) = surface.unzip();
+    Ok(Some(Shaders {
+        tree,
+        nodes: nodes.unwrap_or_default(),
+        source,
+        made,
+        environments: sky.list,
+    }))
+}
+
+/// The Render tree's layers, and which layer each file item became.
+type Surfaces = (ShaderTree, BTreeMap<u32, u64>);
+
+fn surfaces(
+    items: &BTreeMap<u32, RawItem>,
+    mut children: Children<'_>,
+    source: &Source,
+    made: &mut Made,
+    report: &mut Report,
+    c: &mut Control<'_>,
+) -> Result<Option<Surfaces>> {
     let Some(render) = items
         .values()
         .filter(|item| item.kind == "polyRender")
@@ -61,10 +100,7 @@ pub(super) fn build(
     else {
         return Ok(None);
     };
-    let mut children = children_of(items, c)?;
     let owned = nested_masks(render.id, items, &children, report);
-    let source = Source::new(items, extras, report, c)?;
-    let mut made = Made::default();
 
     let mut tree = ShaderTree::default();
     let defaults = std::mem::take(&mut tree.nodes);
@@ -88,8 +124,8 @@ pub(super) fn build(
         let mut layer_notes = Vec::new();
         let mut context = Converting {
             items,
-            source: &source,
-            made: &mut made,
+            source,
+            made,
             notes: &mut layer_notes,
         };
         let node = match convert(source.settled(item), id, parent, &mut context, c)? {
@@ -126,7 +162,7 @@ pub(super) fn build(
         tree.next_id += 1;
     }
     lost.drop_dependants(&mut tree, &mut nodes, items, report);
-    // Textures the walk never reached: environments, lights, the library,
+    // Textures the walk never reached: lights, the library,
     // and loose ones with no parent at all.
     let loose = items
         .values()
@@ -146,17 +182,12 @@ pub(super) fn build(
     add_missing_roles(&mut tree, defaults.into_iter());
     tree.validate()
         .map_err(|detail| Error::new("invalid_candidate", 0, &detail))?;
-    texture_import::report_unread(&source, &nodes, report);
+    texture_import::report_unread(source, &nodes, report);
     report.notes.push(format!(
         "{materials} static material layers imported into the Shader Tree"
     ));
     report.notes.extend(notes);
-    Ok(Some(Shaders {
-        tree,
-        nodes,
-        source,
-        made,
-    }))
+    Ok(Some((tree, nodes)))
 }
 
 /// The texture layer that `item`'s `shadeLoc` graph points at, without a
@@ -224,7 +255,7 @@ fn add_missing_roles(tree: &mut ShaderTree, defaults: impl DoubleEndedIterator<I
 
 /// The report's words for a layer that didn't come in.
 pub(super) const LEFT_OUT: &str = " layers from the Render tree";
-fn left_out(kind: &str, why: &str) -> String {
+pub(super) fn left_out(kind: &str, why: &str) -> String {
     if why.is_empty() {
         format!("{kind}{LEFT_OUT}")
     } else {
@@ -233,7 +264,7 @@ fn left_out(kind: &str, why: &str) -> String {
 }
 
 /// Counts everything inside a group (or other item) that was left out.
-fn report_inside(item: &RawItem, children: &mut Children<'_>, report: &mut Report) {
+pub(super) fn report_inside(item: &RawItem, children: &mut Children<'_>, report: &mut Report) {
     let mut inside = vec![item.id];
     while let Some(id) = inside.pop() {
         for (_, child) in children.remove(&id).into_iter().flatten() {

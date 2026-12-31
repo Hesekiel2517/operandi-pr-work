@@ -29,3 +29,4 @@ pub mod post_effects;
 pub mod render_outputs;
 pub mod render_passes;
 pub mod render_settings;
+pub mod sky_placement;

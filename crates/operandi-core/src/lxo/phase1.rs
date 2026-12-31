@@ -56,6 +56,9 @@ pub(super) struct RawItem {
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
     pub(super) channels: BTreeMap<String, Value>,
+    /// Of an environment and its material: the channels whose value here is
+    /// marked as not the one that counts (LEV-31).
+    pub(super) unset: std::collections::BTreeSet<String>,
     /// (graph, target reference, ordinal)
     pub(super) links: Vec<(String, u32, u32)>,
     /// Time markers (`TMRK`): start and end in seconds.
@@ -71,6 +74,19 @@ pub(super) struct RawItem {
 }
 
 impl RawItem {
+    /// Whether this is an environment or its material.
+    pub(super) fn is_sky(&self) -> bool {
+        matches!(self.kind.as_str(), "environment" | "envMaterial")
+    }
+
+    /// Remembers a sky channel stored with type `kind` that only holds a
+    /// place for the value (LEV-31).
+    fn note_unset(&mut self, name: &str, kind: u16) {
+        if self.is_sky() && kind & super::actions::PLACEHOLDER != 0 {
+            self.unset.insert(name.to_owned());
+        }
+    }
+
     /// The name shown for the item: its own, else its display name.
     pub(super) fn label(&self) -> String {
         if self.name.is_empty() {
@@ -193,7 +209,11 @@ pub(super) fn read(
     if let Some(shaders) = shaders {
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
-        candidate.scene.shader_tree = shaders.tree.into();
+        if let Some(tree) = shaders.tree {
+            candidate.scene.shader_tree = tree.into();
+        }
+        let Candidate { scene, report } = &mut candidate;
+        super::environment_import::add(scene, shaders.environments, report);
         super::texture_import::place(&mut candidate, shaders.source, shaders.made)?;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
@@ -334,6 +354,7 @@ fn read_item(
                 let kind = s.u16()?;
                 if let (Some(name), Some(v)) = (names.get(index), value(&mut s, kind, c)?) {
                     c.charge(name.len() + CHANNEL_COST)?;
+                    item.note_unset(name, kind);
                     item.channels.insert(name.clone(), v);
                 }
             }
@@ -354,7 +375,9 @@ fn read_item(
                     let Some(v) = value(&mut s, kind, c)? else {
                         break;
                     };
-                    item.channels.insert(format!("{base}.{component}"), v);
+                    let name = format!("{base}.{component}");
+                    item.note_unset(&name, kind);
+                    item.channels.insert(name, v);
                 }
             }
             // Display, rig and package records don't change

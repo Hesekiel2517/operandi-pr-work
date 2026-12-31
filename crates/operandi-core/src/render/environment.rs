@@ -14,6 +14,7 @@
 use crate::Result;
 use crate::scene::{Item, Scene, Transform};
 use crate::shader_tree::{Layer, Node, NodeId};
+use crate::sky_placement::SkyReading;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -389,9 +390,8 @@ pub struct EnvironmentSky {
     pub path: String,
     /// World directions into the picture's frame (`environment_image_uv`).
     pub to_image: glam::DMat3,
-    /// The picture is a Light Probe (a mirror-ball photo,
-    /// `environment_probe_uv`) rather than latitude-longitude.
-    pub light_probe: bool,
+    /// What the picture file is.
+    pub reading: SkyReading,
     /// Environment Intensity.
     pub intensity: f64,
     /// The layer's Opacity and Invert.
@@ -1045,20 +1045,11 @@ impl Scene {
     /// default, keeps the picture upright). Position, Size and the other
     /// projection settings don't move a picture at infinity. Light Probe
     /// reads the picture as a mirror ball (`environment_probe_uv`); every
-    /// other Projection Type reads it as latitude-longitude.
+    /// other Projection Type reads it as latitude-longitude. Skies placed
+    /// as measured don't use this (`Scene::sky_placement`).
     pub fn locator_to_image(&self, locator: u64) -> glam::DMat3 {
-        let undo = self
-            .world_matrix(locator)
-            .ok()
-            .map(glam::DMat3::from_mat4)
-            .and_then(|m| {
-                let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| c.normalize_or_zero());
-                let r = glam::DMat3::from_cols(cols[0], cols[1], cols[2]);
-                (r.determinant().abs() > 1e-9).then(|| r.inverse())
-            })
-            .unwrap_or(glam::DMat3::IDENTITY);
         let axis = self.texture_locator(locator).map_or(1, |s| s.axis);
-        pole_frame(axis) * undo
+        pole_frame(axis) * self.sky_turn(locator).inverse()
     }
 
     /// A new environment layer's locator item turns in ZXY order
@@ -1167,18 +1158,13 @@ impl Scene {
             let image = self
                 .image(*id)
                 .filter(|i| !i.path.is_empty() && !i.is_blank())?;
-            let light_probe = t
-                .locator
-                .and_then(|l| self.texture_locator(l))
-                .is_some_and(|l| l.projection == crate::shader_tree::Projection::LightProbe);
+            let placement = self.sky_placement(t.locator);
             Some(EnvironmentSky {
                 environment: item.id,
                 layer: node.id,
                 path: image.path.clone(),
-                to_image: t
-                    .locator
-                    .map_or(glam::DMat3::IDENTITY, |l| self.locator_to_image(l)),
-                light_probe,
+                to_image: placement.to_image,
+                reading: placement.reading,
                 intensity: env.intensity,
                 opacity: node.layer.opacity,
                 invert: node.layer.invert,

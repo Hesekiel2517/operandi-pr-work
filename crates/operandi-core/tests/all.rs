@@ -759,6 +759,8 @@ mod lxo_animation;
 mod lxo_big_scenes;
 #[path = "lxo_budget_preflight.rs"]
 mod lxo_budget_preflight;
+#[path = "lxo_environments.rs"]
+mod lxo_environments;
 #[path = "lxo_kept.rs"]
 mod lxo_kept;
 #[path = "lxo_large_counts.rs"]

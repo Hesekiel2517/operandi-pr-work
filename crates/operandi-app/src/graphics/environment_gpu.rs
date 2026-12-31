@@ -26,6 +26,7 @@
 //! one colour of the sky, as a render through an orthographic camera
 //! would.
 use egui_wgpu::wgpu::{self, util::DeviceExt};
+use operandi_core::sky_placement::SkyReading;
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 
@@ -74,16 +75,36 @@ pub struct SkyCache {
     next_key: u64,
 }
 
-/// The cache key of picture file `path` read as latitude-longitude, or as
-/// a Light Probe (mirror ball) to unwrap. A NUL never appears in a path.
-pub fn sky_key(path: &str, light_probe: bool) -> String {
-    if light_probe {
-        format!("{path}{PROBE_SUFFIX}")
-    } else {
-        path.to_owned()
+/// The cache key of picture file `path` read as `reading` (all but
+/// latitude-longitude are unwrapped to it). A NUL never appears in a path.
+pub fn sky_key(path: &str, reading: SkyReading) -> String {
+    match reading {
+        SkyReading::LatLong => path.to_owned(),
+        SkyReading::MirrorBall => format!("{path}{MIRROR_BALL_SUFFIX}"),
+        SkyReading::AngularMap => format!("{path}{ANGULAR_MAP_SUFFIX}"),
     }
 }
-const PROBE_SUFFIX: &str = "\0light-probe";
+/// The keys of `path` in every reading.
+fn sky_keys(path: &str) -> [String; 3] {
+    [
+        SkyReading::LatLong,
+        SkyReading::MirrorBall,
+        SkyReading::AngularMap,
+    ]
+    .map(|reading| sky_key(path, reading))
+}
+const MIRROR_BALL_SUFFIX: &str = "\0light-probe";
+const ANGULAR_MAP_SUFFIX: &str = "\0angular-map";
+/// The file and reading of a cache key (`sky_key` undone).
+fn key_parts(key: &str) -> (&str, SkyReading) {
+    if let Some(path) = key.strip_suffix(MIRROR_BALL_SUFFIX) {
+        (path, SkyReading::MirrorBall)
+    } else if let Some(path) = key.strip_suffix(ANGULAR_MAP_SUFFIX) {
+        (path, SkyReading::AngularMap)
+    } else {
+        (key, SkyReading::LatLong)
+    }
+}
 /// Cache keys of generated pictures (`SkyCache::generated`); no path
 /// starts with a NUL.
 const GENERATED_PREFIX: &str = "\0generated:";
@@ -124,11 +145,8 @@ impl SkyCache {
         let started = std::thread::Builder::new()
             .name("environment image".into())
             .spawn(move || {
-                let picture = match owned.strip_suffix(PROBE_SUFFIX) {
-                    Some(file) => decode_as(std::path::Path::new(file), true),
-                    None => decode(std::path::Path::new(&owned)),
-                };
-                let _ = tx.send(picture);
+                let (file, reading) = key_parts(&owned);
+                let _ = tx.send(decode_as(std::path::Path::new(file), reading));
             });
         if started.is_ok() {
             self.loading.insert(path.to_owned(), rx);
@@ -161,9 +179,9 @@ impl SkyCache {
     }
 
     /// Why picture file `path` couldn't be shown, once its decode failed
-    /// (as either reading).
+    /// (in any reading).
     pub fn error(&self, path: &str) -> Option<&str> {
-        [sky_key(path, false), sky_key(path, true)]
+        sky_keys(path)
             .iter()
             .find_map(|k| self.ready.get(k)?.as_ref().err().map(String::as_str))
     }
@@ -178,7 +196,7 @@ impl SkyCache {
 
     /// Forget a path (Reload Image, or the file changed).
     pub fn forget(&mut self, path: &str) {
-        for key in [sky_key(path, false), sky_key(path, true)] {
+        for key in sky_keys(path) {
             self.ready.remove(&key);
             self.loading.remove(&key);
         }
@@ -205,12 +223,12 @@ impl SkyCache {
 /// and are linearised, as Cycles reads them; HDR and EXR are already
 /// linear.
 pub fn decode(path: &std::path::Path) -> Result<SkyPicture, String> {
-    decode_as(path, false)
+    decode_as(path, SkyReading::LatLong)
 }
 
-/// `decode`, reading the file as a Light Probe (mirror ball) and
-/// unwrapping it to latitude-longitude first when `light_probe` is set.
-pub fn decode_as(path: &std::path::Path, light_probe: bool) -> Result<SkyPicture, String> {
+/// `decode`, reading the file as `reading` and unwrapping a mirror ball or
+/// an angular map to latitude-longitude first.
+pub fn decode_as(path: &std::path::Path, reading: SkyReading) -> Result<SkyPicture, String> {
     let name = path.display();
     let picture = image::ImageReader::open(path)
         .map_err(|e| format!("Can't open {name}: {e}"))?
@@ -236,8 +254,8 @@ pub fn decode_as(path: &std::path::Path, light_probe: bool) -> Result<SkyPicture
     if rgba.width() == 0 || rgba.height() == 0 {
         return Err(format!("{name} has no pixels"));
     }
-    if light_probe {
-        rgba = unwrap_probe(&rgba);
+    if reading != SkyReading::LatLong {
+        rgba = unwrap_probe(&rgba, reading);
     }
     Ok(picture_of(rgba))
 }
@@ -303,12 +321,12 @@ fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
-/// A Light Probe picture (`environment_probe_uv`) unwrapped to
+/// A mirror ball or angular map (`SkyReading::uv`) unwrapped to
 /// latitude-longitude: twice as wide as the ball's square is tall (at most
 /// `MAX_WIDTH`), half as tall, each pixel read bilinearly from the ball
 /// along its direction. A picture that isn't square is read as filling it
 /// (the ball spans the whole width and height).
-pub fn unwrap_probe(probe: &image::Rgba32FImage) -> image::Rgba32FImage {
+pub fn unwrap_probe(probe: &image::Rgba32FImage, reading: SkyReading) -> image::Rgba32FImage {
     let (pw, ph) = (probe.width(), probe.height());
     let width = (2 * pw.max(ph)).clamp(2, MAX_WIDTH);
     let height = (width / 2).max(1);
@@ -320,10 +338,7 @@ pub fn unwrap_probe(probe: &image::Rgba32FImage) -> image::Rgba32FImage {
     image::Rgba32FImage::from_fn(width, height, |i, j| {
         let u = (i as f64 + 0.5) / width as f64;
         let v = (j as f64 + 0.5) / height as f64;
-        let [pu, pv] = operandi_core::environment::environment_probe_uv(
-            glam::DMat3::IDENTITY,
-            image_direction(u, v),
-        );
+        let [pu, pv] = reading.uv(glam::DMat3::IDENTITY, image_direction(u, v));
         // Bilinear, pixel centres at half steps.
         let fx = pu * pw as f64 - 0.5;
         let fy = pv * ph as f64 - 0.5;
@@ -894,7 +909,7 @@ mod tests {
             let (s, t) = (x as f32 / 32.0 - 1.0, 1.0 - y as f32 / 32.0);
             image::Rgba([(s > 0.0) as u8 as f32, (t > 0.0) as u8 as f32, 0.5, 1.0])
         });
-        let flat = unwrap_probe(&ball);
+        let flat = unwrap_probe(&ball, SkyReading::MirrorBall);
         assert_eq!((flat.width(), flat.height()), (128, 64));
         let at = |d: DVec3| {
             let [u, v] = operandi_core::environment::environment_image_uv(glam::DMat3::IDENTITY, d);
@@ -906,6 +921,39 @@ mod tests {
         assert_eq!(at(DVec3::new(0.0, -0.6, 0.8))[1], 0.0);
         assert_eq!(at(DVec3::new(0.6, 0.0, 0.8))[0], 1.0);
         assert_eq!(at(DVec3::new(-0.6, 0.0, 0.8))[0], 0.0);
+    }
+
+    /// An angular map unwraps along the angle from its middle: a disc of
+    /// rings comes out as rows round +Z, and its right side as +X.
+    #[test]
+    fn angular_map_unwraps_to_latitude_longitude() {
+        let disc = image::Rgba32FImage::from_fn(256, 256, |x, y| {
+            let (s, t) = (x as f32 / 128. - 1., 1. - y as f32 / 128.);
+            image::Rgba([(s > 0.) as u8 as f32, s.hypot(t), 0., 1.])
+        });
+        let flat = unwrap_probe(&disc, SkyReading::AngularMap);
+        let at = |d: DVec3| {
+            let [u, v] = SkyReading::LatLong.uv(glam::DMat3::IDENTITY, d);
+            let (w, h) = (flat.width(), flat.height());
+            let x = ((u * f64::from(w)) as u32).min(w - 1);
+            flat.get_pixel(x, ((v * f64::from(h)) as u32).min(h - 1)).0
+        };
+        for (d, turned) in [
+            (DVec3::new(0.6, 0., 0.8), 0.6f64.asin()),
+            (
+                DVec3::new(-0.6, 0., -0.8),
+                std::f64::consts::PI - 0.6f64.asin(),
+            ),
+            (DVec3::new(0.01, 1., 0.), std::f64::consts::FRAC_PI_2),
+        ] {
+            let c = at(d);
+            assert_eq!(c[0] > 0.5, d.x > 0.);
+            let radius = turned / std::f64::consts::PI;
+            assert!(
+                (f64::from(c[1]) - radius).abs() < 0.02,
+                "{d}: {c:?} {radius}"
+            );
+        }
     }
 
     /// `image_direction` undoes `environment_image_uv`.
