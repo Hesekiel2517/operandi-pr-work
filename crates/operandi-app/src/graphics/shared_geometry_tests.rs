@@ -1588,7 +1588,15 @@ fn a_falloffs_weights_change_with_the_mesh_they_belong_to() {
     frames_until_built(&mut resident, &source);
     let (old, new) = (tint(0.), tint(1.));
     let shown = |resident: &mut Resident, tint: &crate::gpu_scene::FalloffTint, item| {
-        resident.point_values(Some((tint, item))).unwrap().points[0]
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            falloff: Some(tint.item),
+            ..Default::default()
+        });
+        crate::gpu_scene::set_falloff(Some(tint.clone()));
+        let values = resident.point_values(Some(item));
+        crate::gpu_scene::set_tints(Default::default());
+        crate::gpu_scene::set_falloff(None);
+        values.unwrap().points[0]
     };
     assert_eq!(shown(&mut resident, &old, &source), 127);
     let mut fewer = (*source.mesh).clone();

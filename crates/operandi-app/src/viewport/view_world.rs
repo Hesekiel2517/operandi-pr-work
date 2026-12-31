@@ -215,14 +215,13 @@ impl<'a> WorldFrame<'a> {
         draw
     }
 
-    /// The falloff's weights as the list its item's corners look up.
+    /// The falloff's or edited weight map's weights, as the list its item's
+    /// corners look up.
     fn point_values(&mut self) -> Option<crate::gpu::point_values::PointValues> {
-        let falloff = crate::gpu_scene::falloff();
-        let shown = falloff.as_ref().and_then(|tint| {
-            let item = self.display_scene.item(tint.item)?;
-            Some((tint, self.placed(item, glam::DMat4::IDENTITY).0))
-        });
-        self.resident_cache.point_values(shown)
+        let item = crate::gpu_scene::looked_up_weights::listed_item()
+            .and_then(|id| self.display_scene.item(id))
+            .map(|item| self.placed(item, glam::DMat4::IDENTITY).0);
+        self.resident_cache.point_values(item)
     }
 
     /// `item` as this frame draws it: a mesh a component transform moves

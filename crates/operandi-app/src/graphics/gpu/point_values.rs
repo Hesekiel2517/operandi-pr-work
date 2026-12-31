@@ -14,8 +14,12 @@
 //! allows there (gpu.rs `patch_scene_layout`). Its second layer holds a value
 //! per polygon, for subdivided surfaces, whose pieces take their cage
 //! polygon's average.
+//!
+//! A weight map being edited is drawn the same way (HT-5,
+//! gpu_scene/looked_up_weights.rs).
 use super::*;
 use crate::gpu_scene::{FalloffTint, Tint};
+use operandi_core::{Item, MeshAttributes, Shared};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,10 +49,46 @@ pub struct PointValues {
 #[derive(Default)]
 pub(crate) struct PointValuesMemo(Option<Made>);
 struct Made {
-    from: FalloffTint,
+    from: MadeOf,
     /// The mesh whose polygons were averaged (`MeshSlot::cache_id`).
     averaged: Option<usize>,
     values: PointValues,
+}
+
+enum MadeOf {
+    Falloff(FalloffTint),
+    Map {
+        item: u64,
+        name: String,
+        /// The mesh's content (`MeshSlot::stamp`), its number of points and,
+        /// while it is open, its attributes: moved points keep those.
+        stamp: u64,
+        points: usize,
+        attributes: Option<Shared<MeshAttributes>>,
+    },
+}
+
+impl MadeOf {
+    /// Whether this is weight map `name` of `item`, unchanged.
+    fn is_map(&self, item: &Item, name: &str) -> bool {
+        let Self::Map {
+            item: id,
+            name: made,
+            stamp,
+            points,
+            attributes,
+        } = self
+        else {
+            return false;
+        };
+        let kept = || {
+            let same = |a: &Shared<_>| Shared::same(a, &item.mesh.attributes);
+            !item.mesh.is_packed()
+                && attributes.as_ref().is_some_and(same)
+                && *points == item.mesh.vertices.len()
+        };
+        *id == item.id && made == name && (*stamp == item.mesh.stamp() || kept())
+    }
 }
 
 impl PointValuesMemo {
@@ -61,44 +101,97 @@ impl PointValuesMemo {
     }
     /// The list for falloff weights `tint`, with an average for each of
     /// `cage`'s polygons when given. Made once and kept.
-    pub fn falloff(
-        &mut self,
-        tint: &FalloffTint,
-        cage: Option<&operandi_core::Item>,
-    ) -> PointValues {
-        let averaged = cage.map(|item| item.mesh.cache_id());
+    pub fn falloff(&mut self, tint: &FalloffTint, cage: Option<&Item>) -> PointValues {
         if let Some(made) = &self.0
-            && made.from.item == tint.item
-            && Arc::ptr_eq(&made.from.weights, &tint.weights)
-            && made.averaged == averaged
+            && let MadeOf::Falloff(from) = &made.from
+            && from.item == tint.item
+            && Arc::ptr_eq(&from.weights, &tint.weights)
+            && made.averaged == cage.map(|item| item.mesh.cache_id())
         {
             return made.values.clone();
         }
+        // Points `weights` doesn't list (a tool that adds points) count as 0.
+        let at = |v: u32| f64::from(tint.weights.get(v as usize).copied().unwrap_or(0.));
+        let from = MadeOf::Falloff(tint.clone());
+        self.make(from, tint.weights.len(), at, cage)
+    }
+
+    /// The item whose weight map the list last made holds.
+    pub fn weighed(&self) -> Option<u64> {
+        match self.0.as_ref()?.from {
+            MadeOf::Map { item, .. } => Some(item),
+            MadeOf::Falloff(_) => None,
+        }
+    }
+
+    /// The list for `item`'s weight map `name`, as `falloff`'s. Points the
+    /// map leaves out count as 0 (HT-5).
+    pub fn weight_map(&mut self, item: &Item, name: &str, cage: Option<&Item>) -> PointValues {
+        if let Some(made) = &mut self.0
+            && made.from.is_map(item, name)
+            && made.averaged == cage.map(|item| item.mesh.cache_id())
+        {
+            if let MadeOf::Map { attributes, .. } = &mut made.from
+                && item.mesh.is_packed()
+            {
+                // Lets go of the open mesh's.
+                *attributes = None;
+            }
+            return made.values.clone();
+        }
+        let mut weights = vec![0.; item.mesh.vertices.len()];
+        for (&v, &w) in item
+            .mesh
+            .attributes
+            .point_weights
+            .get(name)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(to) = weights.get_mut(v as usize) {
+                *to = w;
+            }
+        }
+        let from = MadeOf::Map {
+            item: item.id,
+            name: name.to_owned(),
+            stamp: item.mesh.stamp(),
+            points: weights.len(),
+            attributes: Some(item.mesh.attributes.clone()),
+        };
+        let at = |v: u32| weights.get(v as usize).copied().unwrap_or(0.);
+        self.make(from, weights.len(), at, cage)
+    }
+
+    /// The list of `points` weights `at` gives, kept as made from `from`.
+    fn make(
+        &mut self,
+        from: MadeOf,
+        points: usize,
+        at: impl Fn(u32) -> f64 + Sync,
+        cage: Option<&Item>,
+    ) -> PointValues {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let values = PointValues {
             generation: NEXT.fetch_add(1, Ordering::Relaxed),
-            points: (tint.weights.iter())
-                .map(|&w| Tint::weight(w.into())[0])
-                .collect(),
-            polygons: cage.map_or_else(Default::default, |c| averages(&c.mesh, &tint.weights)),
+            points: (0..points as u32).map(|v| Tint::weight(at(v))[0]).collect(),
+            polygons: cage.map_or_else(Default::default, |c| averages(&c.mesh, &at)),
         };
         self.0 = Some(Made {
-            from: tint.clone(),
-            averaged,
+            from,
+            averaged: cage.map(|item| item.mesh.cache_id()),
             values: values.clone(),
         });
         values
     }
 }
 
-/// Each polygon's average weight. Points `weights` doesn't list (a tool that
-/// adds points) count as 0.
-fn averages(mesh: &operandi_core::Mesh, weights: &[f32]) -> Arc<[u8]> {
+/// Each polygon's average of the weights `at` gives its points.
+fn averages(mesh: &operandi_core::Mesh, at: &(impl Fn(u32) -> f64 + Sync)) -> Arc<[u8]> {
     use rayon::prelude::*;
-    let at = |&v: &u32| f64::from(weights.get(v as usize).copied().unwrap_or(0.));
     let bytes: Vec<u8> = (mesh.faces.par_iter())
         .map(|f| {
-            let sum: f64 = f.vertices.iter().map(at).sum();
+            let sum: f64 = f.vertices.iter().map(|&v| at(v)).sum();
             Tint::weight(sum / f.vertices.len().max(1) as f64)[0]
         })
         .collect();
@@ -215,6 +308,7 @@ pub(super) fn world_shader() -> String {
     include_str!("point_values.wgsl")
         .replace("{binding}", &BINDING.to_string())
         .replace("{polygon}", &format!("{}u", Tint::POLYGON))
+        .replace("{of_map}", &format!("{}u", Tint::OF_MAP))
         .replace("{none}", &format!("{NONE}.0"))
 }
 
