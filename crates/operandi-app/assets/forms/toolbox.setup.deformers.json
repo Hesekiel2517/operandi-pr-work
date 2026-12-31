@@ -28,7 +28,8 @@
     {
       "command": "deform.spline.create",
       "label": "Spline…",
-      "tooltip": "Bend the mesh along a row of nodes you can drag · deform.spline.create"
+      "tooltip": "Bend the mesh along a row of nodes you can drag · deform.spline.create",
+      "icon": "deformer-spline"
     },
     {
       "command": "item.addDeformer deform.bend",
