@@ -171,13 +171,13 @@ impl ViewRequest {
     /// size (no start resolution of its own). Whether it keeps sizes never
     /// changes while the setting and device stay: changing it starts a
     /// new Cycles session.
-    fn live(&self, moving: bool, gpu_divider: Option<u32>) -> (Self, u32, bool) {
+    fn live(&self, moving: bool, editing: bool, gpu_divider: Option<u32>) -> (Self, u32, bool) {
         let auto = self.quality.navigation == Navigation::Auto;
         let fixed = !auto || gpu_divider.is_some();
         let divider = gpu_divider
             .unwrap_or(1)
             .min(auto_divider_limit(&self.preview));
-        let block = if moving {
+        let block = if moving && !editing {
             self.quality.navigation.divider(divider)
         } else {
             1
@@ -190,9 +190,33 @@ impl ViewRequest {
             // samples of a pose already left behind.
             live.preview.samples = 1;
             live.preview.denoise = false;
+        } else if editing {
+            // See `CyclesView::editing`. One sample is enough to denoise,
+            // and Cycles then stops for the next change.
+            live.quality.denoise_start_sample = 1;
+            if moving {
+                live.preview.samples = 1;
+            }
         }
         (live, block, fixed)
     }
+}
+
+/// Whether `new` moves or reshapes a mesh of `old`, rather than changing how
+/// it looks or is lit.
+fn shape_changed(old: &Scene, new: &Scene) -> bool {
+    let same_shape = |a: &operandi_core::Mesh, b: &operandi_core::Mesh| {
+        // A material can sit on the polygons, so they may differ.
+        a.vertices == b.vertices && a.faces.len() == b.faces.len() && a.attributes == b.attributes
+    };
+    old.time != new.time
+        || old.items.len() != new.items.len()
+        || old.items.iter().zip(new.items.iter()).any(|(a, b)| {
+            let lights = b.light.is_some() || b.environment.is_some();
+            a.id != b.id
+                || (a.transform != b.transform && !lights && b.texture.is_none())
+                || (a.mesh != b.mesh && !same_shape(&a.mesh, &b.mesh))
+        })
 }
 
 fn capped_scene(scene: &Scene, cap: u8) -> Cow<'_, Scene> {
@@ -269,6 +293,13 @@ pub(crate) struct CyclesView {
     wanted: Option<(ViewRequest, Instant)>,
     // The camera or an edit is moving: within SETTLE of the last change.
     motion: bool,
+    // The last change was to a shape, not to the camera, a material or a
+    // light. Pictures of it are at full size and denoised only, with the
+    // wire and selection drawn over them: in coarse blocks or raw grain
+    // nobody can see what they are editing (Jason, 2026-12-31).
+    editing: bool,
+    // The last new scene (`scene_serial`) changed a shape.
+    shape_changed: bool,
     // The oldest scene change the shown picture may lack.
     unshown_edit: Option<Instant>,
     // Cycles fell behind an edit: the regular shading shows edits until a
@@ -312,6 +343,8 @@ impl CyclesView {
             scene_serial: 0,
             wanted: None,
             motion: false,
+            editing: false,
+            shape_changed: false,
             unshown_edit: None,
             edits_lag: false,
             sent: Vec::new(),
@@ -371,6 +404,10 @@ impl CyclesView {
                 || preview::render_settings_differ(old, scene)
         });
         if changed {
+            self.shape_changed = self
+                .last_scene
+                .as_ref()
+                .is_some_and(|old| shape_changed(old, scene));
             self.scene_serial += 1;
         }
         if changed || !same_stamp {
@@ -408,7 +445,11 @@ impl CyclesView {
             let edited = old.preview.scene_serial != request.preview.scene_serial;
             let fits = old.picture_fits(&request);
             let camera_changed = old.preview.view != request.preview.view;
-            let live_edit = self.export_time <= LIVE_EXPORT_BUDGET;
+            if edited || camera_changed {
+                self.editing = edited && self.shape_changed;
+            }
+            let live_edit = self.export_time <= LIVE_EXPORT_BUDGET
+                && (!self.editing || request.quality.denoise);
             let moving = if edited {
                 live_edit
             } else {
@@ -416,7 +457,8 @@ impl CyclesView {
             };
             if edited {
                 self.unshown_edit.get_or_insert(now);
-                if self.edits_lag {
+                let coarse = self.picture.as_ref().is_some_and(|p| p.pixel_size != 1);
+                if self.edits_lag || (self.editing && coarse) {
                     self.picture = None;
                 }
             }
@@ -494,8 +536,11 @@ impl CyclesView {
         if edited && last.is_some() && !self.motion && !remaining.is_zero() {
             return None;
         }
-        let (live, block, fixed) =
-            wanted.live(self.motion, self.own_blocks().then_some(self.divider));
+        let (live, block, fixed) = wanted.live(
+            self.motion,
+            self.editing,
+            self.own_blocks().then_some(self.divider),
+        );
         if last.is_some_and(|j| j.request == live) {
             return None;
         }
@@ -644,8 +689,12 @@ impl CyclesView {
         // Cycles' start resolution shrinks the whole frame; stretch it back.
         let stretch = (job.request.preview.width as f32 / picture.width as f32).round() as u32;
         self.next_key += 1;
+        let coarse = picture.width != view_width;
+        if self.editing && coarse && job.block == 1 {
+            return; // Cycles' own start resolution: full size comes next.
+        }
         self.pictured_job = self.pictured_job.max(job.id);
-        if !self.shows_edit(&job, now) {
+        if (self.editing && coarse) || !self.shows_edit(&job, now) {
             return;
         }
         self.note_edit_shown(&job);
@@ -672,9 +721,10 @@ impl CyclesView {
     fn hide_overlays(&self) -> bool {
         // Raster depth is at the current pose and full resolution. The
         // enlarged colour blocks can still cross its silhouette after settle.
-        self.picture
-            .as_ref()
-            .is_some_and(|frame| self.motion || !self.picture_current || frame.pixel_size != 1)
+        self.picture.as_ref().is_some_and(|frame| {
+            let behind = !self.editing && (self.motion || !self.picture_current);
+            behind || frame.pixel_size != 1
+        })
     }
 
     fn displayed_picture(&self) -> Option<ViewportPicture> {
@@ -1340,6 +1390,69 @@ mod tests {
         assert!(keys.len() > 10, "the drag shows as it goes: {keys:?}");
     }
 
+    /// Reported 2026-12-31: in a coarse picture nobody can tell which
+    /// polygons a drag moves.
+    #[test]
+    fn cycles_view_shows_a_reshaped_mesh_sharp_with_its_selection() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, now) = pictured_view(&ctx);
+        cycles.gpu = true;
+        cycles.shape_changed = true;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), now);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
+        let job = cycles.ready(now, &ctx).unwrap();
+        let sent = &job.0;
+        assert_eq!([sent.preview.width, sent.preview.height], PIXELS);
+        assert_eq!((sent.preview.samples, job.1), (1, 1));
+        assert!(sent.preview.denoise && sent.for_device(true).quality.denoise_start_sample == 1);
+        // Cycles' own coarse start stays hidden; the full picture shows.
+        let before = cycles.next_key;
+        let generation = took(&mut cycles, job);
+        send(&cycles, generation, 100, 60);
+        assert_eq!(cycles.take_picture(&ctx, now).unwrap().key, before);
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, now).unwrap().key > before);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
+
+        // A material or light change may show coarse pictures, as orbiting.
+        cycles.shape_changed = false;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), now);
+        assert!(cycles.displayed_picture().unwrap().hide_overlays);
+        assert!(cycles.ready(now, &ctx).unwrap().1 > 1);
+
+        // Raw grain is no better: without Denoise, the regular shading.
+        cycles.shape_changed = true;
+        request.quality.denoise = false;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request, now);
+        assert!(cycles.displayed_picture().is_none());
+    }
+
+    #[test]
+    fn cycles_view_tells_a_reshaped_mesh_from_a_new_look() {
+        let mut app = app();
+        app.editor.scene.add_environment().unwrap();
+        let old = app.editor.scene.clone();
+        let changed = |change: fn(&mut Scene)| {
+            let mut scene = old.clone();
+            change(&mut scene);
+            assert!(old.items != scene.items || old.time != scene.time);
+            shape_changed(&old, &scene)
+        };
+        assert!(changed(|s| s.items[0].mesh.vertices[0].x += 1.));
+        assert!(changed(|s| s.items[0].transform.translation.x += 1.));
+        assert!(!changed(|s| {
+            let mut items = s.items.iter_mut();
+            let sky = items.find_map(|item| item.environment.as_mut());
+            sky.unwrap().intensity = 0.5;
+        }));
+        assert!(!changed(|s| {
+            s.items[0].mesh.faces[0].material = "Paint".into();
+        }));
+    }
+
     /// A scene Cycles can't redraw in time: the regular shading, which
     /// follows the drag, takes over instead of a frozen picture.
     #[test]
@@ -1574,7 +1687,7 @@ mod tests {
         assert_eq!(settings.texture_size_limit, 512);
         // Fixed navigation blocks keep every setting but the size, and take
         // one undenoised sample per pose.
-        let (blocks, block, _) = request.live(true, None);
+        let (blocks, block, _) = request.live(true, false, None);
         assert_eq!(block, 16);
         let nav = blocks.settings(scene);
         assert_eq!(nav.samples, 1);
@@ -1596,17 +1709,17 @@ mod tests {
         // The block never gets so coarse the long side drops under 128.
         let limit = auto_divider_limit(&request.preview);
         assert!(limit >= 2);
-        let (moving, block, fixed) = request.live(true, Some(limit));
+        let (moving, block, fixed) = request.live(true, false, Some(limit));
         assert_eq!((block, fixed), (limit, true));
         assert_eq!(moving.preview.samples, 1);
         assert!(!moving.preview.denoise);
         assert_eq!(moving.preview.width, PIXELS[0].div_ceil(limit));
-        assert_eq!(request.live(true, Some(64)).1, limit);
-        let (settled, block, fixed) = request.live(false, Some(limit));
+        assert_eq!(request.live(true, false, Some(64)).1, limit);
+        let (settled, block, fixed) = request.live(false, false, Some(limit));
         assert_eq!((block, fixed), (1, true));
         assert_eq!(settled.preview.width, PIXELS[0]);
         // On the processor Cycles keeps choosing (not a fixed size).
-        let (_, block, fixed) = request.live(true, None);
+        let (_, block, fixed) = request.live(true, false, None);
         assert_eq!((block, fixed), (1, false));
     }
 

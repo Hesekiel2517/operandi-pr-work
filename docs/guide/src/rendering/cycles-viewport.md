@@ -54,10 +54,12 @@ camera arrives.
 
 Paint on an image shows after each brush stroke, before you save the image.
 
-Quick edits update live: while you drag, each picture stays up until the next
-one is ready. When Cycles can't keep up with a drag, the view uses
-regular shading, so you always see the mesh as it is, and goes back to Cycles
-when you pause or let go.
+While you reshape or move a mesh, the wire, selection and tool handles stay
+visible, and Cycles only shows sharp, denoised pictures. When it can't draw
+those in time, or **Denoise** is off, the view uses regular shading, so you
+always see the mesh as it is, and goes back to Cycles when you pause or let go.
+While you change a material or a light, the pictures can be coarse, as when you
+orbit.
 A final render takes priority and the viewport preview resumes afterwards.
 
 One view at a time can use Cycles. Orthographic and scene-camera views use
