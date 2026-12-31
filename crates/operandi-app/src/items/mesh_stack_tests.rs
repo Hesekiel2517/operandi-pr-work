@@ -389,6 +389,17 @@ fn every_op_icon_name_is_a_generator_icon() {
 }
 
 #[test]
+fn dforms_step_has_its_own_picture() {
+    // It borrowed Bend's until its violet studio render came (2026-12-31).
+    let icon = |id| crate::mesh_stack_ui::op_icon(id);
+    assert_eq!(
+        icon("deform.bendBox.item"),
+        Some(crate::icons::Icon::BendPlusPlus)
+    );
+    assert_ne!(icon("deform.bendBox.item"), icon("deform.bend.item"));
+}
+
+#[test]
 fn the_add_browser_drags_by_its_title_bar_and_the_circle_pins_it() {
     // Jason 2026-11-17: our popup rules, movable, nothing spilling out.
     let (mut a, ctx, _) = stacked();
