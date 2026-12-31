@@ -6,6 +6,7 @@
 //! seam maps are (uv_seams.rs), in `MeshAttributes::edge_sets` under a key
 //! the selection set lists leave out, so every edit that renumbers or
 //! removes edges carries it and files need no new version.
+use crate::geometry::mesh_attributes::BOOLEAN_SEAM_KEY;
 use crate::topology::edge_key;
 use crate::{Command, Editor, Mesh, Mode, Result};
 use glam::DVec3;
@@ -14,8 +15,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Edges = BTreeSet<(u32, u32)>;
 
-/// The edge-set key of the seam.
-pub const BOOLEAN_SEAM_KEY: &str = "#booleanseam";
 const SELECT_STEP: &str = "Select Boolean Seam";
 
 /// The edges of the mesh's latest cut (low point first), `None` when it has

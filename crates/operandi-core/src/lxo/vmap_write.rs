@@ -5,7 +5,7 @@
 //! named in the export notes (LXV-20), never dropped silently.
 use super::export::Bytes;
 use crate::color_maps::ColorKind;
-use crate::slicing::boolean_seam::BOOLEAN_SEAM_KEY;
+use crate::geometry::mesh_attributes::BOOLEAN_SEAM_KEY;
 use crate::statistics::MapKind;
 use crate::{Mesh, Result};
 use std::collections::BTreeMap;
