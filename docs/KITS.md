@@ -609,7 +609,8 @@ following the render subdivision; `null` is a point or corner without a
 value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
-matrix, cheap enough for a bridge that sends moves on every tick. It always
+matrix, where links, constraints and expressions put them, cheap enough for
+a bridge that sends moves on every tick. It always
 reads the current document and ignores the full-snapshot arguments `time`,
 `geometry`, `matrices` and `lxo`.
 `time:<seconds>` (Python `time=`) reads the scene
