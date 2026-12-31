@@ -37,7 +37,7 @@ pub(crate) struct Macros {
     pub(crate) nested: usize,
     /// The tool to turn on again after the macro (MGP-81).
     pub(crate) tool_after: Option<String>,
-    /// A frame's time for a macro's lines; tests make it shorter.
+    /// A frame's time for a macro's lines; a test of that makes it shorter.
     pub(crate) budget: std::time::Duration,
     /// The Macros folder as last read.
     pub(crate) stored: Vec<Stored>,
