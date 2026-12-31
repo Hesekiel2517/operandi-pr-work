@@ -105,6 +105,7 @@ fn view(eye: f64) -> LiveView {
         forward: [0., 0., -1.],
         orthographic: false,
         half: [1., 0.5],
+        shift: [0., 0.],
         near: 0.1,
         far: 0.,
     }

@@ -63,6 +63,7 @@ fn view(width: u32) -> LiveView {
         forward: [0., 0., -1.],
         orthographic: false,
         half: [0.5, 0.4],
+        shift: [0., 0.],
         near: 0.1,
         far: 0.,
     }

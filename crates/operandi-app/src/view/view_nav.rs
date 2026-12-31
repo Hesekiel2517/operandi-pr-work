@@ -68,7 +68,12 @@ impl Operandi {
     /// drag zoom, the Zoom In/Out keys and the 3D mouse, so every zoom
     /// follows one rule. Symmetry plays no part: the pick sees the drawn
     /// surface only.
+    ///
+    /// With 2D Pan/Zoom on, every one of those zooms the picture instead.
     pub(crate) fn zoom_toward_surface(&mut self, p: Pos2, r: Rect, factor: f64) -> bool {
+        if self.zoom_in_2d(p, factor, r) {
+            return true;
+        }
         self.zoom_surface_point(p, r)
             .is_some_and(|hit| self.camera.dolly_toward(hit, factor))
     }
@@ -91,7 +96,8 @@ impl Operandi {
         let options = self.input_preferences.options;
         let factor = options.wheel_zoom_factor(scroll);
         let aim = if options.wheel_zoom_at_cursor {
-            hover
+            // 2D Pan/Zoom never falls through to moving the camera.
+            hover.or_else(|| self.camera.pans_in_2d().then(|| r.center()))
         } else {
             Some(r.center())
         };
@@ -132,6 +138,9 @@ impl Operandi {
             return;
         }
         let r = self.nav_rect();
+        if self.recentre_in_2d(r) {
+            return;
+        }
         let Some(p) = self.nav_pointer.filter(|p| r.contains(*p)) else {
             self.status = "Re-centre: point at the view".into();
             return;
@@ -180,6 +189,8 @@ impl Operandi {
         };
         self.camera.face(normal);
         if fit {
+            // Framing would only show the whole picture again.
+            self.frame_in_2d();
             self.frame(true);
         }
     }
@@ -276,6 +287,9 @@ impl Operandi {
 
     /// NAV-07: the dragged box fills the view.
     pub(crate) fn box_zoom(&mut self, rect: Rect, r: Rect) {
+        if self.box_zoom_in_2d(rect, r) {
+            return;
+        }
         if rect.width() < 4. || rect.height() < 4. {
             return;
         }
