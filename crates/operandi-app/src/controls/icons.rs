@@ -788,6 +788,8 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
+    /// Game tools: Game Navigation.
+    GameNavigation,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
     /// Teapot Item: the Ellipsoid button's Shift face.
@@ -1678,6 +1680,7 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
+    GameNavigation => "game-navigation",
     PrimPlane => "prim-plane",
     PrimTeapot => "prim-teapot",
     UvExport => "uv-export",

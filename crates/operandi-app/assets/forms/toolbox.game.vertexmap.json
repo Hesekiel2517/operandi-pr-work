@@ -228,7 +228,8 @@
     {
       "command": "operandi.view.gameNavigation",
       "label": "Game Navigation",
-      "tooltip": "Walk through the scene with W A S D and look round with the mouse · Esc leaves"
+      "tooltip": "Walk through the scene with W A S D and look round with the mouse · Esc leaves",
+      "icon": "game-navigation"
     }
   ]
 }

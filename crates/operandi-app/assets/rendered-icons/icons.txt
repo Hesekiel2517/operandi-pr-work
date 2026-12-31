@@ -247,6 +247,7 @@ fix-black-dots FixBlackDots
 flatten-ngons FlattenNgons
 flex Flex
 freeze Freeze
+game-navigation GameNavigation
 geometry-to-brush GeometryToBrush
 graph-editor GraphEditor
 ground-align GroundAlign
