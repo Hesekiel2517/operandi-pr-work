@@ -11,6 +11,7 @@ use super::schematic_ui::{math_op_label, math_op_line};
 use crate::anim::channels_list_ui::display_name;
 use crate::anim::channels_list_values::number_text;
 use crate::form::rows;
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::ChannelKey;
 use operandi_core::nodes::value_nodes::MATH_OPS;
@@ -131,9 +132,7 @@ impl Operandi {
             "Driven by {source} › {}: change it there, or cut the wire",
             from.channel
         );
-        ui.add_enabled_ui(false, |ui| rows::value(ui, input, &text))
-            .inner
-            .on_disabled_hover_text(why);
+        ui.gated_ui(Some(&why), |ui| rows::value(ui, input, &text));
     }
 }
 
