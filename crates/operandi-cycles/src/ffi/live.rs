@@ -155,6 +155,7 @@ unsafe extern "C" fn on_live(
     user: *mut c_void,
     generation: u64,
     rgba: *const f32,
+    distance: *const f32,
     width: u32,
     height: u32,
     samples_done: u32,
@@ -172,7 +173,10 @@ unsafe extern "C" fn on_live(
         // SAFETY: the C side passes width*height*4 floats valid for the call.
         let pixels =
             unsafe { std::slice::from_raw_parts(rgba, width as usize * height as usize * 4) };
-        feed.receive_picture(generation, pixels, width, height);
+        // SAFETY: when given, width*height floats valid for the call.
+        let distance = (!distance.is_null())
+            .then(|| unsafe { std::slice::from_raw_parts(distance, pixels.len() / 4) });
+        feed.receive_picture_with(generation, pixels, distance, [width, height], samples_done);
         return;
     }
     // SAFETY: a NUL-terminated message borrowed for the call, or NULL.

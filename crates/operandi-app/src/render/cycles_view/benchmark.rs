@@ -273,6 +273,184 @@ fn cycles_view_navigation_timings() {
     }
 }
 
+/// Pictures count as clean once they are this close to the finished one
+/// (root mean square, in display steps of 255).
+const CLEAN: [f64; 3] = [8., 4., 2.];
+
+/// What the view shows as it cleans up, on the graphics card.
+struct Watched {
+    view: crate::graphics::reuse_light_tests::TestView,
+    last: Option<u64>,
+    /// The graphics card's time per picture taken in and drawn.
+    work: Vec<Duration>,
+}
+
+impl Watched {
+    /// The view's picture now, if it is a new one.
+    fn look(&mut self, cycles: &CyclesView) -> Option<Vec<[u8; 4]>> {
+        let picture = cycles.displayed_picture()?;
+        if self.last.replace(picture.key) == Some(picture.key) {
+            return None;
+        }
+        let Some(light) = picture.light else {
+            // Without reused light the view stretches the picture.
+            let (w, block) = (picture.width as usize, picture.pixel_size as usize);
+            let pixels = picture.rgba.as_chunks::<4>().0;
+            let spots = (0..SIZE[1] as usize).flat_map(|y| {
+                (0..SIZE[0] as usize).map(move |x| (y / block) * w + (x / block).min(w - 1))
+            });
+            return Some(spots.map(|i| pixels[i.min(pixels.len() - 1)]).collect());
+        };
+        let start = Instant::now();
+        self.view.take(&light.pixels);
+        self.view.finish();
+        self.work.push(start.elapsed());
+        Some(self.view.shown(light.camera, SIZE))
+    }
+}
+
+fn far_off(a: &[[u8; 4]], b: &[[u8; 4]]) -> f64 {
+    let square = |(a, b): (&[u8; 4], &[u8; 4])| -> f64 {
+        (0..3)
+            .map(|i| (f64::from(a[i]) - f64::from(b[i])).powi(2))
+            .sum()
+    };
+    let sum: f64 = a.iter().zip(b).map(square).sum();
+    (sum / (a.len() * 3) as f64).sqrt()
+}
+
+/// How long until the view stays clean after `change`.
+fn time_to_clean(
+    app: &mut Operandi,
+    ctx: &egui::Context,
+    watched: &mut Watched,
+    change: impl FnOnce(&mut Operandi),
+) -> String {
+    let start = Instant::now();
+    change(app);
+    let mut seen = Vec::new();
+    app.cycles_frame(ctx, app.active_view, SIZE);
+    wait_for_frame(app, ctx, |cycles| {
+        let at = start.elapsed();
+        if let Some(pixels) = watched.look(cycles) {
+            seen.push((at, pixels));
+        }
+        converged(cycles)
+    });
+    if let Some(pixels) = watched.look(app.storm_views.cycles.as_ref().unwrap()) {
+        seen.push((start.elapsed(), pixels));
+    }
+    let (done, last) = seen.last().unwrap().clone();
+    let errors: Vec<_> = seen
+        .iter()
+        .map(|(at, p)| (*at, far_off(p, &last)))
+        .collect();
+    let clean = CLEAN.map(|limit| {
+        let after = errors
+            .iter()
+            .rposition(|(_, e)| *e > limit)
+            .map_or(0, |i| i + 1);
+        format!("{:.0} ms", errors[after].0.as_secs_f64() * 1e3)
+    });
+    let first = errors[0];
+    format!(
+        "first picture {:.0} ms (off by {:.1}), within 8/4/2: {}, finished {:.0} ms",
+        first.0.as_secs_f64() * 1e3,
+        first.1,
+        clean.join(" / "),
+        done.as_secs_f64() * 1e3
+    )
+}
+
+/// Gives the whole mesh a material of its own, or changes it.
+fn paint(app: &mut Operandi, color: [f64; 3]) {
+    let material = operandi_core::Material {
+        color,
+        ..Default::default()
+    };
+    app.run(crate::Command::SetMaterial(
+        operandi_core::MaterialAssignment {
+            name: "Paint".into(),
+            expected: None,
+            material: Some(material),
+        },
+    ));
+}
+
+/// BENCH_REUSE=0 times the view without reused light (as before it).
+#[test]
+#[ignore = "opt-in timings; needs a graphics card for the view's pictures"]
+fn cycles_view_time_to_a_clean_picture() {
+    use operandi_cycles::render_device::set_device_choice;
+    let Some(view) = crate::graphics::reuse_light_tests::TestView::new() else {
+        return;
+    };
+    let ctx = egui::Context::default();
+    let mut watched = Watched {
+        view,
+        last: None,
+        work: Vec::new(),
+    };
+    let reuse = std::env::var("BENCH_REUSE").map_or(true, |v| v != "0");
+    for (device_name, device) in devices() {
+        let mut app = super::tests::app();
+        app.editor.scene.active_mut().unwrap().mesh = wavy_grid(316).into();
+        app.editor.scene.add_environment().unwrap();
+        app.camera.pitch = 0.55;
+        app.camera.distance = 5.;
+        paint(&mut app, [0.6; 3]);
+        set_device_choice(device);
+        let mut cycles = CyclesView::new(app.active_view);
+        cycles.reuses_light = reuse;
+        app.storm_views.cycles = Some(cycles);
+        wait_for_frame(&mut app, &ctx, converged);
+        watched.look(app.storm_views.cycles.as_ref().unwrap());
+        let label = format!("[{device_name}] reuse {reuse}");
+        for _ in 0..3 {
+            let turn = |app: &mut Operandi| app.camera.yaw += ORBIT_STEP;
+            let text = time_to_clean(&mut app, &ctx, &mut watched, turn);
+            println!("{label}: small camera move: {text}");
+        }
+        // A one second orbit; how far each moving picture is off is what
+        // the eye sees, against the finished picture of its own pose.
+        let mut moving = Vec::new();
+        for _ in 0..ORBIT_FRAMES {
+            app.camera.yaw += ORBIT_STEP;
+            wait_for_frame(&mut app, &ctx, this_pose);
+            moving = watched
+                .look(app.storm_views.cycles.as_ref().unwrap())
+                .unwrap_or(moving);
+        }
+        let text = time_to_clean(&mut app, &ctx, &mut watched, |_| ());
+        println!("{label}: after an orbit: {text}");
+        let view = &mut watched;
+        view.last = None;
+        let finished = view.look(app.storm_views.cycles.as_ref().unwrap()).unwrap();
+        let off = far_off(&moving, &finished);
+        println!("{label}: last picture of the orbit is off by {off:.1}");
+        type Change = fn(&mut Operandi);
+        let changes: [(&str, Change); 2] = [
+            ("material change", |app| {
+                paint(app, [0.8, 0.2, 0.1]);
+            }),
+            ("light change", |app| {
+                let mut items = app.editor.scene.items.iter_mut();
+                let sky = items.find_map(|item| item.environment.as_mut());
+                sky.unwrap().intensity = 0.5;
+            }),
+        ];
+        for (name, change) in changes {
+            let text = time_to_clean(&mut app, &ctx, &mut watched, change);
+            println!("{label}: {name}: {text}");
+        }
+        watched.work.sort();
+        if let Some(middle) = watched.work.get(watched.work.len() / 2) {
+            println!("{label}: reuse work per picture, middle: {middle:?}");
+        }
+        watched.work.clear();
+    }
+}
+
 /// Half the side of the cube-shaped patch the drag below lifts.
 const DRAG_REACH: f64 = 0.4;
 const DRAG_STEP: f64 = 0.004;

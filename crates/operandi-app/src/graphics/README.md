@@ -72,6 +72,8 @@ watching.
 - `splat_*.rs`, `volume_*.rs`, `item_kinds_gpu.rs`: non-mesh items, read
   in the background.
 - `storm_gpu.rs`: Storm and Cycles pictures in a view. Storm supplies depth and Cycles uses raster depth.
+- `reuse_light.rs` + `.wgsl`: moves the live Cycles view's last clean
+  picture along with the camera, by each pixel's distance.
 - `frame_stats.rs`: Window > Frame Time and scripted timing.
 
 ## Testing

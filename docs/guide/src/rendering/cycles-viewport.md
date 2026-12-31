@@ -38,8 +38,12 @@ occlusion. Selection outlines and tool handles appear over the settled picture.
 Selected polygons have a translucent selection fill over the rendered surface.
 
 Cycles keeps rendering the view while you work. When you
-orbit, pan or zoom, or change a setting, it starts the picture again from
-the new view: first at a low resolution, then sharper as it adds samples.
+orbit, pan or zoom, it keeps the light it already worked out and moves it
+along with the view, so what you were looking at stays sharp. Parts that come
+into sight, and reflections, are soft until you stop. The kept light fades out as
+new samples arrive, and the finished picture is made of new samples only.
+When you change the scene or a setting, it starts the picture again: first
+at a low resolution, then sharper as it adds samples.
 On a graphics card it denoises from the **Denoise Start Sample** on; on
 the processor it denoises once, when the picture is finished. It stops
 once the picture is finished. The last picture stays visible until the new one
