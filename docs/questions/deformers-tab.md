@@ -6,6 +6,10 @@ The rules are DEFORMERS.md (DFT-01..29) and SPLINE-BEZIER.md (SPB-01..67).
   any case tried), Orbit Twist (SPB-29: it breaks down for moves above 1 m) and
   Use Mesh As Setup (SPB-52) are left out. Use Scale for a curve along Y or Z
   isn't measured (SPB-30): ours uses the two sizes across the curve.
+- **DFT-Q9 Curve Constraint's gradients (SPB-62, SPB-63).** The reference has two
+  curves you can edit, over the distance and over the curve's length. Ours has
+  the first one's starting shape only. The exact shape of a bent curve at its end
+  pieces isn't settled either (SPB-67): ours is the shape our curves are drawn with.
 - **DFT-Q8 A bent setup curve moved out of its own plane (SPB-18).** The
   reference rolls the mesh 4 to 14 degrees further past the bend. No rule is
   known; ours goes without.

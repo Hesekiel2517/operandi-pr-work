@@ -56,6 +56,12 @@
       "icon": "deformer-magnet"
     },
     {
+      "command": "deform.crvConst.create",
+      "label": "Curve Constraint…",
+      "tooltip": "Pull the mesh toward a curve, less the farther a point is from it · deform.crvConst.create",
+      "icon": "deformer-curve-constraint"
+    },
+    {
       "command": "deform.lattice.create",
       "label": "Lattice…",
       "tooltip": "Put a cage of control points around the mesh and shape it by moving them · deform.lattice.create",

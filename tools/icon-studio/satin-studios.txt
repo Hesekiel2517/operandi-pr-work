@@ -173,6 +173,7 @@ deform-taper satin-silver
 deform-twist satin-silver
 deformer-bend satin-charcoal
 deformer-bezier satin-charcoal
+deformer-curve-constraint satin-charcoal
 deformer-lattice satin-charcoal
 deformer-magnet satin-charcoal
 deformer-morph satin-charcoal

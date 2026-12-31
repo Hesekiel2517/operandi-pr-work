@@ -265,6 +265,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::AddLattice(_)
             | Command::CommandRegion(_)
             | Command::AddMeshWrap(_)
+            | Command::AddCurveConstraint(_)
             | Command::AddSplineNodes(_)
             | Command::AddBezierNodes(_)
             | Command::SetNodeTangent { .. }
