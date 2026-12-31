@@ -439,6 +439,18 @@ command = "Bevel"
                 "colon",
             ),
             (
+                "channel = \"toy halo\"\nkind = \"number\"\ncreate = true".into(),
+                "isn't a channel name",
+            ),
+            (
+                "channel = 'toy\"halo'\nkind = \"number\"\ncreate = true".into(),
+                "quote",
+            ),
+            (
+                "channel = \"toy{halo}\"\nkind = \"number\"\ncreate = true".into(),
+                "brace",
+            ),
+            (
                 "channel = \"a\"\nkind = \"choice\"\nchoices = [\"a,b\"]\ncreate = true".into(),
                 "comma",
             ),
@@ -449,6 +461,18 @@ command = "Bevel"
         ] {
             let why = row(&rest).unwrap_err();
             assert!(why.contains(says), "{rest}: {why}");
+        }
+        let field = &good.properties[0].fields[0];
+        for name in [
+            "toy halo",
+            "toy\thalo",
+            "toy:halo",
+            "toy,halo",
+            "toy\"halo",
+            "toy{halo",
+            "toy}halo",
+        ] {
+            assert!(field.check_created(name).is_err(), "{name}");
         }
     }
 

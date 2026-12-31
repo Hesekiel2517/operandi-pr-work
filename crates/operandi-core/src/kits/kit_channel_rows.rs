@@ -45,8 +45,11 @@ impl FieldDecl {
     }
 
     pub(super) fn check_created(&self, channel: &str) -> Result<()> {
-        if channel.contains([':', ',']) {
-            return Err(format!("{channel}: a user channel has no colon or comma"));
+        // What `userChannelAdd` or the command line itself would refuse.
+        if channel.contains(|c: char| c.is_whitespace() || ":,\"{}".contains(c)) {
+            return Err(format!(
+                "{channel}: a user channel has no space, colon, comma, quote or brace"
+            ));
         }
         if self.choices.iter().any(|c| c.contains(',')) {
             return Err(format!("{channel}: a choice has no comma with create"));
