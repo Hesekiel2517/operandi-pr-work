@@ -256,6 +256,8 @@ pub(crate) struct ShadingPanel {
     pub(crate) render_selected: bool,
     /// The undo gesture of a Render item field drag (one step per drag).
     pub(crate) render_gesture: Option<u64>,
+    /// The last edit of the linked Frame Width and Height.
+    pub(crate) frame_link: Option<crate::render::frame_size_link::LinkedEdit>,
     /// Expanded section rows (Lights, Environments).
     pub(crate) open_sections: BTreeSet<&'static str>,
     /// The selected Environment or Environment Material row (ENV §7); a

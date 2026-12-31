@@ -65,11 +65,16 @@ impl LinkMode {
 
     /// MN-06b.5: the state, what a click switches to, and the Enter keys.
     pub(crate) fn tip(self) -> String {
+        self.tip_for("axis")
+    }
+
+    /// [`LinkMode::tip`] for a group whose rows are each a `row`.
+    pub(crate) fn tip_for(self, row: &str) -> String {
         let what = match self {
-            Self::Independent => "only the axis you edit changes",
-            Self::Copy => "every axis takes the value you type",
-            Self::Proportional => "every axis scales by the same ratio",
-            Self::Relative => "every axis gets the same change added",
+            Self::Independent => format!("only the {row} you edit changes"),
+            Self::Copy => format!("every {row} takes the value you type"),
+            Self::Proportional => format!("every {row} scales by the same ratio"),
+            Self::Relative => format!("every {row} gets the same change added"),
         };
         let chord = |c: &str| crate::input::display_chord(c);
         format!(
@@ -134,9 +139,14 @@ pub(crate) const WIDTH: f32 = crate::option_row::ROW_HEIGHT;
 /// mode's chain icon, greyed with the row, the tooltip from
 /// [`LinkMode::tip`]. The caller cycles the mode on a click.
 pub(crate) fn button(ui: &mut Ui, rect: Rect, mode: LinkMode) -> Response {
-    let response = ui
-        .allocate_rect(rect, Sense::click())
-        .on_hover_text(mode.tip());
+    let response = ui.allocate_rect(rect, Sense::click());
+    paint(ui, &response, mode);
+    response.on_hover_text(mode.tip())
+}
+
+/// Draws the link button `response` in `mode`.
+pub(crate) fn paint(ui: &Ui, response: &Response, mode: LinkMode) {
+    let rect = response.rect;
     if response.hovered() && ui.is_enabled() {
         ui.painter()
             .rect_filled(rect, 3., ui.visuals().widgets.hovered.weak_bg_fill);
@@ -148,7 +158,6 @@ pub(crate) fn button(ui: &mut Ui, rect: Rect, mode: LinkMode) -> Response {
     } else {
         crate::icons::paint_faded(ui, icon, mode.icon());
     }
-    response
 }
 
 #[cfg(test)]
