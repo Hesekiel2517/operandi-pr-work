@@ -6,6 +6,9 @@
 //!
 //! Only a wired input stops editing: its row shows the value it receives,
 //! the number alone, greyed, and its tooltip names what drives it.
+//!
+//! An Expression Multi's node shows its unwired inputs' values; a wired
+//! one has no cell. Other rig pieces' nodes have none.
 use crate::anim::channel_value_editors::{self as editors, DragPhase, Edit, ValueKind};
 use crate::anim::channels_list_values::{number_text, parse_number};
 use crate::node_canvas::canvas::BoxFrame;
@@ -57,6 +60,20 @@ fn channel_of(id: &str, port: &str, stack: Option<u64>) -> Option<ChannelKey> {
     }
     let item = key.strip_prefix("item:")?.parse().ok()?;
     Some(ChannelKey::new(item, port))
+}
+
+/// The channel that holds an Expression Multi's unwired input's value.
+fn piece_channel(scene: &Scene, id: &str, port: &Port) -> Option<ChannelKey> {
+    let piece = scene
+        .animation
+        .rig
+        .piece(id.strip_prefix("piece:")?.parse().ok()?)?;
+    let wired = piece.names.contains_key(&format!("in.{}", port.name));
+    if wired || port.side == Side::Output {
+        return None;
+    }
+    let setting = operandi_core::rigging::formula_node::value_channel(piece, &port.name)?;
+    Some(ChannelKey::new(piece.id, &setting))
 }
 
 /// A value's number alone, with no unit (a driven value, NG-95).
@@ -152,7 +169,9 @@ impl Operandi {
             };
             let mut cells = Vec::new();
             for p in row_ports(b) {
-                let Some(key) = channel_of(&b.id.0, &p.name, stack) else {
+                let key = channel_of(&b.id.0, &p.name, stack)
+                    .or_else(|| piece_channel(scene, &b.id.0, p));
+                let Some(key) = key else {
                     continue;
                 };
                 let at = PortRef::new(&b.id.0, &p.name, p.side);

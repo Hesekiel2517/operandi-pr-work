@@ -160,10 +160,11 @@ fn formula_fields(ui: &mut Ui, edit: &mut FormulaEdit) -> bool {
                 ui.label(formula.output);
             }
             let hint = if i == 0 { "a * 2 + sin(time)" } else { "" };
-            let field = ui.add(
+            // Sized here: a grid cell offers a field only its own small width.
+            let field = ui.add_sized(
+                vec2(FIELD_WIDTH, ui.spacing().interact_size.y),
                 crate::controls::field_edit::singleline(&mut formula.text)
                     .font(egui::TextStyle::Monospace)
-                    .desired_width(FIELD_WIDTH)
                     .hint_text(hint),
             );
             crate::numeric_tab::register(ui, &field, Some(&formula.text));

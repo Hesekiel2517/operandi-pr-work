@@ -459,3 +459,24 @@ fn edit_expression_sets_an_expression_multis_formulas() {
     assert_eq!(names(&a)["exprX"], "A");
     assert!(!names(&a).contains_key("exprY"));
 }
+
+/// The prompt's fields have room for a formula.
+#[test]
+fn edit_expression_fields_have_room_for_a_formula() {
+    let mut a = box_app();
+    a.execute("operandi.rig.modifierAdd kind:expressionMulti item:0");
+    let m = a.editor.scene.animation.rig.pieces[0].id;
+    a.open_expression_edit(m);
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install(&ctx);
+    for _ in 0..3 {
+        let _ = ctx.run(Default::default(), |ctx| {
+            eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                a.schematic_expression_prompt(ui, &mut Vec::new());
+            });
+        });
+    }
+    let id = eframe::egui::Id::new("schematic-expression");
+    let width = ctx.memory(|mem| mem.area_rect(id)).unwrap().width();
+    assert!(width > 320., "{width} points");
+}

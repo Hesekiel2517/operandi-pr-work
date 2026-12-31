@@ -70,6 +70,13 @@ pub fn inputs(p: &Piece) -> Vec<String> {
     names.into_iter().collect()
 }
 
+/// The channel an Expression Multi's node shows and edits beside input
+/// `port`; `None` for other kinds and ports.
+pub fn value_channel(p: &Piece, port: &str) -> Option<String> {
+    let has = p.kind == MULTI && inputs(p).iter().any(|name| name == port);
+    has.then(|| input_channel(port))
+}
+
 /// RG-60: `text` with its inputs, `time` (seconds) and `frame` built in;
 /// `None` when it doesn't parse.
 pub fn formula_value(

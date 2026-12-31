@@ -205,10 +205,21 @@ pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
     out
 }
 
-/// The width an item node's widest value needs (NG-91, NG-95). A rig
-/// piece's node has no value column: its ports aren't channels.
+/// The width a node's widest value needs (NG-91, NG-95). A rig piece's
+/// node has none, as its ports aren't channels, except an Expression
+/// Multi's, whose unwired inputs hold values.
 pub fn value_w(scene: &Scene, n: &Node) -> f32 {
-    if n.piece || driver_projection::parse(&n.key).is_some() {
+    if n.piece {
+        let piece = scene.animation.rig.piece(n.id);
+        let holds =
+            |port: &String| piece.is_some_and(|p| formula_node::value_channel(p, port).is_some());
+        return if n.inputs.iter().any(holds) {
+            crate::rigging::node_rows::value_width(&crate::nodes::graph_model::PortType::Number)
+        } else {
+            0.
+        };
+    }
+    if driver_projection::parse(&n.key).is_some() {
         return 0.;
     }
     let ports = n.inputs.iter().chain(&n.outputs);

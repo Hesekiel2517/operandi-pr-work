@@ -442,8 +442,7 @@ pub(crate) fn has_node_chains(scene: &crate::Scene) -> bool {
 /// (`A` holds `a`); `None` for an input that has none.
 pub fn fixed_input(p: &Piece, port: &str) -> Option<String> {
     if p.kind == super::formula_node::MULTI {
-        let has = super::formula_node::inputs(p).iter().any(|n| n == port);
-        return has.then(|| super::formula_node::input_channel(port));
+        return super::formula_node::value_channel(p, port);
     }
     let inputs = modifier(&p.kind)?.inputs;
     inputs

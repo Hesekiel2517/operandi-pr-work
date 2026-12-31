@@ -342,3 +342,35 @@ fn ng95_a_steps_value_is_its_meshs_channel() {
         ChannelKey::new(item, &format!("{own}{}", names[0]))
     );
 }
+
+#[test]
+fn an_expression_multis_unwired_input_is_set_on_its_node() {
+    let mut rig = Rig::new();
+    let source = rig.source;
+    rig.a
+        .execute("operandi.rig.modifierAdd kind:expressionMulti item:0 exprX:{r * turn}");
+    let n = rig.a.editor.scene.animation.rig.pieces.last().unwrap().id;
+    rig.a.execute(&format!(
+        "operandi.graph.connect from:item:{source}.pos.X to:piece:{n}.turn"
+    ));
+    let id = format!("piece:{n}");
+    let model = CanvasModel {
+        boxes: vec![a_box(&id, &["r", "turn"])],
+        ..CanvasModel::default()
+    };
+    let cells = rig.a.value_cells(&model, None);
+    // The wired input takes its value from the wire: no cell.
+    let [(key, cell)] = cells.of(&id) else {
+        panic!("{} cells", cells.of(&id).len());
+    };
+    let r = ChannelKey::new(n, "in.r");
+    assert_eq!(
+        (key, &cell.kind, &cell.locked),
+        (&r, &CellKind::Number, &None)
+    );
+    let typed = crate::node_canvas::value_cell::CellEdit::Typed("2.5".into());
+    rig.a.value_cells_edit(vec![(key.clone(), typed)]);
+    assert_eq!(rig.value(n, "in.r"), 2.5);
+    rig.a.execute("Undo");
+    assert_eq!(rig.value(n, "in.r"), 0., "one undo step");
+}

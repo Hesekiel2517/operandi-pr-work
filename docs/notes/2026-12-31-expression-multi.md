@@ -15,3 +15,5 @@
 - Saved scenes: `expression_multi.feature`.
 - Tests: `expression_multi.rs`, `rig_ui_tests.rs`. Built on the chained
   value nodes (branch rig-logic-nodes) and expression-functions.
+- Its expanded node has a value cell for each unwired input
+  (`value_cells.rs`). Other rig nodes look as before.
