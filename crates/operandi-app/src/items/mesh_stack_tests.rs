@@ -535,11 +535,11 @@ fn a_click_in_the_add_operator_browser_over_a_view_stays_in_the_browser() {
     }
 }
 
-/// Replace a number field's text and confirm it with Return.
 /// Tall enough that the Select by Plane rows fit on screen.
-const TALL: Vec2 = vec2(1440., 1800.);
+pub(super) const TALL: Vec2 = vec2(1440., 1800.);
 
-fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
+/// Replace a number field's text and confirm it with Return.
+pub(super) fn type_into(a: &mut Operandi, ctx: &Context, at: Pos2, new: &str) {
     draw(a, ctx, TALL, vec![Event::PointerMoved(at)]);
     draw(
         a,
@@ -784,6 +784,22 @@ fn the_base_mesh_row_edits_the_base_mesh() {
     assert_eq!(a.editor.base_edit, None);
 }
 
+/// #2922: Item mode shows and picks the picked lower op's level too.
+#[test]
+fn item_mode_shows_selected_mesh_op() {
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Item));
+    let cube = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: id,
+        op: Some(cube),
+    })));
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 6);
+    assert_eq!(a.stack_ghost_mesh().unwrap().1.faces.len(), 12);
+    assert!(a.pick_surface().visible_corners(id, 6).is_none());
+}
+
 /// MSS-102..104: the ghost shows while a lower op is picked, in the
 /// Ghosted Mesh colour at the preference's opacity; Hide (the default)
 /// draws nothing, and the header's Hide button is the Drawing Style.
@@ -809,4 +825,147 @@ fn a_lower_op_ghosts_the_result() {
     assert_eq!(a.viewport_preferences.ghost_style, GhostStyle::Shade);
     a.apply_ghost_toggles(id, (Some(false), None));
     assert!(a.stack_ghost_mesh().is_none(), "Ghosted view off");
+}
+
+/// Two cubes made by the stack, 4 apart, seen from the front in `mode`:
+/// the mesh's own Base Mesh is empty.
+fn two_made_cubes(mode: Mode) -> (Operandi, Context, u64) {
+    let (mut a, ctx, id) = stacked();
+    a.run(Command::MeshOpCreate("prim.cube.item".into()));
+    let top = a
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap();
+    let op = top.ops.last().unwrap().id;
+    a.execute(&format!("item.channel cenX 4 item:op:{id}:{op}"));
+    a.editor.mesh_stack.wait();
+    a.camera.view = View::Front;
+    a.camera.distance = 14.;
+    a.run(Command::Mode(mode));
+    a.run(Command::ClearSelection);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    (a, ctx, id)
+}
+
+fn picked_faces(a: &Operandi, id: u64) -> usize {
+    a.editor.picked_components(id).faces.len()
+}
+
+/// MSS-30: double-clicking a point of the result selects its whole piece.
+#[test]
+fn double_clicking_a_point_on_the_result_selects_its_piece() {
+    let (mut a, ctx, id) = two_made_cubes(Mode::Vertex);
+    let shown = a.editor.evaluated_display().unwrap();
+    let corner = shown.item(id).unwrap().mesh.vertices[0];
+    let p = a.camera.project(corner, a.viewport_rect).unwrap().0;
+    // MSH-20: until Q, clicks are the picked Cube's own drags.
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Q)]);
+    for down in [true, false, true, false] {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
+        draw(&mut a, &ctx, SIZE, vec![pointer(p, down, Modifiers::NONE)]);
+    }
+    assert_eq!(
+        a.editor.picked_components(id).vertices.len(),
+        8,
+        "{}",
+        a.status
+    );
+    assert_eq!(a.status, "Select Connected: 8 selected Vertices");
+}
+
+/// MSS-30: Lasso Within Selection keeps the part of a selection on the
+/// result that it encloses.
+#[test]
+fn lasso_within_selection_works_on_the_result() {
+    let (mut a, _, id) = two_made_cubes(Mode::Polygon);
+    a.run(Command::Selection(SelectionOperation::All));
+    let all = picked_faces(&a, id);
+    let r = a.viewport_rect;
+    let middle = a.camera.project(glam::DVec3::new(2., 0., 0.), r).unwrap().0;
+    let left = Rect::from_min_max(r.min, pos2(middle.x, r.max.y));
+    let region = [
+        left.left_top(),
+        left.right_top(),
+        left.right_bottom(),
+        left.left_bottom(),
+    ];
+    a.run(Command::BeginSelection);
+    a.finish_lasso_within(&region, true, r);
+    let kept = picked_faces(&a, id);
+    assert!(kept > 0 && kept < all, "{kept} of {all}: {}", a.status);
+}
+
+/// MSS-30: Coplanar Polygons starts from a polygon picked on the result,
+/// and conditional commands count it.
+#[test]
+fn coplanar_polygons_starts_from_a_pick_on_the_result() {
+    let (mut a, _, id) = two_made_cubes(Mode::Polygon);
+    let hit = Component::Polygon(0);
+    a.run(Command::Select {
+        item: id,
+        hit,
+        replace: true,
+        remove: false,
+    });
+    assert_eq!(a.selected_count(), 1);
+    // The Cube below is triangulated: a side is two triangles.
+    a.select_tool_line(
+        crate::select_tools_ui::SelectDialogKind::CoplanarPolygons,
+        "",
+    );
+    assert!(a.select_dialog.is_some(), "{}", a.status);
+    assert_eq!(picked_faces(&a, id), 2, "{}", a.status);
+}
+
+/// MSS-30: with several polygons picked on the result, double-clicking one
+/// of them expands them all to their pieces.
+#[test]
+fn double_clicking_a_picked_polygon_on_the_result_expands_them_all() {
+    let (mut a, _, id) = two_made_cubes(Mode::Polygon);
+    let last = {
+        let shown = a.editor.evaluated_display().unwrap();
+        shown.item(id).unwrap().mesh.faces.len() as u32 - 1
+    };
+    for face in [0, last] {
+        let hit = Component::Polygon(face);
+        a.run(Command::Select {
+            item: id,
+            hit,
+            replace: face == 0,
+            remove: false,
+        });
+    }
+    a.remember_polygon_click_seeds();
+    let seeds = a.take_polygon_click_seeds(id, 0).expect("both are seeds");
+    a.run(Command::SelectPolygonIslands {
+        seeds,
+        uv_map: None,
+    });
+    assert_eq!(picked_faces(&a, id), last as usize + 1, "{}", a.status);
+}
+
+/// Steve Hill on #47: Shift+A frames the elements picked on the result.
+#[test]
+fn shift_a_frames_a_pick_on_the_result() {
+    let (mut a, _, id) = two_made_cubes(Mode::Vertex);
+    let corner = {
+        let shown = a.editor.evaluated_display().unwrap();
+        shown.item(id).unwrap().mesh.vertices[0]
+    };
+    a.run(Command::Select {
+        item: id,
+        hit: Component::Vertex(0),
+        replace: true,
+        remove: false,
+    });
+    a.frame_views(true);
+    assert!(
+        a.camera.target.distance(corner) < 1e-9,
+        "{:?}",
+        a.camera.target
+    );
 }

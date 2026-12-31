@@ -60,7 +60,8 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 - An edge you didn't select that only splits a flat side makes no difference at an outer corner of three or more bevelled edges: the corner is the same as on a whole side, and that edge now ends at it. This is for **Mitering Style** Default and rounded bevels. At other corners, such as those of a sunk shape, the new point slides along that edge, unless the bevel would then fold over itself. There, too, you get the whole side's corner.
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
-- Small rounded corners that a wide bevel would fold over close to a single point instead.
+- Small rounded corners that a wide bevel would fold over close to a single point instead. So do points packed closer together than the **Inset**, such as the corners of a letter cut in with a Boolean.
+- If a large flat side looks smeared after a bevel with **Segments** 2 or more, run **Recalculate Vertex Normals**: it makes the flat side shade flat again and keeps the bevel smooth.
 - The new polygons fill the space the two faces give up in the UV map. Where the edge is a UV seam, they stay joined to one of the faces and run a little past it, which can cover a neighbouring island if they are packed tight.
 
 - To make an open sheet or shell bigger, select its open edges and use Edge Chamfer: with **Boundary Extend** on, each one grows in line with its polygon and the corners stay joined. Edge Bevel can't work on open edges.

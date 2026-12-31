@@ -250,18 +250,18 @@ pub(crate) fn register(r: &mut Commands) {
                 .map_or(rest, |_| &rest[6..]);
             match PopPanel::from_id(id) {
                 Some(PopPanel::Form(form)) if a.forms.get(&form).is_none() => {
-                    a.status = format!("{COMMAND}: there is no form {form}");
+                    a.refuse(&format!("{COMMAND}: there is no form {form}"));
                 }
                 Some(panel) => a.toggle_panel_popover(panel),
                 None => {
-                    a.status = format!(
+                    a.refuse(&format!(
                         "{COMMAND}: no panel {id}; Operandi has {}",
                         PopPanel::all()
                             .iter()
                             .map(|p| p.id())
                             .collect::<Vec<_>>()
                             .join(", ")
-                    )
+                    ))
                 }
             }
         },

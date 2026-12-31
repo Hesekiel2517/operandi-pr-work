@@ -27,9 +27,11 @@
 //! Each zone, and each view while a zone is open, wears a strip of content
 //! icons on top: a click is a command line (UIC-220), the zone's content is
 //! lit in the accent colour (UIC-23). On the views a click changes the view
-//! in place (view_panels.rs). What each zone shows and whether it is open is kept per
-//! layout (window-zones.json in the data folder) and comes back when the
-//! layout opens again; layout files never hold the zones.
+//! in place (view_panels.rs). What each zone shows and whether it is open is
+//! part of the layout: its file has a `zones` entry (the frame tree stays
+//! without them), so a copy, a new name or another computer keeps them.
+//! Older builds kept them by layout name in window-zones.json
+//! (`adopt_old_zones`).
 //!
 //! Preview and Render in a zone are their windows' own state and
 //! controls, drawn in the zone; the window stays shut while a zone shows
@@ -49,7 +51,7 @@
 //! None of this is an undo step: it is layout, not scene.
 use crate::command_handlers::Commands;
 use crate::floating::Panel;
-use crate::panel_registry::{self, PanelKind};
+use crate::panel_registry::{self, PanelGroup, PanelKind};
 use crate::prefs_file::PrefsFile;
 use crate::window_layout::kit_panel_tab::KitPanelId;
 use crate::window_layout::view_panels;
@@ -57,7 +59,7 @@ use crate::window_layout::zone_kit_views::StripButton;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 use operandi_core::command_runtime::CommandState;
-use operandi_layout::{Layout, Pane, Side, Slot};
+use operandi_layout::{Layout, Pane, Side, Slot, ZoneState};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -259,7 +261,7 @@ pub struct Saved {
     pub content: Content,
 }
 
-/// window-zones.json: each layout's zones.
+/// window-zones.json, older builds' file: each layout's zones, by name.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ZonePrefs {
     pub layouts: BTreeMap<String, BTreeMap<Zone, Saved>>,
@@ -272,13 +274,9 @@ impl PrefsFile for ZonePrefs {
     }
 }
 
-/// The zones' state on the app.
-#[derive(Default)]
-pub(crate) struct WindowPie {
-    prefs: Option<ZonePrefs>,
-    /// Whether a zone is open, noted before the views draw (the dock tree
-    /// is out while they do).
-    any_open: bool,
+/// What closing a layout's zones puts back. Each layout has its own.
+#[derive(Clone, Default)]
+pub(crate) struct ZoneHomes {
     /// The layout as it was before the first zone put the side columns
     /// into the dock tree; closing the last zone puts it back.
     before: Option<(Layout, Option<String>)>,
@@ -287,9 +285,52 @@ pub(crate) struct WindowPie {
     /// back before the first tab that followed it there, so the order
     /// holds however many panels left and came back meanwhile) and
     /// whether it was in front.
-    from: BTreeMap<PanelKind, (Panel, Vec<PanelKind>, bool)>,
-    /// The layout the zones were last brought in line with.
-    synced: Option<String>,
+    pub(crate) from: BTreeMap<PanelKind, (Panel, Vec<PanelKind>, bool)>,
+}
+
+/// Put `saved` in a layout's zones, or nothing for a zone as it starts.
+fn keep_zone(zones: &mut BTreeMap<String, ZoneState>, zone: Zone, saved: Saved) {
+    if saved.open || saved.content != zone.default_content() {
+        let state = ZoneState {
+            open: saved.open,
+            show: saved.content.name().to_owned(),
+        };
+        zones.insert(zone.word().to_owned(), state);
+    } else {
+        zones.remove(zone.word());
+    }
+}
+
+/// Put `kind` back in `group`, before the first tab that followed it in
+/// `home`, the group's old order.
+fn put_back(group: &mut PanelGroup, kind: PanelKind, home: &[PanelKind], front: bool) {
+    if group.contains(kind) {
+        return;
+    }
+    let after: Vec<&PanelKind> = home.iter().skip_while(|&&k| k != kind).skip(1).collect();
+    let at = group
+        .tabs
+        .iter()
+        .position(|k| after.contains(&k))
+        .unwrap_or(group.tabs.len());
+    group.tabs.insert(at, kind);
+    if front {
+        group.active = at;
+    } else if group.active >= at && group.tabs.len() > 1 {
+        group.active += 1;
+    }
+}
+
+/// The zones' state on the app.
+#[derive(Default)]
+pub(crate) struct WindowPie {
+    /// Whether a zone is open, noted before the views draw (the dock tree
+    /// is out while they do).
+    any_open: bool,
+    /// What closing the open layout's zones puts back.
+    pub(crate) homes: ZoneHomes,
+    /// The window's zones are the open layout's.
+    zones_checked: bool,
     /// Zone lines asked for while the dock tree was out drawing.
     queued: Vec<String>,
     /// A zone showed the Preview after the last change.
@@ -310,6 +351,18 @@ impl WindowPie {
     /// Run `line` after the frame (the dock tree is out drawing).
     pub(crate) fn queue(&mut self, line: String) {
         self.queued.push(line);
+    }
+
+    /// The open layout leaves the window.
+    pub(crate) fn take_homes(&mut self) -> ZoneHomes {
+        std::mem::take(&mut self.homes)
+    }
+
+    /// Another layout, or another version of the open one, is on the
+    /// window: its zones open after the frame (`zone_requests`).
+    pub(crate) fn open_layout_zones(&mut self, homes: ZoneHomes) {
+        self.homes = homes;
+        self.zones_checked = false;
     }
 }
 
@@ -346,41 +399,68 @@ impl Operandi {
             .join("window-zones.json")
     }
 
-    fn zone_prefs(&mut self) -> &mut ZonePrefs {
-        if self.window_pie.prefs.is_none() {
-            let prefs = ZonePrefs::load(&self.zone_prefs_path());
-            self.window_pie.prefs = Some(prefs);
+    /// At launch, once per data folder: the zones older builds kept by
+    /// layout name in window-zones.json go into those layouts' files. The
+    /// old file stays, unread from then on.
+    pub(crate) fn adopt_old_zones(&mut self) {
+        for (name, old) in ZonePrefs::load(&self.zone_prefs_path()).layouts {
+            let Some(entry) = self.layouts.find_mut(&name) else {
+                continue;
+            };
+            let mut doc = entry.doc_as_left();
+            if !doc.zones.is_empty() {
+                continue;
+            }
+            for (zone, saved) in old {
+                keep_zone(&mut doc.zones, zone, saved);
+            }
+            if doc.zones.is_empty() {
+                continue;
+            }
+            entry.remember(doc, false);
+            if let Some(copy) = entry.user.clone()
+                && let Err(e) = self.write_user_layout(&copy)
+            {
+                self.status = format!("Couldn't save the {name} layout: {e}");
+            }
         }
-        self.window_pie.prefs.get_or_insert_with(Default::default)
+        self.write_layout_views();
     }
 
     /// Zone `zone` of the current layout as saved (its defaults if never).
+    /// One saved open on a panel this build lacks reads as closed; its
+    /// entry stays in the layout until the user changes that zone (LAY-49).
     pub(crate) fn zone_saved(&self, zone: Zone) -> Saved {
-        self.window_pie
-            .prefs
-            .as_ref()
-            .and_then(|p| p.layouts.get(&self.layouts.current))
-            .and_then(|z| z.get(&zone))
-            .copied()
-            .unwrap_or(Saved {
+        let state = self.layouts.zones.get(zone.word());
+        match state.map(|s| (s.open, Content::named(&s.show))) {
+            Some((open, Some(content))) => Saved { open, content },
+            _ => Saved {
                 open: false,
                 content: zone.default_content(),
-            })
+            },
+        }
     }
 
-    fn save_zone(&mut self, zone: Zone, saved: Saved) {
-        let layout = self.layouts.current.clone();
-        self.zone_prefs()
-            .layouts
-            .entry(layout)
-            .or_default()
-            .insert(zone, saved);
-        let path = self.zone_prefs_path();
-        if let Some(prefs) = &self.window_pie.prefs
-            && let Err(e) = prefs.save(&path)
-        {
-            self.status = format!("Couldn't save the viewport zones: {e}");
+    /// The side columns' tab groups with the panels a zone shows back in
+    /// their places, as the layout's file has them: opening it takes them
+    /// out again, and closing the zone puts them back. A panel in a view's
+    /// place stays out: the file has it there, with its way back
+    /// (`write_view_panel_homes`).
+    pub(crate) fn groups_without_zones(&self) -> (PanelGroup, PanelGroup) {
+        let mut upper = self.upper_frame.clone();
+        let mut lower = self.lower_frame.clone();
+        let in_views = self.view_area_panels();
+        for (&kind, (row, home, _)) in &self.window_pie.homes.from {
+            if in_views.contains(&Content::Panel(kind)) {
+                continue;
+            }
+            let group = match row {
+                Panel::Items => &mut upper,
+                _ => &mut lower,
+            };
+            put_back(group, kind, home, false);
         }
+        (upper, lower)
     }
 
     /// The zone `pane` is, if it is one.
@@ -539,8 +619,9 @@ impl Operandi {
             self.take_from_side_column(kind)?;
         }
         let mut next = self.views.clone();
-        if !self.layouts.mixed_dock && self.window_pie.before.is_none() {
-            self.window_pie.before = Some((self.views.clone(), self.layouts.group_piece.clone()));
+        if !self.layouts.mixed_dock && self.window_pie.homes.before.is_none() {
+            self.window_pie.homes.before =
+                Some((self.views.clone(), self.layouts.group_piece.clone()));
         }
         self.attach_dock_columns(&mut next)?;
         let (removed, placed) = self.place_zones(&mut next, want)?;
@@ -565,7 +646,7 @@ impl Operandi {
             }
         }
         let restore = (placed.is_empty())
-            .then(|| self.window_pie.before.take())
+            .then(|| self.window_pie.homes.before.take())
             .flatten()
             .filter(|(before, _)| same_panes(&next, before));
         match restore {
@@ -582,7 +663,7 @@ impl Operandi {
         self.views.maximized = maximized;
         self.views.maximized = self.views.maximized_in(None);
         if placed.is_empty() {
-            self.window_pie.before = None;
+            self.window_pie.homes.before = None;
         }
         // MN-08: a maximised panel gives way when it would hide a zone.
         if let Some(pane) = self.panel_maximized
@@ -598,6 +679,7 @@ impl Operandi {
         let in_views = self.view_area_panels();
         let back: Vec<PanelKind> = self
             .window_pie
+            .homes
             .from
             .keys()
             .copied()
@@ -638,6 +720,7 @@ impl Operandi {
                 // zone: the panels still out are in it too.
                 let home = self
                     .window_pie
+                    .homes
                     .from
                     .values()
                     .find(|(r, _, _)| *r == row)
@@ -645,7 +728,7 @@ impl Operandi {
                     .filter(|home| home.contains(&kind))
                     .unwrap_or_else(|| group.tabs.clone());
                 self.sidebar_group_mut(row).remove(kind);
-                self.window_pie.from.insert(kind, (row, home, front));
+                self.window_pie.homes.from.insert(kind, (row, home, front));
             }
         }
         Ok(())
@@ -654,10 +737,8 @@ impl Operandi {
     /// `kind`, shown in a zone or a view until now, goes back to the tab it
     /// had in a side column, if it came from one.
     pub(crate) fn give_back_to_side_column(&mut self, kind: PanelKind) {
-        if let Some((row, home, front)) = self.window_pie.from.remove(&kind) {
-            let after = home.iter().skip_while(|&&k| k != kind).skip(1);
-            let after: Vec<PanelKind> = after.copied().collect();
-            self.put_back_in_group(kind, row, &after, front);
+        if let Some((row, home, front)) = self.window_pie.homes.from.remove(&kind) {
+            put_back(self.sidebar_group_mut(row), kind, &home, front);
         }
     }
 
@@ -772,24 +853,6 @@ impl Operandi {
         }
     }
 
-    fn put_back_in_group(&mut self, kind: PanelKind, row: Panel, after: &[PanelKind], front: bool) {
-        let group = self.sidebar_group_mut(row);
-        if group.contains(kind) {
-            return;
-        }
-        let at = group
-            .tabs
-            .iter()
-            .position(|k| after.contains(k))
-            .unwrap_or(group.tabs.len());
-        group.tabs.insert(at, kind);
-        if front {
-            group.active = at;
-        } else if group.active >= at && group.tabs.len() > 1 {
-            group.active += 1;
-        }
-    }
-
     /// The zones that are open now, with what they show.
     fn open_zones(&self) -> BTreeMap<Zone, Content> {
         self.zone_panes(&self.views)
@@ -821,7 +884,6 @@ impl Operandi {
         if let Some(content) = content {
             crate::window_layout::zone_kit_views::check_on(content)?;
         }
-        self.zone_prefs();
         let mut want = self.open_zones();
         let open = want.contains_key(&zone);
         // Picking a content opens the zone with it; bare toggles.
@@ -863,7 +925,7 @@ impl Operandi {
                 },
             };
             if saved != self.zone_saved(z) {
-                self.save_zone(z, saved);
+                keep_zone(&mut self.layouts.zones, z, saved);
             }
         }
         self.status = if on {
@@ -874,19 +936,37 @@ impl Operandi {
         Ok(())
     }
 
+    /// Whether `text` changes or saves the window's layout while the dock
+    /// tree is out drawing: a button or the Command field in a docked panel.
+    /// The tree would be put back over the layout it opened, so the line
+    /// runs after the frame instead.
+    pub(crate) fn window_line_waits(&mut self, text: &str) -> bool {
+        if self.views.main.id() != Id::new(crate::views::DRAWING_TREE) {
+            return false;
+        }
+        let name = text.split_whitespace().next().unwrap_or_default();
+        let name = name.to_ascii_lowercase();
+        let layout = name.strip_prefix("operandi.").unwrap_or(&name);
+        let waits = layout.starts_with("layout.") && layout != "layout.query"
+            || name == "operandi.project.loadpreset"
+            || name == "operandi.project.savepreset";
+        if waits {
+            self.window_pie.queued.push(text.to_owned());
+        }
+        waits
+    }
+
     /// After the frame's panels drew: zone lines asked for meanwhile, and
     /// the zones of a layout just opened brought back as it keeps them.
     pub(crate) fn zone_requests(&mut self) {
         for line in std::mem::take(&mut self.window_pie.queued) {
             self.execute(&line);
         }
-        if self.window_pie.synced.as_deref() == Some(self.layouts.current.as_str())
-            || self.views.main.root.is_none()
-        {
+        if self.window_pie.zones_checked || self.views.main.root.is_none() {
             return;
         }
-        self.window_pie.synced = Some(self.layouts.current.clone());
-        self.zone_prefs();
+        self.window_pie.zones_checked = true;
+        self.read_view_panel_homes();
         let want: BTreeMap<Zone, Content> = Zone::BUILD
             .into_iter()
             .map(|z| (z, self.zone_saved(z)))
@@ -1067,7 +1147,7 @@ pub(crate) fn register(r: &mut Commands) {
         .ui(),
         |a, c| {
             if let Err(e) = a.zone_command(c.rest) {
-                a.status = e;
+                a.refuse(&e);
             }
         },
     )

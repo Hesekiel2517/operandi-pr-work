@@ -24,6 +24,7 @@ pub(crate) mod command_registry_tests;
 pub(crate) mod default_key_commands;
 #[cfg(test)]
 pub(crate) mod doors_tests;
+pub(crate) mod falloff_reset_command;
 #[cfg(test)]
 pub(crate) mod field_sweep_tests;
 #[cfg(test)]
@@ -41,6 +42,16 @@ pub(crate) mod identity_audit;
 pub(crate) mod instance_commands;
 #[cfg(test)]
 pub(crate) mod items_toolbox_tests;
+pub(crate) mod macro_panel;
+pub(crate) mod macro_recorder;
+pub(crate) mod macro_run;
+#[cfg(test)]
+mod macro_run_tests;
+pub(crate) mod macro_selection;
+#[cfg(test)]
+pub(crate) mod macro_selection_tests;
+pub(crate) mod macro_store;
+pub(crate) mod macro_ui;
 #[cfg(test)]
 pub(crate) mod materials_toolbox_tests;
 pub(crate) mod mcp;
@@ -64,11 +75,15 @@ pub(crate) mod python_ui;
 pub(crate) mod python_ui_tests;
 #[cfg(feature = "qa")]
 pub(crate) mod qa;
+#[cfg(test)]
+mod refusal_tests;
 pub(crate) mod script_ask;
 #[cfg(all(test, feature = "python"))]
 mod script_ask_tests;
 #[cfg(test)]
 pub(crate) mod selection_with_tool_tests;
+pub(crate) mod smoothing_group_commands;
+pub(crate) mod transform_axes_commands;
 #[cfg(test)]
 pub(crate) mod ui_inventory;
 pub(crate) mod undo_dropped_notice;

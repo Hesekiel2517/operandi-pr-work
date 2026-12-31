@@ -16,7 +16,7 @@
 use crate::multi_active::ComponentSelection;
 use crate::tool_card::Takes;
 use crate::{Command, EdgeCommand, Editor, Mesh, Mode, Result, Tool, VertexCommand};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the last tool start inferred, for the status line (SI-08) and to
 /// keep the selection made in the current mode (SI-06).
@@ -27,6 +27,9 @@ pub struct Inference {
     pub from: Mode,
     /// "Vertex Bevel on 12 points from 3 polygons".
     pub note: String,
+    /// Started in Items mode, where nothing picked in another mode counts:
+    /// that selection, which stays as it was (LSW-32).
+    earlier: Option<Box<crate::scene::Selection>>,
 }
 
 /// The polygons' outline: edges with exactly one selected polygon on them,
@@ -160,6 +163,7 @@ impl Editor {
         let card = t.card();
         let from = self.scene.selection.mode;
         if from == Mode::Item {
+            self.infer_whole_mesh(t);
             return Ok(());
         }
         // VW-02: Edge Weight in Vertex mode weights the points themselves.
@@ -208,6 +212,7 @@ impl Editor {
                         "Edge"
                     }
                 ),
+                earlier: None,
             });
             return Ok(());
         }
@@ -232,16 +237,106 @@ impl Editor {
             tool: t,
             from,
             note,
+            earlier: None,
         });
         Ok(())
+    }
+
+    /// LSW-26, 32, 39: in Items mode Polygon Bevel and Smooth work on every
+    /// polygon and Edge Bevel on every edge, whatever was picked before. The
+    /// other tools for picked elements aren't measured there and still refuse
+    /// (docs/questions/mode-buttons.md).
+    fn infer_whole_mesh(&mut self, t: Tool) {
+        let earlier = Some(Box::new(self.scene.selection.clone()));
+        let what = match t {
+            Tool::Bevel | Tool::Smooth => {
+                self.clear_polygon_lists();
+                "polygon"
+            }
+            Tool::EdgeBevel => {
+                self.list_every_edge();
+                "edge"
+            }
+            _ => return,
+        };
+        self.inference = Some(Inference {
+            tool: t,
+            from: Mode::Item,
+            note: format!("{} on every {what} (Items mode)", t.label()),
+            earlier,
+        });
+    }
+
+    /// Puts every shown edge between two polygons in each active mesh's edge
+    /// list; Edge Bevel takes no others.
+    fn list_every_edge(&mut self) {
+        for id in self.active_mesh_ids() {
+            let Some(item) = self.scene.item(id) else {
+                continue;
+            };
+            let hidden = crate::Protection::of(&item.mesh, &item.elements).map(|p| p.vertex_hidden);
+            let shown = |v: u32| {
+                let hidden = hidden.as_ref().and_then(|h| h.get(v as usize));
+                !hidden.copied().unwrap_or(false)
+            };
+            let mut polygons: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+            for f in 0..item.mesh.faces.len() {
+                for (a, b) in item.mesh.element_spans(f) {
+                    *polygons.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+            let edges: Vec<_> = polygons
+                .into_iter()
+                .filter(|&((a, b), n)| n == 2 && shown(a) && shown(b))
+                .map(|(edge, _)| edge)
+                .collect();
+            let mut c = self.scene.selection.clone().take_components(id);
+            c.edges = edges.into();
+            self.scene.selection.put_components(id, c);
+        }
+    }
+
+    fn active_mesh_ids(&self) -> Vec<u64> {
+        let selection = &self.scene.selection;
+        let others = selection.others.keys().copied();
+        selection.item.into_iter().chain(others).collect()
+    }
+
+    /// The step a tool started in Items mode records goes back to the
+    /// selection made before it, not to the whole mesh it worked on.
+    pub(crate) fn before_whole_mesh(&self, mut before: crate::Scene) -> crate::Scene {
+        if let Some(i) = &self.inference
+            && let Some(earlier) = &i.earlier
+        {
+            before.selection = (**earlier).clone();
+        }
+        before
+    }
+
+    /// Once such a tool ends, the selection made before it is back.
+    pub(crate) fn settle_whole_mesh(&mut self) {
+        let live = self.session.live.as_ref().map(|l| l.tool);
+        let ended = |i: &Inference| i.earlier.is_some() && live != Some(i.tool);
+        if self.inference.as_ref().is_some_and(ended) {
+            let earlier = self.inference.take().and_then(|i| i.earlier);
+            if let Some(was) = earlier.filter(|_| self.scene.selection.mode == Mode::Item) {
+                self.restore_lists(&was, Mode::Item);
+            }
+        }
+    }
+
+    /// Every element list as `was` had it, where the elements still exist.
+    fn restore_lists(&mut self, was: &crate::scene::Selection, mode: Mode) {
+        for from in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
+            self.restore_source(from, was);
+        }
+        self.scene.selection.mode = mode;
     }
 
     /// Empties every active mesh's polygon list (the tool then works on
     /// every polygon); the other lists stay.
     fn clear_polygon_lists(&mut self) {
-        let mut ids: Vec<u64> = self.scene.selection.item.into_iter().collect();
-        ids.extend(self.scene.selection.others.keys().copied());
-        for id in ids {
+        for id in self.active_mesh_ids() {
             let mut c = self.scene.selection.clone().take_components(id);
             c.faces.clear();
             self.scene.selection.put_components(id, c);
@@ -333,12 +428,16 @@ impl Editor {
     /// kept where its elements still exist (SI-06); the tool's own result
     /// stays in its element list.
     pub(crate) fn keep_inferred_source(&mut self) {
-        if self.inferred_mode().is_none() {
+        if self.tool_mode().is_none() {
             return;
         }
         let Some(from) = self.inference.as_ref().map(|i| i.from) else {
             return;
         };
+        if let Some(was) = self.inference.as_ref().and_then(|i| i.earlier.clone()) {
+            self.restore_lists(&was, Mode::Item);
+            return;
+        }
         let Some(was) = self.session.live.as_ref().map(|l| l.base.selection.clone()) else {
             return;
         };
@@ -406,13 +505,23 @@ impl Editor {
             Takes::Points => Mode::Vertex,
             Takes::Edges => Mode::Edge,
             Takes::Polygons => Mode::Polygon,
+            _ if i.earlier.is_some() => Mode::Polygon,
             _ => return None,
         };
         (target != i.from).then_some(target)
     }
     /// The open tool's own mode, when its start was inferred. The viewport
-    /// draws the inferred elements as that mode's selection (SI-Q05).
+    /// draws the inferred elements as that mode's selection (SI-Q05). In
+    /// Items mode it draws none: the whole mesh is meant.
     pub fn inferred_mode(&self) -> Option<Mode> {
+        self.tool_mode().filter(|_| {
+            self.inference
+                .as_ref()
+                .is_some_and(|i| i.from != Mode::Item)
+        })
+    }
+    /// The same, whatever mode the tool was started in.
+    pub(crate) fn tool_mode(&self) -> Option<Mode> {
         self.inferred_mode_for(self.session.live.as_ref()?.tool)
     }
 

@@ -10,6 +10,7 @@ pub mod dispersion;
 pub mod dot_field;
 pub mod editor_color;
 pub mod gradient;
+pub mod image_query;
 pub mod material;
 pub mod material_rename;
 pub mod material_values;

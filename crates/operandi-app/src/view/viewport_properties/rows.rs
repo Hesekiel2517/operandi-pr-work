@@ -574,6 +574,7 @@ fn active_tab() -> panel::Tab {
                 ],
             ),
             Section::new("Transparency Overrides", transparency_rows(true, None)),
+            Section::new("Morph Cage", morph_cage::rows()),
         ],
     )
 }
@@ -631,6 +632,7 @@ pub(super) fn panel_values(
     let mut v = Values::defaults(rows);
     let d = &settings.drawing;
     advanced::values(&mut v, d);
+    morph_cage::values(&mut v, &d.morph_cage);
     let kinds = view_kinds(camera);
     v.set(key::VIEW_TYPE, Value::Choice(index_of(&kinds, &view)));
     for (k, on) in [
@@ -826,6 +828,7 @@ pub(super) fn apply_value(
 ) -> Option<Option<View>> {
     let d = &mut settings.drawing;
     advanced::apply(d, values, k);
+    morph_cage::apply(&mut d.morph_cage, values, k);
     let flag = |v: &Values| v.bool(k);
     match k {
         key::VIEW_TYPE => {

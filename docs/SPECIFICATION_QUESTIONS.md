@@ -1383,8 +1383,8 @@ Built readings, all *provisional* until they are observed:
   budget). Cycles renders get the angle rule but not the amount.
 - SS-Q05 Material boundaries: there is only one default material, so
   polygons with different material tags still blend.
-- SS-Q07 Two untagged polygons blend by angle; an untagged and a tagged one
-  never blend (Crease and Force).
+- SS-Q07 (answered 2026-12-30, SMG-50/51) Two untagged polygons blend by
+  angle; an untagged and a tagged one never blend (Crease and Force).
 - SS-Q09 The subdivision preview keeps its fully smooth normals; the angle
   rule only applies to cage polygons.
 - SS-Q-OP01 (Operandi) Polygons carry an older per-polygon `smooth` flag (from
@@ -5662,8 +5662,8 @@ Built from the coordinator's brief "Step 1: Layers lane + CC0 starter pack"
   metal, height, opacity and similar maps rendered darker than meant. Now
   only colour inputs (base, subsurface radius, specular tint, emission
   colour) read as sRGB; the rest read as plain data, as Blender's
-  Non-Color does. The realtime viewport still uploads every image as sRGB
-  (`material_gpu.rs`); not changed here.
+  Non-Color does. The realtime viewport follows the same rule since 2026-12-30
+  (`gpu_scene/picture_reads.rs`).
 - **BMC-Q09 Packed AO order (loader).** The texture-set loader put a packed
   ARM map's AO multiply below the base colour, where it was covered and
   did nothing. Fixed in the shared module (preset/texture_set.rs) the same
@@ -7121,10 +7121,9 @@ Spec: falloff-2026-11-15 BEHAVIOR-FALLOFFS v1.1 (project files), batch 1.
 - **FO-Q09 (answered, Jason 2026-11-15: "ok for deviation").** The row is
   **Shape** on every falloff and on Tweak, where the reference says Shape
   Preset on the geometric ones. Approved bible deviation.
-- **FO-17 not reachable yet.** A tool that ignores falloff refuses to start
-  while a falloff is active (FAL-T, `falloff_refusal`), and the menu is greyed
-  while such a tool is open, so the greyed "This tool ignores falloff"
-  section never shows. Should such tools start and ignore the falloff instead?
+- **FO-17 (answered 2026-12-29, FET-01, FET-02).** The tools that ignore a
+  falloff start with one on, run as if it were off and leave it on; its
+  section is greyed with "This tool ignores falloff".
 - **FO-16.** With no tool open the falloff sections show under Tool
   Properties' "Select a tool" line (no separate empty header row).
 - **Unbuilt rows left out (UIC-117):** Use World Transforms (batch 3).
@@ -7534,7 +7533,7 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
-- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; there is no limit on the mesh's size short of 67 million points (the graphics card looks the weights up since 2026-12-30; 500,000 before that, and 20,000, silently, until 2026-12-29). Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
 
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 
@@ -7561,8 +7560,9 @@ Start for each: Bend live on an upright target (capsule or strip).
 - **BH-Q07** The spine's end snaps to targets when snapping is on (not
   during a Ctrl one-axis drag). It and the centre may snap to the target's
   own points; points the bend has already moved are left out (SN2-17).
-- **BH-Q08** A press off the handles moves the centre, and the rest of that
-  drag keeps moving it (snapping each sample). It never bends.
+- **BH-Q08** *Answered* 2026-12-29 by BRD-20/21: a press off the handles puts
+  the centre there, and the rest of that drag bends; a bend already made
+  stays and the new one starts from 0. (UV view: BRD-Q6.)
 - **BH-Q09** Deform Space: shown and kept (on by default), no effect.
 - **BH-Q10** Starting Axis: the axis the old Auto turned around, from the
   spine: Z for a spine up Y, Y for a spine along X or Z.
@@ -9368,6 +9368,10 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   A Bridge op whose Selection picks nothing in particular bridges the
   mesh's border edges, so two loose open pieces join. Unclear: what the
   reference bridges with no selection, and its Mode option order.
+  *Answered 2026-12-29 (BMO-17..20): the order is Linear, Curve, Smooth.
+  With nothing linked the reference takes everything of its type, so on an
+  open mesh it deletes every polygon. Operandi keeps bridging the open
+  borders and deletes nothing, on purpose (BMO-19).*
 - **MOQ-33 Thicken op's type id, provisional.** The reference saves
   Thicken as `poly.smshift.item` named "Thicken"; Operandi gives it its own
   id `poly.thicken.item` (same values, Thicken on). LXO import should map
@@ -10999,7 +11003,7 @@ No spec; behaviour follows Leonard Billeke's PassMonkey kit (render_passes.rs).
 - RP-Q6 Rec leaves out selection, lock, label, tooltip, user tag, pick-walk, drop, redirect and target channels, and scene time.
 - RP-Q11 Items of a pass group (GitHub #188): an ordered item list saved with the group (native version 78). Membership changes no value; it feeds the Channels picker, Passes From Items with nothing selected, and selecting the group's items. Removing an item keeps its channels unless asked (`channels:true`); deleting an item drops it.
 - RP-Q12 Pass groups show in the Groups panel below the item groups, each with Passes / Items / Channels under it; clicking a pass activates it, its eye shows the active one. Drag and drop: items from the Items list or the 3D view, and channels by their label in Properties or the Channels panel, join the pass group they are let go over, anywhere on its rows (items go to Items, channels to Channels).
-- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, pass values on channels the group does not carry (left out), and a pass's render camera (`cameraIndex` on the render item, left out).
+- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, and pass values on channels the group does not carry (left out). A pass's render camera (answered: `cameraIndex` counts the render item's camera links, graph `shadeLoc`, in file order, not the scene's cameras or the item list. Measured 2026-12-28 on six scenes made for it: list order against item order, a pass over keys, and keys, which are cuts. With an empty list the first camera is used and its keys are left out). Open: what an index past the end of a list that isn't empty does (left out and reported), and a camera stored by an action, which is read like a pass's but wasn't measured.
 - RP-Q15 Render Passes panel List view (GitHub #2009, Leo 2026-12-22): a third tab beside Passes and Combinations shows RP-Q12's rows (groups, Passes / Items / Channels, no values) with the same clicks, menus, renames and drops. ⋯ gets Export CSV…, Export CSV for Excel (Semicolons)…, Import CSV… (a dry run shows what changes, Import applies it with missing passes made), Passes From Selected Items and Snapshot; Rec sits beside + Pass. CSV import reads `;` with decimal commas when the header has semicolons and no commas, skips a byte order mark, and finds a channel whose item id isn't in the scene by the item's name (label column or `Name:channel`; a name two items share finds neither).
 
 ## Steve's bug batch (GitHub #85 #86 #90-#93, 2026-11-28)
@@ -11285,8 +11289,8 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 ## Bridge parity (2026-12-02, branch bridge-parity, spec bridge-parity-2026-12-02)
 
 - Q-BR2-01 **Uneven inner rings.** With Segments above 1, the reference's inner-ring points don't follow one rule across BRP-uneven-4-6-s3, -6-4-s3, -4-8-s2 and -4-3-s2: some columns head for a corner of the smaller loop and others for an edge midpoint (4→6: corners 0,1,1,2 then the midpoints of edges 2-3 and 3-0), and in 4→8 the octagon's ring starts a quarter turn round. Operandi shares the smaller loop's points out evenly (nearest whole share, halves up, best start) and runs each column to its shared point; counts and the triangles' row match. Wanted: the rule, or a case with a non-square smaller loop. *Provisional.*
-- Q-BR2-02 **Odd section with Continuous off.** The spec text says the leftover section is left alone and not removed, but BRP-ms3-continuous-off measures it removed (4 polygons out). Built as measured: Remove Polygons takes every selected polygon. *Provisional.*
-- Q-BR2-03 **Pairing ties.** Ties go to the later start in the second loop's stored order (BRP-rot45, -orient, -ms3-picks-021, -ms4), except the closing bridge of BRP-ms4-close, which takes the earlier. Built: later everywhere. Also: Close Bridges with Continuous off, and Reverse Direction on a chain's later bridges, are unmeasured (built: Close needs Continuous; Reverse flips every bridge's second end). *Provisional.*
+- Q-BR2-02 **Odd section with Continuous off.** The spec text says the leftover section is left alone and not removed, but BRP-ms3-continuous-off measures it removed (4 polygons out). Built as measured: Remove Polygons takes every selected polygon. *Answered 2026-12-29 (BMO-10): measured a second time, it is removed; the spec's text is corrected.*
+- Q-BR2-03 **Pairing ties.** Ties go to the later start in the second loop's stored order (BRP-rot45, -orient, -ms3-picks-021, -ms4), except the closing bridge of BRP-ms4-close, which takes the earlier. Built: later everywhere. Also: Close Bridges with Continuous off, and Reverse Direction on a chain's later bridges, are unmeasured (built: Close needs Continuous, measured 2026-12-29, BMO-11; Reverse flips every bridge's second end). *Provisional.*
 
 ## Curve options (spec pen-curves-2026-12-02 PC-01..06, branch curve-options)
 
@@ -11412,7 +11416,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
 - **DT-Q11** (answered by v0.3 DT-21, built 2026-12-05: no limit, negatives allowed) DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
 
-- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
+- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** *Changed 2026-12-29 (Jason): Ctrl lands on multiples of 5 % instead of whole percents, on every percentage field and channel, and field scrubs snap the value, not the change.* A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
 
 ## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
 
@@ -11892,7 +11896,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Setup Value entries and Assign Channel as Input/Output are left out
   (Operandi has none of those features); Add Channel to Schematic puts the
   channels on the Schematic's current page, making a first page when there
-  is none. CHL-83: Key Set is left out (no key sets).
+  is none. CHL-83: Key Set is in since
+  2026-12-30 (docs/questions/key-sets.md).
 - CHL-87 (provisional): Bake runs the current range with no range dialog and
   no ellipsis in its label.
 - CHL-91 (provisional): Input Items are the targets of the piece that

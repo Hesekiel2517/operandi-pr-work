@@ -38,6 +38,7 @@ impl Layout {
         let Some(Tile::Pane(pane)) = self.main.tiles.get(source).cloned() else {
             return Err("No dock source".into());
         };
+        gather(&mut self.main, panes);
         let area = smallest_holding(&self.main, panes).ok_or("No view area in the main window")?;
         let area = group_in_split(&mut self.main, area, panes);
         self.dock_tile_at(source, area, side, None)?;
@@ -186,6 +187,40 @@ fn siblings_holding(
         .collect()
 }
 
+/// Put `panes` in a split of their own again when they share one with other
+/// panels. Side-by-side views lose theirs once the side columns are in the
+/// tree: a row in a row is laid out, and saved, as one row. Docking beside
+/// that whole row would put the dock at the window's edge.
+fn gather(tree: &mut Tree<Pane>, panes: &[Pane]) {
+    let Some(area) = smallest_holding(tree, panes) else {
+        return;
+    };
+    let Some(Tile::Container(egui_tiles::Container::Linear(row))) = tree.tiles.get(area) else {
+        return;
+    };
+    let (dir, children) = (row.dir, row.children.clone());
+    let holds = |c: &TileId| holds_any(tree, *c, panes);
+    let Some(first) = children.iter().position(holds) else {
+        return;
+    };
+    let inside: Vec<TileId> = children.iter().copied().filter(holds).collect();
+    // Other panels between them stay between them.
+    if inside.len() == children.len() || children[first..first + inside.len()] != inside {
+        return;
+    }
+    let mut own = egui_tiles::Linear::new(dir, inside.clone());
+    let mut total = 0.;
+    for &child in &inside {
+        own.shares.set_share(child, row.shares[child]);
+        total += row.shares[child];
+    }
+    let own = tree.tiles.insert_container(own);
+    if let Some(Tile::Container(egui_tiles::Container::Linear(row))) = tree.tiles.get_mut(area) {
+        row.children.splice(first..first + inside.len(), [own]);
+        row.shares.set_share(own, total);
+    }
+}
+
 /// The smallest tile holding every one of `panes`; a row of tabs counts
 /// as one tile.
 fn smallest_holding(tree: &Tree<Pane>, panes: &[Pane]) -> Option<TileId> {
@@ -306,6 +341,56 @@ mod tests {
         };
         let total: f32 = linear.children.iter().map(|&c| linear.shares[c]).sum();
         linear.shares[tile] / total
+    }
+
+    /// The UV layout as a file has it: both views in one row with the side
+    /// columns. A dock goes beside the views, not at the window's edge.
+    #[test]
+    fn a_dock_goes_beside_views_that_share_a_row_with_other_panels() {
+        for side in [Side::Left, Side::Right, Side::Bottom] {
+            let mut layout = Layout::single_viewport();
+            let mut tiles = Tiles::default();
+            let panes = [
+                Pane::Toolbox,
+                Pane::Viewport(0),
+                Pane::Viewport(1),
+                Pane::Items,
+            ];
+            let row = panes.map(|pane| tiles.insert_pane(pane));
+            let [tools, _, _, items] = row;
+            let root = tiles.insert_horizontal_tile(row.to_vec());
+            if let Some(Tile::Container(egui_tiles::Container::Linear(l))) = tiles.get_mut(root) {
+                for (tile, share) in row.into_iter().zip([0.2, 0.3, 0.3, 0.2]) {
+                    l.shares.set_share(tile, share);
+                }
+            }
+            layout.main = Tree::new("one-row", root, tiles);
+            layout.next_viewport = 2;
+            let (pane, source) = layout.new_dock_tab(Slot::new("Mesh Stack"));
+            layout.dock_tile_beside_views(source, side, 0.5).unwrap();
+            layout.validate().unwrap();
+            let same = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{side:?}: {a} {b}");
+            same(share_of(&layout, tools), 0.2);
+            same(share_of(&layout, items), 0.2);
+            let halved = usize::from(side == Side::Bottom);
+            same(
+                extent(&layout, 0)[halved],
+                if halved == 0 { 0.15 } else { 0.5 },
+            );
+            let ends = |layout: &Layout| match layout.main.tiles.get(root) {
+                Some(Tile::Container(c)) => {
+                    let row: Vec<TileId> = c.children().copied().collect();
+                    (row[0], row[row.len() - 1])
+                }
+                _ => panic!("the row is gone"),
+            };
+            assert_eq!(ends(&layout), (tools, items), "{side:?}");
+            layout
+                .remove_giving_room_to(pane, &[Pane::Viewport(0), Pane::Viewport(1)])
+                .unwrap();
+            same(share_of(&layout, tools), 0.2);
+            assert_eq!(ends(&layout), (tools, items), "{side:?}");
+        }
     }
 
     #[test]

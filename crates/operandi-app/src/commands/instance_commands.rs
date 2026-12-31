@@ -3,12 +3,16 @@
 use super::command_handlers::Commands;
 use crate::Operandi;
 use operandi_core::command_runtime::{CommandState, StateHandler};
-use operandi_core::{instance_select, instance_source, instance_to_mesh};
+use operandi_core::{
+    instance_select, instance_source, instance_to_mesh, propagate_item, replace_with_instance,
+};
 
 pub(crate) const SELECT_SOURCE: &str = "select.itemSourceSelected";
 pub(crate) const SELECT_INSTANCES: &str = "select.itemInstances";
 pub(crate) const CHANGE_SOURCE: &str = "item.instanceSource";
 pub(crate) const CONVERT_TO_MESH: &str = "item.instanceToMesh";
+pub(crate) const PROPAGATE: &str = "item.propagate";
+pub(crate) const REPLACE: &str = "item.replaceWithInstance";
 
 fn greyed(unavailable: Option<String>) -> CommandState {
     CommandState {
@@ -33,7 +37,7 @@ fn idle(a: &Operandi) -> Option<String> {
 }
 
 pub(crate) fn answers(r: &mut Commands) {
-    let rows: [(&str, StateHandler<Operandi>); 4] = [
+    let rows: [(&str, StateHandler<Operandi>); 6] = [
         // IS-10
         (SELECT_SOURCE, |a, c| {
             greyed(on_selection(c.rest, || {
@@ -67,6 +71,21 @@ pub(crate) fn answers(r: &mut Commands) {
                         instance_to_mesh::can_convert(&a.editor.scene),
                         instance_to_mesh::NEEDS_INSTANCE,
                     )
+                })
+            }))
+        }),
+        // Propagate kit port: a line with item: names its own source.
+        (PROPAGATE, |a, c| {
+            greyed(idle(a).or_else(|| {
+                on_selection(c.rest, || {
+                    propagate_item::check_selection(&a.editor.scene).err()
+                })
+            }))
+        }),
+        (REPLACE, |a, c| {
+            greyed(idle(a).or_else(|| {
+                on_selection(c.rest, || {
+                    replace_with_instance::check_selection(&a.editor.scene).err()
                 })
             }))
         }),

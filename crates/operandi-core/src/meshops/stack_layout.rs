@@ -171,8 +171,13 @@ impl Editor {
         }
         stack.ops[i].unplugged = on;
         if on {
-            let op = stack.ops.remove(i);
+            let mut op = stack.ops.remove(i);
+            op.past_end = false;
             stack.ops.push(op);
+        } else {
+            // It runs unless it's put after a step past the end (NG-467a).
+            let past = stack.past_at(i);
+            stack.ops[i].past_end = past;
         }
         self.refuse_loop(&before)?;
         self.record(

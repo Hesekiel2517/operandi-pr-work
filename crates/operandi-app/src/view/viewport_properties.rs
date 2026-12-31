@@ -987,6 +987,8 @@ impl Operandi {
 // ------------------------------------------------- view3d.* commands
 
 mod advanced;
+#[path = "viewport_properties/morph_cage.rs"]
+mod morph_cage;
 
 #[path = "viewport_properties/rows.rs"]
 mod rows;

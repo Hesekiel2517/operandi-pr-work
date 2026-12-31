@@ -4,7 +4,7 @@
 use crate::create_utility::Utility;
 use crate::tests::draw;
 use crate::*;
-use operandi_core::mesh_paint::{MeshPaintSettings, PaintEffect, PaintMode};
+use operandi_core::mesh_paint::{GeometrySource, MeshPaintSettings, PaintEffect, PaintMode};
 
 /// The cube's place in the list: the plane, made while the cube is
 /// selected, goes directly before it (PCL-21).
@@ -510,4 +510,158 @@ fn a_stroke_that_loses_the_pointer_keeps_its_copies() {
     assert_eq!(faces(&a), before + 6);
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     assert!(a.mesh_paint.base.is_none() && a.mesh_paint.seed == 0);
+}
+
+/// #2211: the mesh picked in Tool Properties is the one a stroke copies, and
+/// the pick is still there when the tool is turned off and on again.
+#[test]
+fn the_picked_mesh_is_copied_and_remembered() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[CUBE].id;
+    a.execute("Mesh Paint");
+    let pick = |a: &mut Operandi, source, mesh| {
+        a.form_change::<crate::create_utility::UtilityFields>(move |u| {
+            if let Utility::MeshPaint(s) = u {
+                s.source = source;
+                s.source_mesh = mesh;
+            }
+        });
+    };
+    let r = a.viewport_rect;
+    pick(&mut a, GeometrySource::SpecificMesh, None);
+    a.utility_press(r.center(), r, Modifiers::NONE, false);
+    assert_eq!(a.status, operandi_core::mesh_paint::NO_PICKED_SOURCE);
+    pick(&mut a, GeometrySource::SpecificMesh, Some(cube));
+    a.drop_utility();
+    a.execute("Mesh Paint");
+    let before = faces(&a);
+    paint(
+        &mut a,
+        PaintMode::Drop,
+        Vec2::ZERO,
+        Vec2::ZERO,
+        Modifiers::NONE,
+    );
+    assert_eq!(faces(&a), before + 6, "{}", a.status);
+}
+
+/// Changes the live Mesh Paint as Tool Properties does.
+fn set(a: &mut Operandi, change: impl Fn(&mut MeshPaintSettings) + 'static) {
+    a.form_change::<crate::create_utility::UtilityFields>(move |u| {
+        if let Utility::MeshPaint(s) = u {
+            change(s);
+        }
+    });
+}
+
+/// What the live Mesh Paint copies.
+fn source(a: &Operandi) -> (GeometrySource, Option<u64>) {
+    match a.utility {
+        Some(Utility::MeshPaint(s)) => (s.source, s.source_mesh),
+        _ => panic!("Mesh Paint is on"),
+    }
+}
+
+fn set_specific(a: &mut Operandi, id: u64) {
+    set(a, move |s| {
+        s.source = GeometrySource::SpecificMesh;
+        s.source_mesh = Some(id);
+    });
+}
+
+/// MPS-32: geometry, instances and Instancer each remember their own source,
+/// started from their buttons or switched in the panel.
+#[test]
+fn each_variant_remembers_its_own_source() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let [plane, cube] = [0, CUBE].map(|i| a.editor.scene.items[i].id);
+    a.execute("Mesh Paint");
+    set_specific(&mut a, cube);
+    a.drop_utility();
+    a.execute("Mesh Paint Instance");
+    assert_eq!(source(&a), (GeometrySource::RandomLayer, None));
+    set_specific(&mut a, plane);
+    set(&mut a, |s| s.instances = false);
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, Some(cube)));
+    set(&mut a, |s| s.instances = true);
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, Some(plane)));
+    a.drop_utility();
+    a.execute("Mesh Paint Instancer");
+    assert_eq!(source(&a), (GeometrySource::AllLayers, None));
+}
+
+/// MPS-35: item ids repeat between scenes, so another scene keeps the choice
+/// but not the picked item, which is there again back in its own scene.
+#[test]
+fn a_pick_stays_with_its_scene() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[CUBE].id;
+    a.execute("Mesh Paint");
+    set_specific(&mut a, cube);
+    a.new_scene_tab();
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, None));
+    assert!(a.switch_scene(0));
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, Some(cube)));
+    // The only scene closed: the new one in its place has no pick either.
+    a.close_active_scene();
+    a.close_active_scene();
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, None));
+}
+
+/// MPS-34: a saved scene closed and opened again still has its pick, but not
+/// one that was never saved.
+#[test]
+fn a_saved_scene_opened_again_keeps_its_pick() {
+    let ctx = Context::default();
+    let folder = std::env::temp_dir().join(format!("mesh-paint-pick-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("picked.opscene");
+    let mut a = app(&ctx);
+    let cube = a.editor.scene.items[CUBE].id;
+    a.execute("Mesh Paint");
+    set_specific(&mut a, cube);
+    assert!(a.save(path.clone()), "{}", a.status);
+    a.close_active_scene();
+    assert_eq!(source(&a).1, None);
+    let saved = persistence::load(&path).unwrap();
+    a.open_loaded(path.clone(), saved.clone());
+    assert_eq!(source(&a), (GeometrySource::SpecificMesh, Some(cube)));
+
+    a.run(Command::InsertUnit {
+        tool: Tool::Sphere,
+        destination: operandi_core::UnitDestination::NewMesh,
+    });
+    let unsaved = a.editor.scene.selection.item.unwrap();
+    set_specific(&mut a, unsaved);
+    a.close_active_scene();
+    a.open_loaded(path, saved);
+    assert_eq!(source(&a).1, None);
+    std::fs::remove_dir_all(&folder).ok();
+}
+
+/// MPS-24: an empty mesh paints nothing, without a step or a "1 placed".
+#[test]
+fn an_empty_mesh_paints_nothing() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let plane = a.editor.scene.selection.item;
+    a.editor.scene.new_mesh().unwrap();
+    a.editor.synchronize_identities().unwrap();
+    let empty = a.editor.scene.selection.item.unwrap();
+    a.editor.scene.select_item(plane);
+    a.execute("Mesh Paint");
+    set_specific(&mut a, empty);
+    let (before, steps) = (faces(&a), a.editor.history.undo.len());
+    paint(
+        &mut a,
+        PaintMode::Drop,
+        Vec2::ZERO,
+        Vec2::ZERO,
+        Modifiers::NONE,
+    );
+    assert_eq!((faces(&a), a.editor.history.undo.len()), (before, steps));
+    assert!(!a.status.contains("placed"), "{}", a.status);
 }

@@ -22,6 +22,12 @@ use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
 const KEY: &str = "material-graph-add";
 const ROOT: &str = "Nodes";
 
+/// Why no list opens on a wire nothing in it fits, such as the one that
+/// carries the finished surface to the material output.
+const NONE_BETWEEN: &str =
+    "No node can go on this wire: none takes what it carries and passes the same kind on";
+const NONE_FITS: &str = "No kind of node fits this wire";
+
 /// Nodes and the places they move to.
 type Moved = Vec<(String, [f32; 2])>;
 
@@ -65,13 +71,19 @@ fn offers(w: &Wires, to: &AddTo) -> Result<Vec<Offer>, String> {
 
 /// Where a node `width` wide goes between the boxes of a wire's two ends,
 /// and the boxes that move right to make room for it. A wire running
-/// backwards gets it with nothing moved (NG-458).
+/// backwards gets it with nothing moved (NG-458). A wire from or to a column
+/// (NG-272) has a box at one end only: the node goes beside that one.
 fn between(model: &CanvasModel, (from, to): (&str, &str), width: f32) -> Option<([f32; 2], Moved)> {
     let rect = |key: &str| {
         let found = model.boxes.iter().find(|b| b.id.0 == key);
         found.map(|b| b.page_rect())
     };
-    let (a, b) = (rect(from)?, rect(to)?);
+    let (a, b) = match (rect(from), rect(to)) {
+        (Some(a), Some(b)) => (a, b),
+        (Some(a), None) => return Some(([a.right() + ROOM, a.top()], Vec::new())),
+        (None, Some(b)) => return Some(([b.left() - ROOM - width, b.top()], Vec::new())),
+        (None, None) => return None,
+    };
     let y = (a.top() + b.top()) / 2.;
     let space = b.left() - a.right();
     if space < 0. {
@@ -155,13 +167,17 @@ impl Operandi {
         if !self.material_editable() {
             return;
         }
-        let offers = match self.material_wires(|w| offers(w, &to)).and_then(|o| o) {
-            Ok(offers) if offers.is_empty() => {
-                self.status = "No kind of node fits this wire".into();
-                return;
-            }
+        self.graph_window.level.shell.no_add = None;
+        let found = self.material_wires(|w| offers(w, &to)).and_then(|o| o);
+        let found = found.and_then(|offers| match (&to, offers.is_empty()) {
+            (_, false) => Ok(offers),
+            (AddTo::Into(_), true) => Err(NONE_BETWEEN.into()),
+            (_, true) => Err(NONE_FITS.into()),
+        });
+        let offers = match found {
             Ok(offers) => offers,
             Err(why) => {
+                self.graph_window.level.shell.no_add = Some((screen, why.clone()));
                 self.status = why;
                 return;
             }
@@ -192,6 +208,7 @@ impl Operandi {
             roots: vec![ROOT.into()],
             entries: entries.collect(),
             plain: false,
+            noted_roots: Vec::new(),
         };
         let picked = self.show_add_browser(ctx, KEY, "Add Node", catalog);
         let open = self.add_browsers.get(KEY).is_some_and(|(s, _)| s.open);

@@ -239,6 +239,36 @@ impl crate::layouts::Layouts {
     }
 }
 
+/// A layout command and its words, for reading its arguments.
+struct LayoutLine<'a> {
+    command: &'a str,
+    args: &'a [String],
+}
+
+impl LayoutLine<'_> {
+    fn bind(&self, names: &[&str]) -> std::result::Result<Vec<Option<String>>, String> {
+        operandi_core::command_args::bind(self.command, self.args, names)
+            .map(|b| b.into_iter().map(|v| v.map(str::to_owned)).collect())
+            .map_err(|e| e.to_string())
+    }
+
+    fn int(&self, v: &Option<String>) -> std::result::Result<Option<i64>, String> {
+        v.as_deref()
+            .map(|t| {
+                t.trim()
+                    .parse::<i64>()
+                    .map_err(|_| format!("{}: {t} isn't a number", self.command))
+            })
+            .transpose()
+    }
+
+    fn need(&self, v: &Option<String>, what: &str) -> std::result::Result<String, String> {
+        v.clone()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| format!("{} needs {what}", self.command))
+    }
+}
+
 impl Operandi {
     fn pieces_folder(&self) -> PathBuf {
         self.environment.paths().data_root().join("Pieces")
@@ -382,11 +412,13 @@ impl Operandi {
             .unwrap_or(0)
             .saturating_add(1);
         doc.starred = false;
+        doc.own_arrangement = false;
         if !copy {
             // Provisional (LAY-Q11): the side columns stay; the view area
             // is one empty panel to build from (LAY-74).
             replace_views(&mut doc.frame, &Frame::Panel(Slot::new(EMPTY)));
             doc.windows.clear();
+            doc.zones.clear();
             doc.group_piece = None;
             // A blank layout starts on the global keys; a copy keeps the
             // copied layout's own (provisional, LAY-Q57).
@@ -396,6 +428,7 @@ impl Operandi {
         self.layouts.list.push(Entry {
             shipped: None,
             user: Some(doc),
+            looks: None,
         });
         self.restore_layout(&name)?;
         self.status = format!("{name} layout made");
@@ -407,7 +440,10 @@ impl Operandi {
         self.layouts.requests.clear();
         self.write_current_layout_now();
         let name = self.layouts.current.clone();
-        let changed = self.layouts.find(&name).is_some_and(|e| e.user.is_some());
+        let changed = self
+            .layouts
+            .find(&name)
+            .is_some_and(|e| e.user.is_some() || e.looks.is_some());
         self.status = if changed {
             format!("{name} layout saved")
         } else {
@@ -497,10 +533,9 @@ impl Operandi {
         let mut doc = self.capture_layout().ok_or("No layout is showing")?;
         replace_views(&mut doc.frame, &Frame::Panel(Slot::new(EMPTY)));
         doc.windows.clear();
+        doc.zones.clear();
         doc.group_piece = None;
-        // The window keeps its toolbox tab: no open command.
-        doc.open_command = None;
-        self.apply_layout_doc(&doc)?;
+        self.apply_edited_layout(doc)?;
         self.layouts_saved_clear();
         self.status = format!("{} layout cleared", self.layouts.current);
         Ok(())
@@ -673,25 +708,23 @@ impl Operandi {
             if name == current {
                 continue;
             }
-            let Some(entry) = self.layouts.find(&name) else {
+            let Some(entry) = self.layouts.find_mut(&name) else {
                 continue;
             };
-            let mut doc = entry.doc().clone();
-            let shipped = entry.shipped.clone();
+            let mut doc = entry.doc_as_left();
             if !apply_piece_to_doc(&mut doc, piece) {
                 continue;
             }
-            let same = shipped.as_ref().is_some_and(|s| s.same_as(&doc));
-            if same {
-                self.remove_user_layout_file(&name);
-            } else {
-                let _ = self.write_user_layout(&doc);
-            }
-            if let Some(entry) = self.layouts.find_mut(&name) {
-                entry.user = (!same).then_some(doc);
+            entry.remember(doc, false);
+            match entry.user.clone() {
+                Some(copy) => {
+                    let _ = self.write_user_layout(&copy);
+                }
+                None => self.remove_user_layout_file(&name),
             }
             self.drop_stash(&name);
         }
+        self.write_layout_views();
         // This window: panels showing it take its slot again.
         self.refresh_piece_here(piece);
     }
@@ -704,10 +737,8 @@ impl Operandi {
                 && let Some(mut doc) = self.capture_layout()
                 && apply_piece_to_doc(&mut doc, piece)
             {
-                // The view area's panels are this window's: rebuild it,
-                // without the layout's open command.
-                doc.open_command = None;
-                let _ = self.apply_layout_doc(&doc);
+                // The view area's panels are this window's: rebuild it.
+                let _ = self.apply_edited_layout(doc);
             }
             return;
         }
@@ -909,36 +940,25 @@ impl Operandi {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
-                self.status = format!("{command}: {e}");
+                self.refuse(&format!("{command}: {e}"));
                 return;
             }
         };
-        let bind = |names: &[&str]| {
-            operandi_core::command_args::bind(command, &args, names)
-                .map(|b| {
-                    b.into_iter()
-                        .map(|v| v.map(str::to_owned))
-                        .collect::<Vec<_>>()
-                })
-                .map_err(|e| e.to_string())
+        let line = LayoutLine {
+            command,
+            args: &args,
         };
-        let int = |v: &Option<String>| -> std::result::Result<Option<i64>, String> {
-            v.as_deref()
-                .map(|t| {
-                    t.trim()
-                        .parse::<i64>()
-                        .map_err(|_| format!("{command}: {t} isn't a number"))
-                })
-                .transpose()
-        };
-        let need = |v: &Option<String>, what: &str| -> std::result::Result<String, String> {
-            v.clone()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| format!("{command} needs {what}"))
-        };
-        let result: std::result::Result<(), String> = (|| match command {
+        if let Err(e) = self.layout_line(&line) {
+            self.refuse(&e);
+        }
+    }
+
+    /// Making, saving, naming and resetting a layout, and its keys.
+    fn layout_line(&mut self, line: &LayoutLine) -> std::result::Result<(), String> {
+        let command = line.command;
+        match command {
             "operandi.layout.create" => {
-                let b = bind(&["name", "copy"])?;
+                let b = line.bind(&["name", "copy"])?;
                 let copy = parse_bool(command, b[1].as_deref())?.unwrap_or(false);
                 // CMD-12: without a name, Layout > New Layout…'s dialog.
                 if b[0].is_none() {
@@ -948,25 +968,25 @@ impl Operandi {
                     });
                     return Ok(());
                 }
-                self.create_layout(&need(&b[0], "a name")?, copy)
+                self.create_layout(&line.need(&b[0], "a name")?, copy)
             }
             "operandi.layout.save" => {
-                bind(&[])?;
+                line.bind(&[])?;
                 self.save_layout_now();
                 Ok(())
             }
             "operandi.layout.saveas" => {
-                let b = bind(&["name"])?;
+                let b = line.bind(&["name"])?;
                 if b[0].is_none() {
                     self.layouts.dialog = Some(Dialog::SaveAs {
                         name: String::new(),
                     });
                     return Ok(());
                 }
-                self.create_layout(&need(&b[0], "a name")?, true)
+                self.create_layout(&line.need(&b[0], "a name")?, true)
             }
             "operandi.layout.rename" => {
-                let b = bind(&["name", "layout"])?;
+                let b = line.bind(&["name", "layout"])?;
                 let layout = self.layout_or_current(b[1].as_deref())?;
                 if b[0].is_none() {
                     self.layouts.dialog = Some(Dialog::Rename {
@@ -976,10 +996,10 @@ impl Operandi {
                     });
                     return Ok(());
                 }
-                self.rename_layout(&layout, &need(&b[0], "a new name")?)
+                self.rename_layout(&layout, &line.need(&b[0], "a new name")?)
             }
             "operandi.layout.delete" => {
-                let b = bind(&["layout", "ask"])?;
+                let b = line.bind(&["layout", "ask"])?;
                 // ask:true is Layout > Delete Layout…: its dialog asks.
                 if parse_bool(command, b[1].as_deref())?.unwrap_or(false) {
                     let layout = self.layout_or_current(b[0].as_deref())?;
@@ -989,7 +1009,7 @@ impl Operandi {
                 self.delete_layout(b[0].as_deref())
             }
             "operandi.layout.revert" | "operandi.layout.reset" => {
-                let b = bind(&["layout", "keys", "ask"])?;
+                let b = line.bind(&["layout", "keys", "ask"])?;
                 let name = self.layout_or_current(b[0].as_deref())?;
                 let keys = parse_bool(command, b[1].as_deref())?.unwrap_or(false);
                 // ask:true is Layout > Reset Layout…: LAY-42 asks first.
@@ -1001,21 +1021,36 @@ impl Operandi {
             }
             // Layouts stage 5 (layout_keys.rs, LAY-20).
             "operandi.layout.setkey" => {
-                let b = bind(&["action", "key", "layout"])?;
+                let b = line.bind(&["action", "key", "layout"])?;
                 let name = self.layout_or_current(b[2].as_deref())?;
-                self.set_layout_key(&need(&b[0], "an action")?, b[1].as_deref(), &name)
+                self.set_layout_key(&line.need(&b[0], "an action")?, b[1].as_deref(), &name)
             }
             "operandi.layout.clearkeys" => {
-                let b = bind(&["layout"])?;
+                let b = line.bind(&["layout"])?;
                 let name = self.layout_or_current(b[0].as_deref())?;
                 self.clear_layout_keys(&name)
             }
             "operandi.layout.clear" => {
-                bind(&[])?;
+                line.bind(&[])?;
                 self.clear_layout()
             }
+            "operandi.layout.move" => {
+                let b = line.bind(&["layout", "index"])?;
+                let index = line
+                    .int(&b[1])?
+                    .ok_or(format!("{command} needs an index"))?;
+                self.move_layout(&line.need(&b[0], "a layout")?, index)
+            }
+            _ => self.layout_switch_line(line),
+        }
+    }
+
+    /// The layouts' and bars' on and off switches.
+    fn layout_switch_line(&mut self, line: &LayoutLine) -> std::result::Result<(), String> {
+        let command = line.command;
+        match command {
             "operandi.layout.star" => {
-                let b = bind(&["layout", "on"])?;
+                let b = line.bind(&["layout", "on"])?;
                 let name = self.layout_or_current(b[0].as_deref())?;
                 let on = parse_bool(command, b[1].as_deref())?
                     .unwrap_or(!self.layouts.stars.contains(&name));
@@ -1029,7 +1064,7 @@ impl Operandi {
                 Ok(())
             }
             "operandi.layout.starredonly" => {
-                let b = bind(&["on"])?;
+                let b = line.bind(&["on"])?;
                 self.layouts.starred_only =
                     parse_bool(command, b[0].as_deref())?.unwrap_or(!self.layouts.starred_only);
                 self.write_layouts_state();
@@ -1037,7 +1072,7 @@ impl Operandi {
             }
             "operandi.bar.collapse" => {
                 use crate::collapse_line::Bar;
-                let b = bind(&["bar", "on", "width"])?;
+                let b = line.bind(&["bar", "on", "width"])?;
                 let bar = b[0].as_deref().unwrap_or("top");
                 let bar = Bar::parse(bar)
                     .ok_or(format!("{command}: bar: is top, left or right, not {bar}"))?;
@@ -1064,18 +1099,13 @@ impl Operandi {
                 self.write_layouts_state();
                 Ok(())
             }
-            "operandi.layout.move" => {
-                let b = bind(&["layout", "index"])?;
-                let index = int(&b[1])?.ok_or(format!("{command} needs an index"))?;
-                self.move_layout(&need(&b[0], "a layout")?, index)
-            }
             "operandi.layout.switcher" => {
-                bind(&[])?;
+                line.bind(&[])?;
                 self.open_switcher(false);
                 Ok(())
             }
             "layout.lockthumbs" | "layout.lockdividers" => {
-                let b = bind(&["lock"])?;
+                let b = line.bind(&["lock"])?;
                 let mut locks = self.dots.locks;
                 let thumbs = command == "layout.lockthumbs";
                 let now = if thumbs { locks.thumbs } else { locks.dividers };
@@ -1089,46 +1119,51 @@ impl Operandi {
                 Ok(())
             }
             "operandi.layout.buildmode" => {
-                let b = bind(&["on"])?;
+                let b = line.bind(&["on"])?;
                 let on = parse_bool(command, b[0].as_deref())?.unwrap_or(!self.dots.build_mode);
                 self.set_build_mode(on);
                 Ok(())
             }
+            _ => self.layout_viewport_line(line),
+        }
+    }
+
+    /// Saved viewports and panel kinds.
+    fn layout_viewport_line(&mut self, line: &LayoutLine) -> std::result::Result<(), String> {
+        let command = line.command;
+        match command {
             "operandi.viewport.saveas" => {
-                let b = bind(&["name", "category", "group"])?;
+                let b = line.bind(&["name", "category", "group"])?;
                 let group = parse_bool(command, b[2].as_deref())?.unwrap_or(false);
                 self.save_piece_as(
-                    &need(&b[0], "a name")?,
+                    &line.need(&b[0], "a name")?,
                     b[1].as_deref().unwrap_or("User"),
                     group,
                 )
             }
             "operandi.viewport.save" => {
-                bind(&[])?;
+                line.bind(&[])?;
                 self.save_piece_again()
             }
             "operandi.viewport.use" => {
-                let b = bind(&["name", "panel"])?;
-                let panel = int(&b[1])?;
-                self.use_piece(&need(&b[0], "a saved viewport's name")?, panel)
+                let b = line.bind(&["name", "panel"])?;
+                let panel = line.int(&b[1])?;
+                self.use_piece(&line.need(&b[0], "a saved viewport's name")?, panel)
             }
             "operandi.viewport.revert" => {
-                bind(&[])?;
+                line.bind(&[])?;
                 self.revert_piece()
             }
             "operandi.viewport.delete" => {
-                let b = bind(&["name"])?;
-                self.delete_piece(&need(&b[0], "a saved viewport's name")?)
+                let b = line.bind(&["name"])?;
+                self.delete_piece(&line.need(&b[0], "a saved viewport's name")?)
             }
             "operandi.panel.kind" => {
-                let b = bind(&["kind", "panel"])?;
-                let panel = int(&b[1])?;
-                self.set_panel_kind(&need(&b[0], "a panel kind")?, panel)
+                let b = line.bind(&["kind", "panel"])?;
+                let panel = line.int(&b[1])?;
+                self.set_panel_kind(&line.need(&b[0], "a panel kind")?, panel)
             }
             _ => Err(format!("{command} isn't a layout command")),
-        })();
-        if let Err(e) = result {
-            self.status = e;
         }
     }
 

@@ -10,16 +10,16 @@
         "icons": "both",
         "controls": [
           {
-            "command": "Action Center origin",
+            "command": "operandi.transform.axes world",
             "label": "World",
             "icon": "setup-action-world",
-            "tooltip": "World · transform about the world origin (Action Center origin){andBinding}"
+            "tooltip": "World · Move, Rotate and Scale follow the World's axes; several items turn and spread about the last one you picked. Click again to turn it off"
           },
           {
-            "command": "Action Center local",
+            "command": "operandi.transform.axes local",
             "label": "Local",
             "icon": "setup-action-local",
-            "tooltip": "Local · transform each item about its own centre and axes (Action Center local){andBinding}"
+            "tooltip": "Local · Move, Rotate and Scale follow each item's own axes, about its own center. Click again to turn it off"
           }
         ]
       }

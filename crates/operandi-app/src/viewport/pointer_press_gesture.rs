@@ -3,6 +3,7 @@
 //! (untangle batch 7).
 use super::pointer_press::Press;
 use super::*;
+use operandi_core::transform_repeat::DragPart;
 
 impl Operandi {
     /// What a left press that nothing claimed outright begins.
@@ -30,6 +31,14 @@ impl Operandi {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
         } else if modifiers.is_none()
+            && let Some(grab) = self.tangent_hit(pos, r)
+        {
+            // A selected Bezier node's tangents.
+            input::GestureKind::NodeTangent(grab)
+        } else if let Some(kind) = self.bend_step_press(&press) {
+            // The picked Bend++ step's handles.
+            kind
+        } else if modifiers.is_none()
             && !self.free_handle_hit(pos, r)
             && let Some(axis) = self.center_grip_hit(pos, r)
         {
@@ -47,8 +56,8 @@ impl Operandi {
         {
             // AAX-10/11: Automatic's axis handle turns the frame.
             input::GestureKind::AxisHandle(square, frame.basis)
-        } else if let (Some(handle), Some(field)) =
-            (self.falloff_hit(pos, r), self.editor.spatial_falloff)
+        } else if let Some(handle) = self.falloff_hit(pos, r)
+            && let Some((_, field, _)) = self.falloff_handle_layer(handle, r)
         {
             self.editor.begin_falloff_edit();
             self.path_drag_base = Some(self.editor.falloff_path.clone());
@@ -111,6 +120,10 @@ impl Operandi {
         } else if self.editor.session.cone.is_some() {
             self.begin_solid_draw(true, pos, r)
         } else if let Some(kind) =
+            self.bend_curve_double_click(pos, r, modifiers, press_time, double_click_delay)
+        {
+            kind
+        } else if let Some(kind) =
             self.copy_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
             // RP2-Q13: a double-click on an Instancer copy picks it alone,
@@ -122,6 +135,9 @@ impl Operandi {
             self.strip_press(pos, r, modifiers, press_time, double_click_delay)
         {
             // MeshBlend Pick Strips takes the press (#114).
+            kind
+        } else if let Some(kind) = self.mesh_op_press(pos, r, modifiers) {
+            // MSH-12, MSH-17: the picked mesh operation takes the drag.
             kind
         } else if let Some(kind) = self.fill_press(pos, r, modifiers) {
             kind
@@ -161,7 +177,7 @@ impl Operandi {
             }
             self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
-            let before = self.editor.scene.selection.component_count();
+            let before = self.editor.picked_count();
             let hit = self.select_at(pos, r, modifiers);
             self.select_press_hit = hit;
             self.forget_idle_vertex_remove(modifiers, before);
@@ -435,6 +451,10 @@ impl Operandi {
             if super::vertex_slide_drag::is_vertex_slide_handle(axis) {
                 self.vertex_slide_press(l);
             }
+            // FSD-01: with a falloff the drags add up to one total.
+            if modifiers.is_none() && self.editor.next_drag_adds_up(drag_part(l.tool, axis)) {
+                self.run(Command::ContinueTransformStep);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag
@@ -562,6 +582,10 @@ impl Operandi {
             // view plane. HM-02: a Shift haul adds to the
             // continued drag where it is; the center stays.
             use operandi_core::CenterPress;
+            if !continues {
+                // FSD-20: a press off the handles keeps the drags so far.
+                self.editor.end_transform_total();
+            }
             if continues {
                 self.free_transform_drag(l.tool)
             } else if self.element_falloff().is_some() {
@@ -600,6 +624,8 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
+        } else if l.tool == Tool::BendBox && (modifiers.is_none() || ctrl_only(modifiers)) {
+            self.begin_bend_box(pos, r)
         } else if (modifiers.is_none()
             || (screen_rule && modifiers.shift_only())
             || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))
@@ -642,7 +668,7 @@ impl Operandi {
 }
 
 /// Ctrl alone, no other modifier.
-fn ctrl_only(m: egui::Modifiers) -> bool {
+pub(super) fn ctrl_only(m: egui::Modifiers) -> bool {
     m.ctrl && !m.shift && !m.alt && !m.mac_cmd
 }
 
@@ -654,4 +680,17 @@ pub(super) fn ctrl_hauls_off_handle(tool: Tool) -> bool {
         tool,
         Tool::EdgeSlide | Tool::VertexSlide | Tool::EdgeExtend | Tool::VertexTear
     )
+}
+
+/// What a drag of handle `axis` changes with transform tool `tool`.
+fn drag_part(tool: Tool, axis: usize) -> DragPart {
+    // Transform's three arrows, rings and scale handles (`combined_handles`).
+    match (tool, axis) {
+        (Tool::Move | Tool::Transform, 0..3 | FREE_HANDLE) => DragPart::Move,
+        (Tool::Move | Tool::Transform, _) if is_plane_handle(axis) => DragPart::Move,
+        (Tool::Rotate, 0..3) | (Tool::Transform, 3..6) => DragPart::Turn,
+        (Tool::Scale, 0..=SCALE_UNIFORM_HANDLE) | (Tool::Transform, 6..9) => DragPart::Scale,
+        (Tool::Scale, _) if is_plane_handle(axis) => DragPart::Scale,
+        _ => DragPart::Other,
+    }
 }

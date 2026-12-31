@@ -63,6 +63,7 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
 | `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
+| `live_command` | | The kit's command that draws the Preview window and 3D views live. Needs `command`. See [Draw live with a command](#draw-live-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
 | `[[renderer.button]]` | | [Buttons](#add-buttons) among the settings, one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
@@ -405,6 +406,8 @@ def start(kit):
   when another scene opens, as above.
 - The list isn't saved. It goes when the kit is turned off.
 - Without a Python part the choices stay as you listed them.
+- Its row has no [key light](../animation/channel-status-lights.md): a key
+  holds the place in the list, which can change. A fixed list can hold keys.
 
 ### Add buttons
 
@@ -530,7 +533,7 @@ count (2) and a `u64` slot capacity in bytes. From byte 32, each slot
 has a 64-byte header: `u64` sequence (odd while the helper writes the
 slot), `u32` width, `u32` height, `u64` view `seq`, `u64` scene `seq`,
 `u64` offset of its pixels, `u32` 1 when the renderer says the picture
-is finished. The pixels are `width × height` RGBA bytes (premultiplied,
+is finished, `u32` 1 when the picture has no distances (none follow). The pixels are `width × height` RGBA bytes (premultiplied,
 sRGB-encoded, top row first) followed by as many little-endian `f32`
 distances along the view axis in metres (`f32::MAX` where nothing was
 drawn). Write the slots in turn, set the sequence odd, write, set it
@@ -635,8 +638,115 @@ def draw(job, scene):
 | `snapshot` | `"ors"` writes the render snapshot for each frame. `"none"` skips that work when you read the scene with `job.scene_snapshot()`. |
 | `[[renderer.setting]]` | One table per setting, with the fields in [Renderer settings](#renderer-settings) and [Lay out the settings](#lay-out-the-settings). A helper's kit may declare them here too. |
 | `timeout_seconds`, `cancel_grace_seconds` | As for a helper. After either, Operandi goes on without your picture and `cancelled` turns true. |
+| `live_command` | Another command, which [draws the Preview window live](#draw-live-with-a-command). |
 | `discover`, `live` | Need a helper. |
 | Where it works | In the Operandi app only: without a window, Render refuses. |
+
+### Draw live with a command
+
+With a second command the Preview window draws with your renderer too,
+instead of Cycles, and your renderer is listed in the 3D view's **Display**
+menu. The picture follows the camera, edits and the renderer's settings.
+
+```toml
+[[python.command]]
+name = "drawLive"
+label = "Draw Live"
+args = ["session"]
+
+[[renderer]]
+name = "dots"
+label = "Dots"
+command = "renderFrame"
+live_command = "drawLive"
+snapshot = "none"
+```
+
+Operandi runs it once for an open Preview and once for each 3D view
+your renderer draws, so several sessions can run at the same time. It starts a thread and returns, as
+`renderFrame` does, and the thread draws until the session ends:
+
+```python
+def drawLive(session):
+    live = operandi.live_session(session)
+    threading.Thread(target=follow, args=(live,), daemon=True).start()
+
+
+def follow(live):
+    try:
+        scene = None
+        while not live.ended:
+            orders = live.orders(wait=0.25)
+            if any(o["cmd"] == "scene" for o in orders):
+                scene = live.scene_snapshot(geometry="all")
+            if orders and scene and live.view and not live.paused:
+                w, h, rgba = draw(scene, live.view, live.settings)
+                live.show(w, h, rgba, finished=True)
+    except Exception as e:
+        live.fail(str(e))
+```
+
+`orders()` gives what Operandi said since the last call. They are the
+[live session](#live-sessions) messages: `scene`, `view`, `pause`, `resume`
+and `quit`, and `update` too if you read render snapshots. Only the newest
+`view` and `scene` matter, so skip the ones that queued up while you drew.
+
+| On `operandi.live_session(folder)` | |
+|---|---|
+| `orders(wait)` | The new messages, as dicts. Waits up to that many seconds for one. |
+| `view`, `scene`, `paused` | The newest `view` message, the number of the newest scene, and whether the person paused the Preview. A 3D view never pauses. |
+| `settings` | Every setting you declared, by key. A change comes with a new `scene`. |
+| `scene_snapshot()` | Takes what [`operandi.scene_snapshot()`](scene-data.md) takes and reads the newest scene, with the Preview's filters applied in the Preview. Needs `snapshot = "none"`. This one works in your thread as well: it waits for Operandi's turn. |
+| `show(width, height, rgba, depth, finished)` | Shows a picture held in memory: 8-bit sRGB, premultiplied, top row first. `depth` is optional: one 32-bit float per pixel, meters along the view, `f32::MAX` where nothing drew. See [below](#in-a-3d-view). |
+| `show_file(name, finished)` | Shows a picture your renderer saved in `folder`: an EXR (linear) or an 8-bit PNG. Follow the rules for a helper's [`partial:`](#helper-protocol-2) files. Add `view` and `scene` numbers if newer ones came while it rendered. |
+| `status(text)`, `note(text)` | What it is doing, and something it can't draw. |
+| `applied(number)` | With `snapshot = "ors"`: you have read that message's `snapshot` folder, so Operandi can delete it. |
+| `ended` | True once the Preview or view closes or starts afresh. Stop your renderer. |
+| `done()`, `fail(why)` | You stopped drawing. The Preview or view shows why. |
+
+- Use a session from one thread of yours.
+- Say `finished=True` on the last picture of a view. The Preview's clock
+  stops, and it stops asking for more.
+- A picture may be smaller than the view asks for. A quarter-size first one
+  makes turning the view feel quick.
+- Turning the kit off ends its sessions.
+
+#### In a 3D view
+
+Operandi draws its grid, selection and handles over your picture. With
+`depth` they hide behind your surfaces. Without it, as with every
+`show_file` picture, they hide behind Operandi's own surfaces, which is
+right wherever both draw the same shapes. That costs Operandi a pass over
+the scene for each picture it shows, so give `depth` if your renderer has it.
+
+Leave the background clear (alpha 0) to show the view's own.
+
+If your renderer can draw one picture at a time, end the older session with
+`fail("Dots draws one view at a time")`. The view says so and offers
+**Restart**.
+
+### Render with no window
+
+`operandi-mcp --kits` ([the MCP bridge's](../scripting/ai-apps.md) program,
+built from Operandi's source) renders with your kit without opening
+Operandi. It needs the kit installed and on, and nothing more from you: it
+starts the kit's Python and runs `command` as F9 does. `live_command` isn't
+used. This renders a saved scene:
+
+```json
+[{"tool": "scene_load", "arguments": {"path": "/scenes/car.opscene"}},
+ {"tool": "render", "arguments": {"path": "/renders/car.png",
+                                  "renderer": "dot_render.dots"}}]
+```
+
+```text
+operandi-mcp --kits --recipe car.json
+```
+
+Panels and tools don't exist there, so keep `start(kit)` free of them, or
+let it carry on when one is refused. `operandi.on` is fine there, but your
+function is never called: read what a frame needs in `command`, not in a
+listener.
 
 ### Bring over settings kept elsewhere
 
@@ -651,7 +761,8 @@ operandi.run("operandi.render.rendererSetting",
 
 The example is
 [`examples/kits/dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render):
-it draws every point of the scene as a dot, with nothing but Python.
+it draws every point of the scene as a dot, live and with F9, with nothing
+but Python.
 
 ## What the user sees
 
@@ -677,12 +788,14 @@ A helper that sends neither shows the picture when the frame ends.
 
 **The Preview** draws with the kit's renderer when it declares
 `live = true`, through a live session (see
-[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)).
+[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)), or a
+[`live_command`](#draw-live-with-a-command).
 Otherwise it keeps using Cycles and says "Preview uses Cycles; MoonRay
 previews come in a later update."
 
 **The 3D view's Display menu** lists every renderer that declares
-`live = true` and whose helper runs on this computer, right under
+`live = true` and whose helper runs on this computer, or that has a
+[`live_command`](#draw-live-with-a-command), right under
 Storm, by its label. Picking it draws that view live with it, with
 Operandi's grid, selection and handles on top (see
 [Other kits' live renderers](../rendering/hydra.md#other-kits-live-renderers)).

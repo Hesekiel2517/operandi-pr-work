@@ -20,6 +20,20 @@ use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level;
 
+/// The inside of a frame's `mesh` output as the end of its stack, a port
+/// of the frame's inside (NG-467a); any other port as it is.
+fn end_inside(p: &PortRef) -> PortRef {
+    let end = super::stack_end_port::end_port();
+    match item_of(&p.node.0).filter(|_| super::stack_end_port::is_output(p)) {
+        Some(item) => PortRef::new(
+            super::stack_frames::inner_key(item, &end.node.0),
+            end.port,
+            end.side,
+        ),
+        None => p.clone(),
+    }
+}
+
 /// A port taken back to its stack's own key.
 fn port_back(p: &PortRef) -> PortRef {
     let mut p = p.clone();
@@ -94,6 +108,7 @@ fn ends<'a>(from: &'a PortRef, to: &'a PortRef) -> (&'a PortRef, &'a PortRef) {
 /// step's menu it may also go out to the rig, where the step's value is a
 /// channel of its mesh.
 pub(super) fn accepts(frames: &[Frame], menu: Option<&PortRef>, a: &PortRef, b: &PortRef) -> bool {
+    let (a, b) = (&end_inside(a), &end_inside(b));
     if inner_mesh(a) || inner_mesh(b) {
         return false;
     }
@@ -419,6 +434,12 @@ impl Operandi {
         drop: &WireDrop,
         lines: &mut Vec<String>,
     ) -> bool {
+        let from = &end_inside(from);
+        let drop = &match drop {
+            WireDrop::Compatible { to } => WireDrop::Compatible { to: end_inside(to) },
+            WireDrop::Incompatible { to } => WireDrop::Incompatible { to: end_inside(to) },
+            other => other.clone(),
+        };
         let to = match drop {
             WireDrop::Compatible { to } | WireDrop::Incompatible { to } => Some(to),
             _ => None,
@@ -529,7 +550,7 @@ impl Operandi {
         if over
             && let Some(item) = under
             && self.schematic.frame.add_to.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && self.take_add_key(ui)
         {
             self.schematic.frame.open(item);
             if let Some(p) = pointer {
@@ -538,9 +559,9 @@ impl Operandi {
             }
             let graph = self.schematic.frames.iter().find(|f| f.item == item);
             if let Some(g) = graph.map(|f| f.graph.clone()) {
-                let to = self.schematic.frame.tab_target(&g);
+                let to = self.schematic.frame.tab_target();
                 let screen = self.schematic.frame.shell.pointer;
-                self.stack_frame_run(item, |a, _, _| a.stack_add_open(to, screen));
+                self.stack_frame_run(item, |a, _, _| a.stack_add_asked(&g, to, screen));
             }
         }
         let Some(item) = self.schematic.frame.item else {
@@ -552,7 +573,8 @@ impl Operandi {
         }
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);
-            lines.extend(a.stack_menu(ui, &f.graph, &level, item));
+            a.schematic.stack.shell.show_no_add(ui);
+            lines.extend(a.stack_menu(ui, &f.graph, item));
             let at = places(&f.graph);
             let more = a.stack_add_browser(ui.ctx(), &f.graph, &at, &level);
             lines.extend(more);

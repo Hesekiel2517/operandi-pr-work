@@ -13,13 +13,26 @@
 //!
 //! Provisional: only in the main window, and a panel's own place doesn't
 //! split (split first, then pick).
+use crate::floating::Panel;
 use crate::panel_registry::{self, PanelKind};
 use crate::window_pie::{Content, ZONE, Zone};
 use crate::*;
 use operandi_layout::{Layout, Pane, Slot, VIEW_3D};
+use serde::{Deserialize, Serialize};
 
 /// The key in a dock tab's slot settings saying it stands in the view area.
 const VIEW_AREA_KEY: &str = "viewArea";
+/// The key beside it for the side column's tab the panel came from.
+const HOME_KEY: &str = "home";
+
+/// A side column's tab as a layout file has it: the upper or lower group,
+/// the group's tabs by name before any left, and whether it was in front.
+#[derive(Serialize, Deserialize)]
+struct Home {
+    upper: bool,
+    order: Vec<String>,
+    front: bool,
+}
 
 /// Whether `pane` is a panel standing in the view area of `layout`.
 pub(crate) fn in_view_area(layout: &Layout, pane: Pane) -> bool {
@@ -120,6 +133,57 @@ impl Operandi {
             self.close_registry_panel(kind)?;
         }
         Ok(())
+    }
+
+    /// `layout`'s panels in the view area with the side column's tab each
+    /// one came from, for the layout's file. The file can't have the panel
+    /// in its column as well: a panel is in it once.
+    pub(crate) fn write_view_panel_homes(&self, layout: &mut Layout) {
+        for slot in layout.dock_tabs.values_mut() {
+            if slot.settings.get(VIEW_AREA_KEY).is_none() {
+                continue;
+            }
+            let Some((row, order, front)) = crate::layouts::kind_named(&slot.kind)
+                .and_then(|kind| self.window_pie.homes.from.get(&kind))
+            else {
+                continue;
+            };
+            let home = Home {
+                upper: *row == Panel::Items,
+                order: order
+                    .iter()
+                    .map(|&k| panel_registry::panel_type(k).name.to_owned())
+                    .collect(),
+                front: *front,
+            };
+            slot.settings[HOME_KEY] = serde_json::json!(home);
+        }
+    }
+
+    /// A layout just opened: its view-area panels' ways back to their
+    /// columns, as its file has them.
+    pub(crate) fn read_view_panel_homes(&mut self) {
+        for slot in self.views.dock_tabs.values() {
+            let home = slot.settings.get(HOME_KEY).cloned();
+            let (Some(kind), Some(Ok(home))) = (
+                crate::layouts::kind_named(&slot.kind),
+                home.map(serde_json::from_value::<Home>),
+            ) else {
+                continue;
+            };
+            let row = if home.upper {
+                Panel::Items
+            } else {
+                Panel::Properties
+            };
+            let order = home.order.iter();
+            let order = order.filter_map(|name| crate::layouts::kind_named(name));
+            self.window_pie
+                .homes
+                .from
+                .entry(kind)
+                .or_insert_with(|| (row, order.collect(), home.front));
+        }
     }
 
     /// Close the panel in the view-area slot `pane`: a 3D view comes back.

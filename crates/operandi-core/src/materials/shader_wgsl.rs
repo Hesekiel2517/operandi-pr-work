@@ -13,7 +13,9 @@
 //!
 //! - `op_params: array<vec4<f32>>` (storage, read), the parameters;
 //! - `op_img0` … `op_img{MAX_IMAGES - 1}`: `texture_2d<f32>`, linear
-//!   colour (sRGB textures for 8-bit files), row 0 at the top;
+//!   colour (sRGB textures for 8-bit files), or the plain numbers where the
+//!   caller names a read as one (`Surface::with_image_ids`), row 0 at the
+//!   top;
 //! - samplers `op_smp_{n|l}_{r|m|c}`: nearest / linear filtering with
 //!   repeat / mirror-repeat / clamp-to-edge addressing.
 //!
@@ -28,9 +30,19 @@ use crate::texture_locator::{FalloffType, Tiling};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-/// Image textures one shader can read (wgpu's default limit is 16 sampled
-/// textures per stage; the viewport's shadow map takes one).
-pub const MAX_IMAGES: usize = 12;
+/// Image textures one shader can read at most. How many a graphics card
+/// gives slots for is the caller's to say (`Picture`).
+pub const MAX_IMAGES: usize = 64;
+
+/// How a shader draws one image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Picture {
+    /// Read from the texture in this slot (0..[`MAX_IMAGES`]).
+    Slot(u32),
+    /// No slot left for it: one linear RGBA all over, its average, still
+    /// only where the image covers.
+    Flat([f64; 4]),
+}
 
 /// The placeholder for a generated function's name in [`Program::body`].
 pub const NAME: &str = "op_m__";
@@ -76,9 +88,8 @@ impl Program {
 }
 
 /// `e` as WGSL, or `None` when it can't be (more than one procedural
-/// pattern, more images than `image` hands out slots for, too large).
-/// `image` gives an image's texture slot (0..MAX_IMAGES).
-pub fn translate(e: &Expr, image: &mut dyn FnMut(u64) -> Option<u32>) -> Option<Program> {
+/// pattern, too large). `image` says how each image is drawn.
+pub fn translate(e: &Expr, image: &mut dyn FnMut(u64) -> Picture) -> Option<Program> {
     let mut g = Gen {
         lines: Vec::new(),
         memo: HashMap::new(),
@@ -129,7 +140,7 @@ pub const LIST_NAME: &str = "op_l__";
 /// colour) or there are more than [`LIST_LEN`] items.
 pub fn translate_list(
     items: &[(Expr, u8)],
-    image: &mut dyn FnMut(u64) -> Option<u32>,
+    image: &mut dyn FnMut(u64) -> Picture,
 ) -> Option<Program> {
     if items.len() > LIST_LEN {
         return None;
@@ -246,7 +257,7 @@ struct Gen<'a> {
     fields: HashMap<usize, usize>,
     uv_map: Option<String>,
     slot: Option<Expr>,
-    image: &'a mut dyn FnMut(u64) -> Option<u32>,
+    image: &'a mut dyn FnMut(u64) -> Picture,
     failed: bool,
     reads_images: bool,
     reads_view: bool,
@@ -755,11 +766,15 @@ impl Gen<'_> {
     }
     /// An image's RGBA at a lookup (a `vec4<f32>` name).
     fn sample(&mut self, l: &ImageLookup, s: u8) -> String {
-        let Some(slot) = (self.image)(l.image).filter(|&k| (k as usize) < MAX_IMAGES) else {
-            self.failed = true;
-            return "vec4<f32>(0.0)".into();
-        };
         self.reads_images = true;
+        let slot = match (self.image)(l.image) {
+            Picture::Slot(k) if (k as usize) < MAX_IMAGES => k,
+            Picture::Slot(_) => {
+                self.failed = true;
+                return "vec4<f32>(0.0)".into();
+            }
+            Picture::Flat(rgba) => return self.flat_picture(l, rgba, s),
+        };
         let filter = match l.filtering {
             Filtering::Nearest => "n",
             // Bicubic draws bilinear in the viewport (provisional).
@@ -789,6 +804,18 @@ impl Gen<'_> {
             "vec4<f32>",
             code,
         )
+    }
+    /// An image without a texture slot: `rgba` wherever a lookup would
+    /// find the image, nothing outside it (a `vec4<f32>` name).
+    fn flat_picture(&mut self, l: &ImageLookup, rgba: [f64; 4], s: u8) -> String {
+        let p = self.param(rgba);
+        let code = if l.extension == Tiling::Reset {
+            let v = self.emit(&l.vector, s);
+            format!("op_flat({p}, {v}.xy)")
+        } else {
+            p
+        };
+        self.bind(format!("fl|{code}"), "vec4<f32>", code)
     }
 }
 
@@ -885,8 +912,13 @@ fn op_tile(t: f32, mode: u32) -> f32 {
 fn op_tex(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, clip: bool) -> vec4<f32> {
   let q = vec2<f32>(uv.x, 1.0 - uv.y);
   let c = textureSampleGrad(t, sm, q, vec2<f32>(dx.x, -dx.y), vec2<f32>(dy.x, -dy.y));
-  let inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
-  return select(c, vec4<f32>(0.0), clip && !inside);
+  return select(c, vec4<f32>(0.0), clip && !op_in_picture(uv));
+}
+fn op_in_picture(uv: vec2<f32>) -> bool {
+  return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
+}
+fn op_flat(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
+  return select(vec4<f32>(0.0), c, op_in_picture(uv));
 }
 fn op_bias(b0: f32, t0: f32) -> f32 {
   let b = clamp(b0, 1e-6, 1.0 - 1e-6);
@@ -1035,7 +1067,7 @@ mod tests {
             Expr::Const([0., 1., 0.]),
             image(7),
         );
-        let mut slots = |_| Some(0);
+        let mut slots = |_| Picture::Slot(0);
         let pa = translate(&a, &mut slots).unwrap();
         let pb = translate(&b, &mut slots).unwrap();
         assert_eq!(pa.body, pb.body);
@@ -1052,15 +1084,31 @@ mod tests {
             Expr::Const([0.2; 3]),
         );
         let e = Expr::mix(Mix::Blend, Expr::scalar(0.5), below.clone(), below);
-        let p = translate(&e, &mut |_| Some(0)).unwrap();
+        let p = translate(&e, &mut |_| Picture::Slot(0)).unwrap();
         assert_eq!(p.body.matches("op_tex(").count(), 1);
     }
 
     #[test]
-    fn images_without_a_slot_fall_back() {
-        let mut slots = |id: u64| (id < 2).then_some(id as u32);
-        assert!(translate(&image(5), &mut slots).is_none());
-        assert!(translate(&image(1), &mut slots).is_some());
+    fn images_without_a_slot_draw_flat_in_their_place() {
+        let flat = [0.1, 0.2, 0.3, 1.];
+        let mut slots = |id: u64| match id {
+            0..2 => Picture::Slot(id as u32),
+            _ => Picture::Flat(flat),
+        };
+        let mut lookup = ImageLookup::uv(5, Filtering::Bilinear);
+        lookup.extension = Tiling::Reset;
+        let decal = Expr::ImageColor(Box::new(lookup));
+        let e = Expr::mix(Mix::Blend, Expr::scalar(0.5), image(1), decal);
+        let p = translate(&e, &mut slots).unwrap();
+        // The one with a slot is still read; the other is a number, cut
+        // off outside its picture.
+        assert_eq!(p.body.matches("op_tex(op_img1").count(), 1);
+        assert_eq!(p.body.matches("op_flat(").count(), 1);
+        assert!(p.params.contains(&flat.map(|v| v as f32)));
+        assert!(p.per_pixel());
+        // A slot the shader has no name for can't be drawn.
+        let past = MAX_IMAGES as u32;
+        assert!(translate(&image(1), &mut |_| Picture::Slot(past)).is_none());
     }
 
     #[test]
@@ -1069,13 +1117,16 @@ mod tests {
             vector: Expr::mesh_uv(Some("Second".into()), [2., 2.], 0.),
             ..ImageLookup::uv(1, Filtering::Nearest)
         };
-        let p = translate(&Expr::ImageColor(Box::new(lookup)), &mut |_| Some(0)).unwrap();
+        let p = translate(&Expr::ImageColor(Box::new(lookup)), &mut |_| {
+            Picture::Slot(0)
+        })
+        .unwrap();
         assert_eq!(p.uv_map.as_deref(), Some("Second"));
     }
 
     #[test]
     fn module_dispatches_by_code() {
-        let p = translate(&image(1), &mut |_| Some(3)).unwrap();
+        let p = translate(&image(1), &mut |_| Picture::Slot(3)).unwrap();
         let m = module(&[p.body.clone(), p.body]);
         assert!(m.contains("case 2u: { return op_m2(s0, s1, s2, b); }"));
         assert!(m.contains("op_img3"));

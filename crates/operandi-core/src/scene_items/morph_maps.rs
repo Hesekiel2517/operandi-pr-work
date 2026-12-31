@@ -18,7 +18,7 @@
 //! - MRF-30 Apply Morph ([`apply_morph`]), with MRF-D01's rule for an
 //!   absolute source into a picked relative morph. Absolute into absolute
 //!   isn't specified and is refused.
-//! - MRF-31 Clear removes every value (statistics_edit.rs `clear_map`).
+//! - MRF-31 Clear removes values (vertex_map_clear.rs).
 use crate::{Mesh, Result};
 use glam::DVec3;
 use std::borrow::Cow;
@@ -66,6 +66,19 @@ pub fn kind_of(mesh: &Mesh, name: &str) -> Option<MorphKind> {
 /// every point's base position. Refuses a name the mesh already uses for
 /// a morph.
 pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind, init: bool) -> Result<()> {
+    let every = if init { mesh.vertices.len() } else { 0 };
+    let points: Vec<u32> = (0..every as u32).collect();
+    new_morph_on(mesh, name, kind, &points)
+}
+
+/// `new_morph` with an absolute morph holding only `points`' positions
+/// (NMS-15).
+pub(crate) fn new_morph_on(
+    mesh: &mut Mesh,
+    name: &str,
+    kind: MorphKind,
+    points: &[u32],
+) -> Result<()> {
     if name.trim().is_empty() {
         return Err("A morph map needs a name".into());
     }
@@ -75,8 +88,10 @@ pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind, init: bool) -> Re
         ));
     }
     let values: BTreeMap<u32, DVec3> = match kind {
-        MorphKind::Absolute if init => (0u32..).zip(mesh.vertices.iter().copied()).collect(),
-        MorphKind::Relative | MorphKind::Absolute => BTreeMap::new(),
+        MorphKind::Absolute => (points.iter())
+            .filter_map(|&v| Some((v, *mesh.vertices.get(v as usize)?)))
+            .collect(),
+        MorphKind::Relative => BTreeMap::new(),
     };
     let a = &mut *mesh.attributes;
     a.relative_morphs.insert(name.to_owned(), values);

@@ -17,7 +17,7 @@ You can also use the three small buttons at the right end of the top bar, one ea
 
 Each button has a shortcut on the number pad: **Cmd+4** for the Left Viewport, **Cmd+2** for the Lower Viewport and **Cmd+6** for the Right Viewport (**Ctrl** on Windows and Linux). Only the number pad keys work; the number keys above the letters keep their own jobs. On Windows and Linux, Num Lock must be on.
 
-Hover over a zone button to see its name and its shortcuts, including any you mapped to it yourself. To change the keys, look for the zone lines (operandi.layout.zone) in Edit > Input Map. Press **F1**, then click a zone button to open this guide page.
+Hover over a zone button to see its name and its shortcuts, including any you mapped to it yourself. To change the keys, look for the zone lines (operandi.layout.zone) in System > Input Map. Press **F1**, then click a zone button to open this guide page.
 
 | Zone | Where | Shows at first |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ While a view's place shows a panel, the row of icons stays along its top, so one
 
 A panel shows in one place at a time. A tab of a side column goes back to its column when the view shows something else. The **Timeline** opens in the **Lower Viewport** only, and a view in its own window can't show a panel.
 
-Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them.
+Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them. A copy you make with **Layout > Save Layout As…** starts with the same zones, and a layout you rename keeps its zones.
 
 ## Preview and Render in a zone
 
@@ -70,6 +70,8 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
 
+The tool you have on stays on when you switch, and you go on with the same shape. A half-drawn **Pen** polygon goes on where you left it.
+
 In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
 
 ## Tap instead of hold
@@ -78,4 +80,4 @@ Tap **Alt+Space** without moving and the pie stays open. Click a button to run i
 
 ## Use another key
 
-The pie is **Pie: Windows** in Edit > Input Map. Give it any key there, the same way as any other shortcut.
+The pie is **Pie: Windows** in System > Input Map. Give it any key there, the same way as any other shortcut.

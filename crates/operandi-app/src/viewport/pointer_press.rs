@@ -672,6 +672,11 @@ impl Operandi {
             ui.ctx().request_repaint();
             return true;
         }
+        // CTL-10: a command region takes the press before any tool.
+        if !self.text_editor_focused(ui.ctx()) && self.command_region_press(pos, r, modifiers) {
+            ui.ctx().request_repaint();
+            return true;
+        }
         // ACS-30: in a rig's Guide context, a press on a guide
         // drags it (no tool active; Alt stays navigation).
         if input::navigation(modifiers).is_none()
@@ -811,16 +816,22 @@ impl Operandi {
             && input::navigation(modifiers).is_none()
             && !self.editor_owned_input
             && !self.text_editor_focused(ui.ctx())
-            && !self.start_armed_tool(pos, r)
         {
-            self.navigation = Some(input::Navigation {
-                kind: input::GestureKind::Blocked,
-                start: pos,
-                last: pos,
-                modifiers,
-                button: PointerButton::Primary,
-            });
-            return true;
+            let taken = if self.start_armed_tool(pos, r) {
+                self.first_bend_press(modifiers)
+            } else {
+                Some(input::GestureKind::Blocked)
+            };
+            if let Some(kind) = taken {
+                self.navigation = Some(input::Navigation {
+                    kind,
+                    start: pos,
+                    last: pos,
+                    modifiers,
+                    button: PointerButton::Primary,
+                });
+                return true;
+            }
         }
         // Duplicate tools take their presses (duplicate_view.rs).
         if input::navigation(modifiers).is_none()

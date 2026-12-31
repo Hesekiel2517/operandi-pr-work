@@ -56,8 +56,9 @@ pub(crate) struct Locked {
     rate: Rate,
     /// The last value the tool took (the field may clamp).
     shown: f64,
-    /// A percentage: Ctrl and Shift snap it instead of slowing it (PF-12).
-    percent: bool,
+    /// A percentage, and what one percent is in the value's units: Ctrl
+    /// and Shift snap it instead of slowing it (PF-12).
+    percent: Option<f64>,
 }
 
 impl Locked {
@@ -65,11 +66,9 @@ impl Locked {
     /// which count; a percentage with a snap `step` lands on it (PF-12)
     /// and takes the whole travel, as Ctrl snaps it instead of slowing it.
     fn target(&self, distance: f32, speed: f32, step: Option<f64>) -> f64 {
-        if self.percent
-            && let Some(step) = step
-        {
+        if let (Some(percent), Some(step)) = (self.percent, step) {
             let value = self.start + haul::change(distance, self.rate);
-            return crate::controls::percent_snap::snap(value, step);
+            return crate::controls::percent_snap::snap(value / percent, step) * percent;
         }
         self.start + haul::change(distance * speed, self.rate)
     }
@@ -97,11 +96,11 @@ impl Travel {
 pub(crate) enum Owner {
     Tool(Tool),
     Session(haul::Session),
-    /// The selected Mesh Stack primitive op, with no tool on (GitHub #26):
-    /// its values change through the op, one undo step per drag.
+    /// The picked Mesh Stack operation, with no tool on (GitHub #26,
+    /// #2914; items/mesh_op_drag.rs): its values change through the op,
+    /// one undo step per drag.
     Op {
         op: operandi_core::mesh_stack_editor::OpRef,
-        row: &'static haul::Row,
         gesture: u64,
     },
     /// A tool whose Tool Properties have their own panel and no editor
@@ -116,17 +115,18 @@ impl Owner {
         match self {
             Owner::Tool(t) => haul::row(t),
             Owner::Session(s) => haul::session_row(s),
-            Owner::Op { row, .. } => Some(row),
-            Owner::Panel(_) => None,
+            // Its table rows go by its type (`op_haul_targets`).
+            Owner::Op { .. } | Owner::Panel(_) => None,
         }
     }
     /// The owner's stable id for the user's hauls (`haul::overrides`):
-    /// `Tool:Bevel`, `Session:Cone`, `Op:prim.cylinder.item`.
+    /// `Tool:Bevel`, `Session:Cone`. A mesh operation's are its channels'
+    /// own (`Animation::hauls`), never kept by this id.
     pub(crate) fn id(self) -> String {
         match self {
             Owner::Tool(t) => format!("Tool:{t:?}"),
             Owner::Session(s) => format!("Session:{s:?}"),
-            Owner::Op { row, .. } => format!("Op:{}", row.tool),
+            Owner::Op { op, .. } => format!("Op:{}:{}", op.item, op.op),
             Owner::Panel(p) => format!("Panel:{p:?}"),
         }
     }
@@ -158,9 +158,20 @@ pub(crate) struct HaulDrag {
     /// How much of the pointer's travel counts: Ctrl (held at the press)
     /// makes a right drag ten times finer (DT-22).
     speed: f32,
-    /// The step percentages snap to: Ctrl (1 %) or Shift (10 %) held at the
+    /// The step percentages snap to: Ctrl (5 %) or Shift (10 %) held at the
     /// press (PF-12, `percent_snap.rs`).
     percent_step: Option<f64>,
+}
+
+impl HaulDrag {
+    /// The Mesh Stack operation it drives and the values changing, once
+    /// its direction is clear (the value strip shows only these, MSH-15).
+    pub(crate) fn op_keys(&self) -> Option<Vec<&str>> {
+        matches!(self.owner, Owner::Op { .. }).then(|| {
+            let locked = self.locked.as_deref().unwrap_or_default();
+            locked.iter().map(|l| l.key.as_str()).collect()
+        })
+    }
 }
 
 /// A field's number, unit and greying, as the haul needs them.
@@ -254,19 +265,16 @@ impl Operandi {
     }
     fn haul_set(&mut self, owner: Owner, key: &str, value: f64) -> Result<f64> {
         if let Owner::Op { op, gesture, .. } = owner {
-            return self.op_haul_set(op, gesture, key, value);
+            let shown = self.op_haul_set(op, gesture, &[(key.to_owned(), value)])?;
+            return Ok(shown.first().copied().unwrap_or(value));
         }
         self.panel_haul_set(panel(owner), key, value)
     }
 
-    /// Several values at once, one publish (`fields_set`); a Mesh Stack op
-    /// takes them one by one inside the drag's one undo step.
+    /// Several values at once, one publish (`fields_set`).
     fn haul_set_many(&mut self, owner: Owner, values: &[(String, f64)]) -> Result<Vec<f64>> {
         if let Owner::Op { op, gesture, .. } = owner {
-            return Ok(values
-                .iter()
-                .map(|(key, v)| self.op_haul_set(op, gesture, key, *v).unwrap_or(*v))
-                .collect());
+            return self.op_haul_set(op, gesture, values);
         }
         self.panel_haul_set_many(panel(owner), values)
     }
@@ -274,6 +282,9 @@ impl Operandi {
     /// What `slot` drives for `owner`: the factory row with the user's
     /// own choices on top (UIC-326).
     pub(crate) fn haul_targets(&self, owner: Owner, slot: Slot) -> Vec<String> {
+        if let Owner::Op { op, .. } = owner {
+            return self.op_haul_targets(op, slot);
+        }
         self.haul_overrides.targets(&owner.id(), owner.row(), slot)
     }
 
@@ -285,7 +296,9 @@ impl Operandi {
 
     /// Whether a drag with `button` drives anything for `owner`.
     fn haul_claims(&self, owner: Owner, button: Button) -> bool {
-        self.haul_overrides.claims(&owner.id(), owner.row(), button)
+        [Axis::Sideways, Axis::Up]
+            .into_iter()
+            .any(|axis| !self.haul_targets(owner, Slot { button, axis }).is_empty())
     }
 
     #[cfg(test)]
@@ -357,17 +370,10 @@ impl Operandi {
         Some(session)
     }
 
-    /// The selected primitive op, when its row claims `button` (GitHub
-    /// #26). `selected_primitive_op` already needs no tool and no task.
+    /// The picked Mesh Stack operation, when it has a value on `button`.
     fn haul_op(&self, button: Button) -> Option<Owner> {
-        let (op, _) = self.selected_primitive_op()?;
-        let item = self.editor.scene.item(op.item)?;
-        let stack = item.mesh_stack.as_ref()?;
-        let kind = &stack.ops.iter().find(|o| o.id == op.op)?.kind;
-        let row = haul::meshop_row(kind.type_id())?;
         let owner = Owner::Op {
-            op,
-            row,
+            op: self.dragged_mesh_op()?,
             gesture: crate::colour_field::next_gesture(),
         };
         self.haul_claims(owner, button).then_some(owner)
@@ -450,63 +456,6 @@ impl Operandi {
         }
     }
 
-    /// Op value `key` as a haul reads it: a whole number, labelled from
-    /// the op's own field.
-    fn op_haul_field(
-        &self,
-        op: operandi_core::mesh_stack_editor::OpRef,
-        key: &str,
-    ) -> Option<FieldInfo> {
-        let item = self.editor.scene.item(op.item)?;
-        let kind = &item
-            .mesh_stack
-            .as_ref()?
-            .ops
-            .iter()
-            .find(|o| o.id == op.op)?
-            .kind;
-        let value = kind.values().get(key)?.as_f64()?;
-        let label = kind
-            .def()
-            .and_then(|d| {
-                d.fields()
-                    .iter()
-                    .find(|f| f.key == key)
-                    .map(|f| f.label.to_string())
-            })
-            .unwrap_or_else(|| key.to_owned());
-        Some(FieldInfo {
-            value,
-            unit: Unit::Count,
-            label,
-            greyed: None,
-        })
-    }
-
-    /// Sets op value `key` (at least 1) as one undo step per drag
-    /// (SAFE-13, as the op's handles do); an op that refuses the value
-    /// keeps the last one it took.
-    fn op_haul_set(
-        &mut self,
-        op: operandi_core::mesh_stack_editor::OpRef,
-        gesture: u64,
-        key: &str,
-        value: f64,
-    ) -> Result<f64> {
-        let n = value.round().max(1.) as u64;
-        let mut values = serde_json::Map::new();
-        values.insert(key.to_owned(), n.into());
-        let previous = self.editor.history.undo_fold.replace(gesture);
-        let ok = self.run_ok(Command::MeshOpSet { op, values });
-        self.editor.history.undo_fold = previous;
-        if !ok {
-            return Err(self.status.clone());
-        }
-        self.op_haul_field(op, key)
-            .map(|f| f.value)
-            .ok_or_else(|| format!("{key} isn't on this operation"))
-    }
-
     /// Start a haul with `button` at `pos`, or `None` when the live tool's
     /// row doesn't list that button (DL-09).
     pub(crate) fn begin_haul(
@@ -517,15 +466,17 @@ impl Operandi {
         click: HaulClick,
     ) -> Option<input::GestureKind> {
         let owner = self.haul_owner(button)?;
-        let first = |axis| {
-            self.haul_targets(owner, Slot { button, axis })
-                .into_iter()
-                .next()
-        };
+        let keys = |axis| self.haul_targets(owner, Slot { button, axis });
         let pair = haul::Pair {
-            sideways: first(Axis::Sideways),
-            up: first(Axis::Up),
+            sideways: keys(Axis::Sideways),
+            up: keys(Axis::Up),
         };
+        let mut tracker = Tracker::new([pos.x, pos.y], &pair);
+        if matches!(owner, Owner::Op { .. }) {
+            // MSH-14: a direction with nothing on it changes nothing, so
+            // the drag's own direction counts even with one value.
+            tracker.axis = None;
+        }
         // DT-22 (measured): Ctrl slows a right drag to a tenth, as it does
         // the left drag off the handles (DT-09); a middle drag ignores it.
         let fine = match button {
@@ -543,7 +494,7 @@ impl Operandi {
         Some(input::GestureKind::Haul(Box::new(HaulDrag {
             owner,
             button,
-            tracker: Tracker::new([pos.x, pos.y], &pair),
+            tracker,
             click,
             locked: None,
             metres_per_pixel: self.haul_metres_per_pixel(owner, r),
@@ -658,8 +609,16 @@ impl Operandi {
                 refusal.get_or_insert(format!("{}: {why}", info.label));
                 continue;
             }
+            // Bend++: the bottom ring has both; the drag is its Falloff's.
+            if key == "ringBend" && locked.iter().any(|l: &Locked| l.key == "ringFalloff") {
+                continue;
+            }
             locked.push(Locked {
-                percent: info.unit == Unit::Percent || key == "loop_slice_position",
+                percent: if key == "loop_slice_position" {
+                    Some(1.)
+                } else {
+                    info.unit.one_percent()
+                },
                 rate: self.haul_rate(&key, info.unit, drag.metres_per_pixel),
                 key,
                 label: info.label,
@@ -839,7 +798,7 @@ impl StartPos for Tracker {
 mod percent_snap_tests {
     use super::*;
 
-    fn locked(percent: bool) -> Locked {
+    fn locked(percent: Option<f64>) -> Locked {
         Locked {
             key: "k".into(),
             label: "K".into(),
@@ -850,14 +809,15 @@ mod percent_snap_tests {
         }
     }
 
-    /// PF-12 (Jason 2026-12-14): Ctrl snaps a percentage to whole percents
+    /// PF-12 (Jason 2026-12-29): Ctrl snaps a percentage to multiples of 5
     /// and Shift to tens, at full speed; a distance keeps Ctrl's slow-down.
     #[test]
     fn percent_hauls_snap_and_distances_slow() {
-        let fine = Some(1.);
-        assert_eq!(locked(true).target(10., 0.1, fine), 42.);
-        assert_eq!(locked(true).target(10., 1., Some(10.)), 40.);
-        assert!((locked(true).target(10., 1., None) - 42.4).abs() < 1e-9);
-        assert!((locked(false).target(10., 0.1, fine) - 37.9).abs() < 1e-9);
+        let ctrl = crate::controls::percent_snap::step(true, false);
+        let percent = locked(Some(1.));
+        assert_eq!(percent.target(11., 0.1, ctrl), 45.);
+        assert_eq!(percent.target(10., 1., Some(10.)), 40.);
+        assert!((percent.target(10., 1., None) - 42.4).abs() < 1e-9);
+        assert!((locked(None).target(10., 0.1, ctrl) - 37.9).abs() < 1e-9);
     }
 }

@@ -20,6 +20,7 @@ use crate::scene::Transform;
 use crate::scene_items::transform_stack::TransformStack;
 use crate::shader_tree::{Layer, Node, NodeKind, TextureLayer, TextureSource};
 use crate::texture_locator::{TextureItem, TextureLocator, clamp_size};
+use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{FRAC_PI_4, PI};
 use std::path::{Path, PathBuf};
@@ -42,35 +43,48 @@ pub(super) struct FileReference {
     path: String,
 }
 
-/// Reads the file references of an `IASS` chunk (LSS-09). One that doesn't
-/// fit the known layout ends the list: its pictures are then looked for by
-/// their own names, and reported when that fails too.
+/// Reads the file references of an `IASS` chunk (LSS-09): a `FLAT` record
+/// for each file. One that doesn't fit the known layout ends the list: its
+/// pictures are then looked for by their own names, and reported when that
+/// fails too.
 pub(super) fn file_references(ch: &Chunk<'_>, c: &mut Control<'_>) -> Result<Vec<FileReference>> {
     let mut out = Vec::new();
-    let mut r = Reader::new(ch.data, ch.offset);
-    if !matches!(r.id(), Ok(id) if id == *b"FLAT") || r.u16().is_err() {
-        return Ok(out);
-    }
-    while !r.done() {
-        let mut strings: [String; REFERENCE_STRINGS] = Default::default();
-        for s in &mut strings {
-            match r.text(c) {
-                Ok((text, _)) => *s = text,
-                Err(e) if e.category == "resource_limit" => return Err(e),
-                Err(_) => return Ok(out),
+    let mut records = Reader::new(ch.data, ch.offset);
+    while !records.done() {
+        let Some(mut r) = flat_record(&mut records) else {
+            break;
+        };
+        while !r.done() {
+            let mut strings: [String; REFERENCE_STRINGS] = Default::default();
+            for s in &mut strings {
+                match r.text(c) {
+                    Ok((text, _)) => *s = text,
+                    Err(e) if e.category == "resource_limit" => return Err(e),
+                    Err(_) => return Ok(out),
+                }
             }
-        }
-        let [unique_name, channel, kind, _, path] = strings;
-        if channel == "filename" {
-            c.charge(size_of::<FileReference>())?;
-            out.push(FileReference {
-                unique_name,
-                kind,
-                path,
-            });
+            let [unique_name, channel, kind, _, path] = strings;
+            if channel == "filename" {
+                c.charge(size_of::<FileReference>())?;
+                out.push(FileReference {
+                    unique_name,
+                    kind,
+                    path,
+                });
+            }
         }
     }
     Ok(out)
+}
+
+/// The inside of the next `FLAT` record, if that is what comes next.
+fn flat_record<'a>(records: &mut Reader<'a>) -> Option<Reader<'a>> {
+    if records.id().ok()? != *b"FLAT" {
+        return None;
+    }
+    let length = records.u16().ok()?;
+    let inside = records.take(usize::from(length)).ok()?;
+    Some(Reader::new(inside, 0))
 }
 
 /// The parts of a path written on any system.
@@ -140,10 +154,28 @@ const BUILT_IN: [(&str, &str, f64); 10] = [
 /// the two the Texture Locator falls back to it for (LTL-03).
 const FROM_ITEM: [&str; 5] = ["effect", "param", "uvMap", "projType", "projAxis"];
 
-/// `item` with the values that count in the scene: the action list's,
-/// then the built-in ones; the item record's numbers, choices and switches
-/// are ignored (LTL-01, LTL-100). A channel some render pass changes keeps
-/// the item record's, which has the active pass applied (LRP-08).
+/// The switches that make a locator ignore its parents' scale, place or
+/// turn (LTL-153).
+const INHERITS: [&str; 3] = ["inheritScl", "inheritPos", "inheritRot"];
+
+/// Whether a `kind` item's `channel` counts only when an action lists it:
+/// a texture item's but for `FROM_ITEM`, a transform item's numbers
+/// (LTL-141; its type and rotation order stay the item's).
+fn only_from_actions(kind: &str, channel: &str) -> bool {
+    match kind {
+        "translation" | "rotation" | "scale" => ["pos.", "rot.", "scl."]
+            .iter()
+            .any(|p| channel.starts_with(p)),
+        _ if kind == LOCATOR || LAYER_TYPES.contains(&kind) => !FROM_ITEM.contains(&channel),
+        _ => false,
+    }
+}
+
+/// `item` with the values that count in the scene: the action list's (the
+/// edit action's first, then the scene's, then the setup's, LTL-141), then
+/// the built-in ones; the item record's numbers, choices and switches are
+/// ignored (LTL-01, LTL-100). A channel some render pass changes keeps the
+/// item record's, which has the active pass applied (LRP-08).
 fn settled(item: &RawItem, extras: &Extras) -> RawItem {
     let actions = &extras.actions;
     let passes = pass_layers(extras);
@@ -157,20 +189,19 @@ fn settled(item: &RawItem, extras: &Extras) -> RawItem {
     };
     // The scene layer is a pass's when it stood in for a missing one.
     let scene = (actions.scene_named || actions.stand_in.is_none()).then_some(&actions.scene);
-    let listed: Vec<_> = [Some(&actions.setup), scene]
+    // The newest last: each writes over the ones before.
+    let listed: Vec<_> = [Some(&actions.setup), scene, Some(&actions.edit)]
         .into_iter()
         .flatten()
         .filter_map(|layer| layer.records.get(&item.id))
         .collect();
     let mut out = item.clone();
     let kind = item.kind.as_str();
-    if kind == LOCATOR || LAYER_TYPES.contains(&kind) {
-        out.channels.retain(|name, _| {
-            FROM_ITEM.contains(&name.as_str())
-                || in_pass(name)
-                || listed.iter().any(|records| records.contains_key(name))
-        });
-    }
+    out.channels.retain(|name, _| {
+        !only_from_actions(kind, name)
+            || in_pass(name)
+            || listed.iter().any(|records| records.contains_key(name))
+    });
     for (name, record) in listed.into_iter().flatten() {
         let text = matches!(name.as_str(), "effect" | "param" | "uvMap");
         if let Some(value) = record.value.as_ref().filter(|_| !text && !in_pass(name)) {
@@ -183,6 +214,43 @@ fn settled(item: &RawItem, extras: &Extras) -> RawItem {
             .or_insert(Value::Number(*value));
     }
     out
+}
+
+/// Whether `group` and all above it are groups at the origin, unturned,
+/// unscaled, without keys and driven by nothing.
+fn moves_nothing(
+    group: &RawItem,
+    items: &BTreeMap<u32, RawItem>,
+    stacks: &BTreeMap<u32, Vec<(u32, &RawItem)>>,
+    extras: &Extras,
+) -> bool {
+    let actions = &extras.actions;
+    let keyed = |id: u32| {
+        [&actions.setup, &actions.scene, &actions.edit]
+            .iter()
+            .filter_map(|layer| layer.records.get(&id))
+            .any(|records| records.values().any(|r| r.envelope.is_some()))
+    };
+    let driven = |id: u32| (extras.clinks.iter()).any(|l| l.graph == DRIVEN_GRAPH && l.to == id);
+    let mut seen = BTreeSet::new();
+    let mut at = Some(group);
+    while let Some(item) = at {
+        let stack = stacks.get(&item.id).map_or(&[][..], |s| s);
+        // Its own trouble is reported where the item itself comes in.
+        let (t, more) = item_transform(stack, &mut Report::default());
+        if item.kind != "groupLocator"
+            || !seen.insert(item.id)
+            || t.translation != DVec3::ZERO
+            || t.rotation != DVec3::ZERO
+            || t.scale != DVec3::ONE
+            || more.is_some()
+            || stack.iter().any(|(_, t)| keyed(t.id) || driven(t.id))
+        {
+            return false;
+        }
+        at = item.link("parent").and_then(|p| items.get(&p));
+    }
+    true
 }
 
 /// The file's items that texture layers are made from, in the preset
@@ -251,8 +319,9 @@ impl Source {
                 source.items.items.insert(item.id, converted);
             }
         }
-        source.place_locators(items, report);
-        for (id, records) in &extras.actions.scene.records {
+        source.place_locators(items, extras, report);
+        let actions = &extras.actions;
+        for (id, records) in actions.scene.records.iter().chain(&actions.edit.records) {
             if records.values().any(|r| r.envelope.is_some()) {
                 source.keyed.insert(*id);
             }
@@ -316,7 +385,12 @@ impl Source {
     }
 
     /// Where the Texture Locators are, and which groups hold only them.
-    fn place_locators(&mut self, items: &BTreeMap<u32, RawItem>, report: &mut Report) {
+    fn place_locators(
+        &mut self,
+        items: &BTreeMap<u32, RawItem>,
+        extras: &Extras,
+        report: &mut Report,
+    ) {
         let stacks = transform_stacks(items);
         let mut mixed = BTreeSet::new();
         for item in items.values() {
@@ -326,7 +400,9 @@ impl Source {
                 continue;
             }
             match parent.and_then(|p| items.get(&p)) {
-                Some(p) if p.kind == "groupLocator" => {
+                // The scene's Texture Group stands in for a group that moves
+                // nothing; any other counts like every parent (LTL-151).
+                Some(p) if moves_nothing(p, items, &stacks, extras) => {
                     self.groups.insert(p.id);
                 }
                 // World Transforms off: the locator's own place only.
@@ -335,8 +411,12 @@ impl Source {
                 }
                 _ => {}
             }
-            let stack = stacks.get(&item.id).map_or(&[][..], |s| s);
-            self.places.insert(item.id, item_transform(stack, report));
+            let stack: Vec<(u32, RawItem)> = (stacks.get(&item.id).into_iter().flatten())
+                .map(|(place, t)| (*place, settled(t, extras)))
+                .collect();
+            let settled: Vec<_> = stack.iter().map(|(place, t)| (*place, t)).collect();
+            self.places
+                .insert(item.id, item_transform(&settled, report));
             let ids = stack.iter().map(|(_, t)| t.id).collect();
             self.transforms.insert(item.id, ids);
         }
@@ -375,6 +455,12 @@ impl Source {
                     report.omit(format!("{label} on texture layers (not read yet)"));
                 }
             }
+        }
+        if let Some(l) = locator.filter(|l| self.parents.contains_key(&l.id))
+            && INHERITS.iter().any(|part| !lxp::flag(l, part, true))
+        {
+            report
+                .omit("texture locators that ignore part of their parent (they follow all of it)");
         }
         let mut ids = vec![item];
         ids.extend(clip.map(|c| c.id));
@@ -467,11 +553,12 @@ pub(super) fn preset_item(item: &RawItem, c: &mut Control<'_>) -> Result<PresetI
     })
 }
 
-/// The item's gradient curves: its own, then the setup and scene layers'
-/// over them, as `kept.rs` reads them. A curve without a name is `value`.
+/// The item's gradient curves: its own, then the setup, scene and edit
+/// layers' over them (LTL-141). A curve without a name is `value`.
 fn gradients(item: &RawItem, extras: &Extras) -> Vec<GradientChannel> {
     let mut merged = BTreeMap::new();
-    let layers = [&extras.actions.setup, &extras.actions.scene]
+    let actions = &extras.actions;
+    let layers = [&actions.setup, &actions.scene, &actions.edit]
         .map(|layer| Some((layer.grads.get(&item.id)?, layer.grad_forms.get(&item.id)?)));
     for (grads, forms) in [Some((&item.grads, &item.grad_forms))]
         .into_iter()
@@ -515,6 +602,10 @@ pub(super) fn convert(
     }
     if let Some(own) = source.items.items.get(&m.id) {
         m.gradients = own.gradients.clone();
+    }
+    // Only a mask nested in another layer gets here without a parent.
+    if !m.links.iter().any(|(graph, _, _)| graph == "parent") {
+        lxp::settle_mask_effect(&mut m);
     }
     let m = &m;
     if m.kind == "imageMap"
@@ -715,7 +806,7 @@ fn place_locator(
 
 /// The file's own group of Texture Locators came in as an empty group; it
 /// becomes the scene's Texture Group instead of a second one beside it.
-/// Its place doesn't move the textures (LSS-01).
+/// It moves nothing (`moves_nothing`), so losing its place changes nothing.
 fn reuse_group(scene: &mut Scene, source: &Source) {
     if scene.texture_group().is_some() {
         return;

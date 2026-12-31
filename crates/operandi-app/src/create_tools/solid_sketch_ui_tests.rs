@@ -546,3 +546,110 @@ fn twist_handle_turns_with_left_right_drags() {
     let left = session(&a).sketch().nodes[0].twist;
     assert!(left.signum() != right.signum(), "{right} then {left}");
 }
+
+/// ROS-03: a rotate ring takes a straight drag: right turns the node and its
+/// branch counterclockwise seen from the front, left the other way, up and
+/// down nothing, wherever the blue ring is pressed.
+#[test]
+fn rotate_rings_turn_with_left_right_drags() {
+    // The branch's direction from the turned node after a drag of `by` from
+    // the blue ring's point `side` (degrees round it), as degrees.
+    let turned = |side: f64, by: Vec2| {
+        let (mut a, ctx, size) = app();
+        a.execute("Solid Sketch");
+        a.camera.view = View::Front;
+        draw(&mut a, &ctx, size, vec![]);
+        for x in [0., 0.6] {
+            let at = screen(&a, DVec3::new(x, 0., 0.));
+            click(&mut a, &ctx, size, at, Modifiers::NONE);
+        }
+        // The first node again: the second hangs on it.
+        let first = screen(&a, DVec3::ZERO);
+        click(&mut a, &ctx, size, first, Modifiers::NONE);
+        a.execute("tool.attr solid.sketch rotate true");
+        draw(&mut a, &ctx, size, vec![]);
+        let arm = |a: &Operandi| {
+            let nodes = &session(a).sketch().nodes;
+            let d = nodes[1].center - nodes[0].center;
+            assert!(d.z.abs() < 1e-6, "{d}");
+            d.truncate()
+        };
+        let before = arm(&a);
+        let (_, c, _, s) = a.sketch_current_frame().unwrap();
+        let (sin, cos) = side.to_radians().sin_cos();
+        let from = screen(&a, c + DVec3::new(cos, sin, 0.) * s.x * 1.35);
+        drag(
+            &mut a,
+            &ctx,
+            size,
+            from,
+            from + by,
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        before.angle_to(arm(&a)).to_degrees()
+    };
+    let fifty = 0.5_f64.to_degrees();
+    for side in [35., 215.] {
+        for (by, degrees) in [
+            (vec2(50., 0.), fifty),
+            (vec2(-50., 0.), -fifty),
+            (vec2(0., 50.), 0.),
+        ] {
+            let angle = turned(side, by);
+            assert!((angle - degrees).abs() < 0.05, "{side} {by:?}: {angle}");
+        }
+    }
+}
+
+/// ROS-03: the rotate rings stay along the world's axes: on a node whose run
+/// goes up, the blue ring still turns about world Z, and a second drag from
+/// the same place turns it again by the same amount.
+#[test]
+fn rotate_rings_stay_on_the_world_axes() {
+    let (mut a, ctx, size) = app();
+    a.execute("Solid Sketch");
+    a.camera.view = View::Front;
+    draw(&mut a, &ctx, size, vec![]);
+    for at in [DVec3::ZERO, DVec3::new(0.3, 0.5, 0.)] {
+        let at = screen(&a, at);
+        click(&mut a, &ctx, size, at, Modifiers::NONE);
+    }
+    let first = screen(&a, DVec3::ZERO);
+    click(&mut a, &ctx, size, first, Modifiers::NONE);
+    a.execute("tool.attr solid.sketch rotate true");
+    draw(&mut a, &ctx, size, vec![]);
+    let world_rings = |a: &Operandi| {
+        let (_, _, axes, sizes) = a.sketch_current_frame().unwrap();
+        assert!(axes[0].dot(DVec3::X) < 0.99, "the node faces its run");
+        let (ring_axes, reach) = a.sketch_ring_frame(axes, sizes);
+        assert_eq!(ring_axes, DVec3::AXES);
+        reach
+    };
+    let arm = |a: &Operandi| {
+        let nodes = &session(a).sketch().nodes;
+        nodes[1].center - nodes[0].center
+    };
+    for _ in 0..2 {
+        let reach = world_rings(&a);
+        let before = arm(&a);
+        // On the blue ring, clear of the other two, seen edge-on.
+        let (sin, cos) = 225_f64.to_radians().sin_cos();
+        let from = screen(&a, DVec3::new(cos * reach.x, sin * reach.y, 0.) * 1.35);
+        drag(
+            &mut a,
+            &ctx,
+            size,
+            from,
+            from + vec2(30., 0.),
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        let expected = glam::DQuat::from_rotation_z(0.3) * before;
+        assert!(
+            (arm(&a) - expected).length() < 1e-4,
+            "{} {expected}",
+            arm(&a)
+        );
+    }
+}

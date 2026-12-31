@@ -230,6 +230,7 @@ fn symmetry(e: &Editor) -> Value {
         "offset": s.offset,
         "work_plane": s.work_plane,
         "topology": s.topology,
+        "join_at_center": s.join_at_center,
     })
 }
 
@@ -243,7 +244,10 @@ fn falloff_weights(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
             .ok_or("No active mesh; give item:")?,
         Some(v) => item_id(e, v)?,
     };
-    Ok(json!(e.falloff_weights(&e.scene, id)?))
+    // The falloff's own weights, also while a tool that ignores it is open.
+    let falloff = e.active_falloff();
+    let weights = falloff.map(|f| f.weights(&e.scene, id)).transpose()?;
+    Ok(json!(weights))
 }
 
 /// The maps edits go to. Weight, morph and colour maps are picked by name
@@ -258,7 +262,7 @@ fn vertex_maps(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
         "morphs": e.picked_morphs,
         "colors": e.picked_color_maps,
         "item": item.map(|i| i.id),
-        "uv": item.and_then(|i| crate::uv_maps::current_map(&i.mesh)),
+        "uv": item.and_then(|i| crate::uv_maps::selected_map(&i.mesh)),
     }))
 }
 

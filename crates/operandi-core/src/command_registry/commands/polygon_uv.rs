@@ -17,6 +17,47 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("name", TEXT, N, None)])
         .undo()
         .example("poly.setPart Part"),
+    // Smoothing groups (smoothing_groups.rs, SMG-10..34).
+    script("poly.setSmooth", Modeling, "Replaces the selected polygons' smoothing group, a set of single characters (all polygons when none are selected); an empty name removes it. Bare opens the dialog.")
+        .headless(
+            "Set the smoothing group of the selected polygons; empty removes it.",
+            &[jreq("name", "string", "The group's characters, e.g. \"AB\".")],
+        )
+        .args(&[opt("name", TEXT, N, None)])
+        .undo()
+        .example("poly.setSmooth A"),
+    script("poly.smgp", Modeling, "Turns single smoothing group characters on or off for the selected polygons (all polygons when none are selected): toggle takes them off when every polygon has them, else adds them. Mode set replaces the group, but an empty text changes nothing there.")
+        .headless(
+            "Add or remove smoothing group characters on the selected polygons.",
+            &[
+                jreq("smgp", "string", "The characters."),
+                jopt("mode", "string", "\"toggle\" (default), \"set\", \"add\" or \"remove\"."),
+                jopt("set", "boolean", "Accepted for ported scripts; does nothing."),
+            ],
+        )
+        .args(&[
+            arg("smgp", TEXT, N),
+            opt("mode", ArgType::Choice(&["set", "add", "remove", "toggle"]), N, Some("toggle")),
+            opt("set", BOOL, N, None),
+        ])
+        .undo()
+        .example("poly.smgp A"),
+    script("select.smgp", Selection, "Selects polygons on every selected mesh that share a character with smgp (exact: exactly those); empty smgp finds the ones without a group. Mode expand grows the selection over neighbors that share a character. Bare opens the dialog.")
+        .headless(
+            "Select polygons by smoothing group.",
+            &[
+                jopt("mode", "string", "\"set\" (default), \"add\", \"remove\" or \"expand\"."),
+                jopt("smgp", "string", "The characters; empty: polygons without a group."),
+                jopt("exact", "boolean", "Exactly these characters. Default false."),
+            ],
+        )
+        .args(&[
+            opt("mode", ArgType::Choice(&["set", "add", "remove", "expand"]), N, Some("set")),
+            opt("smgp", TEXT, N, None),
+            opt("exact", BOOL, N, Some("false")),
+        ])
+        .undo()
+        .example("select.smgp mode:set smgp:A"),
     // UV names from the registry thread (2026-11-11). uv.unwrap is a tool
     // in the reference (`tool.set uv.unwrap on`); until Operandi has a UV
     // viewport it runs one-shot with the tool's attributes (UV-Q20).
@@ -220,13 +261,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("uv.pack orient:true"),
     // UV editing stage 1 (uv-editing-2026-11-16). The map has no names for
     // these yet: `operandi.*` placeholders (docs/NAMES-NEEDED.md).
-    script("operandi.uvMap.select", Modeling, "Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use.")
+    script("operandi.uvMap.select", Modeling, "Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use. Without a name, no UV map is selected.")
         .operandi()
         .headless(
             "Select a UV map of the active mesh (the UV view, the UV tools and Unwrap use it), one undo step.",
-            &[jreq("name", "string", "The map's name.")],
+            &[jopt("name", "string", "The map's name; left out, no UV map is selected.")],
         )
-        .args(&[arg("name", TEXT, N)])
+        .args(&[opt("name", TEXT, N, None)])
         .undo()
         .example("operandi.uvMap.select Iris"),
     script("operandi.uvMap.rename", Modeling, "Renames a UV map of the active mesh.")

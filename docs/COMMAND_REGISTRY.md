@@ -357,12 +357,19 @@ Wired so far:
 - **Kit items** (kit_item.rs, KIT-1): their kit's values read by name
   (`count`, nested ones dotted: `source.file`); setting one is refused
   while the kit is missing. Every-item channels still set.
+- **The Render item** (`layer:0`; render/render_channels.rs, #2886): every
+  setting of the Render item, Final Color's Denoising, Bloom and Glare
+  (`samples`, `frameWidth`, `bloomTint.r`, ...; an unknown name lists them),
+  and a kit renderer's own as `<renderer id>/<key>`. `renderer` (text) and
+  `dicingCamera` (item) don't hold keys; passes carry them.
 - **The scene** (`scene:true`): `fps`, `start`, `end`, `time` (seconds,
   provisional names). Every channel reads through how it is held
   (`channels::Held`, AR-08): a constant today. `ocioConfig` (text:
   `standard`, `aces-cg`, `aces-studio` or a config file path; RP-01,
   `render/ocio_config.rs`) is the scene's OCIO config, one undo step,
   saved at native v138 when not standard; `$OCIO` still wins for the view.
+- **The Render item (`layer:0`):** `renderCamera` (a camera item's id;
+  keyable, always stepped; `render/render_camera_channel.rs`).
 - **Every item:** `rotOrder` (enum XYZ|ZXY; Item Transform > Rotation
   Order runs it).
 - **Lights (every Light Properties value):** also `falloff`, `spread`,

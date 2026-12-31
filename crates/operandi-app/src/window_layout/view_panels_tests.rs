@@ -133,6 +133,8 @@ fn a_split_view_shows_a_panel_and_the_layout_keeps_it() {
     a.split_panel(a.active_view, operandi_layout::Side::Right);
     frames(&mut a, &ctx, 2);
     let views = a.views.views().len();
+    let columns = |a: &Operandi| (a.upper_frame.tabs.clone(), a.lower_frame.tabs.clone());
+    let before = columns(&a);
     let key = a.active_view;
     for kind in ["Items", "Channels"] {
         let key = panels(&a).first().map_or(key, |p| p.0);
@@ -142,8 +144,18 @@ fn a_split_view_shows_a_panel_and_the_layout_keeps_it() {
         let doc = a.capture_layout().unwrap();
         a.apply_layout_doc(&doc).unwrap();
         frames(&mut a, &ctx, 2);
-        assert_eq!(Some(the_panel(&a).1), Content::named(kind));
+        let (key, content) = the_panel(&a);
+        assert_eq!(Some(content), Content::named(kind));
         assert_eq!(a.views.views().len(), views - 1);
+        // It is in one place, and its tab still knows its column.
+        let Content::Panel(panel) = content else {
+            panic!("{content:?}");
+        };
+        assert!(!a.upper_frame.contains(panel) && !a.lower_frame.contains(panel));
+        pick(&mut a, &ctx, "3D View", key);
+        assert_eq!(columns(&a), before, "{kind}");
+        let view = a.active_view;
+        pick(&mut a, &ctx, kind, view);
     }
 }
 

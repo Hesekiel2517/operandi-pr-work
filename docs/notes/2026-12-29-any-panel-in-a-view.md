@@ -10,7 +10,8 @@
 - UIC-193, LAY-73: `operandi.panel.kind` takes any registered panel (branch
   any-panel-in-a-view), which answers most of LAY-Q11.
   `window_layout/view_panels.rs`: the panel is a dock tab marked
-  `viewArea` in its slot settings.
+  `viewArea` in its slot settings, with the side column's tab it came
+  from (`home`), so it goes back there after a restart too.
 - Tests: `view_panels_tests.rs`.
 - Not built: a panel in a view that has its own window, splitting a
   panel's own place, and the Timeline in a view.

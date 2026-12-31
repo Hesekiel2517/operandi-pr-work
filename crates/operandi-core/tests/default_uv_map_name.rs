@@ -55,6 +55,7 @@ fn a_saved_step_makes_the_same_maps_on_every_computer() {
                     falloffs: Vec::new(),
                     stash: None,
                     unplugged: false,
+                    past_end: false,
                 }],
                 next_id: 2,
                 ..Default::default()

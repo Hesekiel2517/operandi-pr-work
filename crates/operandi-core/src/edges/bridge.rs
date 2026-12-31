@@ -13,6 +13,7 @@ use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bridge_curve;
+pub(crate) mod bridge_falloff;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeMode {
@@ -482,6 +483,13 @@ fn column_tangents(
     })
 }
 
+/// A point of an inner ring: its own, or (a falloff weight of 0 on one side)
+/// one of the outlines' points.
+pub(crate) enum RingPoint {
+    New(DVec3),
+    At(u32),
+}
+
 /// Add one bridge's inner rings to `out` (ring by ring, each in column
 /// order) and return its columns of points.
 fn span_grid(
@@ -490,6 +498,7 @@ fn span_grid(
     sections: &[Section],
     plan: &Plan,
     p: &BridgeParameters,
+    weights: Option<&[f64]>,
 ) -> Result<Vec<Vec<u32>>> {
     let rows = p.segments.max(1) as usize;
     let (a, b) = (&sections[plan.a], &sections[plan.b]);
@@ -499,16 +508,30 @@ fn span_grid(
         let (av, bv) = (plan.a_seq[i], plan.b_seq[j]);
         let tangents = column_tangents(source, a, b, av, bv, p.mode)?;
         let (x, y) = (source.vertices[av as usize], source.vertices[bv as usize]);
-        let ring: Vec<DVec3> = (1..rows)
-            .map(|k| hermite_point(x, y, tangents, p.tension, k as f64 / rows as f64))
+        let ring: Vec<RingPoint> = (1..rows)
+            .map(|k| {
+                let even = k as f64 / rows as f64;
+                Ok(
+                    match bridge_falloff::ring_fraction(even, (av, bv), weights) {
+                        t if t <= 0. => RingPoint::At(av),
+                        t if t >= 1. => RingPoint::At(bv),
+                        t => RingPoint::New(hermite_point(x, y, tangents, p.tension, t)?),
+                    },
+                )
+            })
             .collect::<Result<_>>()?;
         inner.push(ring);
         grid.push(vec![av]);
     }
     for k in 0..rows - 1 {
         for (column, ring) in grid.iter_mut().zip(&inner) {
-            column.push(out.vertices.len() as u32);
-            out.vertices.push(ring[k]);
+            column.push(match ring[k] {
+                RingPoint::At(end) => end,
+                RingPoint::New(point) => {
+                    out.vertices.push(point);
+                    out.vertices.len() as u32 - 1
+                }
+            });
         }
     }
     for (column, &(_, j)) in grid.iter_mut().zip(&plan.columns) {
@@ -562,6 +585,17 @@ pub fn bridge_geometry(
     source: &Mesh,
     selected: &[u32],
     p: BridgeParameters,
+) -> Result<BridgeResult> {
+    bridge_geometry_weighted(source, selected, p, None)
+}
+
+/// [`bridge_geometry`] under a falloff: `weights` has each point's weight,
+/// and the rings crowd towards the lower one (FET-10).
+pub(crate) fn bridge_geometry_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    p: BridgeParameters,
+    weights: Option<&[f64]>,
 ) -> Result<BridgeResult> {
     source.validate()?;
     if selected.iter().any(|&i| i as usize >= source.faces.len()) {
@@ -623,9 +657,13 @@ pub fn bridge_geometry(
         ownership.push(fi);
     }
     for plan in &plans {
-        let grid = span_grid(source, &mut out, &sections, plan, &p)?;
+        let grid = span_grid(source, &mut out, &sections, plan, &p, weights)?;
         let donor = sections[plan.a].donor;
         for corners in span_corners(&grid, true) {
+            // Rings on an outline (weight 0) leave nothing between them.
+            if corners.len() < 3 {
+                continue;
+            }
             let mut f = source.faces[donor].clone();
             f.vertices = corners.iter().map(|&(c, k)| grid[c][k]).collect();
             if p.flip {

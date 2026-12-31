@@ -68,6 +68,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("index", INT, N), opt("form", TEXT, N, None)])
         .example("operandi.form.chooseIcon index:0 form:my.pie")
         .ui(),
+    script("operandi.form.chooseScript", View, "Choose File…: asks for a Python script (.py) and makes slot index: of pie form: run it (operandi.python.run file:). A slot with no label gets the script's name.")
+        .operandi()
+        .args(&[arg("index", INT, N), opt("form", TEXT, N, None)])
+        .example("operandi.form.chooseScript index:2 form:my.pie")
+        .ui(),
     script("operandi.form.swap", View, "Swaps slots a: and b: of pie form: (the Form Editor's drag between slots); the other slots stay where they are.")
         .operandi()
         .args(&[arg("a", INT, N), arg("b", INT, N), opt("form", TEXT, N, None)])

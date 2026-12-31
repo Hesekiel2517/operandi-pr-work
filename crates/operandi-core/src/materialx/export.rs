@@ -542,6 +542,9 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
     let mut displacement = None;
     let mut params: Vec<Param> = Vec::new();
     for n in children.iter().rev() {
+        if let Some(mask) = tree.nested_mask(n.id).filter(|m| m.layer.enable) {
+            out.losses.push(format!("{}: left out", mask.name));
+        }
         match &n.kind {
             NodeKind::Texture(t) if n.layer.enable => {
                 let is_image = matches!(t.source, TextureSource::ImageMap { image: Some(_), .. });

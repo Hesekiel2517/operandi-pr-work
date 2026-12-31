@@ -161,6 +161,7 @@ impl Operandi {
             input::GestureKind::MeshOpHandle(grab) => {
                 self.drag_meshop_handle(grab, g.start, pos, r)
             }
+            input::GestureKind::NodeTangent(grab) => self.drag_tangent(grab, g.start, pos, r),
             input::GestureKind::AxisHandle(square, base) => {
                 self.drag_axis_handle(*square, *base, pos, r)
             }
@@ -235,6 +236,9 @@ impl Operandi {
             } => self.tweak_range_drag(*metres_per_pixel, g.last, pos),
             input::GestureKind::Bend(drag) => {
                 self.bend_drag(drag, g.start, pos, r, g.modifiers.ctrl)
+            }
+            input::GestureKind::DeformBox(drag) => {
+                self.bend_box_drag(drag, g.start, pos, r, g.modifiers.ctrl)
             }
             input::GestureKind::FalloffSteps { layer, start } => {
                 self.falloff_steps_drag(*layer, *start, g.start, pos)

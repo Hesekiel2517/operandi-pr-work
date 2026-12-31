@@ -788,6 +788,31 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
+    /// Deformers tab: Curve Constraint.
+    DeformerCurveConstraint,
+    /// Deformers tab: Bezier.
+    DeformerBezier,
+    /// Deformers tab: Spline.
+    DeformerSpline,
+    /// Deformers tab: MDD File.
+    DeformerMddFile,
+    /// Deformers tab: Morph.
+    DeformerMorph,
+    /// Deformers tab: Lattice.
+    DeformerLattice,
+    /// Deformers tab: Magnet.
+    DeformerMagnet,
+    /// Deformers tab: Twist.
+    DeformerTwist,
+    /// Deformers tab: Bend.
+    DeformerBend,
+    /// Deformers tab: Rotation.
+    DeformerRotation,
+    /// Deformers tab: Transform.
+    DeformerTransform,
+    MacroReplay,
+    MacroOptions,
+    ScriptEditor,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
     /// Teapot Item: the Ellipsoid button's Shift face.
@@ -808,6 +833,8 @@ pub enum Icon {
     ChannelsLock,
     /// Channels panel header (CHL-130): view options.
     ChannelsOptions,
+    /// Game tools: Game Navigation.
+    GameNavigation,
     /// Channels panel header (CHL-130): search.
     ChannelsSearch,
     /// Channels panel header (CHL-130): search, row open (CHL-190).
@@ -830,6 +857,8 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
+    /// Deform tab: Bend++.
+    BendPlusPlus,
     DropAction,
     MeshConstraint,
     ModeMaterial,
@@ -1678,6 +1707,20 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
+    DeformerCurveConstraint => "deformer-curve-constraint",
+    DeformerBezier => "deformer-bezier",
+    DeformerSpline => "deformer-spline",
+    DeformerMddFile => "deformer-mdd-file",
+    DeformerMorph => "deformer-morph",
+    DeformerLattice => "deformer-lattice",
+    DeformerMagnet => "deformer-magnet",
+    DeformerTwist => "deformer-twist",
+    DeformerBend => "deformer-bend",
+    DeformerRotation => "deformer-rotation",
+    DeformerTransform => "deformer-transform",
+    MacroReplay => "macro-replay",
+    MacroOptions => "macro-options",
+    ScriptEditor => "script-editor",
     PrimPlane => "prim-plane",
     PrimTeapot => "prim-teapot",
     UvExport => "uv-export",
@@ -1688,6 +1731,7 @@ icon_files! {
     ChannelsLoadSelected => "channels-load-selected",
     ChannelsLock => "channels-lock",
     ChannelsOptions => "channels-options",
+    GameNavigation => "game-navigation",
     ChannelsSearch => "channels-search",
     ChannelsSearchOn => "channels-search-on",
     ChannelsTransform => "channels-transform",
@@ -1699,6 +1743,7 @@ icon_files! {
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
     CenterMode => "center-mode",
+    BendPlusPlus => "bend-plus-plus",
     DropAction => "drop-action",
     MeshConstraint => "mesh-constraint",
     ModeMaterial => "mode-material",

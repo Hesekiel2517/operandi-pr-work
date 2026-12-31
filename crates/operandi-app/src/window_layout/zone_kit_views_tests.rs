@@ -106,9 +106,18 @@ fn a_zone_keeps_its_kit_view_after_a_restart_and_while_the_kit_is_off() {
     let before = a.views.panes().len();
     show(&mut a, &ctx, &line);
     assert_eq!(a.status, "Left Viewport shows Proof Picture");
-    // The layout file never holds the zone.
-    let saved = a.capture_layout().unwrap().canonical().to_json();
+    // The layout keeps it as a zone, never in its frame.
+    let mut saved = a.capture_layout().unwrap().canonical();
+    let zone = saved.zones.remove("left").expect("a zone of the layout");
+    assert_eq!((zone.open, zone.show.as_str()), (true, content.name()));
+    let saved = saved.to_json();
     assert!(!saved.contains("zkv_keep"), "{saved}");
+    // Another layout doesn't have it, and coming back brings it back.
+    show(&mut a, &ctx, "layout.restore UV");
+    assert!(!a.zone_open(Zone::Left));
+    show(&mut a, &ctx, "layout.restore Model");
+    let pane = a.zone_pane(Zone::Left).expect("back with its layout");
+    assert_eq!(Operandi::pane_content(&a.views, pane), Some(content));
     drop(a);
     kit_panel::forget_kit_views("zkv_keep");
     let (mut b, ctx) = start(&root);

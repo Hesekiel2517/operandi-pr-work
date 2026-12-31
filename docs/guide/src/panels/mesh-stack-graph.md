@@ -28,15 +28,15 @@ back to the rig.
 
 ## What it shows
 
-- **Base Mesh**, then each step in stack order, then **Result**: the
-  mesh the 3D view, render and export show. Base Mesh and Result can't be
-  deleted.
+- **Base Mesh**, then each step in stack order. The last one is wired to
+  the stack's **mesh** output at the right edge: the mesh the 3D view,
+  render and export show. Base Mesh can't be deleted.
 - The wires between them are the stack order: the mesh goes from the Base
-  Mesh through each step to the Result. Only the wires set the order;
+  Mesh through each step to the output. Only the wires set the order;
   where a box sits doesn't. Each step on the chain has its place as a
   number in a small orange badge inside the box, at its right end.
 - Each box's header has a coloured stripe down its left end: orange for
-  a step, brown for a selection node, lilac for a falloff node. **Base Mesh** and **Result** have a plain header and a
+  a step, brown for a selection node, lilac for a falloff node. **Base Mesh** has a plain header and a
   padlock.
 - A box has one row per port, with the mesh first: the input's name on
   the left, the value in the middle, the output's name on the right.
@@ -47,7 +47,7 @@ back to the rig.
   (see [Editing values in a node](../rigging/schematic.md#editing-values-in-a-node)).
 - Each box shows an icon before its title, the same one the rest of the
   app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
-  icon, **Result** the icon of a mesh with a stack, a selection node the selection set icon and a
+  icon, a selection node the selection set icon and a
   falloff node the falloff icon. A step with no icon of its own yet
   shows none. The icon fades with a step that's turned off or
   unplugged.
@@ -55,6 +55,9 @@ back to the rig.
   isn't worked out, so the mesh goes past it. It's drawn faded with "–"
   on its badge instead of a number, and the Mesh Stack panel lists it below Base Mesh
   as "Unplugged · …".
+- Steps **after the one wired to the output** are drawn faded, with a
+  grey number: they're kept, but not worked out. See
+  [End the stack at a step](#changing-it).
 - A step that's turned off (its eye in the list) is drawn faded with
   "(off)"; it passes the mesh through.
 - A step that failed is drawn red with "(failed)"; point at it to read
@@ -90,7 +93,7 @@ stay there while you pan and zoom.
   each step value driven by another item. Point at a port to read what
   feeds it. A mesh with its own stack has a go-in mark on its port: click
   it to show that stack.
-- **Right, the outputs:** `mesh`, always wired from **Result**, then each
+- **Right, the outputs:** `mesh`, wired from the step the stack ends at, then each
   step value that drives something outside the stack.
 - A **dashed** wire means the port is there but nothing outside is linked
   to it yet.
@@ -112,7 +115,8 @@ You can also drag:
 
 Wires to the columns are selected, cut and deleted like the others:
 a linked one loses its link, and a dashed one takes its port off the
-step. Result's wire to `mesh` always stays. Each change is one undo step.
+step. The wire to `mesh` always stays: move it to
+another step instead. Each change is one undo step.
 
 ### Port types
 
@@ -170,8 +174,7 @@ that flows right, top to bottom on a page that flows down. Its nodes are
 drawn compact when the page is compact or flows down. When the frame
 opens:
 
-- the stack's nodes are arranged along the flow, Base Mesh first and
-  Result last;
+- the stack's nodes are arranged along the flow, Base Mesh first;
 - the nodes wired to the stack, directly or through others, are
   arranged round the frame the way **Arrange** does; the frame stays
   where the node was;
@@ -208,7 +211,8 @@ input, so several stacks show together. Drag from a **mesh** output to a
 stack's mesh input (or the other way) to add that mesh to the step; drag
 the wire off the input and let go on empty space to take it out. On an
 open frame, the input's inner dot is wired to the step that reads it,
-and **Result** feeds the **mesh** output's inner dot.
+and the step the stack ends at is wired to the **mesh** output's inner
+dot.
 
 A few things stay for later: a wire can't go between a frame's inside
 and the rig; box select and Cut on the rig leave the frames alone; and
@@ -232,26 +236,40 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   right-click it, or click it to select it and press **Tab**. The step
   you pick goes between the wire's two boxes; if there isn't room, the
   boxes from there on move along to make some. It's one undo step.
+  Steps only go on the wires that carry the mesh; on any other wire, such
+  as a selection's, the reason shows by the pointer.
 - **Add a step from a wire:** drag from a step's mesh output (or the Base
   Mesh's) and let go on empty space: the browser opens, and the step you
   pick goes right after that one. Dragging from a step's mesh input puts
-  the new step right before it; from Result's input, at the top.
-- **Move a box:** drag any box, Base Mesh and Result too: it stays where
+  the new step right before it; from the stack's **mesh** output, at the
+  end.
+- **Move a box:** drag any box, Base Mesh too: it stays where
   you let it go, and the places are saved with the scene. Moving a box
   is an undo step, and doesn't change the stack order.
 - **Move a step in the stack:** drag its box onto a wire of the chain
   (the wire lights up) and let go: it goes into the chain there, and its
   old neighbours join up. Wiring a step's output back into an earlier
   step's input also moves it there. The step moves in the list too.
+- **End the stack at a step:** drag from a step's (or the Base Mesh's)
+  mesh output to the stack's **mesh** output at the right edge, or the
+  other way. The steps after it stay where they are, in the same order and
+  still wired, but they're turned off: faded here, and marked "off" in
+  the Mesh Stack panel. Wire the last step to the output to turn them all
+  on again. To turn on just some of them, click a step's eye in the Mesh
+  Stack panel: the stack then ends at that step. A step you add into that
+  last wire goes right after the step wired to the output. A step you add
+  after one that's off stays off too. With **Add Operator** in the panel it
+  runs: the stack then ends at it. It's one undo step, and it's saved with
+  the scene.
 - **Skip steps:** wire a step's (or the Base Mesh's) output into a later
-  step's input, or into Result. The steps in between come off the chain
+  step's input. The steps in between come off the chain
   and stay where they are, unplugged: with A → B → C → D, wiring B into
   D leaves C unplugged and gives A → B → D.
 - **Unplug a step:** drag the wire coming into it off into empty space,
   or click that wire and press Delete. The steps on either side join up.
   To plug it back in, drag a wire from a step's (or the Base Mesh's)
   mesh output to its input, or from its output to the next step's input
-  or Result.
+  or the stack's **mesh** output.
 - **Link another mesh:** drag from the step's input (`driver`,
   `sources`) to the left column and pick the mesh. Drag the wire off the
   input into empty space to unlink it.
@@ -278,7 +296,7 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   dropped on. In an unfolded stack on a rig page, nodes are still
   selected one at a time.
 - **Delete:** select steps or wires and press Delete; it's one undo step.
-  Base Mesh and Result stay. Deleting a selection's or falloff's node
+  Base Mesh stays. Deleting a selection's or falloff's node
   unlinks it from the steps; the item itself stays in the scene.
 - **Go into another mesh:** click the go-in mark on its port in the left
   column to show that mesh's own stack.
@@ -343,12 +361,18 @@ Right-click a step for its menu:
   and the same as **Freeze** in the Mesh Stack panel's row menu.
 - **Duplicate and Freeze** makes a new mesh item with those steps
   baked, and leaves this one as it is.
+- **Turn Off** passes the mesh through the step unchanged, and **Turn On**
+  brings it back: the same as its eye in the Mesh Stack panel. When the
+  step is one of several selected, they all change together, as one undo
+  step. Turning on a step that comes after the stack's end moves the end
+  to that step.
 - **Delete** deletes the step.
 
-Right-click **Result** and pick **Freeze All** to bake the whole stack:
+Right-click **Base Mesh** and pick **Freeze All** to bake the whole stack:
 the mesh keeps its shape with no steps left, and the Schematic goes
-back to the page you came from. A step that failed can't be
-frozen; the status line says why.
+back to the page you came from. If the stack ends before its last step,
+the steps after the end stay, still turned off. A step that failed can't be
+frozen, and neither can one after the stack's end; the status line says why.
 
 Right-clicking a selection or falloff node offers **Unlink**.
 
@@ -367,7 +391,7 @@ shows them once a step uses them.
 
 A box you haven't moved is laid out from the stack order: the chain in a
 row, selections and falloffs below, unplugged
-steps past Result.
+steps past the last one.
 
 Scripts reach the same graph with the `operandi.graph.*` commands on the
 level `stack:<item id>`: see [the Schematic](../rigging/schematic.md).

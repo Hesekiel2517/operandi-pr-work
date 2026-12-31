@@ -216,7 +216,9 @@ fn ng184_delete_and_cut_are_one_step_each() {
         "{}",
         app.status
     );
-    shown(&m, "level:output");
+    let level = app.material_level().unwrap();
+    let mut nodes = level.graph.nodes.iter();
+    assert!(nodes.any(|n| n.key.to_string() == "level:output"));
     assert_eq!(source(&mut app, "free:Surface.specular_roughness"), None);
     assert_eq!(source(&mut app, "free:Surface.base_color"), None);
     assert_eq!(steps(&app), count + 1);

@@ -10,6 +10,7 @@
 //! are BasisCurves and NurbsCurves prims beside the meshes (curves.rs).
 use crate::lights::{CameraPrim, LightPrim};
 use crate::materials::MaterialPrim;
+use operandi_core::command_regions::is_region_key;
 use operandi_core::interchange::IoOptions;
 use operandi_core::material::DEFAULT_MATERIAL;
 use operandi_core::subdivision::{self, BoundaryRule};
@@ -996,10 +997,11 @@ fn mesh_prim(
         },
         &taken,
     );
-    // Work plane bookmarks share the polygon sets' storage but aren't sets.
+    // Work plane bookmarks and command regions share the polygon sets'
+    // storage but aren't sets.
     prim.extras.subsets.retain(|subset| {
         let name = subset.custom.get("name").and_then(|name| name.as_str());
-        !name.is_some_and(is_bookmark_key)
+        !name.is_some_and(|name| is_bookmark_key(name) || is_region_key(name))
     });
     // The material bound to the whole prim: its first polygon's (USD's
     // viewers bind per mesh first; Blender does the same).

@@ -82,7 +82,7 @@ impl Operandi {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => {
-                self.status = format!("Couldn't read {}: {e}", path.display());
+                self.refuse(&format!("Couldn't read {}: {e}", path.display()));
                 return;
             }
         };
@@ -90,7 +90,7 @@ impl Operandi {
             match operandi_core::node_graph::import_report(&text, path.parent()) {
                 Ok(g) => g,
                 Err(e) => {
-                    self.status = e;
+                    self.refuse(&e);
                     return;
                 }
             };
@@ -239,7 +239,7 @@ impl Operandi {
         // The same way in as a double-click on the layer (NM-15).
         if ui
             .button("Show Graph")
-            .on_hover_text("Open the graph read-only in the Schematic")
+            .on_hover_text("Open the graph in the Schematic")
             .clicked()
         {
             self.open_graph_window(graph.id, Some(edited.id));
@@ -301,11 +301,9 @@ impl Operandi {
             }
             let _ = crate::form::rows::take_reset();
         }
-        // The read-only view draws Blender-shaped and MaterialX graphs
-        // (node editor slice 1).
         if ui
             .button("Show Graph")
-            .on_hover_text("Open the graph read-only in the Schematic")
+            .on_hover_text("Open the graph in the Schematic")
             .clicked()
         {
             self.open_graph_window(id, None);
@@ -320,8 +318,8 @@ impl Operandi {
         self.graph_window.reveal = true;
     }
 
-    /// The current Schematic panel shows graph `graph` (from `layer`),
-    /// read only: a new graph starts with its own view.
+    /// The current Schematic panel shows graph `graph` (from `layer`):
+    /// a new graph starts with its own view.
     pub(crate) fn show_graph_level(&mut self, graph: u64, layer: Option<NodeId>) {
         let w = &mut self.graph_window;
         if w.graph != Some(graph) || w.group.is_some() {
@@ -507,7 +505,7 @@ impl Operandi {
 
 impl Operandi {
     /// The node view of Material Group `group`, editable (node editing).
-    fn group_board_body(&mut self, ui: &mut Ui, group: NodeId) {
+    pub(crate) fn group_board_body(&mut self, ui: &mut Ui, group: NodeId) {
         let tree = self.editor.scene.shader_tree.clone();
         // The page's boxes: those taken off it (NG-201) show as stubs.
         let Some(board) = tree.page_board(group) else {
@@ -526,7 +524,7 @@ impl Operandi {
             .resizable(true)
             .show_inside(ui, |ui| {
                 ui.strong(&name);
-                ui.weak("Right-click to add nodes · drag between ports to wire");
+                ui.weak("Tab or right-click to add nodes · drag between ports to wire");
                 ui.checkbox(&mut w.board.as_rendered, "As rendered")
                     .on_hover_text("The read-only form Cycles renders");
                 ui.separator();
@@ -541,6 +539,14 @@ impl Operandi {
             });
         self.schematic.cut_armed = self.graph_window.board.cut_armed;
         self.apply_board_actions(group, actions);
+        // Tab adds at the pointer, as in the other graphs (NG-170).
+        if let Some((screen, page)) = self.graph_window.board.pointer
+            && self.graph_window.board.adding.is_none()
+            && self.take_add_key(ui)
+        {
+            self.board_add_open(group, screen, page);
+        }
+        self.board_add_browser(ui.ctx(), group);
     }
 }
 

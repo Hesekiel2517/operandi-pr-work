@@ -249,7 +249,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   UIC-58) and read-only values that just display a number. A field greyed
   out because it doesn't apply keeps its arrows, greyed. Drag right raises the value, left lowers it.
   Click its right half to step up, its left half to step down. Holding
-  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] One
+  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] A
+  percentage doesn't slow down with Ctrl: it lands on multiples of 5 %
+  [Owner-approved, 2026-12-29]. One
   drag = one undo step [OP, matches mid-tool undo]. Step size: [Q].
 - **UIC-54** Detents: while dragging a mini-slider the value briefly sticks
   on "nice" numbers [ref]:
@@ -443,6 +445,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   user's choice beats the tool's built-in drag for that button, never its
   handles, and a click without a drag keeps its old job. [OP] (Jason
   2026-12-12, FreeHaul.)
+  A picked Mesh Stack operation hauls its own numbers with no tool on.
+  Meanwhile a plain left click selects nothing. **Q** or **Esc** ends that
+  and keeps the operation picked, with its handles; a press on empty space
+  then lets go of the operation only. [ref] (#2914, MSH-01..26.)
 - **UIC-326** Haul icon on number fields: every haulable number field in a
   tool's properties (Tool Properties and Mini Properties) has a narrow haul
   cell at its left edge, the same cell as the Channels panel's Haul column.
@@ -478,7 +484,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exception. The user can change any tool's setting in the Tool Chain, and
   a preference can force one value for every tool. Picking and dropping a
   tool never changes the mesh, and with a tool that starts live neither does
-  a click without a drag (typed values, **Apply** and drags do). A builder adding a tool
+  a click without a drag (typed values, **Apply** and drags do). One
+  exception: with Bend++ a click on the mesh sets where the bend starts, so a
+  bend already made follows (the maintainer, 2026-12-30). A builder adding a tool
   applies the rule; if it's unclear which kind a tool is, log a spec
   question. [OP] (the maintainer, 2026-11-24; click without a drag and the
   longer list 2026-12-29: "unless the tool requires a click to set an action
@@ -1537,7 +1545,9 @@ TMB-32, TMB-43..45.
   "Auto-hide tool tabs" switch or hide delay; `operandi.toolbox.pinTabs`
   stays for old scripts and changes nothing.
 - **TMB-28** The Transform row, Mesh Cleanup and New Mesh show only in
-  Open; their keys work in every mode.
+  Open; their keys work in every mode. The Setup tabs add a
+  **Compensation** checkbox under them, so it's in view on every Setup
+  tab (#938, the maintainer's OK 2026-12-30).
 - **TMB-29 / TMB-30** In Compact the tool bar is its icon column only and
   the view gets the room; only the views beside the bar take or give
   width, the other panels keep theirs and stay resizable. In Compact and

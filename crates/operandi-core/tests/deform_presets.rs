@@ -335,13 +335,23 @@ fn smooth_works_on_activation_and_its_fields_rework_one_result() {
 }
 
 #[test]
-fn push_and_smooth_refuse_item_mode() {
+fn push_refuses_item_mode_and_smooth_takes_the_whole_mesh() {
     let mut e = column();
     e.scene.selection.mode = Mode::Item;
-    for tool in [Tool::Push, Tool::Smooth] {
-        assert!(e.dispatch(Command::Activate(tool)).is_err());
-        assert!(e.session.live.is_none());
-    }
+    assert!(e.dispatch(Command::Activate(Tool::Push)).is_err());
+    assert!(e.session.live.is_none());
+    // LSW-39: Smooth gives in Items mode what it gives in the others with
+    // nothing selected.
+    let mut polygons = column();
+    polygons.scene.selection = Selection {
+        item: e.scene.selection.item,
+        mode: Mode::Polygon,
+        ..Default::default()
+    };
+    e.dispatch(Command::Activate(Tool::Smooth)).unwrap();
+    polygons.dispatch(Command::Activate(Tool::Smooth)).unwrap();
+    assert_eq!(points(&e), points(&polygons));
+    assert_eq!(e.scene.selection.mode, Mode::Item);
 }
 
 #[test]

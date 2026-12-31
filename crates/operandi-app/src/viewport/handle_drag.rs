@@ -433,7 +433,16 @@ impl Operandi {
         if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
             let on_screen = |p: Pos2| glam::DVec2::new((p.x - o.x) as f64, (p.y - o.y) as f64);
             let angle = self.swept_turn(on_screen(drag.start), on_screen(drag.p));
-            params.delta[axis] += angle * self.ring_turn_sign(drag.direction);
+            let angle = angle * self.ring_turn_sign(drag.direction);
+            if self.editor.spatial_falloff.is_some()
+                && self.editor.scene.selection.mode != Mode::Item
+                && (0..3).any(|other| other != axis && params.delta[other] != 0.)
+            {
+                // A Ctrl press never goes on, so there is nothing to snap.
+                params.delta = turned_further(params.delta, axis, angle);
+                return;
+            }
+            params.delta[axis] += angle;
             // Ctrl held as the drag began: whole steps of Rotation
             // Snap Angle.
             if self.handle_constrain {
@@ -1056,7 +1065,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         | Tool::UvPeeler
         | Tool::UvBoxTransform => true,
         // Bend drags through its own gesture (bend_view.rs).
-        Tool::Bend => true,
+        Tool::Bend | Tool::BendBox => true,
         // The Slice tools drag through their own gestures (slice_view.rs).
         Tool::LoopSlice
         | Tool::EdgeSlice
@@ -1096,4 +1105,16 @@ fn bevel_family_haul(tool: Tool, params: &mut Parameters, d: Vec2, scale: f64) {
         params.chamfer.offset = (params.chamfer.offset + horizontal).max(0.);
         params.edge_bevel.support = (params.edge_bevel.support + vertical).max(0.);
     }
+}
+
+/// FSD-08: a turn of `degrees` about the fixed `axis` on top of the whole
+/// turn `so_far` (degrees, as the tool holds it). Adding to one of its three
+/// angles would turn about an axis the others have already tilted.
+fn turned_further(so_far: DVec3, axis: usize, degrees: f64) -> DVec3 {
+    const ORDER: glam::EulerRot = glam::EulerRot::XYZ;
+    let [x, y, z] = so_far.to_array().map(f64::to_radians);
+    let whole = glam::DQuat::from_axis_angle(DVec3::AXES[axis], degrees.to_radians())
+        * glam::DQuat::from_euler(ORDER, x, y, z);
+    let (x, y, z) = whole.to_euler(ORDER);
+    DVec3::new(x, y, z).map(f64::to_degrees)
 }

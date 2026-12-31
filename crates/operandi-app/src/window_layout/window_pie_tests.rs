@@ -270,7 +270,7 @@ fn a_zone_shows_what_is_picked_and_the_layout_keeps_it() {
 }
 
 #[test]
-fn layout_files_never_hold_the_zones() {
+fn a_layout_files_frame_never_holds_the_zones() {
     let (mut a, ctx) = app();
     let saved = a.capture_layout().unwrap().canonical().to_json();
     run(&mut a, &ctx, &Zone::Right.line());

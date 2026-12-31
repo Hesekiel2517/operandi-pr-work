@@ -253,6 +253,14 @@ impl PreviewState {
         p.rgba.first_chunk::<4>().copied()
     }
 
+    /// How many of the picture's pixels something covers (tests).
+    #[cfg(all(test, unix, feature = "python"))]
+    pub(crate) fn lit_pixels(&self) -> usize {
+        let rgba = self.picture.as_ref().map_or(&[][..], |p| &p.rgba);
+        let pixels = rgba.as_chunks::<4>().0;
+        pixels.iter().filter(|p| p[3] > 0.).count()
+    }
+
     fn mark_saved(&mut self) {
         self.saved_changed = Some(Instant::now());
     }
@@ -669,9 +677,9 @@ impl Operandi {
     }
 
     /// The view the preview looks through before navigation, and the
-    /// aspect of its render frame.
+    /// aspect of its render frame. A camera is where the rig has it now.
     fn preview_base_view(&self) -> Option<(operandi_cycles::View, f64)> {
-        let scene = &self.editor.scene;
+        let scene = &*self.editor.posed();
         let id = self
             .preview
             .camera
@@ -925,7 +933,8 @@ impl Operandi {
             p.kit = None;
         }
         if p.kit.is_none() {
-            match KitPreview::start(renderer) {
+            let run = self.render.kit_frames.live(&renderer);
+            match KitPreview::start(renderer, &run) {
                 Ok(kit) => p.kit = Some(kit),
                 Err(e) => {
                     p.error = Some(e);
@@ -938,11 +947,16 @@ impl Operandi {
         let files = &mut self.painting.files;
         let mut written = Ok(());
         if let Some(kit) = &mut p.kit {
+            let documents = kit.takes_documents();
             kit.push(request, || {
-                let mut scene = preview::filtered_scene(
-                    &editor.evaluated(operandi_core::evaluate::Purpose::Final),
-                    &options,
-                );
+                let mut scene = if documents {
+                    preview::filtered_scene(&editor.scene, &options)
+                } else {
+                    preview::filtered_scene(
+                        &editor.evaluated(operandi_core::evaluate::Purpose::Final),
+                        &options,
+                    )
+                };
                 written = files.name_in(editor, &mut scene);
                 scene
             });

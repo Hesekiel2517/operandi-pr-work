@@ -23,6 +23,8 @@ drag), mesh instances and Replicators.
   and render expansion path.
 - `replica_carry.rs`: where an Instancer's own transform puts its copies,
   and what carries the kept ones along while it is dragged in the view.
+- `replica_center.rs`: an Instancer's Keep Copies in Place, for when
+  their mesh's center moves (off: the copies move against it).
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
   removal before placement; `array_generator.rs`: the Array Generator's
   grid, circle and line.
@@ -42,6 +44,9 @@ drag), mesh instances and Replicators.
 - `onion_shapes.rs`: the shapes of an actor's onion skins
   (`anim/actors/onion.rs` picks their times).
 - `radial.rs`: analytic face primitives used by the radial tools.
+- `propagate_item.rs`, `propagate_children.rs`, `replace_with_instance.rs`:
+  Propagate and Replace with Instance, the Duplicate tab's last two
+  Instances buttons (ported from the h3d_propagate_tools kit, MIT).
 
 ## Testing
 

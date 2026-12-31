@@ -442,7 +442,7 @@ pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core
     a.smoothing != b.smoothing
         || a.materials != b.materials
         || linked_members_differ(a, b)
-        || a.render_camera != b.render_camera
+        || a.render_camera() != b.render_camera()
         || a.render != b.render
         || !a.shader_tree.same_picture(&b.shader_tree)
         || a.images != b.images

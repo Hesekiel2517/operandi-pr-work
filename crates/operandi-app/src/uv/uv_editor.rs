@@ -68,7 +68,7 @@ impl Operandi {
         let (maps, current) = match self.editor.scene.active() {
             Some(i) => (
                 operandi_core::vertex_map_order::ordered_uv_maps(&i.mesh),
-                operandi_core::uv_maps::current_map(&i.mesh),
+                operandi_core::uv_maps::selected_map(&i.mesh),
             ),
             None => (Vec::new(), None),
         };
@@ -79,6 +79,15 @@ impl Operandi {
                 .width(ui.available_width() - 4.)
                 .selected_text(current.as_deref().unwrap_or("(none)"))
                 .show_ui(ui, |ui| {
+                    // CUM-27, as in the UV view's map button.
+                    if !maps.is_empty()
+                        && ui
+                            .add(Button::selectable(current.is_none(), "(none)"))
+                            .on_hover_text("Select no UV map; the maps stay")
+                            .clicked()
+                    {
+                        pick = Some(operandi_core::uv_maps::UvMapEdit::LetGo);
+                    }
                     for m in &maps {
                         if ui
                             .add(Button::selectable(

@@ -81,6 +81,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/materials/shader_tree/layers.rs", "pub enum NodeKind"),
     },
     Sight {
+        state: "Images",
+        read: "image.list",
+        hear: &[],
+        change: "operandi.clip.rename",
+        gap: "No event. Which image is picked in the Images panel can't be read.",
+        anchor: ("crates/operandi-core/src/materials/image_query.rs", "\"image.list\""),
+    },
+    Sight {
         state: "Shader Tree's selected layer",
         read: "shader_selection()",
         hear: &["shader_selection_changed"],
@@ -328,6 +336,17 @@ const SIGHT: &[Sight] = &[
         change: "undo()",
         gap: "",
         anchor: ("crates/operandi-python/src/operandi.py", "def history("),
+    },
+    Sight {
+        state: "Macro recorder, on or off",
+        read: "enabled()",
+        hear: &[],
+        change: "macro.record",
+        gap: "No event. The recorded lines can't be read; macro.saveRecorded writes them to a file.",
+        anchor: (
+            "crates/operandi-app/src/commands/macro_recorder.rs",
+            "pub(crate) struct Recorder",
+        ),
     },
     Sight {
         state: "Scene file",
