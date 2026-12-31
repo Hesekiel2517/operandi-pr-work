@@ -452,7 +452,7 @@ impl SelKind {
                 "Select Non-Adjacent Polygons",
                 SelKind::NonAdjacent {
                     number: 0,
-                    percent: 50.,
+                    percent: 10.,
                     allow_shared_vertex: false,
                     seed: 0,
                 },

@@ -15,7 +15,7 @@ impl Default for NonAdjacentOptions {
     fn default() -> Self {
         Self {
             number: 0,
-            percentage: 50.,
+            percentage: 10.,
             allow_shared_vertex: false,
             seed: 0,
         }

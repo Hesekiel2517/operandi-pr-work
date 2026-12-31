@@ -814,7 +814,7 @@ fn other_rule_rows(
                     ui,
                     "Percentage",
                     percent,
-                    50.,
+                    10.,
                     Unit::Percent,
                     0.0..=100.0,
                     "The share requested when Number is 0",

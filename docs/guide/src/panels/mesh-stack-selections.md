@@ -187,7 +187,7 @@ Positions and sizes are in the mesh's own space.
 | **Select Vertex Map Value** | Points whose value in **Weight Map** is **Minimum** to **Maximum**; a point with no value counts as 0. | Weight, 0.5 to 1 |
 | **Select by Plane** | Elements whose centre is on one side of the plane through **Position** facing **Normal**. **Negative Side** picks the other side, and **Include Zero** counts elements on the plane. | Above Y 0 |
 | **Select by Distance** | Elements whose centre is **Minimum** to **Maximum** from **From**. | 0 m to 1 m |
-| **Select Non-Adjacent Polygons** | Polygons picked in a stable seeded order without shared points or edges. **Allow Shared Vertex** permits touching at points. **Number** 0 uses **Percentage**. | Seed 0, Number 0, Percentage 50% |
+| **Select Non-Adjacent Polygons** | Polygons picked in a stable seeded order without shared points or edges. **Allow Shared Vertex** permits touching at points. **Number** 0 uses **Percentage**. | Seed 0, Number 0, Percentage 10% |
 | **Select N Randomly** | **Number** elements at random, or **Percentage** of them when Number is 0. **Seed** gives another pick. | 10 |
 | **Select Random Parts** | Whole connected parts, each with **Chance**. | 50% |
 | **Select Symmetric** | The mirror image of the selection below it, across the checked axes together. Set **Blend Mode** to **Add** to keep both halves. | Reflect X |

@@ -115,7 +115,7 @@ impl SelectDialogKind {
                 Row::number("seed", "Seed", Unit::Count, 0.).range(0., u32::MAX as f64),
                 Row::number("number", "Number", Unit::Count, 0.).range(0., u32::MAX as f64)
                     .tip("Number of polygons to select. Zero uses Percentage"),
-                Row::number("percentage", "Percentage", Unit::Percent, 50.).range(0., 100.)
+                Row::number("percentage", "Percentage", Unit::Percent, 10.).range(0., 100.)
                     .when(form::When::NumberZero("number")),
                 Row::check("allow_shared_vertex", "Allow Shared Vertex", false)
                     .tip("Polygons may touch at a vertex but cannot share an edge"),
