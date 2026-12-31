@@ -529,3 +529,41 @@ fn the_zoomed_picture_is_the_same_picture_enlarged() {
     // Wires keep their width on screen, so a few points differ.
     assert!(off * 50 < seen, "{off} of {seen} points differ");
 }
+
+#[test]
+fn the_grid_stays_under_the_model() {
+    let (mut a, _) = app();
+    for _ in 0..6 {
+        wheel(&mut a, rect().center() + vec2(150., 90.));
+    }
+    let slid = a.camera.view_shift();
+    assert!(slid.x.abs() > 0.1 && slid.y.abs() > 0.1, "{slid}");
+    // Well under the eye, which this camera has at ground level.
+    let eye = a.camera.basis().0;
+    assert!(eye.y.abs() < 1e-6, "{eye}");
+    let center = DVec3::new(0., -2., 0.);
+    let display = crate::grid::Display {
+        plane: 0,
+        turn: None,
+        center,
+        axes: crate::grid::Axes::Hidden,
+        workplane: false,
+        visible: true,
+        opacity: 1.,
+        zero_axes: false,
+        fade: true,
+    };
+    let grid = crate::grid::PlaneGrid::new(&a.camera, rect(), display, 2.);
+    let mut checked = 0;
+    for at in [vec2(100., 80.), vec2(450., 300.), vec2(800., 560.)] {
+        let mesh = a.camera.plane_point(rect().min + at, rect(), 0, center);
+        let Some(mesh) = mesh else { continue };
+        let hit =
+            super::viewport_center_tests::grid_shader_hit(&a.camera, &grid.data, at.to_pos2(), 2.)
+                .expect("the grid hits the ground where the pointer does");
+        let off = (hit - mesh).length();
+        assert!(off < 1e-3 * (1. + mesh.length()), "{at}: {hit} vs {mesh}");
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
