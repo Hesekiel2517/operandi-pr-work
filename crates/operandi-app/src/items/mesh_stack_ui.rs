@@ -20,6 +20,8 @@ use operandi_core::mesh_stack_editor::{OpRef, OpRow};
 use operandi_core::meshop_coplanar::{self, CoplanarConnect};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
+use operandi_core::step_switch;
+use std::borrow::Cow;
 
 /// The Properties panel's one category while an op is selected.
 pub(crate) const MESH_OP_TAB: &str = "Mesh Op";
@@ -1475,6 +1477,14 @@ impl Operandi {
         editing_base: bool,
     ) -> Vec<TreeRow<OpKey>> {
         let ops = item.mesh_stack.as_ref().map_or(&[][..], |s| &s.ops[..]);
+        // A driven switch shows as the step runs with it now.
+        let mut shown = Cow::Borrowed(ops);
+        for (id, on) in step_switch::driven_steps(&self.editor, item.id) {
+            if let Some(op) = shown.to_mut().iter_mut().find(|o| o.id == id) {
+                op.enabled = on;
+            }
+        }
+        let ops = &shown[..];
         let row_sel = self.editor.meshop_row.filter(|r| r.item == item.id);
         let mut rows = Vec::new();
         let labels = operandi_core::mesh_stack::op_labels(ops);
@@ -1569,6 +1579,7 @@ impl Operandi {
         } else {
             Selected::No
         };
+        let driven = step_switch::is_driven(&self.editor.scene, item.id, op.id);
         row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
@@ -1600,8 +1611,12 @@ impl Operandi {
         }
         row.cells[0] = Cell::Toggle {
             on: op.eye(),
-            tip: "On or off".into(),
-            dimmed: false,
+            tip: if driven {
+                step_switch::DRIVEN.into()
+            } else {
+                "On or off".into()
+            },
+            dimmed: driven,
         };
         // MSS-02, MSF-02: its Selection and Falloffs inputs nested
         // under it.

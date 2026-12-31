@@ -61,6 +61,7 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
 - Small rounded corners that a wide bevel would fold over close to a single point instead. So do points packed closer together than the **Inset**, such as the corners of a letter cut in with a Boolean.
+- Edge Bevel also works at an edge three polygons share. The flat strip goes between two of them and the third one is cut back beside it. That takes **Segments** 1 and the other options at their starting values. Where the polygons on the edge itself face opposite ways, use **Flip** or **Align** first. Edge Chamfer can't work on such a mesh yet.
 - If a large flat side looks smeared after a bevel with **Segments** 2 or more, run **Recalculate Vertex Normals**: it makes the flat side shade flat again and keeps the bevel smooth.
 - The new polygons fill the space the two faces give up in the UV map. Where the edge is a UV seam, they stay joined to one of the faces and run a little past it, which can cover a neighbouring island if they are packed tight.
 

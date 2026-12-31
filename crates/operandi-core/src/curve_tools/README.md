@@ -24,7 +24,9 @@ the Solid Sketch tool session.
   Bezier or B-Spline curves), shared by the command and its Mesh Stack op.
 - `patch.rs`, `patch_live.rs`: Draw Patch, and live patches that store
   only their corners.
-- `path_tools.rs`: one path generator feeding Sweep or Clone.
+- `path_tools.rs`: one path generator feeding Sweep or Clone. In its folder,
+  for the steps in a Mesh Stack only: `automatic.rs` (Automatic's spacing)
+  and `live_start.rs` (Angle, Pivot, several polygons as one piece).
 - `pen.rs`, `pen_interactive.rs`: the Polygon Pen (numeric and
   interactive).
 - `topology_pen.rs`: Topology Pen's modes and edits; `contour.rs`.

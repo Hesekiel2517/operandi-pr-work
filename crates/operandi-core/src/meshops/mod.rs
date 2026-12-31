@@ -170,4 +170,5 @@ pub mod stack_level;
 pub mod stack_steps;
 pub mod stack_values;
 pub(crate) mod step_links;
+pub mod step_switch;
 pub mod volume_stack;

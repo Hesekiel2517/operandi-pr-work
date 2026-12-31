@@ -72,3 +72,5 @@
 272 offset_cut_step
 273 radial_sweep_source
 274 uv_to_mesh_keeps_mesh
+275 curve_extrude_pivot
+276 step_switch_channel

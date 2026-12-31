@@ -86,7 +86,6 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
-181 crates/operandi-core/src/slicing/drill.rs cut_polygon
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 194 crates/operandi-core/src/uv/uv_charts.rs charts

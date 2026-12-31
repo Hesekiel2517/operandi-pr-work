@@ -340,6 +340,8 @@ mod doors;
 mod drag_cost_probe;
 #[path = "drag_creation_clean_spec.rs"]
 mod drag_creation_clean_spec;
+#[path = "drill_open_cutters.rs"]
+mod drill_open_cutters;
 #[path = "drills.rs"]
 mod drills;
 #[path = "driven_actions.rs"]
@@ -914,6 +916,8 @@ mod meshop_curve_fill;
 mod meshop_curve_rebuild;
 #[path = "meshop_curve_rebuild_spans.rs"]
 mod meshop_curve_rebuild_spans;
+#[path = "meshop_curve_sections.rs"]
+mod meshop_curve_sections;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
 #[path = "meshop_curve_sweep_keys.rs"]
@@ -1676,6 +1680,8 @@ mod state_query;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "step_switch.rs"]
+mod step_switch;
 #[path = "stitch.rs"]
 mod stitch;
 #[path = "straight_skeleton.rs"]
@@ -1735,6 +1741,8 @@ mod tool_switch_drop;
 mod tool_uvs;
 #[path = "tools_arent_modal.rs"]
 mod tools_arent_modal;
+#[path = "tools_near_bad_edges.rs"]
+mod tools_near_bad_edges;
 #[path = "tools_with_curves_1868.rs"]
 mod tools_with_curves_1868;
 #[path = "topology_cleanup.rs"]

@@ -185,6 +185,7 @@ fn scenes_without_the_new_settings_save_as_before() {
         ("poly.bevel.item", "profileCurve", "bevel_profile_curves"),
         ("array.clone.item", "sources", "clone_sources"),
         ("curve.extrude.item", "source", "curve_extrude_source"),
+        ("curve.extrude.item", "pivot", "curve_extrude_pivot"),
         ("radial.sweep.item", "source", "radial_sweep_source"),
         ("poly.loopSlice.item", "array", "loop_slice_positions"),
     ];
@@ -197,7 +198,7 @@ fn scenes_without_the_new_settings_save_as_before() {
         let value = match key {
             "profileCurve" => json!(curve),
             "sources" => json!([curve]),
-            "source" => json!(2),
+            "source" | "pivot" => json!(2),
             _ => json!("20 50"),
         };
         let values = serde_json::Map::from_iter([(key.to_owned(), value)]);

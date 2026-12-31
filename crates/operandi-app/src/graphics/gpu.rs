@@ -605,6 +605,8 @@ pub struct WorldDraw {
     pub(crate) point_values: Option<point_values::PointValues>,
     /// The Vertex Map style's colour per point, looked up the same way.
     pub(crate) point_colours: Option<point_values::PointValues>,
+    /// The edited mesh's UV distortion colour per polygon, the same.
+    pub(crate) polygon_colours: Option<point_values::PointValues>,
     /// HDRI stage 3: the picture whose blurred copy the Advanced style's
     /// reflections see (the looks' `env` say whether they use it).
     pub env_picture: Option<std::sync::Arc<crate::environment_gpu::SkyPicture>>,
