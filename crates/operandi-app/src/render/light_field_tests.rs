@@ -198,7 +198,9 @@ fn a_keyed_light_size_still_takes_typing() {
     let area = AddItemKind::Light(LightKind::Area);
     let (mut a, ctx, id) = app_with(area, DistanceUnit::Millimetre);
     let width = operandi_core::animation::ChannelKey::new(id, "width");
-    a.editor.key_channels(&[width.clone()], "Set Key").unwrap();
+    a.editor
+        .key_channels(std::slice::from_ref(&width), "Set Key")
+        .unwrap();
     assert!(a.editor.scene.animation.is_animated(&width), "{}", a.status);
     type_in(&mut a, &ctx, "Width", "20", Leave::Enter);
     assert!(close(light(&a, id).width, 0.02), "{}", a.status);
