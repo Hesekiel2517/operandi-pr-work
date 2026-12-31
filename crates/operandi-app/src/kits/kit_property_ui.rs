@@ -478,15 +478,19 @@ impl Operandi {
     ) {
         let dragging = dragged || ui.input(|i| i.pointer.any_down());
         let memo = Id::new(("kit-section-gesture", item, channel));
-        let gesture = match ui.data(|d| d.get_temp::<u64>(memo)) {
-            Some(gesture) if dragging => gesture,
-            _ => crate::colour_field::next_gesture(),
-        };
+        // A colour field names its own drag. Only it knows one in the
+        // system colour panel, where no button is down here. Other rows go
+        // by the press, so the next press is another step.
+        let press = ui.input(|i| i.pointer.press_start_time());
+        let kept = ui.data(|d| d.get_temp::<(u64, Option<f64>)>(memo));
+        let gesture = crate::colour_field::frame_gesture()
+            .or(kept.filter(|k| dragging && k.1 == press).map(|k| k.0))
+            .unwrap_or_else(crate::colour_field::next_gesture);
         ui.data_mut(|d| {
             if dragging {
-                d.insert_temp(memo, gesture);
+                d.insert_temp(memo, (gesture, press));
             } else {
-                d.remove::<u64>(memo);
+                d.remove::<(u64, Option<f64>)>(memo);
             }
         });
         let previous = self.editor.history.undo_fold.replace(gesture);

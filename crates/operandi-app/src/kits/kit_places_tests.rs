@@ -559,6 +559,12 @@ channel = "visCamera"
 label = "Seen by Camera"
 kind = "check"
 create = true
+[[properties.field]]
+channel = "toy.gain"
+label = "Gain"
+kind = "number"
+default = 1.0
+create = true
 "#;
 
 /// `create`: the row works before the item has the channel, and the first
@@ -627,6 +633,79 @@ fn a_row_can_make_the_channel_it_needs() {
     tick(&mut a, &ctx, &key("Beam", "visCamera"));
     assert_eq!(channel(&a, id, "visCamera"), "true", "{}", a.status);
     assert_eq!(sent(&a), json!({}));
+}
+
+/// SAFE-13: a drag on a row that makes its channel is one step, and the
+/// next drag another.
+#[test]
+fn every_drag_of_a_created_row_is_its_own_undo_step() {
+    let _turn = turn();
+    let root = Root(data_root());
+    put_kit(&root.0, "toy", CREATED, &[]);
+    let (mut a, ctx) = start(&root.0);
+    on_a_light(&mut a, &ctx);
+    settle(&mut a, &ctx);
+    let frame = |a: &mut Operandi, events| {
+        crate::colour_field::begin_frame();
+        draw(a, &ctx, SIZE, events);
+    };
+    for row in ["toy.tint", "toy.gain"] {
+        let steps = a.editor.history.undo.len();
+        let mut scenes = vec![a.editor.scene.clone()];
+        for _ in 0..2 {
+            let from = a.form_rects[&key("Beam", row)].center();
+            frame(&mut a, vec![Event::PointerMoved(from)]);
+            frame(&mut a, vec![pointer(from, true, Modifiers::NONE)]);
+            for step in 1..=6 {
+                let to = from - vec2(8. * step as f32, 0.);
+                frame(&mut a, vec![Event::PointerMoved(to)]);
+            }
+            let to = from - vec2(48., 0.);
+            frame(&mut a, vec![pointer(to, false, Modifiers::NONE)]);
+            frame(&mut a, vec![]);
+            assert_ne!(Some(&a.editor.scene), scenes.last(), "{row} moved");
+            scenes.push(a.editor.scene.clone());
+        }
+        assert_eq!(a.editor.history.undo.len(), steps + 2, "{row}");
+        for before in scenes.iter().rev().skip(1) {
+            a.execute("Undo");
+            assert_eq!(&a.editor.scene, before, "{row}");
+        }
+    }
+}
+
+/// SAFE-13: so is a drag in the system colour panel, which has the pointer
+/// to itself: no button is down here while the colour changes.
+#[test]
+fn a_drag_in_the_system_colour_panel_is_one_undo_step() {
+    let _turn = turn();
+    let root = Root(data_root());
+    put_kit(&root.0, "toy", CREATED, &[]);
+    let (mut a, ctx) = start(&root.0);
+    let id = on_a_light(&mut a, &ctx);
+    let before = a.editor.scene.clone();
+    let kits = operandi_core::kits::kit_folder::discover(&root.0.join("Kits"));
+    let tint = &kits[0].manifest.as_ref().unwrap().properties[0].fields[1];
+    let mut lines = tint.create_lines(id).unwrap();
+    let steps = a.editor.history.undo.len();
+    let gesture = crate::colour_field::next_gesture();
+    for shade in 1..=150 {
+        let rgb = json!([1., 1., f64::from(shade) / 200.]);
+        lines.extend(operandi_core::kits::kit_channel_rows::set_lines(
+            id, "toy.tint", &rgb,
+        ));
+        crate::colour_field::begin_frame();
+        crate::colour_field::note_frame_gesture(gesture);
+        let _ = ctx.run(Default::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                a.run_kit_channel_lines(ui, id, "toy.tint", &lines, false);
+            });
+        });
+        lines.clear();
+    }
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one pick, one step");
+    a.execute("Undo");
+    assert_eq!(a.editor.scene, before, "back to no channel at all");
 }
 
 #[test]
