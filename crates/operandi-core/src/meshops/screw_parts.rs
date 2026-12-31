@@ -8,7 +8,9 @@
 //! (GitHub #185). Coordinates as in the kit: Y is the screw axis, metres.
 //! All the shapes are built as one closed, watertight body of quads (and a
 //! few triangles where a point ends on the axis), with packed UVs.
-use crate::screw_fill::{CapFill, halving_band, orient_consistently, ring_quads};
+use crate::screw_fill::{
+    CapFill, collapse_tiny_edges, halving_band, orient_consistently, ring_quads,
+};
 use crate::screw_heads::{self, HeadMesh};
 use crate::screw_shells::{self, HexHead};
 use crate::screw_thread::{
@@ -112,6 +114,14 @@ pub struct Head {
     pub laenge_mm: HashMap<String, [f64; 2]>,
     pub prozedural: Option<Procedural>,
     pub sechskant: Option<HexSpec>,
+    /// A lifting eye: [ring inner diameter d2, outer diameter d3, collar
+    /// diameter d4, collar height e, overall height h] in mm by size.
+    pub oese: Option<EyeSpec>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EyeSpec {
+    pub masse_mm: HashMap<String, [f64; 5]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -162,6 +172,14 @@ pub struct Catalog {
     pub federringe: PartTable<[f64; 3]>,
     /// d1, d2, s in mm and the number of teeth.
     pub zahnscheiben: PartTable<[f64; 4]>,
+    /// [hub diameter at the bottom, at the top, span e, height h, wing
+    /// thickness g, hub height m] in mm.
+    pub fluegelmuttern: PartTable<[f64; 6]>,
+    /// [flange diameter, barrel diameter, height, flange thickness, prong
+    /// length, prong width] in mm.
+    pub einschlagmuttern: PartTable<[f64; 6]>,
+    /// [shank diameter, head diameter, head height, length] in mm.
+    pub nietmuttern: PartTable<[f64; 4]>,
 }
 
 /// The thread sizes in the catalog's order. The op stores an index into
@@ -302,6 +320,21 @@ impl Part {
                 .collect(),
             None => vec![None; poly.len()],
         };
+        self.polys.push(poly);
+        self.poly_uvs.push(ids);
+        self.piece.push(piece);
+        self.chart.push(chart);
+    }
+    /// Adds a polygon with its corners' unrolled coordinates in metres
+    /// (for the [`crate::screw_uv::CHART_SWEPT`] group).
+    pub fn push_poly_uv(&mut self, poly: Vec<u32>, uv: &[[f64; 2]], piece: Piece, chart: u16) {
+        let ids = uv
+            .iter()
+            .map(|&t| {
+                self.uvs.push(t);
+                Some(self.uvs.len() as u32 - 1)
+            })
+            .collect();
         self.polys.push(poly);
         self.poly_uvs.push(ids);
         self.piece.push(piece);
@@ -547,6 +580,9 @@ pub enum PartKind {
     AcornNut,
     SpringWasher,
     ToothWasher,
+    WingNut,
+    TeeNut,
+    RivetNut,
 }
 
 pub struct ScrewResult {
@@ -583,6 +619,7 @@ pub fn segments_for(segments: usize) -> usize {
 /// Orients the finished part, gives it its UVs (or none) and moves it so
 /// the pivot sits at y = 0.
 pub fn finish(mesh: &mut Part, uvs: bool, shift: f64) {
+    collapse_tiny_edges(mesh);
     orient_consistently(mesh);
     if uvs {
         crate::screw_uv::unwrap(mesh);
@@ -833,6 +870,19 @@ fn procedural_head(
     let cat = &*CATALOG;
     let size = &cat.groessen[iso];
     let d = size.d * 1e-3;
+    if let Some(eye) = &head.oese {
+        let Some(&[d2, d3, d4, e, h]) = eye.masse_mm.get(iso) else {
+            return Err(format!("The eye bolt isn't made in {iso}"));
+        };
+        let eye = crate::screw_eye_bolt::Eye {
+            d2: d2 * 1e-3,
+            d3: d3 * 1e-3,
+            d4: d4 * 1e-3,
+            e: e * 1e-3,
+            h: h * 1e-3,
+        };
+        return Ok(crate::screw_eye_bolt::build_eye_head(eye, d, 0.5 * d, rays));
+    }
     if let Some(hex) = &head.sechskant {
         let dims = hex.masse_mm.get(iso).filter(|v| v.len() >= 2);
         let Some(v) = dims else {
@@ -1147,6 +1197,7 @@ pub fn head_name(head: &Head) -> &'static str {
         "kreuz_trompete" => "Drywall Screw (Phillips Bugle Head)",
         "schloss" => "Carriage Bolt",
         "passschraube" => "Hex Socket Shoulder Screw",
+        "ringschraube" => "Lifting Eye Bolt",
         _ => "Screw",
     }
 }

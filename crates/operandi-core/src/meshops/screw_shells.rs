@@ -14,7 +14,7 @@ use crate::screw_parts::{Part, Piece};
 use crate::screw_uv::{CHART_HEAD, CHART_INSERT, CHART_NUT, CHART_WASHER};
 use std::f64::consts::PI;
 
-type P2 = (f64, f64);
+pub type P2 = (f64, f64);
 
 /// Distance from the axis to a regular polygon with `sides` sides,
 /// across flats `s`, at angle `theta` (corners at 0° and every
@@ -30,7 +30,7 @@ fn hex_radius(s: f64, theta: f64) -> f64 {
 }
 
 /// The fillet at the shank: from the bore (`hole_r`) out onto the seat.
-fn fillet(hole_r: f64, rf: f64) -> Vec<P2> {
+pub fn fillet(hole_r: f64, rf: f64) -> Vec<P2> {
     (0..5)
         .map(|q| {
             let a = 0.5 * PI * q as f64 / 4.;
@@ -41,7 +41,7 @@ fn fillet(hole_r: f64, rf: f64) -> Vec<P2> {
 
 /// Rays (r, y) at their angles into points and quads (tagged by
 /// `tag(station)`), with each station's length for the UVs.
-fn sweep(
+pub fn sweep(
     rays: &[(Vec<P2>, Vec<f64>)],
     tag: &dyn Fn(usize) -> (Piece, u16),
 ) -> (Part, Vec<Vec<u32>>) {

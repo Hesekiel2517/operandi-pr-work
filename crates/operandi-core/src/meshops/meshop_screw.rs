@@ -1,7 +1,8 @@
 //! Screw as a Mesh Stack op (GitHub #185): procedural screws, nuts,
-//! washers and hex standoffs with an ISO 68-1 (or sheet metal or wood)
-//! thread, 29 head types, 5 ends, norm-checked lengths, partial threads,
-//! free resolution down to low poly, clean quads, packed UVs, SubD support
+//! washers, hex standoffs, wing, tee and rivet nuts with an ISO 68-1 (or
+//! sheet metal or wood) thread, 32 head types (an eye bolt among them), 5
+//! ends, norm-checked lengths, partial threads, free resolution down to
+//! low poly, clean quads, packed UVs, SubD support
 //! edges and raised head markings, added to the op's input.
 //!
 //! Ported from Leonard's own Modo kit (Quadratkollektiv) "qk screws" (qk CAD
@@ -32,7 +33,7 @@ pub const RESOLUTION_CUSTOM: u32 = 3;
 
 /// The parts in the Part choice's order (stored as an index: new ones go
 /// at the end).
-const PARTS: [PartKind; 12] = [
+const PARTS: [PartKind; 15] = [
     PartKind::Screw,
     PartKind::Nut,
     PartKind::Washer,
@@ -45,6 +46,9 @@ const PARTS: [PartKind; 12] = [
     PartKind::AcornNut,
     PartKind::SpringWasher,
     PartKind::ToothWasher,
+    PartKind::WingNut,
+    PartKind::TeeNut,
+    PartKind::RivetNut,
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -393,6 +397,9 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                         "Acorn Nut (DIN 1587)",
                         "Spring Lock Washer (DIN 127 B)",
                         "Toothed Lock Washer (DIN 6798 A)",
+                        "Wing Nut (DIN 315)",
+                        "Tee Nut, 4 Prongs (DIN 1624)",
+                        "Blind Rivet Nut, Flat Head",
                     ],
                 ),
                 Field::new(

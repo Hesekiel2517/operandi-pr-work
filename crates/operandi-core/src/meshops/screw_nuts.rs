@@ -263,6 +263,8 @@ pub fn build_nut_or_washer(
     );
     let (mut mesh, height, label) = if washer {
         build_washer(prm, cat, warnings)?
+    } else if crate::screw_special_nuts::is_special(prm.part) {
+        crate::screw_special_nuts::build_special_nut(prm, cat, warnings)?
     } else {
         build_nut(prm, cat, warnings)?
     };
