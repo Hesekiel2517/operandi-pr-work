@@ -788,8 +788,6 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
-    /// Game tools: Game Navigation.
-    GameNavigation,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
     /// Teapot Item: the Ellipsoid button's Shift face.
@@ -810,6 +808,8 @@ pub enum Icon {
     ChannelsLock,
     /// Channels panel header (CHL-130): view options.
     ChannelsOptions,
+    /// Game tools: Game Navigation.
+    GameNavigation,
     /// Channels panel header (CHL-130): search.
     ChannelsSearch,
     /// Channels panel header (CHL-130): search, row open (CHL-190).
@@ -1680,7 +1680,6 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
-    GameNavigation => "game-navigation",
     PrimPlane => "prim-plane",
     PrimTeapot => "prim-teapot",
     UvExport => "uv-export",
@@ -1691,6 +1690,7 @@ icon_files! {
     ChannelsLoadSelected => "channels-load-selected",
     ChannelsLock => "channels-lock",
     ChannelsOptions => "channels-options",
+    GameNavigation => "game-navigation",
     ChannelsSearch => "channels-search",
     ChannelsSearchOn => "channels-search-on",
     ChannelsTransform => "channels-transform",
