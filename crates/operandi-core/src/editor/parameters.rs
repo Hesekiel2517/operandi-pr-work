@@ -168,7 +168,7 @@ pub struct Parameters {
     pub linear_align: crate::LinearAlignOptions,
     /// Bend's options.
     pub bend: crate::BendOptions,
-    /// Bend++'s options.
+    /// DForm's options.
     pub bend_box: crate::BendBoxOptions,
     /// The Symmetry Tool's options.
     pub symmetry_fix: crate::symmetry_fix::SymmetryFix,

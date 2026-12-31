@@ -647,7 +647,7 @@ impl Operandi {
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         );
-        // UIC-05: Bend's and Bend++'s handles say what dragging them does.
+        // UIC-05: Bend's and DForm's handles say what dragging them does.
         if let Some(text) = response
             .hover_pos()
             .filter(|_| self.navigation.is_none())

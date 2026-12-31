@@ -1103,7 +1103,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
-        // Bend's, until Bend++ has a violet Mesh Stack picture.
+        // Bend's, until DForm has a violet Mesh Stack picture.
         "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",

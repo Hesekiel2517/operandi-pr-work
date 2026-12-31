@@ -772,7 +772,7 @@ fn other_card(tool: Tool) -> ToolCard {
         Tool::Bend => c(tool, F::Deform, Modes::COMPONENTS)
             .layers(Frame, FALLOFF, Built, Snap::Centre)
             .multi_mesh(),
-        // Bend++ brings its own box, so it uses no action centre; the other
+        // DForm brings its own box, so it uses no action centre; the other
         // side bends as the mirror image (class C). Its handles are its own
         // (bend_box_view.rs); a drag off them sets Strength.
         Tool::BendBox => c(tool, F::Deform, Modes::COMPONENTS)
