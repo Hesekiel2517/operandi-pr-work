@@ -7,6 +7,8 @@ context as the [Python function](tools.md#the-function), and Operandi does
 the same work around it: the drags, the handles, **Tool Properties**, undo,
 **Apply** and cancel. Use it when Python is too slow for the mesh sizes you
 care about, or when the code you are bringing over is already C or C++.
+For Rust there is a library that hides everything on this page: see
+[Tools in Rust](rust-tools.md).
 
 > **Experimental.** This interface may change until it is declared stable,
 > and an outside review of it is still to come. If you ship a kit built on
