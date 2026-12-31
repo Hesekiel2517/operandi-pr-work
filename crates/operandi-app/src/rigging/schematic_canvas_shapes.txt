@@ -51,6 +51,8 @@ zoom 1: circle (441.8,133.9) r 3.50 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
 zoom 1: text (413.6,127.4) "out" size 11.00 #B9_BB_C1_FF
 zoom 1: text (326.0,66.0) "A + B" size 10.00 #AA_B3_BF_FF
 zoom 1: text (372.5,85.9) "0" size 11.00 #AA_B3_BF_FF
+zoom 1: rect (347.6,105.1)-(403.6,121.1) round CornerRadius { nw: 3, ne: 3, sw: 3, se: 3 } fill #25_2A_31_FF stroke 0.0 #00_00_00_00 Outside
+zoom 1: text (372.5,106.6) "0" size 11.00 #E9_ED_F2_FF
 zoom 0.5: rect (0.0,26.0)-(1300.0,640.0) round CornerRadius { nw: 0, ne: 0, sw: 0, se: 0 } fill #22_23_27_FF stroke 0.0 #00_00_00_00 Outside
 zoom 0.5: mesh 8184 vertices, first Some(("(-1.0,25.0)", #34_36_3C_FF))
 zoom 0.5: rect (20.0,47.0)-(79.0,71.4) round CornerRadius { nw: 4, ne: 4, sw: 4, se: 4 } fill #00_00_00_59 stroke 0.0 #00_00_00_00 Outside
@@ -103,6 +105,7 @@ zoom 0.5: circle (230.9,89.9) r 1.75 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
 zoom 0.5: text (216.8,86.9) "out" size 5.50 #B9_BB_C1_FF
 zoom 0.5: text (173.0,56.0) "A + B" size 5.00 #AA_B3_BF_FF
 zoom 0.5: text (196.3,66.2) "0" size 5.50 #AA_B3_BF_FF
+zoom 0.5: text (196.3,76.6) "0" size 5.50 #E9_ED_F2_FF
 zoom 2: rect (0.0,26.0)-(1300.0,640.0) round CornerRadius { nw: 0, ne: 0, sw: 0, se: 0 } fill #22_23_27_FF stroke 0.0 #00_00_00_00 Outside
 zoom 2: mesh 1980 vertices, first Some(("(19.0,45.0)", #34_36_3C_FF))
 zoom 2: rect (20.0,50.0)-(256.1,147.5) round CornerRadius { nw: 14, ne: 14, sw: 14, se: 14 } fill #00_00_00_59 stroke 0.0 #00_00_00_00 Outside
@@ -147,3 +150,5 @@ zoom 2: circle (863.6,221.8) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
 zoom 2: text (806.1,209.2) "out" size 22.00 #B9_BB_C1_FF
 zoom 2: text (632.0,86.0) "A + B" size 20.00 #AA_B3_BF_FF
 zoom 2: text (725.0,126.2) "0" size 22.00 #AA_B3_BF_FF
+zoom 2: rect (675.2,164.2)-(787.2,196.2) round CornerRadius { nw: 6, ne: 6, sw: 6, se: 6 } fill #25_2A_31_FF stroke 0.0 #00_00_00_00 Outside
+zoom 2: text (725.0,167.8) "0" size 22.00 #E9_ED_F2_FF

@@ -55,7 +55,7 @@
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## drag from an input draws a wire, not a move
-  status "Wire pieces through an item's channels", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
+  status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## drag from an input onto an output wires a link
   status "Those ports are already wired", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
