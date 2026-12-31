@@ -34,6 +34,12 @@ impl Expr {
         names.into_iter().map(str::to_owned).collect()
     }
 
+    /// Whether it uses a function or operator from after the first set, which
+    /// an Operandi from before them can't read.
+    pub(crate) fn uses_added_functions(&self) -> bool {
+        self.root.uses_added_functions()
+    }
+
     /// Evaluates the expression. Variables missing from `var` read as zero.
     pub fn eval(&self, var: &dyn Fn(&str) -> Option<f64>) -> f64 {
         self.root.eval(var)
@@ -48,6 +54,7 @@ enum Node {
     // Keep left-associative chains flat so their length doesn't grow the stack.
     Infix(Box<Node>, Vec<(Binary, Node)>),
     Conditional(Box<Node>, Box<Node>, Box<Node>),
+    Factorial(Box<Node>),
     Call(Function, Vec<Node>),
 }
 
@@ -58,7 +65,9 @@ impl Node {
             Self::Variable(name) => {
                 names.insert(name);
             }
-            Self::Unary(_, operand) => operand.collect_variables(names),
+            Self::Unary(_, operand) | Self::Factorial(operand) => {
+                operand.collect_variables(names);
+            }
             Self::Infix(first, rest) => {
                 first.collect_variables(names);
                 for (_, operand) in rest {
@@ -74,6 +83,26 @@ impl Node {
                 for arg in args {
                     arg.collect_variables(names);
                 }
+            }
+        }
+    }
+
+    fn uses_added_functions(&self) -> bool {
+        match self {
+            Self::Number(_) | Self::Variable(_) => false,
+            Self::Factorial(_) => true,
+            Self::Unary(_, operand) => operand.uses_added_functions(),
+            Self::Infix(first, rest) => {
+                first.uses_added_functions()
+                    || rest
+                        .iter()
+                        .any(|(op, node)| op.is_added() || node.uses_added_functions())
+            }
+            Self::Conditional(condition, yes, no) => [condition, yes, no]
+                .iter()
+                .any(|n| n.uses_added_functions()),
+            Self::Call(function, args) => {
+                function.is_added() || args.iter().any(Self::uses_added_functions)
             }
         }
     }
@@ -104,6 +133,7 @@ impl Node {
                     no.eval(var)
                 }
             }
+            Self::Factorial(operand) => factorial(operand.eval(var)),
             Self::Call(function, args) => function.eval(args.iter().map(|arg| arg.eval(var))),
         }
     }
@@ -111,6 +141,37 @@ impl Node {
 
 fn flag(value: bool) -> f64 {
     f64::from(u8::from(value))
+}
+
+/// The largest whole number whose factorial an `f64` can hold.
+const MAX_FACTORIAL: f64 = 170.0;
+
+/// `n!` for a whole number from 0 up; no value for anything else.
+fn factorial(n: f64) -> f64 {
+    if n.fract() != 0.0 || !(0.0..=MAX_FACTORIAL).contains(&n) {
+        return f64::NAN;
+    }
+    (2..=n as u32).map(f64::from).product()
+}
+
+/// Bit operations read whole numbers no larger than this (2^53), where
+/// every whole number has its own `f64`.
+const MAX_BITS: f64 = 9_007_199_254_740_992.0;
+
+/// `op` on two whole numbers; no value when either isn't one.
+fn bits(left: f64, right: f64, op: impl FnOnce(i64, i64) -> Option<i64>) -> f64 {
+    let whole = |v: f64| (v.fract() == 0.0 && v.abs() <= MAX_BITS).then_some(v as i64);
+    whole(left)
+        .zip(whole(right))
+        .and_then(|(a, b)| op(a, b))
+        .map_or(f64::NAN, |v| v as f64)
+}
+
+/// `a` shifted left by `b` bits, as a multiplication so nothing falls off
+/// the top; no value past what an `i64` holds.
+fn shift_left(a: i64, b: i64) -> Option<i64> {
+    let factor = 1_i64.checked_shl(u32::try_from(b).ok()?)?;
+    a.checked_mul(factor)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,12 +185,16 @@ enum Unary {
 enum Binary {
     Or,
     And,
+    BitOr,
+    BitAnd,
     Equal,
     NotEqual,
     Less,
     LessEqual,
     Greater,
     GreaterEqual,
+    ShiftLeft,
+    ShiftRight,
     Add,
     Subtract,
     Multiply,
@@ -137,18 +202,29 @@ enum Binary {
     Power,
 }
 
-const UNARY_PRECEDENCE: u8 = 7;
+/// Looser than Power, so `-2^2` is `-(2^2)`.
+const UNARY_PRECEDENCE: u8 = 10;
 
 impl Binary {
+    fn is_added(self) -> bool {
+        matches!(
+            self,
+            Self::BitOr | Self::BitAnd | Self::ShiftLeft | Self::ShiftRight
+        )
+    }
+
     fn precedence(self) -> u8 {
         match self {
             Self::Or => 1,
             Self::And => 2,
-            Self::Equal | Self::NotEqual => 3,
-            Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual => 4,
-            Self::Add | Self::Subtract => 5,
-            Self::Multiply | Self::Divide => 6,
-            Self::Power => 8,
+            Self::BitOr => 3,
+            Self::BitAnd => 4,
+            Self::Equal | Self::NotEqual => 5,
+            Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual => 6,
+            Self::ShiftLeft | Self::ShiftRight => 7,
+            Self::Add | Self::Subtract => 8,
+            Self::Multiply | Self::Divide => 9,
+            Self::Power => UNARY_PRECEDENCE + 1,
         }
     }
 
@@ -156,6 +232,10 @@ impl Binary {
         match self {
             Self::Or => flag(left != 0.0 || right() != 0.0),
             Self::And => flag(left != 0.0 && right() != 0.0),
+            Self::BitOr => bits(left, right(), |a, b| Some(a | b)),
+            Self::BitAnd => bits(left, right(), |a, b| Some(a & b)),
+            Self::ShiftLeft => bits(left, right(), shift_left),
+            Self::ShiftRight => bits(left, right(), |a, b| a.checked_shr(u32::try_from(b).ok()?)),
             Self::Equal => flag(left == right()),
             Self::NotEqual => flag(left != right()),
             Self::Less => flag(left < right()),
@@ -190,8 +270,12 @@ enum Function {
     Ln,
     Exp,
     Sqrt,
+    Cbrt,
     Sign,
     Rint,
+    Round,
+    Trunc,
+    Frac,
     Abs,
     Floor,
     Ceil,
@@ -200,11 +284,29 @@ enum Function {
     Sum,
     Avg,
     Mod,
+    Fmod,
+    Pow,
+    Hypot,
+    Atan2,
     Clamp,
     Noise,
 }
 
 impl Function {
+    fn is_added(self) -> bool {
+        matches!(
+            self,
+            Self::Cbrt
+                | Self::Round
+                | Self::Trunc
+                | Self::Frac
+                | Self::Fmod
+                | Self::Pow
+                | Self::Hypot
+                | Self::Atan2
+        )
+    }
+
     fn named(name: &str) -> Option<Self> {
         Some(match name {
             "sin" => Self::Sin,
@@ -224,8 +326,12 @@ impl Function {
             "ln" => Self::Ln,
             "exp" => Self::Exp,
             "sqrt" => Self::Sqrt,
+            "cbrt" => Self::Cbrt,
             "sign" => Self::Sign,
             "rint" => Self::Rint,
+            "round" => Self::Round,
+            "trunc" => Self::Trunc,
+            "frac" => Self::Frac,
             "abs" => Self::Abs,
             "floor" => Self::Floor,
             "ceil" => Self::Ceil,
@@ -234,6 +340,10 @@ impl Function {
             "sum" => Self::Sum,
             "avg" => Self::Avg,
             "mod" => Self::Mod,
+            "fmod" => Self::Fmod,
+            "pow" => Self::Pow,
+            "hypot" => Self::Hypot,
+            "atan2" => Self::Atan2,
             "clamp" => Self::Clamp,
             "noise" => Self::Noise,
             _ => return None,
@@ -243,7 +353,7 @@ impl Function {
     fn accepts(self, count: usize) -> bool {
         match self {
             Self::Min | Self::Max | Self::Sum | Self::Avg => count >= 1,
-            Self::Mod => count == 2,
+            Self::Mod | Self::Fmod | Self::Pow | Self::Hypot | Self::Atan2 => count == 2,
             Self::Clamp => count == 3,
             Self::Noise => (1..=3).contains(&count),
             _ => count == 1,
@@ -271,6 +381,7 @@ impl Function {
             Self::Ln => a.ln(),
             Self::Exp => a.exp(),
             Self::Sqrt => a.sqrt(),
+            Self::Cbrt => a.cbrt(),
             Self::Sign => {
                 if a == 0.0 {
                     0.0
@@ -279,6 +390,9 @@ impl Function {
                 }
             }
             Self::Rint => a.round_ties_even(),
+            Self::Round => a.round(),
+            Self::Trunc => a.trunc(),
+            Self::Frac => a.fract(),
             Self::Abs => a.abs(),
             Self::Floor => a.floor(),
             Self::Ceil => a.ceil(),
@@ -290,6 +404,10 @@ impl Function {
                 let b = args.next().unwrap_or(f64::NAN);
                 a - b * (a / b).floor()
             }
+            Self::Fmod => a % args.next().unwrap_or(f64::NAN),
+            Self::Pow => a.powf(args.next().unwrap_or(f64::NAN)),
+            Self::Hypot => a.hypot(args.next().unwrap_or(f64::NAN)),
+            Self::Atan2 => a.atan2(args.next().unwrap_or(f64::NAN)),
             Self::Clamp => {
                 let lo = args.next().unwrap_or(f64::NAN);
                 let hi = args.next().unwrap_or(f64::NAN);
@@ -412,11 +530,15 @@ impl<'a> Lexer<'a> {
             Some('!') if self.eat('=') => Token::Binary(Binary::NotEqual),
             Some('!') => Token::Bang,
             Some('<') if self.eat('=') => Token::Binary(Binary::LessEqual),
+            Some('<') if self.eat('<') => Token::Binary(Binary::ShiftLeft),
             Some('<') => Token::Binary(Binary::Less),
             Some('>') if self.eat('=') => Token::Binary(Binary::GreaterEqual),
+            Some('>') if self.eat('>') => Token::Binary(Binary::ShiftRight),
             Some('>') => Token::Binary(Binary::Greater),
             Some('&') if self.eat('&') => Token::Binary(Binary::And),
+            Some('&') => Token::Binary(Binary::BitAnd),
             Some('|') if self.eat('|') => Token::Binary(Binary::Or),
+            Some('|') => Token::Binary(Binary::BitOr),
             None => Token::End,
             _ => Token::Invalid("Unknown character"),
         };
@@ -542,11 +664,26 @@ impl<'a> Parser<'a> {
             Token::Binary(Binary::Add) => Unary::Plus,
             Token::Binary(Binary::Subtract) => Unary::Minus,
             Token::Bang => Unary::Not,
-            _ => return self.primary(depth),
+            _ => return self.postfix(depth),
         };
         self.advance();
         let operand = self.expression(UNARY_PRECEDENCE, depth + 1)?;
         Ok(Node::Unary(unary, Box::new(operand)))
+    }
+
+    /// A value and any `!` after it.
+    fn postfix(&mut self, depth: usize) -> Result<Node, ParseError> {
+        let mut value = self.primary(depth)?;
+        let mut count = 0;
+        while self.token == Token::Bang {
+            count += 1;
+            if depth + count > MAX_DEPTH {
+                return Err(self.error("Expression is nested too deeply"));
+            }
+            self.advance();
+            value = Node::Factorial(Box::new(value));
+        }
+        Ok(value)
     }
 
     fn primary(&mut self, depth: usize) -> Result<Node, ParseError> {

@@ -259,6 +259,7 @@
     - [Muscles](rigging/muscles.md)
     - [Rename](rigging/rename.md)
     - [Schematic](rigging/schematic.md)
+    - [Formulas](rigging/formulas.md)
     - [Skin influences](rigging/skin-influences.md)
 - [Scripting and the test bridge](scripting/README.md)
     - [Connect an AI app](scripting/ai-apps.md)
