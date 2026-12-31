@@ -820,6 +820,8 @@ mod merge_align;
 mod merge_holes;
 #[path = "merge_instance_spec.rs"]
 mod merge_instance_spec;
+#[path = "merge_sources.rs"]
+mod merge_sources;
 #[path = "mesh_cleanup_basic.rs"]
 mod mesh_cleanup_basic;
 #[cfg(operandi_specs)]
