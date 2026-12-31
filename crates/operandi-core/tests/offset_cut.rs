@@ -288,10 +288,8 @@ fn edge_data_follows_a_split_edge() {
     assert_eq!(seam(r), out.seam);
 }
 
-/// A seam may end at the border of an open mesh; the border stays one.
-#[test]
-fn an_open_mesh_keeps_its_border() {
-    // A flat 4 x 4 grid, the seam straight across its middle.
+/// A flat 4 x 4 grid of 1 m quads.
+fn flat_grid() -> Mesh {
     let side = 5u32;
     let mut m = cube(DVec3::ZERO, DVec3::ONE);
     let face = m.faces[0].clone();
@@ -308,6 +306,15 @@ fn an_open_mesh_keeps_its_border() {
         })
         .collect::<Vec<_>>()
         .into();
+    m
+}
+
+/// A seam may end at the border of an open mesh; the border stays one.
+#[test]
+fn an_open_mesh_keeps_its_border() {
+    let m = flat_grid();
+    let side = 5u32;
+    // Straight across the middle.
     let edges: Vec<(u32, u32)> = (0..4).map(|k| (k * side + 2, (k + 1) * side + 2)).collect();
     for even_points in [true, false] {
         let options = OffsetCutSettings {
@@ -439,4 +446,16 @@ fn it_needs_a_seam_and_measures_in_the_scene() {
     plain.dispatch(Command::Mode(Mode::Edge)).unwrap();
     let start = plain.dispatch(Command::Activate(Tool::OffsetCut));
     assert!(start.unwrap_err().contains("run a Boolean first"));
+}
+
+/// A seam that just ends on the surface gets a strip that goes round its
+/// ends.
+#[test]
+fn a_seam_may_end_on_the_surface() {
+    let m = flat_grid();
+    let out = offset_cut(&m, &[(11, 12), (12, 13)], &settings(0.25)).unwrap();
+    sound("loose seam", &m, &out);
+    // The straight seam becomes one edge: a polygon on each side and one
+    // round each end.
+    assert_eq!((out.seam.len(), out.strip.len()), (1, 4));
 }

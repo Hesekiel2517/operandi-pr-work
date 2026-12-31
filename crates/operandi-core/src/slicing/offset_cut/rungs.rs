@@ -6,7 +6,7 @@ use super::surface::{LOST, Place, Side, Stop as Ended, Surface};
 use crate::Result;
 use glam::{DQuat, DVec3};
 use std::collections::HashSet;
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, SQRT_2};
 
 /// A line the strip may not cross holds it at this share of the way there.
 const HOLD: f64 = 0.9;
@@ -24,8 +24,8 @@ const NEARER: f64 = 0.97;
 const ROOM_STEPS: usize = 12;
 /// A corner of the strip may be this share of its width from the seam.
 const LEAST_ROOM: f64 = 0.5;
-/// Where the seam all but turns back on itself (it ends there), the strip
-/// goes round the end no further out than it is wide.
+/// Where the seam all but turns back on itself, the strip goes round the
+/// point no further out than it is wide.
 const TURNS_BACK_DEGREES: f64 = 170.;
 
 /// Where a cross line ends.
@@ -199,6 +199,15 @@ fn at_point(
         line: None,
         need,
     };
+    if lines.is_empty() && fan.next.is_some_and(|next| turns_round(s, first, next)) {
+        // The seam ends here: the strip goes round it with two corners.
+        let corner = |share: f64| between(s, fan, fan.angle * share, width * SQRT_2);
+        let (left, right) = (corner(3. / 8.)?, corner(5. / 8.)?);
+        return Ok(vec![
+            rung(first.0, left.face, End::inside(left.end), width),
+            rung(right.face, last.0, End::inside(right.end), width),
+        ]);
+    }
     if lines.is_empty() {
         let (end, need) = corner_with_room(s, fan, width)?;
         return Ok(vec![rung(first.0, last.0, End::inside(end), need)]);
@@ -233,12 +242,18 @@ fn at_point(
     Ok(out)
 }
 
+/// Whether the seam comes to an end at a point: the loop arriving through
+/// the side before polygon corner `first` goes back along the same edge.
+fn turns_round(s: &Surface<'_>, (f, c, _): (usize, usize, f64), next: Side) -> bool {
+    s.key((f, (c + s.len(f) - 1) % s.len(f))) == s.key(next)
+}
+
 /// The cross line at a corner of the seam. Where the seam curls towards its
 /// end, it is as long as gives that end the most room.
 fn corner_with_room(s: &Surface<'_>, fan: &Fan, width: f64) -> Result<(Place, f64)> {
     let half = fan.angle / 2.;
     let first = mitre(half, width);
-    let (end, length) = between(s, fan, first)?;
+    let Between { end, length, .. } = between(s, fan, half, first)?;
     let need = off_seam(half, length).min(width);
     let room = |end: Place| nearest_seam(s, &End::inside(end), need);
     if room(end) >= NEARER * need {
@@ -248,7 +263,7 @@ fn corner_with_room(s: &Surface<'_>, fan: &Fan, width: f64) -> Result<(Place, f6
     for k in 1..=ROOM_STEPS {
         let share = k as f64 / ROOM_STEPS as f64;
         let longer = first + (LONGEST_MITRE * width - first) * share;
-        let (end, _) = between(s, fan, longer)?;
+        let end = between(s, fan, half, longer)?.end;
         let has = room(end);
         if has > best.0 {
             best = (has, end);
@@ -264,11 +279,18 @@ fn corner_with_room(s: &Surface<'_>, fan: &Fan, width: f64) -> Result<(Place, f6
     Ok((best.1, best.0))
 }
 
-/// The cross line of `length` that halves the angle between the seam's two
-/// edges: its end, and how long it got.
-fn between(s: &Surface<'_>, fan: &Fan, length: f64) -> Result<(Place, f64)> {
-    let half = fan.angle / 2.;
-    let mut left = half;
+/// A cross line out of a corner of the seam: its end, how long it got and
+/// the polygon it sets out in.
+struct Between {
+    end: Place,
+    length: f64,
+    face: usize,
+}
+
+/// The cross line of `length` that leaves the seam at `angle` from the edge
+/// the loop arrives along.
+fn between(s: &Surface<'_>, fan: &Fan, angle: f64, length: f64) -> Result<Between> {
+    let mut left = angle;
     let last = fan.steps.len() - 1;
     for (j, &(face, corner, here)) in fan.steps.iter().enumerate() {
         if left > here && j < last {
@@ -284,7 +306,8 @@ fn between(s: &Surface<'_>, fan: &Fan, length: f64) -> Result<(Place, f64)> {
             pos: s.point(at),
             face,
         };
-        return held(s, start, d, length, &[before, corner]);
+        let (end, length) = held(s, start, d, length, &[before, corner])?;
+        return Ok(Between { end, length, face });
     }
     Err(LOST.into())
 }

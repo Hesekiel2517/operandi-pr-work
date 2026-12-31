@@ -1862,7 +1862,7 @@ mod tests {
     }
     #[test]
     fn catalog_is_unique_and_complete() {
-        assert_eq!(IDS.len(), 75);
+        assert_eq!(IDS.len(), 76);
         assert_eq!(ATTRS.len(), 8);
         for (i, (name, _)) in IDS.iter().enumerate() {
             assert_eq!(id(name), Some(i));
