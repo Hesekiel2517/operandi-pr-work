@@ -417,7 +417,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .ui(),
     // Help > Tips (the maintainer, 2026-12-25; tips_window/).
-    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
+    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, those not seen yet first, or brings the Tips panel to the front.")
         .operandi()
         .ui(),
     // Help > What's This? and F1 (UIC-06, help_mode.rs).
