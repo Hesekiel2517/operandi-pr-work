@@ -150,8 +150,8 @@ pub use meshops::{
     meshop_effector_controls, meshop_effector_settings, meshop_lattice, meshop_morph_influence,
     meshop_screw, meshop_selection, meshop_selection_items, meshop_stash, meshop_strand_grow,
     meshop_strand_tubes, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
-    meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
-    stack_values,
+    meshop_wrap, procedural, screw_parts, screw_thread, script_mesh, splat_stack, stack_level,
+    stack_steps, stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -167,7 +167,8 @@ pub(crate) use meshops::{
     meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam, meshop_set_vertex_normals,
     meshop_set_weight, meshop_spline_deformer, meshop_text, meshop_thicken,
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
-    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
+    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_fill, screw_heads,
+    screw_lock_washers, screw_marks, screw_nuts, screw_shells, screw_uv,
 };
 pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
