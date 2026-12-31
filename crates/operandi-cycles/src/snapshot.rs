@@ -30,6 +30,7 @@ use operandi_core::render_snapshot::{
 };
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, NodeUse, Principled};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::Tiling;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -466,10 +467,10 @@ fn world_layer(w: &EnvironmentLayer, images: &mut Images) -> WorldLayer {
                     kind: kind.into(),
                     image,
                     colour,
-                    projection: if t.light_probe {
-                        "mirror_ball"
-                    } else {
-                        "latlong"
+                    projection: match t.reading {
+                        SkyReading::LatLong => "latlong",
+                        SkyReading::MirrorBall => "mirror_ball",
+                        SkyReading::AngularMap => "angular_map",
                     }
                     .into(),
                     to_image: mat3_rows(t.to_image),

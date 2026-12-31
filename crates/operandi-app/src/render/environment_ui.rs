@@ -1804,7 +1804,7 @@ impl Operandi {
             .environment_sky(operandi_core::environment::RayKind::Camera)?;
         let picture = self
             .sky_cache
-            .get(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .get(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
         if self.sky_cache.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -1861,7 +1861,7 @@ impl Operandi {
         };
         let picture = self
             .sky_cache
-            .get(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .get(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
         if self.sky_cache.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }

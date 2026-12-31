@@ -255,6 +255,51 @@ mod renders {
         assert!(settings.world.is_empty());
     }
 
+    /// Every reading of a sky picture renders the pixel the viewport shows:
+    /// the picture holds its own u in red and v in green.
+    #[test]
+    fn sky_pictures_render_where_the_viewport_has_them() {
+        const SIDE: u32 = 256;
+        let path = std::env::temp_dir().join(format!("operandi-sky-uv-{}.exr", std::process::id()));
+        let at = |i: u32| (i as f32 + 0.5) / SIDE as f32;
+        image::Rgb32FImage::from_fn(SIDE, SIDE, |x, y| image::Rgb([at(x), at(y), 0.0]))
+            .save(&path)
+            .unwrap();
+        let to_image = glam::DMat3::from_rotation_y(0.7) * glam::DMat3::from_rotation_x(-0.4);
+        for reading in [
+            SkyReading::LatLong,
+            SkyReading::MirrorBall,
+            SkyReading::AngularMap,
+        ] {
+            let mut world = constant(RED);
+            world.layers.push(EnvironmentTexture {
+                source: EnvironmentTextureSource::Image(path.to_string_lossy().into_owned()),
+                opacity: 1.0,
+                mix: 0,
+                invert: false,
+                to_image,
+                reading,
+            });
+            for d in [
+                DVec3::X,
+                DVec3::Y,
+                -DVec3::Z,
+                DVec3::new(0.3, 0.5, -0.8),
+                DVec3::new(-0.6, -0.2, 0.1),
+                DVec3::new(0.2, -0.7, 0.6),
+            ] {
+                let d = d.normalize();
+                let [u, v] = reading.uv(to_image, d);
+                let seen = sky(vec![world.clone()], d);
+                assert!(
+                    close(seen, [u as f32, v as f32, 0.0], 0.02),
+                    "{reading:?} {d}: {seen:?} for {u} {v}"
+                );
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
     /// ENV §5 measured: a green Constant at 50 % Normal over a red
     /// environment gives (0.5, 0.5, 0).
     #[test]
@@ -266,7 +311,7 @@ mod renders {
             mix: 0,
             invert: false,
             to_image: glam::DMat3::IDENTITY,
-            light_probe: false,
+            reading: SkyReading::LatLong,
         });
         assert!(close(e.radiance(DVec3::Y), [0.5, 0.5, 0.0], 1e-6));
         assert!(close(sky(vec![e], DVec3::Y), [0.5, 0.5, 0.0], 0.01));
@@ -506,7 +551,7 @@ fn light_probe_matches_the_viewport() {
         .unwrap();
     let item = editor.scene.items.iter().find(|i| i.id == env).unwrap();
     let layer = EnvironmentLayer::of(&editor.scene, item).unwrap();
-    assert!(layer.layers[0].light_probe);
+    assert_eq!(layer.layers[0].reading, SkyReading::MirrorBall);
     let to_image = layer.layers[0].to_image;
     // Cycles: direction_to_mirrorball, v from the bottom row.
     let cycles_uv = |d: DVec3| {
@@ -531,6 +576,37 @@ fn light_probe_matches_the_viewport() {
     }
 }
 
+/// A measured sky's angular map (LEV-10, 20): the bridge asks Cycles'
+/// mirror ball for the pixel `environment_angular_uv` gives.
+#[test]
+fn an_angular_map_matches_the_viewport() {
+    let to_image = glam::DMat3::from_rotation_x(0.4) * glam::DMat3::from_rotation_y(1.1);
+    for d in [
+        DVec3::X,
+        DVec3::Y,
+        DVec3::Z,
+        -DVec3::X,
+        DVec3::new(0.3, 0.5, -0.8),
+        DVec3::new(-0.6, -0.2, 0.1),
+        DVec3::new(0.1, -0.9, -0.7),
+    ] {
+        let mut c = angular_to_mirror_ball(probe_frame_to_cycles() * to_image * d.normalize());
+        assert!((c.length() - 1.0).abs() < 1e-9);
+        // Cycles: direction_to_mirrorball, v from the bottom row.
+        c.y -= 1.0;
+        c /= 2.0 * (-0.5 * c.y).max(0.0).sqrt();
+        let a = [0.5 * (c.x + 1.0), 1.0 - 0.5 * (c.z + 1.0)];
+        let b = SkyReading::AngularMap.uv(to_image, d);
+        assert!(
+            (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9,
+            "{d}: {a:?} {b:?}"
+        );
+    }
+    // The middle itself.
+    let middle = angular_to_mirror_ball(DVec3::NEG_Y);
+    assert!(middle.abs_diff_eq(DVec3::NEG_Y, 1e-12), "{middle}");
+}
+
 /// HDRI stage 5: a world with an environment picture is importance
 /// sampled (the bridge builds Cycles' background light for it); a
 /// gradient or constant world isn't, and the lights' rebuild key follows.
@@ -544,7 +620,7 @@ fn an_environment_picture_turns_on_world_importance_sampling() {
         mix: 0,
         invert: false,
         to_image: glam::DMat3::IDENTITY,
-        light_probe: false,
+        reading: SkyReading::LatLong,
     });
     assert!(!world_samples_image(&world));
     world.push(constant(GREEN));
@@ -554,7 +630,7 @@ fn an_environment_picture_turns_on_world_importance_sampling() {
         mix: 0,
         invert: false,
         to_image: glam::DMat3::IDENTITY,
-        light_probe: false,
+        reading: SkyReading::LatLong,
     });
     assert!(world_samples_image(&world));
     // From a scene: Load Image… on the environment turns it on.

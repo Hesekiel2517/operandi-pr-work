@@ -6384,7 +6384,12 @@ From the coordinator's brief (no spec folder yet).
   pre-v44 environment locators saved as Light Probe (drawn as
   latitude-longitude then) open as Spherical. Light Probe draws in the
   viewport and Cycles through `environment_probe_uv`.
-- **ETL-Q02b Mirror ball or angular map.** *Open, provisional.* Light
+- **ETL-Q02b Mirror ball or angular map.** *Answered (research,
+  2026-12-31, LEV-10, 11): the angular map, -Z in the middle, +X on the
+  left.* Skies read from LXO scenes draw that way
+  (`TextureLocator::measured_sky`). A Light Probe chosen in Operandi still
+  draws as before, so saved scenes keep their look; moving it over is
+  LEV-Q01 in `docs/questions/lxo-environments.md`. As first asked: Light
   Probe is built as a true mirror ball (the photo taken along -Z of the
   locator frame, centre = +Z, rim = -Z, +Y up). Is it that, or the angular
   (Debevec) map, where the radius is linear in angle? And which way does
@@ -6393,7 +6398,9 @@ From the coordinator's brief (no spec folder yet).
   latitude-longitude sky read mirrored (text backwards) in the viewport
   and in Cycles alike; u now grows toward -X from +Z, so looking down -Z
   the picture reads left to right. Every scene's sky flips to the correct
-  orientation.
+  orientation. Skies read from LXO scenes are the exception since
+  2026-12-31: they lie as in the file, where the picture reads mirrored
+  (LEV-13).
 - **ETL-Q03 Mapping on the sky.** Horizontal/Vertical Repeat, Repeat U/V,
   U/V Tile Offset, UV Rotation, Texture Offset Strength and Falloff are
   saved but don't change the sky in the viewport or Cycles (Cycles would

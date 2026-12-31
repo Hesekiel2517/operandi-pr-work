@@ -19,6 +19,7 @@
 - **IK.** Two-bone IK and two-bar planar IK come in as two-bone IK; three-bar planar IK comes in as chain IK.
 - **Materials in newer LXO scenes** keep their basic saved settings, including color and roughness. **Principled** materials stay Principled; the other shading models come in as **Physically Based**. In the **Shading** tab, the Shader Tree shows the imported material layers and their groups, including groups limited to a selection set. If a material's refractive index exceeds Operandi's limit, the import caps it at 10 and lists the adjustment in the report. Polygon material tags still come in from older scenes.
 - **Texture layers in newer LXO scenes** come in where they were in the Shader Tree, with their **Effect**, **Blend Mode**, **Opacity**, **Invert** and **Enable**: **Image Map**, **Constant**, **Gradient**, **Noise**, **Cellular**, **Wood**, **Grid**, **Checker**, **Dots**, **Weave**, **Process** and **Occlusion**. Each brings its Texture Locator with its projection, position, rotation and size. Layers that shared a locator still share it, and a texture parented to an item or a group still follows it, size included.
+- **Environments in newer LXO scenes** come in with their **Intensity** and their visibility switches, their **Environment Material** (**Constant**, **2 Color Gradient**, **4 Color Gradient** or **Overcast**) and the layers above it. An HDRI on an **Image Map** layer lights and surrounds the scene as it did in the file, whether its **Projection Type** is **Spherical** or **Light Probe**, with the rotation of its Texture Locator. With several environments, the one that was on top in the file is on top here.
 - **Pictures** are looked for next to the scene file, then where the scene last saw them, then in the folders you added to the Preset Browser. If one can't be found, its layer comes in anyway and the report names the file. Keep a scene's pictures with it when you move it to another computer.
 - **Vertex maps.** Weight maps, color maps (with or without alpha), vertex normal maps and relative morph maps come in with their values, including values that differ per polygon corner. Absolute morph maps come in as absolute morph maps.
 - **Morph Influences** come in as **Morph Influence** steps at the end of their mesh's Mesh Stack, in the file's order, with their name, morph map, **Enable**, **Strength** and **Use Local Transforms**, and keys on **Strength** and **Enable**. One whose mesh isn't in the file is left out, and the report counts it.
@@ -60,7 +61,10 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 - A few texture settings: **Random Offsets** with a strength, **Use Real World Size** and **Triplanar Blending Hardness**. The report counts the layers where the file had changed them.
 - A layer mask nested in a mask, a group or a shader, where it does nothing, and a mask that a second layer shares: the lowest layer keeps it. Other [nested layer masks](../panels/shader-tree.md) come in inside the texture or material they mask.
 - Gradients on a few inputs such as **Back Facing** and **Thickness**.
-- Textures on environments and lights.
+- Textures on lights.
+- **Physically-based Daylight** and fog in environments. A daylight sky comes in as a **4 Color Gradient**.
+- On an environment's picture: projection types other than **Spherical** and **Light Probe** (it is drawn as **Spherical**), repeats, picture rotation, and the position and uneven size of its Texture Locator. Picture adjustments such as **Gamma** are kept but not drawn on a sky yet, and so are gradients and patterns.
+- Groups and masks inside an environment, and layers below its material.
 - Keys on materials, textures and shader layers. They keep their saved values.
 - Render pass groups when you use **File > Import** (use **File > Open** for them).
 - Changes made at the current time without keying them, on keyed channels. The report says how many.
@@ -72,5 +76,6 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 - A rig's custom channels (the sliders that drive it, such as an arm angle or landing gear) are on the **User Channels** tab of the item that holds them, usually the rig's top locator. Drag a slider to pose the rig; with Auto Key on, the change is keyed.
 - An imported two-bone IK chain bends to the side its setup pose bends. If the knee points the wrong way, set a pole target on the IK. A three-bar chain shares its bend the way Operandi's chain IK does, which can differ from the original.
 - **File > Open** and **File > Import** both bring the animation in. Import adds the file's items to your scene, and the status line names any Shader Tree layers that stayed out; if your scene has no keys yet, it also takes the file's frame rate and time range.
+- **File > Import** adds the file's environments below your scene's own, so your sky stays. To see the imported one, turn off the eye of your own environment in the Shader Tree. **File > Open** shows the file's own sky.
 - **File > Import** adds tagged material groups when the current scene has no material for those tags. **File > Open** opens the source materials in their own scene, including the Base Material.
 - Open the **Graph Editor** to see the imported curves; handles that came in as **Manual** show it in their slope type.

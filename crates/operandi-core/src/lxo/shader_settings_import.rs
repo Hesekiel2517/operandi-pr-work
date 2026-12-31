@@ -128,6 +128,7 @@ mod tests {
             markers: Vec::new(),
             user: Vec::new(),
             grads: BTreeMap::new(),
+            unset: Default::default(),
             grad_forms: BTreeMap::new(),
             tags: BTreeMap::new(),
         }
