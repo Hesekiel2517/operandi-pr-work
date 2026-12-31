@@ -86,6 +86,10 @@ fn ng253_each_value_node_computes_the_same_in_every_domain() {
     let choices = [("C", 30.), ("A", 10.), ("B", 20.)];
     assert_eq!(eval("switch", &choices, &[("index", 2.)], None), 30.);
     assert_eq!(eval("switch", &choices, &[("index", 9.)], None), 0.);
+    // Below the first it gives 0 too, and a fraction is cut off.
+    assert_eq!(eval("switch", &choices, &[("index", -1.)], None), 0.);
+    assert_eq!(eval("switch", &choices, &[("index", -0.5)], None), 0.);
+    assert_eq!(eval("switch", &choices, &[("index", 1.6)], None), 20.);
     let wired_index = [("Index", 1.), ("A", 10.), ("B", 20.)];
     assert_eq!(eval("switch", &wired_index, &[], None), 20.);
 

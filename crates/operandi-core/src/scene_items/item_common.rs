@@ -362,19 +362,29 @@ impl Scene {
 
     /// On an evaluated copy: turns `id`'s eye the way a link or modifier
     /// set its Visible, so what it hides is hidden in renders and exports
-    /// too, not only in the 3D views. Default leaves the eye as it is.
+    /// too, not only in the 3D views. Only the driven value counts: Default
+    /// shows the item too, even when its own eye is off (RLN-Q03).
     pub(crate) fn follow_driven_visible(&mut self, id: u64) {
         let Some(item) = self.item_mut(id) else {
             return;
         };
         match item.common.display.visible {
-            DisplayVisible::Default => {}
-            DisplayVisible::Yes => item.visible = true,
+            DisplayVisible::Default | DisplayVisible::Yes => {
+                (item.visible, item.hides_children) = (true, false);
+            }
             DisplayVisible::No => (item.visible, item.hides_children) = (false, false),
             DisplayVisible::NoHideChildren => {
                 (item.visible, item.hides_children) = (false, true);
             }
         }
+        self.animation.rig.driven_visible.insert(id);
+    }
+
+    /// Whether `item` stays drawn under `parent`, which a link or modifier
+    /// set to No (Hide Children): its own Visible is Yes (RLN-Q03).
+    fn stays_under(&self, item: &Item, parent: &Item) -> bool {
+        item.common.display.visible == DisplayVisible::Yes
+            && self.animation.rig.driven_visible.contains(&parent.id)
     }
 
     /// Whether `item`'s eye shows it: its own eye is on and no ancestor's
@@ -432,7 +442,7 @@ impl Scene {
             let Some(p) = parent.and_then(|p| self.item(p)) else {
                 return false;
             };
-            if !p.visible && p.hides_children {
+            if !p.visible && p.hides_children && !self.stays_under(item, p) {
                 return true;
             }
             parent = p.parent;
@@ -449,7 +459,9 @@ impl Scene {
             let Some(p) = parent.and_then(|p| self.item(p)) else {
                 return false;
             };
-            if p.common.display.visible == DisplayVisible::NoHideChildren {
+            if p.common.display.visible == DisplayVisible::NoHideChildren
+                && !self.stays_under(item, p)
+            {
                 return true;
             }
             parent = p.parent;

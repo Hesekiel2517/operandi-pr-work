@@ -397,7 +397,9 @@ pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
             .map(|c| read(&format!("A.{c}")) - read(&format!("B.{c}")))
             .fold(0., f64::hypot),
         "random" => {
-            let (lo, hi) = (read("Min"), read("Max"));
+            // Either way round, the same seed gives the same number.
+            let (a, b) = (read("Min"), read("Max"));
+            let (lo, hi) = (a.min(b), a.max(b));
             lo + (hi - lo) * random(read("Seed"))
         }
         "clamp" => {
@@ -405,7 +407,12 @@ pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
             read("A").max(lo.min(hi)).min(hi.max(lo))
         }
         "switch" => {
-            let index = read("Index").round().max(0.) as usize;
+            // A fraction is cut off; outside the choices it gives 0.
+            let index = read("Index").floor();
+            if index < 0. {
+                return Some(0.);
+            }
+            let index = index as usize;
             let mut names: Vec<&String> = ev.wired.iter().filter(|n| *n != "Index").collect();
             names.sort();
             match names.get(index) {
@@ -437,11 +444,17 @@ fn combine(op: &str, values: &[f64]) -> f64 {
     }
 }
 
-/// Whether Logic's comparison holds. Values that differ only by the
-/// rounding of a calculation (a billionth of their size) count as equal,
-/// so 0.1 + 0.2 equals 0.3.
+/// Two numbers closer than this are equal for Logic, whatever their size,
+/// and so are two closer than [`EQUAL_SHARE`] of the larger one (measured,
+/// RLN-Q01).
+const EQUAL_WITHIN: f64 = 1e-10;
+const EQUAL_SHARE: f64 = 2.97619e-7;
+
+/// Whether Logic's comparison holds. Every comparison takes nearly equal
+/// numbers as equal, so 0.1 + 0.2 equals 0.3; And and Or take anything but
+/// exactly 0 as true.
 fn holds(op: &str, a: f64, b: f64) -> bool {
-    let same = (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.);
+    let same = (a - b).abs() <= EQUAL_WITHIN.max(EQUAL_SHARE * a.abs().max(b.abs()));
     match op {
         "notEqual" => !same,
         "greaterThan" => a > b && !same,
