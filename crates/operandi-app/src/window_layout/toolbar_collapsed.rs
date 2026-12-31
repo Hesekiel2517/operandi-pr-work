@@ -300,9 +300,9 @@ impl Operandi {
                 }
                 let scrolled = scroll.show(&mut child, |ui| {
                     crate::window_layout::toolbar_scroll_bars::leave_room(ui);
-                    // TMB-11: Open's rows side by side under the group
-                    // headers (Jason, 2026-12-31), or as the layout says
-                    // one tool per row with names; icons only, it is
+                    // TMB-11: one tool per row with its name, under the
+                    // group headers, or as the layout says Open's rows
+                    // side by side (Jason, 2026-12-31); icons only, it is
                     // Compact's column of cells.
                     let icons_only = look == crate::toolbar_mode::BarButtons::Icons;
                     let rows = look == crate::toolbar_mode::BarButtons::Rows;
@@ -344,11 +344,11 @@ impl Operandi {
             });
     }
 
-    /// The Collapsed pop-out's button look in this layout (Open's rows by
-    /// default).
+    /// The Collapsed pop-out's button look in this layout (icon and name,
+    /// one tool to a row, by default).
     pub(crate) fn collapsed_look(&self) -> crate::toolbar_mode::BarButtons {
         self.bar_buttons(crate::toolbar_mode::ToolbarMode::Collapsed)
-            .unwrap_or(crate::toolbar_mode::BarButtons::Rows)
+            .unwrap_or(crate::toolbar_mode::BarButtons::IconsText)
     }
 
     /// The pop-out's tool list width, its insets included: one icon cell

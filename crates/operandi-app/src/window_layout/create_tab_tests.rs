@@ -162,6 +162,28 @@ fn measure_opens_a_menu_of_its_tools() {
     assert!(a.line_state("Ruler").unwrap().on, "{}", a.status);
 }
 
+/// TMB-11: the collapsed pop-out lists one tool per row, and words that
+/// have an icon in Open's rows (Cut, Copy, Paste, Measure, Snaps) are rows
+/// like the tools' own, icon first. Center's letters stay letters.
+#[test]
+fn the_collapsed_list_gives_cut_and_copy_their_icons() {
+    let (mut a, ctx) = create(Mode::Polygon);
+    a.set_toolbar_mode(crate::toolbar_mode::ToolbarMode::Collapsed);
+    crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    let tab = a.toolbox_rects["Category Main"].center();
+    for _ in 0..3 {
+        crate::tests::draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(tab)]);
+    }
+    let row = |line: &str| a.form_rects[line];
+    let tool = row("Cylinder");
+    for line in ["Cut Selection", "Copy Selection", "Paste Selection"] {
+        assert_eq!(row(line).size(), tool.size(), "{line}");
+        assert_eq!(row(line).left(), tool.left(), "{line}");
+    }
+    assert!(row("Cut Selection").bottom() <= row("Copy Selection").top());
+    assert!(row("Center X").height() < tool.height());
+}
+
 /// The tab was named Create until 2026-12-31. Saved layouts, tab orders
 /// and scripts with the old name open it, and the user's own copy of its
 /// form keeps its buttons and takes the new name.

@@ -106,7 +106,9 @@ fn hovering_a_tab_opens_its_tools_beside_the_strip_and_leaving_closes_it() {
     assert!(flyout.left() >= tools.right() - 1.);
     let list = a.toolbox_rects["Collapsed flyout tools"].expand(1.);
     assert!(a.form_rects.values().any(|r| list.contains_rect(*r)));
-    // TMB-11 (Jason, 2026-12-31): Open's rows, as wide as Open's tools.
+    // TMB-11 (the maintainer, 2026-11-30): icons and names, one tool per
+    // row, the pop-out as wide as the longest name needs (Sylvain,
+    // 2026-12-02).
     let want = a.collapsed_list_width(&ctx);
     assert!((flyout.width() - want).abs() < 1., "{flyout:?} vs {want}");
     assert!(list.width() > 80., "{list:?}");
@@ -390,11 +392,46 @@ fn a_tool_properties_panel_elsewhere_is_the_only_one() {
 }
 
 #[test]
-fn the_pop_out_has_open_s_rows_under_the_headers() {
-    // TMB-11 (Jason, 2026-12-31, replacing one tool per row): the shapes
+fn the_pop_out_lists_one_tool_per_row_with_its_name_under_the_headers() {
+    // TMB-11 (revised 2026-11-29, kept by the maintainer 2026-11-30): even
+    // the Main tab's primitives, which Open puts four to a row, get a
+    // row each with icon and name.
+    let (mut a, ctx) = collapsed();
+    let create = a.toolbox_rects["Category Main"].center();
+    hover(&mut a, &ctx, create);
+    idle(&mut a, &ctx);
+    let list = a.toolbox_rects["Collapsed flyout tools"].expand(1.);
+    let rows: Vec<Rect> = a
+        .form_rects
+        .values()
+        .copied()
+        .filter(|r| list.contains_rect(*r))
+        .collect();
+    assert!(
+        rows.len() > 5,
+        "{} rows; list {list:?}; some {:?}",
+        rows.len(),
+        a.form_rects.iter().take(4).collect::<Vec<_>>()
+    );
+    for r in &rows {
+        assert!(r.width() > list.width() - 20., "a full-width row: {r:?}");
+    }
+    let header = a.toolbox_rects["Primitives"];
+    assert!(list.contains_rect(header), "the group header shows");
+    let cube = a.toolbox_rects["Cube"];
+    assert!(cube.top() > header.bottom());
+    // Cube and Sphere are on rows of their own.
+    let sphere = a.toolbox_rects["Sphere"];
+    assert!(sphere.top() >= cube.bottom() - 0.5, "{cube:?} {sphere:?}");
+}
+
+#[test]
+fn same_as_open_puts_open_s_rows_under_the_headers() {
+    // TMB-11 (Jason, 2026-12-31): a choice in the Form Editor. The shapes
     // stay four to a row, named tools keep their names, and Open's words
     // (Cut, Copy, Paste, Measure) are icons.
     let (mut a, ctx) = collapsed();
+    a.execute("operandi.toolbox.buttons collapsed rows");
     a.run(Command::Mode(Mode::Edge));
     let create = a.toolbox_rects["Category Main"].center();
     hover(&mut a, &ctx, create);
@@ -419,8 +456,32 @@ fn the_pop_out_has_open_s_rows_under_the_headers() {
 }
 
 #[test]
-fn the_pop_out_is_as_wide_as_open_s_tools() {
+fn the_pop_out_fits_the_longest_name() {
+    // Sylvain, 2026-12-02: wide enough for every tool's full name, as
+    // Compact's column with names; still narrower than the bar in Open.
     let (mut a, ctx) = collapsed();
+    let open = a
+        .toolbar
+        .popout_width
+        .expect("the bar's width in Open is remembered");
+    let create = a.toolbox_rects["Category Main"].center();
+    hover(&mut a, &ctx, create);
+    idle(&mut a, &ctx);
+    let flyout = a.toolbar.flyout_rect.expect("the pop-out");
+    // "Snaps and Precision" is the Main tab's longest name.
+    let font = FontId::proportional(crate::typography::STANDARD_SIZE);
+    let name = ctx
+        .fonts_mut(|f| f.layout_no_wrap("Snaps and Precision".into(), font, Color32::WHITE))
+        .size()
+        .x;
+    assert!(flyout.width() > name + 8., "{flyout:?} vs {name}");
+    assert!(flyout.width() < open, "{flyout:?} vs Open's {open}");
+}
+
+#[test]
+fn same_as_open_is_as_wide_as_open_s_tools() {
+    let (mut a, ctx) = collapsed();
+    a.execute("operandi.toolbox.buttons collapsed rows");
     let open = a
         .toolbar
         .popout_width
@@ -471,7 +532,8 @@ fn the_pop_out_sits_in_front_of_its_tab_inside_the_view() {
                 "{tab}: moved into the view"
             );
         }
-        // Only as tall as its tools, when they fit.
+        // Only as tall as its tools, when they fit (one tool per row,
+        // Main's are taller than the view and scroll).
         let content = a
             .toolbar
             .flyout_content

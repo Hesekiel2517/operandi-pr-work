@@ -63,7 +63,7 @@ fn the_defaults_are_today_s_looks_and_write_nothing() {
     assert_eq!(a.bar_buttons(ToolbarMode::Compact), Some(BarButtons::Icons));
     assert_eq!(
         a.bar_buttons(ToolbarMode::Collapsed),
-        Some(BarButtons::Rows)
+        Some(BarButtons::IconsText)
     );
     assert_eq!(
         a.bar_buttons(ToolbarMode::Open),
@@ -76,7 +76,7 @@ fn the_defaults_are_today_s_looks_and_write_nothing() {
             .on
     );
     assert!(
-        a.line_state("operandi.toolbox.buttons collapsed rows")
+        a.line_state("operandi.toolbox.buttons collapsed both")
             .unwrap()
             .on
     );
@@ -258,7 +258,7 @@ fn the_looks_are_saved_with_the_layout_and_old_files_get_the_defaults() {
     assert_eq!(b.bar_buttons(ToolbarMode::Compact), Some(BarButtons::Icons));
     assert_eq!(
         b.bar_buttons(ToolbarMode::Collapsed),
-        Some(BarButtons::Rows)
+        Some(BarButtons::IconsText)
     );
 }
 
@@ -280,7 +280,7 @@ fn a_wrong_mode_or_style_changes_nothing() {
         );
         assert_eq!(
             a.bar_buttons(ToolbarMode::Collapsed),
-            Some(BarButtons::Rows),
+            Some(BarButtons::IconsText),
             "{line}"
         );
     }

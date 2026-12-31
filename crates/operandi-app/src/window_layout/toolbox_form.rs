@@ -541,8 +541,8 @@ impl Operandi {
         let compact = self.toolbar.drawing_compact;
         // The Collapsed pop-out with one tool per row (TMB-11; the
         // maintainer, 2026-11-30) under the same group headers, with icon
-        // and name, or the name only. With Open's rows, its default since
-        // 2026-12-31, it is drawn as Open.
+        // and name, or the name only. With Open's rows (Same as Open) it is
+        // drawn as Open.
         let list = self.toolbar.drawing_list;
         // Compact's or the pop-out's button look (the maintainer,
         // 2026-11-30): icon, icon and name, or name.
@@ -637,7 +637,12 @@ impl Operandi {
         let row = |ui: &Ui| vec2(ui.available_width(), row_height());
         match item {
             Item::Row(controls, _, _) => {
-                for control in controls {
+                // Words that all have an icon (Main's Cut, Copy, Paste) show
+                // it beside the name, as the tools around them do.
+                let cells = (bar_icons == IconMode::Both)
+                    .then(|| words_as_icons(controls))
+                    .flatten();
+                for control in cells.as_ref().unwrap_or(controls) {
                     if let Some(widget) = &control.widget {
                         let width = ui.available_width();
                         self.form_row_widget(ui, widget, width);

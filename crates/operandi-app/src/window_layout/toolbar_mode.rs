@@ -77,18 +77,18 @@ impl ToolbarMode {
 pub(crate) enum BarButtons {
     /// The icon alone, the name in the tooltip (Compact's default).
     Icons,
-    /// The icon, then the name, one tool to a row.
+    /// The icon, then the name, one tool to a row (Collapsed's default).
     IconsText,
     /// The name alone, one tool to a row.
     Text,
-    /// Open's own rows, side by side (Collapsed's default and only its;
-    /// Jason, 2026-12-31).
+    /// Open's own rows, side by side: a choice for Collapsed only (Jason,
+    /// 2026-12-31).
     Rows,
 }
 
 impl BarButtons {
     /// Every look.
-    const ALL: [Self; 4] = [Self::Rows, Self::Icons, Self::IconsText, Self::Text];
+    const ALL: [Self; 4] = [Self::Icons, Self::IconsText, Self::Text, Self::Rows];
 
     /// The looks `mode` can have, in the order the Form Editor lists them.
     /// Compact is one icon wide, so it can't have Open's rows; Open has
@@ -152,7 +152,7 @@ impl Default for BarButtonStyles {
     fn default() -> Self {
         Self {
             compact: BarButtons::Icons,
-            collapsed: BarButtons::Rows,
+            collapsed: BarButtons::IconsText,
         }
     }
 }

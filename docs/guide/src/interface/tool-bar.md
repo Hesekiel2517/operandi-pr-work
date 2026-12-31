@@ -12,7 +12,7 @@ Drag its right edge.
 | --- | --- |
 | **Open** | Every tool with its icon and name, and **Tool Properties** underneath |
 | **Compact** | One column of icons |
-| **Collapsed** | Only the tabs. Point at one to see its tools, laid out as in **Open** |
+| **Collapsed** | Only the tabs. Point at one to see its tools |
 
 You can also choose one from **Layout > Tool Bar**. In the two small sizes, **Tool
 Properties** opens in its own panel when you pick a tool. Drag its title to move it.
@@ -56,8 +56,8 @@ Order**.
 3. Pick **Icons only**, **Icons + Text** or **Text only** for **Compact** and for
    **Collapsed**. Each shows one tool to a row.
 
-**Collapsed** starts as **Same as Open**, with the tools side by side. Pick that
-to get it back.
+For **Collapsed** you can also pick **Same as Open**, which puts the tools side by
+side.
 
 ## Keep Tool Properties somewhere else
 
