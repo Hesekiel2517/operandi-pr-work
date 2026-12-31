@@ -247,6 +247,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/commands/window_query.rs", "operandi.view.list"),
     },
     Sight {
+        state: "A Camera view's 2D Pan/Zoom",
+        read: "enabled()",
+        hear: &[],
+        change: "operandi.view3d.panZoom2d",
+        gap: "No event. Whether it is on can be read, but not how far it is zoomed or where.",
+        anchor: ("crates/operandi-app/src/view/pan_zoom_2d.rs", "pub struct PanZoom2d"),
+    },
+    Sight {
         state: "What is under the pointer",
         read: "pick()",
         hear: &[],

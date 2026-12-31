@@ -80,6 +80,7 @@ fn view_from(x: f64) -> LiveView {
         forward: [0., 0., -1.],
         orthographic: false,
         half: [0.4 * 64. / 48., 0.4],
+        shift: [0., 0.],
         near: 0.1,
         far: 0.,
     }

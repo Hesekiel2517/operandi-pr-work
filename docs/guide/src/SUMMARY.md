@@ -39,6 +39,7 @@
     - [Advanced viewport shading](interface/viewport-shading.md)
     - [Advanced viewport transparency](interface/viewport-transparency.md)
     - [Lock flat views together](interface/lock-flat-views.md)
+    - [Zoom into a camera view](interface/pan-zoom-2d.md)
     - [Game Navigation](interface/game-navigation.md)
     - [Viewport zones](interface/windows-pie.md)
     - [Menus](menus/index.md)

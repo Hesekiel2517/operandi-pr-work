@@ -12,6 +12,8 @@ The view itself (input and drawing) is in
 - `camera.rs`, `view_nav.rs`, `view_fov.rs`, `orbit_selected.rs`,
   `cursor_wrap.rs`, `trackball_offer.rs`: looking around.
 - `view_home.rs`: the default look views open at (launch, new scene).
+- `pan_zoom_2d.rs`: 2D Pan/Zoom in Camera views. It scales the lens and
+  slides the picture (`Camera::view_shift`); it never moves the eye.
 - `view_lock.rs`: locked flat views zoom and pan together. It compares
   each locked view with last frame, so new navigation needs no code there.
 - `picking.rs`: the surface shared by display and component picks. Picks

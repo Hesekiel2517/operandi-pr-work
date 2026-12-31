@@ -235,6 +235,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showweights true"),
+    script("operandi.view3d.panZoom2d", ViewportOptions, "2D Pan/Zoom in the active Camera view: zooming and panning enlarge and slide the picture and leave the camera, its render and undo alone; bare toggles; ? reads it.")
+        .operandi()
+        .args(&[opt("value", BOOL, N, None)])
+        .query()
+        .ui()
+        .example("operandi.view3d.panZoom2d true"),
+    script("operandi.view3d.resetPanZoom2d", ViewportOptions, "Shows the whole picture again in a Camera view with 2D Pan/Zoom.")
+        .operandi()
+        .ui()
+        .example("operandi.view3d.resetPanZoom2d"),
     script("operandi.view3d.lockFlatView", ViewportOptions, "Locks the active flat view (Top, Bottom, Front, Back, Left or Right) to the other locked ones, so they zoom and pan together; jump:false locks it from where it is instead of matching them first; bare toggles; ? reads it.")
         .operandi()
         .args(&[opt("value", BOOL, N, None), opt("jump", BOOL, N, Some("true"))])

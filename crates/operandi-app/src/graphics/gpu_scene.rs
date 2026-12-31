@@ -16,6 +16,7 @@ mod diffuse_tests;
 mod diffuse;
 mod face_looks;
 mod graph_views;
+pub(crate) mod looked_up_weights;
 mod picture_reads;
 pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
@@ -66,10 +67,11 @@ pub struct WorldVertex {
 /// per pixel in the shader (`TINT_WGSL`); `distortion` = the polygon's UV
 /// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied,
 /// or under a falloff the polygon's unselected colour. A falloff's corner
-/// holds no weight: `weight` is its point's or polygon's number, and
-/// `distortion`'s alpha says which (`of_point`, `of_polygon`); the vertex
-/// stage looks the weight up (gpu/point_values.rs) and sets that alpha to 0,
-/// so it never shows as distortion.
+/// holds no weight, nor does an edited weight map's (`Tints::looked_up`):
+/// `weight` is its point's or polygon's number, and `distortion`'s alpha
+/// says which (`of_point`, `of_polygon`); the vertex stage looks the weight
+/// up (gpu/point_values.rs) and sets that alpha to 0, so it never shows as
+/// distortion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -89,9 +91,11 @@ impl Tint {
         [w, 255, b, a]
     }
     /// `distortion`'s alpha when `weight` is a point's number, and a
-    /// polygon's. The distortion colours' own alpha is far above both.
+    /// polygon's, for a falloff's weight. `OF_MAP` more for a weight map's.
+    /// The distortion colours' own alpha is far above them all.
     pub const POINT: u8 = 1;
     pub const POLYGON: u8 = 2;
+    pub const OF_MAP: u8 = 2;
     /// A corner whose weight the graphics card looks up for point `point`,
     /// on a polygon of colour `own`.
     fn of_point(point: u32, own: Color32) -> Tint {
@@ -100,6 +104,12 @@ impl Tint {
     /// The same for polygon `f`'s average (subdivided pieces and patches).
     fn of_polygon(f: usize, own: Color32) -> Tint {
         Self::numbered(f as u32, own, Self::POLYGON)
+    }
+    /// The same for a weight map's value: point `point`, or polygon `f`'s
+    /// average.
+    fn of_map(f: usize, point: Option<u32>) -> Tint {
+        let (number, kind) = point.map_or((f as u32, Self::POLYGON), |v| (v, Self::POINT));
+        Self::numbered(number, Color32::TRANSPARENT, kind + Self::OF_MAP)
     }
     fn numbered(number: u32, own: Color32, kind: u8) -> Tint {
         let [r, g, b, _] = own.to_array();
@@ -196,13 +206,23 @@ pub struct Tints {
     /// card as a list of their own (gpu/point_values.rs), so a changed
     /// weight builds nothing again.
     pub falloff: Option<u64>,
+    /// The item whose corners name their points for `weights` too, because
+    /// its weights are being edited (`Resident::weights_looked_up`). The
+    /// other items' corners carry their weights.
+    pub looked_up: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
-    /// to its own item, so a falloff drag never rebuilds the others.
+    /// to its own item, so a falloff drag never rebuilds the others. An
+    /// item whose weights are looked up is the same for every map.
     fn for_item(mut self, id: u64) -> Tints {
         if self.falloff.is_some_and(|item| item != id) {
             self.falloff = None;
+        }
+        if self.looked_up == Some(id) {
+            self.weights = None;
+        } else {
+            self.looked_up = None;
         }
         self
     }
@@ -1011,6 +1031,8 @@ pub struct ViewTest {
     forward: DVec3,
     sx: f64,
     sy: f64,
+    /// How far the picture is slid right and up on screen, in clip units.
+    slid: [f64; 2],
     perspective: bool,
     near: f64,
 }
@@ -1044,6 +1066,7 @@ impl ViewTest {
             forward: v(12),
             sx: f64::from(camera[16]),
             sy: f64::from(camera[17]),
+            slid: [camera[7].into(), camera[11].into()],
             perspective: camera[18] > 0.5,
             near: f64::from(camera[19]),
         })
@@ -1083,17 +1106,23 @@ impl ViewTest {
     pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
         self.sides(centre, radius) == Sides::Out
     }
+    /// How far a sphere reaches across the view, in clip units times its
+    /// depth: a side of a slid picture leans by the slide too.
+    fn reach(&self, radius: f64) -> f64 {
+        let slid = self.slid[0].abs().max(self.slid[1].abs());
+        let lean = if self.perspective { slid } else { 0. };
+        radius * (self.sx.max(self.sy) * 1.1 + lean)
+    }
     /// Where the sphere lies against the view's sides.
     fn sides(&self, centre: [f32; 3], radius: f32) -> Sides {
         let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
         let radius = f64::from(radius) * self.scale;
-        let (x, y, z) = (
-            p.dot(self.right) * self.sx,
-            p.dot(self.up) * self.sy,
-            p.dot(self.forward),
-        );
-        let reach = radius * self.sx.max(self.sy) * 1.1;
-        let limit = if self.perspective { z } else { 1. } * 1.05;
+        let z = p.dot(self.forward);
+        let w = if self.perspective { z } else { 1. };
+        let x = p.dot(self.right) * self.sx + self.slid[0] * w;
+        let y = p.dot(self.up) * self.sy + self.slid[1] * w;
+        let reach = self.reach(radius);
+        let limit = w * 1.05;
         if x.abs() - reach > limit
             || y.abs() - reach > limit
             || (self.perspective && z + radius < self.near * 0.5)
@@ -4387,30 +4416,6 @@ impl Resident {
             .map(|drawn| placed(drawn, matrix))
     }
 
-    /// The value per point the card looks up while `falloff` shades its
-    /// item, drawn as the item given.
-    ///
-    /// A giant mesh whose polygons just changed still shows as it was while
-    /// it is built behind the frames (`built_behind`). Its corners then name
-    /// the old mesh's points, so the list made for that one stays too.
-    pub(crate) fn point_values(
-        &mut self,
-        falloff: Option<(&FalloffTint, &Item)>,
-    ) -> Option<crate::gpu::point_values::PointValues> {
-        let Some((tint, item)) = falloff else {
-            self.point_values.clear();
-            return None;
-        };
-        let drawn = self.items.get(&item.id).map(|e| &e.key);
-        if drawn.is_some_and(|key| !key.mesh.numbered_as(item))
-            && let Some(last) = self.point_values.last()
-        {
-            return Some(last);
-        }
-        let cage = drawn.is_some_and(|key| key.subdivision.is_some());
-        Some(self.point_values.falloff(tint, cage.then_some(item)))
-    }
-
     /// What `item`'s geometry depends on (`Key`).
     fn key(
         &self,
@@ -6324,6 +6329,8 @@ struct Source<'a> {
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
     /// FS-01: a falloff shades the item, which wins over the weight map.
     falloff: bool,
+    /// The card looks the item's weights up: its corners name their points.
+    by_number: bool,
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
@@ -6547,8 +6554,8 @@ impl<'a> Source<'a> {
     /// average weight, for subdivision pieces and patches). Points missing
     /// from the weight map count as 0 (HT-5).
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
-        if self.falloff {
-            return self.falloff_tint(f, point);
+        if self.by_number {
+            return self.numbered_tint(f, point);
         }
         let mesh = &self.item.mesh;
         let weight = self.weights.map_or([0; 4], |map| {
@@ -6569,16 +6576,20 @@ impl<'a> Source<'a> {
         });
         Tint { weight, distortion }
     }
-    /// FS-01: `tint` under a falloff. The corner names its point, whose
-    /// weight the card looks up. It brings the polygon's unselected colour,
-    /// for the falloff to start from where the fill is a highlight's (a whole
+    /// `tint` when the card looks the weight up (`Tints::looked_up`), or
+    /// FS-01, under a falloff. The corner names its point, whose
+    /// weight the card looks up. A falloff's brings the polygon's unselected
+    /// colour, for the falloff to start from where the fill is a highlight's (a whole
     /// selected item turns into one in the shader).
     ///
     /// Out of `tint`'s way: a 491,401-point mesh without a falloff rebuilt
     /// about 3% slower with this inside, 1% with it here (M1 Max).
     #[cold]
     #[inline(never)]
-    fn falloff_tint(&self, f: usize, point: Option<u32>) -> Tint {
+    fn numbered_tint(&self, f: usize, point: Option<u32>) -> Tint {
+        if !self.falloff {
+            return Tint::of_map(f, point);
+        }
         let own = self.own_colour(f);
         #[cfg(test)]
         if let Some(weights) = BAKED_FALLOFF.with(|c| c.borrow().clone()) {
@@ -6701,6 +6712,7 @@ impl<'a> Source<'a> {
             checker: false,
             weights: None,
             falloff: shown.falloff == Some(item.id),
+            by_number: [shown.falloff, shown.looked_up].contains(&Some(item.id)),
             distortion: None,
         };
         source.checker = shown.checker;
@@ -8468,7 +8480,8 @@ pub fn plain_wire_width(wire: bool, pixels_per_point: f32) -> f32 {
 }
 
 /// The camera as the shader's uniform: eye (w: the orthographic depth
-/// offset, 0 in perspective), right, up, forward (w: the view distance
+/// offset, 0 in perspective), right and up (w: the picture's offset right
+/// and up, in clip units), forward (w: the view distance
 /// over the orthographic depth range) (vec4 each),
 /// then (sx, sy, perspective, near clip in perspective or depth divisor in
 /// orthographic) and (viewport
@@ -8500,6 +8513,11 @@ pub fn camera_uniform(camera: &Camera, r: Rect, wire: bool) -> [f32; 24] {
     };
     out[4..8].copy_from_slice(&v(right));
     out[8..12].copy_from_slice(&v(up));
+    // right.w and up.w: what the picture is offset by on screen, in clip
+    // units (2D Pan/Zoom; smoothing and depth of field add theirs).
+    let shift = camera.view_shift();
+    out[7] = (2. * shift.x * h / w) as f32;
+    out[11] = (2. * shift.y) as f32;
     out[12..16].copy_from_slice(&v(forward));
     out[16..20].copy_from_slice(&[
         sx as f32,

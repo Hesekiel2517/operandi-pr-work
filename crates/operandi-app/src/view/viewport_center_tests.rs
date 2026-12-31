@@ -212,7 +212,8 @@ fn vac_t05_grid_uniform_rays_and_distant_coverage() {
                     },
                     2.,
                 );
-                assert_eq!(grid.data.len(), 44);
+                assert_eq!(grid.data.len(), 48);
+                assert_eq!(grid.data[44..], [0.; 4], "2D Pan/Zoom is off");
                 assert!(grid.data.iter().all(|x| x.is_finite()));
                 assert_eq!([grid.data[19], grid.data[23]], [2000., 1600.]);
                 assert!(grid::spacing(&camera, rect, plane, DVec3::ZERO) > 0.);
@@ -229,13 +230,18 @@ fn vac_t05_grid_uniform_rays_and_distant_coverage() {
 
 /// The grid shader's ground hit for a view-local pixel, written out on the
 /// CPU from the uniform `PlaneGrid` uploads (grid.wgsl `fs`), in world space.
-fn grid_shader_hit(camera: &Camera, data: &[f32], local: Pos2, scale: f32) -> Option<DVec3> {
+pub(super) fn grid_shader_hit(
+    camera: &Camera,
+    data: &[f32],
+    local: Pos2,
+    scale: f32,
+) -> Option<DVec3> {
     let get = |i: usize| DVec3::new(data[i] as f64, data[i + 1] as f64, data[i + 2] as f64);
     let origin_shift = camera.basis().0 - get(0);
     let (px, py) = ((local.x * scale) as f64, (local.y * scale) as f64);
     let lens = data[40] as f64;
-    let x = (px / data[19] as f64 - 0.5) * data[7] as f64 / lens;
-    let y = (0.5 - py / data[23] as f64) / lens;
+    let x = ((px / data[19] as f64 - 0.5) * data[7] as f64 - data[44] as f64) / lens;
+    let y = (0.5 - py / data[23] as f64 - data[45] as f64) / lens;
     let normal = get(16).cross(get(20));
     let mut ray = get(12);
     let mut origin = get(0);

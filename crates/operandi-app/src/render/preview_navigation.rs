@@ -56,6 +56,7 @@ pub(super) fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera 
         lock: None,
         work_plane: None,
         depth_reach: f64::INFINITY,
+        pan_zoom: Default::default(),
     };
     camera.set_orientation(-view.forward.normalize_or(-DVec3::Z), view.up);
     camera

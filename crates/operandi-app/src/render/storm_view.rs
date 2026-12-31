@@ -400,6 +400,9 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
     let lens = camera.lens;
     let perspective = camera.view == ViewKind::Perspective;
     let v = |d: glam::DVec3| [d.x, d.y, d.z];
+    // As in `camera_uniform`: what 2D Pan/Zoom slides the picture by.
+    let slid = camera.view_shift();
+    let shift = [2. * slid.x * h / w, 2. * slid.y];
     if perspective {
         // camera_uniform: x and y scale by sx = 2 h lens / w and sy = 2 lens
         // at unit depth, so the half tangents are their inverses.
@@ -413,6 +416,7 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
             forward: v(forward),
             orthographic: false,
             half: [w / (2. * h * lens), 1. / (2. * lens)],
+            shift,
             near,
             far: 0.,
         };
@@ -433,6 +437,7 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
                 camera.distance * w / (2. * h * lens),
                 camera.distance / (2. * lens),
             ],
+            shift,
             near: range * 1e-6,
             far: range,
         };
