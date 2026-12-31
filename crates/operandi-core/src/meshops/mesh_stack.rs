@@ -1909,8 +1909,8 @@ impl Runtime {
             self.lock().keep(item.id, chain);
             return Some(out);
         }
-        let running = (s.jobs.get(&item.id))
-            .is_some_and(|j| j.runs(item.mesh.shared(), &stack.ops, &inputs));
+        let running =
+            (s.jobs.get(&item.id)).is_some_and(|j| j.runs(item.mesh.shared(), &stack.ops, &inputs));
         if !running && s.interaction.dragging {
             // #980: during a drag the running evaluation finishes first
             // (live mode); with Defer on, none starts until the mouse-up.
