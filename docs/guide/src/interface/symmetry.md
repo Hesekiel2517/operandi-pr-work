@@ -42,8 +42,8 @@ To get a point loose again, drag it back before you let go.
   when you push two rows of points flat against the mirror, or two closed boxes face to
   face. Undo, and drag only the border.
 - A [morph](../panels/vertex-maps.md) can't join points, so there they only stop.
-- **Extrude**, **Edge Extend**, **Edge Slide**, **Vertex Slide** and **Bend** don't join
-  yet. The status bar tells you.
+- **Extrude**, **Edge Extend**, **Edge Slide**, **Vertex Slide** and **Bend** don't join.
+  The status bar tells you.
 
 ## Fix a mesh that isn't symmetrical
 
