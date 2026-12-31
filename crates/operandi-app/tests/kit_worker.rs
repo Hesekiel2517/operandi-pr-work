@@ -754,14 +754,14 @@ mod native_mesh {
         built
     }
 
-    /// The Rust example at `source` built in `folder`. Without network: its
-    /// Cargo.lock names the versions Operandi's own does, which are here
-    /// already. After those change, copy Operandi's over the example's and
-    /// run `cargo metadata` there, which takes out what it doesn't need.
+    /// The Rust example at `source` built in `folder`. Cargo downloads the
+    /// few small crates in its Cargo.lock when they aren't here yet, as in a
+    /// CI job that only runs tests; with the versions Operandi's own
+    /// Cargo.lock names, a build of Operandi has them already.
     fn compile_rust(source: &Path, folder: &Path) -> PathBuf {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let compiled = Command::new(cargo)
-            .args(["build", "--locked", "--offline", "--target-dir"])
+            .args(["build", "--locked", "--target-dir"])
             .arg(folder)
             .current_dir(source)
             .status()
