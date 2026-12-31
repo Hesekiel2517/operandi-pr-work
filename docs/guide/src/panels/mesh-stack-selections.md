@@ -187,7 +187,7 @@ Positions and sizes are in the mesh's own space.
 | **Select by Normal** | Elements facing **Minimum** to **Maximum** degrees from a **Direction**. An edge faces the way its points do on average, and a point the way its polygons do. | Up, 0° to 45° |
 | **Select Connected** | Everything in the parts (pieces joined through shared points) the selection below it touches. | |
 | **Select by Polygon Tag** | Polygons whose **Material** or **Part** tag is **Name**. | Material, Default |
-| **Select Coplanar Polygons** | Grows the selection below it across edges to neighbors facing within **Angle** of the polygon they grew from. | 1° |
+| **Select Coplanar Polygons** | Polygons facing within **Angle** of the ones selected below it. **Connect** sets how far it reaches: **Edges** goes from neighbor to neighbor across edges, **Select** also across corners, **Polygon** takes any in the same connected piece, and **None** any in the mesh. For Polygon and None, **Range** is how far a polygon may lie from the plane of the selected one. | 1°, Edges, 1 m |
 | **Select by Hard Edges** | Edges marked hard (see Hard Edge in [Tool steps in the Mesh Stack](mesh-stack-tool-steps.md)). | |
 | **Select Vertex Map Value** | Points whose value in **Weight Map** is **Minimum** to **Maximum**; a point with no value counts as 0. | Weight, 0.5 to 1 |
 | **Select by Plane** | Elements whose centre is on one side of the plane through **Position** facing **Normal**. **Negative Side** picks the other side, and **Include Zero** counts elements on the plane. | Above Y 0 |

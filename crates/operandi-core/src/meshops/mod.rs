@@ -41,6 +41,7 @@ pub(crate) mod meshop_chamfer_edit;
 pub mod meshop_channels;
 pub(crate) mod meshop_clone_effector;
 pub mod meshop_conditional_loop;
+pub mod meshop_coplanar;
 pub(crate) mod meshop_create_uv_map;
 pub(crate) mod meshop_create_vertex_map;
 pub(crate) mod meshop_curve_boolean;

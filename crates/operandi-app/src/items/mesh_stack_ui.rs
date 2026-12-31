@@ -17,6 +17,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack::{OpKind, OpStatus, op_defs};
 use operandi_core::mesh_stack_editor::{OpRef, OpRow};
+use operandi_core::meshop_coplanar::{self, CoplanarConnect};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
 
@@ -881,7 +882,11 @@ fn other_rule_rows(
             );
             rows::text_d(ui, "Name", name, "Default", "The tag's name, as typed");
         }
-        SelKind::Coplanar { angle } => {
+        SelKind::Coplanar {
+            angle,
+            connect,
+            range,
+        } => {
             rows::number_d(
                 ui,
                 "Angle",
@@ -891,7 +896,27 @@ fn other_rule_rows(
                 0.0..=180.0,
                 "How far a neighbor may turn from the polygon it grows from",
             );
-            rows::note(ui, "Grows the selection below across flat neighbors.");
+            rows::choice_d(
+                ui,
+                "Connect",
+                connect,
+                &CoplanarConnect::Edges,
+                &CoplanarConnect::ALL,
+                "Edges: neighbors across edges. None: anywhere. Polygon: the same piece. Select: \
+                 joined through picked polygons",
+            );
+            let unused = (!connect.uses_range()).then_some("Only for None and Polygon");
+            ui.gated_ui(unused, |ui| {
+                rows::number_d(
+                    ui,
+                    "Range",
+                    range,
+                    meshop_coplanar::RANGE,
+                    Unit::Distance,
+                    0.0..=f64::MAX,
+                    "How far from the plane of the selection below a loose polygon may be",
+                );
+            });
         }
         SelKind::HardEdges {} => {
             rows::note(ui, "Edges marked hard by the vertex normal tools.");

@@ -25,6 +25,7 @@
 //! Selma kit (GitHub #19), measured in the mesh's own space.
 use crate::kits::kit_selection_op::{self, KitPick};
 use crate::meshop_types::SelElement;
+use crate::meshops::meshop_coplanar::CoplanarConnect;
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -270,10 +271,20 @@ pub enum SelKind {
     /// Polygons whose tag `tag` (0 Material, 1 Part) is `name`.
     #[serde(rename = "operandi.polygonTag.selop")]
     PolygonTag { tag: u32, name: String },
-    /// Polygons reached from the selection below across edges while
-    /// facing within `angle` degrees of the polygon they grew from.
+    /// Polygons reached from the selection below while facing within
+    /// `angle` degrees of a polygon they grew from: across edges, or as
+    /// `connect` and `range` (meters) say (meshop_coplanar.rs).
     #[serde(rename = "operandi.coplanar.selop")]
-    Coplanar { angle: f64 },
+    Coplanar {
+        angle: f64,
+        #[serde(default, skip_serializing_if = "CoplanarConnect::is_edges")]
+        connect: CoplanarConnect,
+        #[serde(
+            default = "crate::meshops::meshop_coplanar::range",
+            skip_serializing_if = "crate::meshops::meshop_coplanar::is_range"
+        )]
+        range: f64,
+    },
     /// Edges marked hard (the vertex normal tools' Hard Edges).
     #[serde(rename = "operandi.hardEdges.selop")]
     HardEdges {},
@@ -332,6 +343,14 @@ fn yes() -> bool {
     true
 }
 impl SelKind {
+    /// Select Coplanar Polygons as it is added, with `angle` in degrees.
+    pub fn coplanar(angle: f64) -> Self {
+        Self::Coplanar {
+            angle,
+            connect: CoplanarConnect::Edges,
+            range: crate::meshops::meshop_coplanar::RANGE,
+        }
+    }
     /// A new row's Blend Mode (MSS-10 v1.1): Add, so a second row adds to
     /// the first. Provisional, Operandi's own: the ops that answer with a
     /// new selection made from the one below (Symmetric's mirror image,
@@ -537,7 +556,7 @@ impl SelKind {
                     name: "Default".into(),
                 },
             ),
-            ("Select Coplanar Polygons", SelKind::Coplanar { angle: 1. }),
+            ("Select Coplanar Polygons", SelKind::coplanar(1.)),
             ("Select by Hard Edges", SelKind::HardEdges {}),
             (
                 "Select Vertex Map Value",
@@ -1439,9 +1458,20 @@ impl SelOp {
                 let faces: Vec<bool> = part.iter().map(|&p| hit[p as usize]).collect();
                 out = el.of_polygons(&faces);
             }
-            SelKind::Coplanar { angle } => {
-                finite(&[*angle], "Select Coplanar Polygons")?;
+            SelKind::Coplanar {
+                angle,
+                connect,
+                range,
+            } => {
+                finite(&[*angle, *range], "Select Coplanar Polygons")?;
                 let limit = angle.max(0.).to_radians() + 1e-9;
+                if !connect.is_edges() {
+                    let starts = el.touched_polygons(below);
+                    let faces = crate::meshops::meshop_coplanar::picks(
+                        mesh, &starts, limit, *connect, *range,
+                    );
+                    return Ok(el.of_polygons(&faces));
+                }
                 let normals: Vec<glam::DVec3> =
                     (0..mesh.faces.len()).map(|f| mesh.normal(f)).collect();
                 // Polygons across each edge.
