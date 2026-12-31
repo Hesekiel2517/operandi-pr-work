@@ -35,7 +35,7 @@ pub(crate) struct Macros {
     /// that runs now is (macro_run.rs).
     pub(crate) run: Option<Box<crate::macro_run::Run>>,
     pub(crate) nested: usize,
-    /// A frame's time for a macro's lines; tests make it shorter.
+    /// A frame's time for a macro's lines; a test of that makes it shorter.
     pub(crate) budget: std::time::Duration,
     /// The Macros folder as last read.
     pub(crate) stored: Vec<Stored>,
