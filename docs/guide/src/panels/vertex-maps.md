@@ -292,6 +292,10 @@ those points move.
 - **Angle Correction** pushes corners and folds farther than flat parts, so a
   pushed box keeps the same gap to every side.
 
+To push by eye, click **Drag in View** instead: drag right in the view to push the
+morph out, left to pull it in. A second drag goes on from the first, and
+**Distance** in Tool Properties shows how far you are. **Q** ends it.
+
 ### Compare a morph with the mesh
 
 A view can show the mesh without the morph and the morphed mesh over it. Open

@@ -672,6 +672,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Mesh Paint Instance` | Turns Mesh Paint Instance on or off: Mesh Paint making instance items (missing-tools-g6). Needs the window. | `Mesh Paint Instance` |
 | `Mesh Paint Instancer` | Turns Mesh Paint Instancer on or off: Mesh Paint adding its copies to one Instancer per source mesh (missing-tools-g8 RP-7, MPR-02). Needs the window. Also: `Mesh Paint Replica`. | `Mesh Paint Instancer` |
 | `Mirror` | Starts Mirror. Starts a tool. | `Mirror` |
+| `Morph Push` | Turns Morph Push on or off: drag left or right in the view to push the picked morph along the mesh's normals. Needs the window. | `Morph Push` |
 | `Move` | Starts Move. Starts a tool. | `Move` |
 | `operandi.transform.axes to:world\|local` | Turns the World or Local button on, or off when it is on: Move, Rotate and Scale then work along the World's axes, or along each item's own. Needs the window. | `operandi.transform.axes world` |
 | `Paste Tool` | Toggles the Paste tool. Starts a tool. | `Paste Tool` |
