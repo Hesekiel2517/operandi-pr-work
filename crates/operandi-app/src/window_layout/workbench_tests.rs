@@ -27,6 +27,8 @@ fn app(ctx: &Context) -> (PathBuf, Operandi) {
     a.run(Command::Drop);
     a.run(Command::Mode(Mode::Polygon));
     a.editor.scene.selection.faces = vec![5].into();
+    // A tab without Bevel and Extrude, which these tests look for by name.
+    a.category = toolbox::Category::Select;
     draw(&mut a, ctx, SIZE, vec![]);
     (root, a)
 }

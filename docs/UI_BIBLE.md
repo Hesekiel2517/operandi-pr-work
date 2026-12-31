@@ -1498,13 +1498,15 @@ TMB-32, TMB-43..45.
   so nothing of a view (its header, axes, info text) sits under the tabs
   (revised 2026-12-02, Sylvain's proposal, the maintainer's OK 2026-12-02;
   before, it floated over the view's left edge). Hovering or clicking a tab opens its
-  tools in front of that tab, one tool per row under the group headers,
-  never two to a row, with icon and name by default (the button style of
-  TMB-03 / TMB-04, set for Collapsed on its own: Icons only makes it one
-  icon wide, still one per row); with names the pop-out is as wide as
+  tools in front of that tab, in the same rows as Open, side by side
+  under the group headers, and as wide as Open's tools (the maintainer,
+  2026-12-31; before, one tool per row, never two). A row of centered
+  words that all have an icon (Create's Cut, Copy, Paste, Measure) shows
+  as icons there. One tool per row stays a choice in the Form Editor (the
+  button style of TMB-03 / TMB-04, set for Collapsed on its own: Icons
+  only makes it one icon wide); with names that pop-out is as wide as
   the longest tool name in the set's tabs needs, as Compact's column
-  with names (was a quarter narrower than the bar in Open; Sylvain,
-  2026-12-02, the maintainer's OK 2026-12-02); it shows no keys on its buttons
+  with names (Sylvain, 2026-12-02, the maintainer's OK 2026-12-02). It shows no keys on its buttons
   (they stay in the tooltips). The pop-out is centred on the hovered tab
   but stays inside the view, below its header row, is only as tall as its
   tools (taller than the view, it scrolls) and opens in place without a
@@ -1547,7 +1549,7 @@ TMB-32, TMB-43..45.
 - **TMB-21 / TMB-22 / TMB-24** The mode is saved per layout; files without
   one open in Open. The button styles for Compact and Collapsed are saved
   next to it; files without them get the defaults (Compact Icons only,
-  Collapsed Icons + Text; the maintainer, 2026-11-30).
+  Collapsed Same as Open; the maintainer, 2026-12-31).
 - **TMB-23 / TMB-26** No "tool bar style" preference and no second code
   path for an old style. (The button style of TMB-03 / TMB-04 is a
   per-layout setting, not a preference.)

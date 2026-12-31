@@ -479,6 +479,19 @@ pub(crate) fn category_text(
     egui::epaint::TextShape::new(origin, galley, color).with_angle(std::f32::consts::FRAC_PI_2)
 }
 
+/// The size of the key on a command's button and on an icon cell.
+const KEY_SIZE: f32 = 9.;
+/// The least room between a tool's name and its key, and right of the key.
+const KEY_CLEARANCE: f32 = 7.;
+
+/// How wide `text` is drawn in `font`.
+pub(crate) fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    let line = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE);
+    line.size().x
+}
+
 /// What a form's tool cell shows ([`Operandi::tool_cell`]).
 pub(crate) struct ToolFace<'a> {
     pub active: bool,
@@ -696,7 +709,15 @@ impl Operandi {
         let binding = button
             .shortcut
             .filter(|_| keys)
-            .and_then(|action| self.shown_chord(action));
+            .and_then(|action| self.shown_chord(action))
+            // As in `tool_cell`: a long key never covers the name.
+            .filter(|key| {
+                label_x.is_none_or(|x| {
+                    let key = crate::input::display_chord(key);
+                    let key = text_width(ui, &key, &FontId::proportional(KEY_SIZE));
+                    x + text_width(ui, button.label, &font) + key < rect.width() - KEY_CLEARANCE
+                })
+            });
         match button.style {
             ButtonStyle::Cell(icon) => {
                 paint_icon(
@@ -771,7 +792,7 @@ impl Operandi {
                 at,
                 align,
                 crate::input::display_chord(binding),
-                FontId::proportional(9.),
+                FontId::proportional(KEY_SIZE),
                 text,
             );
         }
@@ -915,17 +936,22 @@ impl Operandi {
             .and_then(|action| self.bindings.get(action))
             .filter(|s| !s.is_empty())
         {
-            ui.painter().text(
-                rect.right_bottom() - vec2(3., 2.),
-                Align2::RIGHT_BOTTOM,
-                crate::input::display_chord(binding),
-                FontId::proportional(if icon_only {
-                    9.
-                } else {
-                    crate::typography::STANDARD_SIZE
-                }),
-                text,
-            );
+            let key = crate::input::display_chord(binding);
+            let font = FontId::proportional(if icon_only {
+                KEY_SIZE
+            } else {
+                crate::typography::STANDARD_SIZE
+            });
+            // Two to a row (Create's mode tools) a long key would cover
+            // the name; it stays in the tooltip.
+            let name = crate::typography::standard_font();
+            let fits = icon_only
+                || row_text() + text_width(ui, face.label, &name) + text_width(ui, &key, &font)
+                    < rect.width() - KEY_CLEARANCE;
+            if fits {
+                let at = rect.right_bottom() - vec2(3., 2.);
+                ui.painter().text(at, Align2::RIGHT_BOTTOM, key, font, text);
+            }
         }
         chrome::focus(ui, rect, &response);
         response
