@@ -233,6 +233,7 @@ mod tests {
             tags: BTreeMap::new(),
             ident: None,
             blocks: BTreeMap::new(),
+            lists: BTreeMap::new(),
         }
     }
     fn n(v: f64) -> Value {

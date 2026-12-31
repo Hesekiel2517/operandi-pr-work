@@ -2075,8 +2075,8 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let values = kind.values();
-        let defaults = def.starting_values();
+        let values = def.shown(kind.values());
+        let defaults = def.shown(def.starting_values());
         let lists = self.field_lists(item, &*def, &values);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
@@ -2168,7 +2168,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        field_numbers(def.fields(), &kind.values())
+        field_numbers(def.fields(), &def.shown(kind.values()))
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2191,7 +2191,7 @@ impl Operandi {
         let (changes, dragged) = strip_rows(
             ui,
             def.fields(),
-            (&kind.values(), &def.defaults()),
+            (&def.shown(kind.values()), &def.shown(def.defaults())),
             |key, values| def.field_unavailable(key, values),
             keys,
             width,

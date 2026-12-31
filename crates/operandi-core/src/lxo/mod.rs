@@ -25,6 +25,7 @@ mod lxe_stack;
 mod materials_own;
 mod mesh_op_deformer_import;
 mod mesh_op_falloff_import;
+mod mesh_op_list_import;
 mod mesh_op_selection_import;
 mod mesh_op_words;
 mod mesh_stack_import;
