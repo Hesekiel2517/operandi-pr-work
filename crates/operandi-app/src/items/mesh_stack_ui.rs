@@ -2750,7 +2750,8 @@ fn linked_field_row(
                 options.push((current, "(not in the sources)"));
             }
             // MMS-46: grey until there is a source.
-            let r = ui.add_enabled_ui(layers.len() > 1, |ui| {
+            let why = crate::unavailable::unless(layers.len() > 1, "Add a source first");
+            let r = ui.gated_ui(why, |ui| {
                 rows::choice_d(ui, label, &mut layer, &d, &options, tip)
             });
             if r.inner.changed() {
