@@ -891,6 +891,13 @@ impl Operandi {
         panel: Option<i64>,
     ) -> std::result::Result<(), String> {
         let pane = self.panel_pane(panel)?;
+        // A view in a viewport zone: the zone shows the new kind and stays
+        // a zone (window_pie.rs).
+        if let Some(zone) = self.zone_of(&self.views, pane)
+            && let Some(content) = crate::window_pie::Content::named(kind)
+        {
+            return self.zone_command(&crate::window_layout::zone_menu::show_args(zone, content));
+        }
         // A kit's [[view]] (kit_view.rs): kept in the slot as a kind this
         // build draws only while the kit is on.
         if let Some(id) = operandi_core::kit_panel::view_of_kind(kind.trim()) {

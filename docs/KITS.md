@@ -840,7 +840,9 @@ changes (once the pointer is let go), so the panel applies itself.
   command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
-  lists it by its label, and the slot docks, tabs, tears off and saves
+  lists it by its label, a viewport zone offers it on its strip and in
+  its panel menu (`operandi.layout.zone zone:lower show:{Kit View
+  <kit>.<id>}`; `window_layout/zone_kit_views.rs`), and the slot docks, tabs, tears off and saves
   with the layout (kind `Kit View <kit>.<id>`; with the kit off it says
   so and keeps its place). It shows `image` (a file in the kit's
   folders, loaded again whenever it changes) with zoom about the pointer
