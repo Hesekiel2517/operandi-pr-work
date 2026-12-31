@@ -112,6 +112,10 @@ const GROUPED: &[&str] = &[
 /// Rows kept 0–100 in the panel that take Modo's 0–1 percent.
 const PERCENT_ROWS: &[&str] = &[key::OPACITY, key::T_FRONT_OPACITY, key::T_BACK_OPACITY];
 
+fn is_percent(name: &str) -> bool {
+    PERCENT_ROWS.contains(&name) || morph_cage::PERCENT_ROWS.contains(&name)
+}
+
 /// The command for row `k` and whether it names the inactive group.
 fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
     let (inactive, name) = match k.split_once('.') {
@@ -122,6 +126,7 @@ fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
     VIEW3D
         .iter()
         .chain(advanced::COMMANDS)
+        .chain(morph_cage::COMMANDS)
         .find(|(_, row)| *row == name)
         .map(|(c, _)| (*c, inactive))
 }
@@ -225,7 +230,7 @@ fn value_text(row: &Row, name: &str, value: &Value) -> String {
     };
     match (value, &row.kind) {
         (Value::Bool(b), _) => b.to_string(),
-        (Value::Number(n), _) if PERCENT_ROWS.contains(&name) => format!("{}", n / 100.),
+        (Value::Number(n), _) if is_percent(name) => format!("{}", n / 100.),
         (Value::Number(n), _) => format!("{n}"),
         (Value::Choice(i), Kind::Choice(options) | Kind::Segments(options)) => {
             options.get(*i).map_or_else(|| i.to_string(), |o| brace(o))
@@ -240,7 +245,7 @@ fn parse_value(row: &Row, name: &str, text: &str) -> std::result::Result<Value, 
     let label = &row.label;
     match &row.kind {
         Kind::Check => operandi_core::command_args::boolean(label, text).map(Value::Bool),
-        Kind::Number { .. } if PERCENT_ROWS.contains(&name) => {
+        Kind::Number { .. } if is_percent(name) => {
             operandi_core::command_names::script_percent(text).map(Value::Number)
         }
         Kind::Number { .. } => text
@@ -454,6 +459,7 @@ impl Operandi {
         let row_name = VIEW3D
             .iter()
             .chain(advanced::COMMANDS)
+            .chain(morph_cage::COMMANDS)
             .find(|(c, _)| setting_name(c).eq_ignore_ascii_case(name))
             .map(|&(_, row)| row)
             .ok_or_else(|| format!("No Viewport Properties setting named {name}"))?;
@@ -535,6 +541,7 @@ impl Operandi {
         let Some(&(command, row_name)) = VIEW3D
             .iter()
             .chain(advanced::COMMANDS)
+            .chain(morph_cage::COMMANDS)
             .find(|(c, _)| c.eq_ignore_ascii_case(first))
         else {
             return false;
