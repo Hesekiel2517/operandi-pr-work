@@ -258,7 +258,7 @@ mod polygons;
 use polygons::{
     bevel_panel, detriangulate_dialog, edit_panel, flip_it_dialog, mesh_cleanup_dialog,
     polygon_align, polygon_part_dialog, polygon_unify_dialog, reduction_panel, relax_mesh_dialog,
-    smooth_shift_panel, spike_panel, subdivide_ui, taz_kits_dialog,
+    smooth_shift_panel, smoothing_group_ui, spike_panel, subdivide_ui, taz_kits_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -775,6 +775,8 @@ operandi_state! {
     mesh_cleanup_notice: Option<String>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
     set_part: Option<polygon_part_dialog::SetPartDialog>,
+    /// Smoothing group dialogs and the manager's lights.
+    smoothing_group: smoothing_group_ui::SmoothingGroupUi,
     /// The last name Set Part applied this run (original-compatible A6).
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
@@ -3223,6 +3225,10 @@ impl Operandi {
                 "Assign Command Region dialog",
             ),
             (
+                self.smoothing_group.dialog.is_some(),
+                "smoothing group dialog",
+            ),
+            (
                 self.shading.rename_material.is_some(),
                 "Rename Material dialog",
             ),
@@ -4016,6 +4022,7 @@ impl Operandi {
         self.dialogs(ctx);
         self.mesh_cleanup_dialog(ctx);
         self.set_part_dialog(ctx);
+        self.smoothing_group_dialog(ctx);
         self.rename_material_dialog(ctx);
         self.kit_manager_dialogs(ctx);
         self.save_profile_dialog(ctx);

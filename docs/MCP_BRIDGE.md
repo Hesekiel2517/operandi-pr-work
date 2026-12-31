@@ -375,6 +375,16 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.symmetry.query`** — Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre), topology and join_at_center (dragged pairs join at the plane). No arguments.
 - **`poly.setPart`** — Set the Part tag of the selected polygons.
   - `name` (string, required): Part name.
+- **`poly.setSmooth`** — Set the smoothing group of the selected polygons; empty removes it.
+  - `name` (string, required): The group's characters, e.g. "AB".
+- **`poly.smgp`** — Add or remove smoothing group characters on the selected polygons.
+  - `smgp` (string, required): The characters.
+  - `mode` (string): "toggle" (default), "set", "add" or "remove".
+  - `set` (boolean): Accepted for ported scripts; does nothing.
+- **`select.smgp`** — Select polygons by smoothing group.
+  - `mode` (string): "set" (default), "add", "remove" or "expand".
+  - `smgp` (string): The characters; empty: polygons without a group.
+  - `exact` (boolean): Exactly these characters. Default false.
 - **`uv.unwrap`** — UV Unwrap of the visible polygons of every selected mesh into the UV map (one-shot for now); unnamed attributes keep the last values. Selected edges are seams in Edges mode only. A closed shape with no seam comes out as one island per polygon.
   - `iter` (integer): 0 keeps the Initial Projection (default 100).
   - `gaps` (number): Relative Gap Size, 0-1 (default 0.2).

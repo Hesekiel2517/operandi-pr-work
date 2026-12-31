@@ -9,6 +9,7 @@
 //! fractions 0–1 (1 = 100 %). "absolute" means the value replaces the
 //! current one; "offset" means it is added.
 use crate::command_names;
+use crate::smoothing_groups::{GroupSelect, GroupSelectMode, SmoothingLabelEdit, typed};
 use crate::{
     Command, EdgeCommand, EdgeSplitOptions, Editor, MaterialAssignment, Mode, PartAssignment,
     Symmetry, UseSetMode, VertexCommand,
@@ -808,6 +809,31 @@ fn built_in_item_edits(
     Ok(Some(cmd))
 }
 
+/// `poly.smgp smgp mode`: single letters on or off the target polygons
+/// (SMG-21). In mode set the text replaces the label, but an empty one
+/// changes nothing, unlike `poly.setSmooth`. The `set` argument does
+/// nothing, as measured.
+fn smoothing_letters(e: &Editor, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let letters = typed(req_str(a, "smgp")?);
+    Ok(Some(Command::SmoothingLabel(
+        match opt_str(a, "mode")?.unwrap_or("toggle") {
+            "toggle" if e.scene.smoothing_targets_have(&letters) => {
+                SmoothingLabelEdit::Remove(letters)
+            }
+            "toggle" => SmoothingLabelEdit::Add(letters),
+            "set" if letters.is_empty() => return Ok(None),
+            "set" => SmoothingLabelEdit::Replace(letters),
+            "add" => SmoothingLabelEdit::Add(letters),
+            "remove" => SmoothingLabelEdit::Remove(letters),
+            other => {
+                return Err(format!(
+                    "mode must be set, add, remove or toggle, not {other}"
+                ));
+            }
+        },
+    )))
+}
+
 /// `built_in`, continued: polygon and curve commands, vertex map transfer, parts, UV unwrap and pack, hide.
 fn built_in_polygons_and_uvs(
     e: &mut Editor,
@@ -894,6 +920,10 @@ fn built_in_polygons_and_uvs(
             name: req_str(a, "name")?.into(),
             expected: None,
         }),
+        "poly.setSmooth" => {
+            Command::SmoothingLabel(SmoothingLabelEdit::Replace(typed(req_str(a, "name")?)))
+        }
+        "poly.smgp" => return smoothing_letters(e, a),
         "uv.unwrap" => Command::UvUnwrap(crate::uv_tools::unwrap_args(
             a,
             e.presets.get::<crate::uv_tools::UvUnwrapPreset>(),
@@ -1079,6 +1109,23 @@ fn built_in_sets_and_edges(
             Some(true) => None,
             _ => a.get("name").and_then(Value::as_str).map(str::to_owned),
         }),
+        "select.smgp" => Command::SelectTool(crate::select_tools::SelectRequest::SmoothingGroup(
+            GroupSelect {
+                mode: match opt_str(a, "mode")?.unwrap_or("set") {
+                    "set" => GroupSelectMode::Set,
+                    "add" => GroupSelectMode::Add,
+                    "remove" => GroupSelectMode::Remove,
+                    "expand" => GroupSelectMode::Expand,
+                    other => {
+                        return Err(format!(
+                            "mode must be set, add, remove or expand, not {other}"
+                        ));
+                    }
+                },
+                label: opt_str(a, "smgp")?.unwrap_or_default().to_owned(),
+                exact: opt_bool(a, "exact")?.unwrap_or(false),
+            },
+        )),
         "select.convertGroup" => Command::CreateSelectionSetGroup {
             name: req_str(a, "name")?.into(),
             sets: match a.get("sets") {

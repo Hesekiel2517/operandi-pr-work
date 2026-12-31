@@ -1583,6 +1583,8 @@ mod smooth_shading;
 mod smooth_shift;
 #[path = "smooth_shift_clean_spec.rs"]
 mod smooth_shift_clean_spec;
+#[path = "smoothing_groups.rs"]
+mod smoothing_groups;
 #[path = "solid_sketch_symmetry.rs"]
 mod solid_sketch_symmetry;
 #[path = "solid_sketch_tool.rs"]

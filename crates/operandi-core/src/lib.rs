@@ -257,8 +257,8 @@ pub use polygons::{
     hard_edge_map, inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops,
     polygon, polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part,
     polygon_remove, polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction,
-    skeleton_tool, smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup,
-    twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
+    skeleton_tool, smart_inset, smooth_shift, smoothing_groups, spike, straight_skeleton,
+    topology_cleanup, twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{

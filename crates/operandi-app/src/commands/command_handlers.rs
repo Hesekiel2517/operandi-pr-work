@@ -436,7 +436,7 @@ fn toggle_answers(r: &mut Commands) {
 fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
-    let lit: [(&str, StateHandler); 9] = [
+    let lit: [(&str, StateHandler); 10] = [
         ("Polygon Pen", |a, _| {
             CommandState::lit(a.editor.session.pen_draft.is_some())
         }),
@@ -463,6 +463,9 @@ fn polygon_answers(r: &mut Commands) {
             )
         }),
         ("Set Part", |a, _| CommandState::lit(a.set_part.is_some())),
+        ("Set Smoothing Group", |a, _| {
+            CommandState::lit(a.smoothing_group.asks_to_set())
+        }),
         ("Set Material", |a, _| {
             CommandState::lit(a.set_material.is_some())
         }),
@@ -1707,11 +1710,7 @@ fn select_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.select.polygonTagType", |a, c| {
         match tag_kind(c.rest) {
-            Some(kind) => CommandState {
-                unavailable: kind.unavailable_reason().map(str::to_owned),
-                on: a.editor.polygon_tag_kind == kind,
-                title: None,
-            },
+            Some(kind) => CommandState::lit(a.editor.polygon_tag_kind == kind),
             None => CommandState::unless(Some("No such polygon tag type")),
         }
     })
@@ -2264,6 +2263,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
         a.status = format!("Instancers: {}", d.replicators.label());
     });
     crate::vertex_normal_ui::register(r);
+    super::smoothing_group_commands::register(r);
     crate::anim_ui::register(r);
     crate::channel_links_ui::register(r);
     crate::schematic_ui::register(r);

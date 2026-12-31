@@ -37,7 +37,8 @@ pub enum SmoothingGroups {
     #[default]
     Crease,
     /// Polygons that share no group never blend; those that share one
-    /// always blend, even past the smoothing angle.
+    /// always blend, even past the smoothing angle. Two polygons without a
+    /// group follow the angle rule.
     Force,
 }
 
@@ -122,8 +123,8 @@ fn label(mesh: &Mesh, face: usize) -> Option<&str> {
 
 /// Whether two polygons share a smoothing group: their labels have a
 /// character in common ("AB" shares with "A" and "B"). Two untagged
-/// polygons count as sharing; a tagged and an untagged one don't
-/// (*provisional*, SS-Q07).
+/// polygons never crease here; a tagged and an untagged one do (measured,
+/// SMG-50).
 pub(crate) fn share_group(mesh: &Mesh, a: usize, b: usize) -> bool {
     match (label(mesh, a), label(mesh, b)) {
         (None, None) => true,
@@ -169,7 +170,12 @@ pub fn corner_normal(
         let joins = match settings.groups {
             SmoothingGroups::Off => flat.dot(n) >= cos_limit,
             SmoothingGroups::Crease => share_group(mesh, face, other) && flat.dot(n) >= cos_limit,
-            SmoothingGroups::Force => share_group(mesh, face, other),
+            // SMG-51: a shared label smooths past the angle; two polygons
+            // without one still follow it.
+            SmoothingGroups::Force => {
+                share_group(mesh, face, other)
+                    && (label(mesh, face).is_some() || flat.dot(n) >= cos_limit)
+            }
         };
         if joins {
             sum += n;

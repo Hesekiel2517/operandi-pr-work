@@ -113,7 +113,8 @@ fn map_names() -> BTreeSet<String> {
 /// the rename.* commands by COMMANDS 2026-12-30;
 /// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30;
 /// the poly.pcr*, item.pcr*, cmdRegions.disable and gesture.enable commands by CONTROLS 2026-12-30;
-/// morph.push by COMMANDS 2026-12-30.
+/// morph.push by COMMANDS 2026-12-30;
+/// the smoothing group commands by COMMANDS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -154,6 +155,8 @@ const RECORDED: &[&str] = &[
     "poly.pcrItemToSelect",
     "poly.pcrName",
     "poly.pcrSelect",
+    "poly.setSmooth",
+    "poly.smgp",
     "rename.addNumericSuffix",
     "rename.addPrefixSuffix",
     "rename.removeWhitespace",
@@ -167,6 +170,7 @@ const RECORDED: &[&str] = &[
     "select.itemInstances",
     "select.itemSource",
     "select.itemSourceSelected",
+    "select.smgp",
     "stitchPtGen.addBBall",
     "stitchPtGen.addCross",
     "stitchPtGen.addDouble",

@@ -1383,8 +1383,8 @@ Built readings, all *provisional* until they are observed:
   budget). Cycles renders get the angle rule but not the amount.
 - SS-Q05 Material boundaries: there is only one default material, so
   polygons with different material tags still blend.
-- SS-Q07 Two untagged polygons blend by angle; an untagged and a tagged one
-  never blend (Crease and Force).
+- SS-Q07 (answered 2026-12-30, SMG-50/51) Two untagged polygons blend by
+  angle; an untagged and a tagged one never blend (Crease and Force).
 - SS-Q09 The subdivision preview keeps its fully smooth normals; the angle
   rule only applies to cage polygons.
 - SS-Q-OP01 (Operandi) Polygons carry an older per-polygon `smooth` flag (from

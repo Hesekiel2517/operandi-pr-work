@@ -197,6 +197,7 @@
         - [Scale Offset, Flatten and Split](polygon/scale-offset.md)
         - [Smart Inset](polygon/smart-inset.md)
         - [Set Part and Set Material](polygon/part-material.md)
+        - [Smoothing groups](polygon/smoothing-groups.md)
         - [Auto Part by Distance](polygon/auto-part.md)
         - [Straight Skeleton](polygon/straight-skeleton.md)
         - [CDT Triangulation](polygon/cdt-triangulation.md)
