@@ -3981,6 +3981,7 @@ impl Operandi {
         self.node_view_frame();
         self.schematic_extra_windows(ctx);
         self.preview_window(ctx);
+        self.wake_preview_for_edits(ctx);
         self.snapping_window(ctx);
         self.mesh_constraint_window(ctx);
         self.sync_mesh_constraint();

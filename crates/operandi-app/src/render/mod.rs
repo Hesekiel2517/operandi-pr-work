@@ -75,6 +75,9 @@ pub(crate) mod preview;
 pub(crate) mod preview_kit;
 #[cfg(test)]
 pub(crate) mod preview_kit_tests;
+mod preview_navigation;
+#[cfg(test)]
+mod preview_navigation_tests;
 pub(crate) mod preview_ui;
 pub(crate) mod render_bake_items;
 #[cfg(test)]
