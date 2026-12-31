@@ -10,8 +10,8 @@ struct ProjectedView {
     triangles: Vec<gpu::Vertex>,
     edges: Vec<gpu::Vertex>,
     hover: Option<(u64, u32, f64)>,
-    /// The point or edge a click would pick under Element (ELP-15).
-    element_wire: Option<(u64, Component)>,
+    /// The pointer, and the point or edge Element would pick (ELP-15).
+    pointer: view_components::PointerMarks,
     polygon_rollovers: bool,
     mirror_vertices: BTreeSet<u32>,
     mirror_faces: BTreeSet<u32>,
@@ -427,8 +427,7 @@ impl Operandi {
                 surface: &surface,
                 resident,
                 mirror_vertices: &projected.mirror_vertices,
-                hover_pos: response.hover_pos(),
-                element_wire: projected.element_wire,
+                pointer: projected.pointer,
                 // TL-71: a playblast records the view without its overlays.
                 hud: !self.playblasting(),
                 points_drawn: resident_on && self.viewport_gpu.is_some(),
@@ -667,7 +666,10 @@ impl Operandi {
             triangles,
             edges,
             hover,
-            element_wire: element.and_then(|e| e.wire()),
+            pointer: view_components::PointerMarks {
+                at: hover_pos,
+                element_wire: element.and_then(|e| e.wire()),
+            },
             polygon_rollovers,
             mirror_vertices,
             mirror_faces,
