@@ -22,5 +22,9 @@
   `pos` can take one wire later. `operandi.graph.query` leaves out the
   input a Switch or Math Multi offers for one more (`is_offer`, NG-26).
 - Driven Visible turns the evaluated copy's eye (`follow_driven_visible`),
-  which renders, exports and picking read; the document's eye stays.
-- Tests: `rig_logic.rs`, `value_nodes.rs`. Open: RLN-Q01 to RLN-Q04.
+  which renders, exports and picking read; the document's eye stays. Only
+  the driven value counts, Default included (RLN-Q03).
+- Switch cuts off a fraction of Index and gives 0 below the first choice; it
+  rounded, and picked the first, before.
+- Tests: `rig_logic.rs`, `value_nodes.rs`. RLN-Q01, Q03 and Q04 are
+  answered; Q02 is provisional for the inputs of other modifiers.

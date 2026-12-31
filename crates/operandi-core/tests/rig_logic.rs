@@ -264,6 +264,41 @@ fn logic_compares_with_and_without_fixed_values() {
     set(&mut e, &format!("piece:{logic}.A"), 0.1 + 0.2);
     set(&mut e, &format!("piece:{logic}.B"), 0.3);
     assert_eq!(shown(&e, out, "pos.X"), 10.);
+    // The margin grows with the numbers (RLN-Q01), and goes for every
+    // comparison, not for And and Or.
+    for (a, b, equal) in [
+        (0., 0.9e-10, true),
+        (0., 1.1e-10, false),
+        (1., 1.0000002, true),
+        (1., 1.000001, false),
+        (1000., 1000.0001, true),
+        (1000., 1000.001, false),
+        (-1000., -1000.0001, true),
+    ] {
+        set(&mut e, &format!("piece:{logic}.A"), a);
+        set(&mut e, &format!("piece:{logic}.B"), b);
+        for (op, want) in [
+            ("equal", equal),
+            ("notEqual", !equal),
+            ("greaterThan", !equal && a > b),
+            ("greaterThanOrEqual", equal || a > b),
+            ("lessThan", !equal && a < b),
+            ("lessThanOrEqual", equal || a < b),
+        ] {
+            ok(
+                &mut e,
+                &format!("operandi.rig.modifierSet piece:{logic} op:{op}"),
+            );
+            assert_eq!(shown(&e, out, "pos.X") > 0., want, "{a} {op} {b}");
+        }
+    }
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{logic} op:or"),
+    );
+    set(&mut e, &format!("piece:{logic}.A"), 0.);
+    set(&mut e, &format!("piece:{logic}.B"), 1e-12);
+    assert_eq!(shown(&e, out, "pos.X"), 10., "anything but exactly 0");
     // Only its own operations.
     let err = line(
         &mut e,
@@ -359,6 +394,11 @@ fn distance_and_random() {
     }
     let mean = seen.iter().sum::<f64>() / 50.;
     assert!((5.6..6.4).contains(&mean), "spread over the range: {mean}");
+    // Min above Max is the same range.
+    let last = shown(&e, out, "pos.Y");
+    set(&mut e, &format!("piece:{random}.Min"), 7.);
+    set(&mut e, &format!("piece:{random}.Max"), 5.);
+    assert_eq!(shown(&e, out, "pos.Y"), last);
 }
 
 #[test]
@@ -387,6 +427,79 @@ fn an_option_shows_and_hides_a_group_with_all_in_it() {
     // The document's own eyes stay as they were.
     choose(&mut e, control, 1);
     assert!(e.scene.items.iter().all(|i| i.visible));
+}
+
+/// RLN-Q03: only the driven Visible counts, whatever the item's eye says.
+#[test]
+fn a_driven_visible_stands_in_for_the_items_own_eye() {
+    let mut e = Editor::default();
+    let (value, group) = (item(&mut e), item(&mut e));
+    let (plain, yes) = (item(&mut e), item(&mut e));
+    for child in [plain, yes] {
+        e.scene.item_mut(child).unwrap().parent = Some(group);
+    }
+    e.scene.item_mut(yes).unwrap().common.display.visible = item_common::DisplayVisible::Yes;
+    // Its own eye is off, with all under it.
+    let own = e.scene.item_mut(group).unwrap();
+    (own.visible, own.hides_children) = (false, true);
+    connect(
+        &mut e,
+        &format!("item:{value}.pos.X"),
+        &format!("item:{group}.visible"),
+    );
+    let seen = |e: &Editor| {
+        let s = e.evaluated(evaluate::Purpose::Final);
+        let ids = [group, plain, yes];
+        let eye = ids.map(|i| s.shows(s.item(i).unwrap()));
+        let render = s.resolved_eyes();
+        assert_eq!(eye, ids.map(|i| render.item(i).unwrap().visible));
+        assert_eq!(eye, ids.map(|i| s.drawn_in_viewport(i, true)));
+        eye
+    };
+    for (visible, want) in [
+        (0., [true, true, true]),
+        (1., [true, true, true]),
+        (2., [false, true, true]),
+        // A child set to Yes stays.
+        (3., [false, false, true]),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.channel.setValues channels:{{{value}:pos.X}} values:{visible}"),
+        );
+        assert_eq!(seen(&e), want, "Visible {visible}");
+    }
+}
+
+/// A formula of several variables, each with its own wire.
+#[test]
+fn an_expression_reads_one_input_per_variable() {
+    let mut e = Editor::default();
+    let (from, out) = (item(&mut e), item(&mut e));
+    e.scene.item_mut(from).unwrap().transform.translation = glam::DVec3::new(5., 7., 4.);
+    let formula = node(&mut e, "expression");
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{formula} expr:{{((A+B)/C) - D}}"),
+    );
+    for (channel, input) in [
+        ("pos.X", "A"),
+        ("pos.Y", "B"),
+        ("pos.Z", "C"),
+        ("scl.X", "D"),
+    ] {
+        connect(
+            &mut e,
+            &format!("item:{from}.{channel}"),
+            &format!("piece:{formula}.{input}"),
+        );
+    }
+    connect(
+        &mut e,
+        &format!("piece:{formula}.out"),
+        &format!("item:{out}.pos.X"),
+    );
+    assert_eq!(shown(&e, out, "pos.X"), 2.);
 }
 
 #[test]

@@ -19,7 +19,7 @@
 pub use crate::scene_items::item_pivot::{Pivot, PivotRow};
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The scene's rig: pieces in evaluation order per item.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -80,6 +80,10 @@ pub struct Rig {
     /// outputs hold. Never saved.
     #[serde(skip)]
     pub outputs: ModifierOutputs,
+    /// On an evaluated copy: the items whose Visible a link or modifier
+    /// set. Never saved.
+    #[serde(skip)]
+    pub driven_visible: BTreeSet<u64>,
 }
 
 /// What modifiers' own outputs hold, by piece: (output, value), without

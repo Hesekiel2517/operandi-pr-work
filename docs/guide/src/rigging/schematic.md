@@ -85,12 +85,12 @@ A scene with a rig but no workspace yet shows everything on one page called **Wo
 - The modifiers are the **Value** nodes: Expression, Expression Multi, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance and Random. Point at one in the menu to see what it computes. They're one shared set: other node graphs offer the ones they can use with the same names, inputs and settings, so a Math or Clamp works the same wherever you meet it.
   - **Math** combines A and B by one operation (add, subtract, multiply, divide, min, max or power); right-click it to pick the operation.
   - **Math Multi** does the same with as many inputs as you wire, and can average them. Once every input is wired it offers one more.
-  - **Logic** compares A with B (equal, not equal, greater than, greater than or equal, less than, less than or equal) or combines them (and, or: any number but 0 counts as true). It gives its **True** value when that holds and its **False** value when it doesn't: 1 and 0 until you change them. Right-click it to pick the operation.
+  - **Logic** compares A with B (equal, not equal, greater than, greater than or equal, less than, less than or equal) or combines them (and, or: any number but 0 counts as true). Numbers that are nearly the same count as equal: 0.1 + 0.2 equals 0.3, and 1000 equals 1000.0001. It gives its **True** value when that holds and its **False** value when it doesn't: 1 and 0 until you change them. Right-click it to pick the operation.
   - **Clamp** holds A between Min and Max (0 and 1 until you change them or wire them).
   - **Linear Blend** goes from A to B as Blend goes from 0 to 1.
-  - **Switch** gives the input Index picks among its other wired inputs, in name order, counting from 0. Once every input is wired it offers one more.
+  - **Switch** gives the input Index picks among its other wired inputs, in name order, counting from 0: 0 is the first, and 1.6 picks the same one as 1. Below 0 or past the last it gives 0. Once every input is wired it offers one more.
   - **Measure Distance** gives the distance between two points: wire one item's World Position to A.X, A.Y and A.Z and the other's to B.X, B.Y and B.Z. An end you don't wire is the world's origin.
-  - **Random** gives a number from Min up to Max. The same **Seed** always gives the same number, so the scene looks the same every time you open it.
+  - **Random** gives a number from Min up to Max. The same **Seed** always gives the same number, so the scene looks the same every time you open it. Min and Max can be either way round. A scene made in another program gets different numbers from the same range.
   - **Expression** computes a formula of its inputs (see below).
   - **Expression Multi** computes up to four formulas of the same inputs, each with its own output (see below).
 - Modifiers feed each other: drag from one's **Out** to another's input. One Out can also drive any number of channels: drag another wire from it. A wire that would close a loop is refused.
@@ -111,7 +111,7 @@ An option on one item can decide which others are seen, in the 3D views and in r
 3. Set the Logic node's **True** to 1 and its **False** to 3.
 4. Wire its **Out** to the **Visible** channel of the group to show for that option. Drag more wires from the same Out for other items.
 
-**Visible** counts 0 for Default, 1 for Yes, 2 for No and 3 for No (Hide Children). 2 hides the item alone; 3 hides everything under it too. 0 leaves the item as its eye in the Items list has it, so an item whose eye is off stays hidden; 1 shows it.
+**Visible** counts 0 for Default, 1 for Yes, 2 for No and 3 for No (Hide Children). 2 hides the item alone; 3 hides everything under it too. 0 and 1 both show it. Once Visible is wired, only that value counts: the item's own eye in the Items list no longer matters. Under a parent on 3, an item whose own Visible is Yes still shows.
 
 ## Compact and expanded nodes
 
