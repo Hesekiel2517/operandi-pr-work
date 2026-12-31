@@ -297,7 +297,12 @@ impl Editor {
 
     /// Offset Cut: along the selected edges, or the mesh's Boolean seam with
     /// none selected. The seam's edges are selected after, ready to bevel.
-    pub(super) fn preview_offset_cut(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
+    /// Gives what to say when the strip had to be narrower somewhere.
+    pub(super) fn preview_offset_cut(
+        &self,
+        scene: &mut Scene,
+        p: &Parameters,
+    ) -> Result<Option<String>> {
         let item = scene.active().ok_or("Select a mesh for Offset Cut")?;
         let edges = crate::offset_cut::seam_of(&item.mesh, &scene.selection.edges)?;
         // Width is a world length on the item's own units, as Inset's.
@@ -307,10 +312,14 @@ impl Editor {
             ..p.offset_cut
         };
         let output = crate::offset_cut::offset_cut(&item.mesh, &edges, &settings)?;
+        let note = output.narrowed(settings.width).map(|narrowest| {
+            let narrowest = crate::units::format_distance_short(narrowest * scale);
+            format!("There isn't room for the whole Width everywhere: the strip is {narrowest} wide at its narrowest. Keep a bevel under half of that")
+        });
         scene.active_mut().unwrap().mesh = output.mesh.into();
         scene.selection.vertices = crate::topology::edge_points(&output.seam).into();
         scene.selection.edges = output.seam.into();
-        Ok(())
+        Ok(note)
     }
 
     /// Edge Bevel and Edge Chamfer.

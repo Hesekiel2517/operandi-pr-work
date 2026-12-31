@@ -6,7 +6,6 @@
 use super::rungs::Rung;
 use super::seam::Seam;
 use super::surface::{Crossing, Place, Side, Surface};
-use crate::Result;
 use crate::geometry::polygon_maths::signed_area;
 use crate::topology::edge_key;
 use glam::{DVec2, DVec3};

@@ -64,6 +64,18 @@ pub struct OffsetCut {
     pub narrowest: f64,
 }
 
+/// The strip counts as narrowed below this share of its width; rounding a
+/// curve takes a little off anyway.
+const NARROWED: f64 = 0.95;
+
+impl OffsetCut {
+    /// How wide the strip is at its narrowest, if that is less than the
+    /// `width` asked for.
+    pub fn narrowed(&self, width: f64) -> Option<f64> {
+        (self.narrowest < NARROWED * width).then_some(self.narrowest)
+    }
+}
+
 /// Goes at narrowing the strip where it runs into itself.
 const TRIES: usize = 12;
 /// How much narrower the strip gets there each time.

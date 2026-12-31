@@ -203,9 +203,9 @@ pub fn shape(name: &str) -> Mesh {
             boolean(unit(), boolean(a, b, Union), Subtract)
         }
         "two holes" => {
-            // Both are the seam, as if cut at once.
-            let first = boolean(unit(), drill(0.15, -0.17), Subtract);
-            boolean(first, drill(0.15, 0.17), Subtract)
+            // Cut at once, so the seam goes round both.
+            let both = boolean(drill(0.15, -0.17), drill(0.15, 0.17), Union);
+            boolean(unit(), both, Subtract)
         }
         _ => unreachable!("{name}"),
     }
