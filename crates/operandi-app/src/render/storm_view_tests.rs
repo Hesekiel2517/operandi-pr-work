@@ -965,3 +965,74 @@ fn helper_saw_soft_shadows(dir: &Path) -> bool {
         scene["render"]["renderer_settings"]["soft"] == true
     })
 }
+
+/// A picture of the first view on cue (`write_box_picture`), after saying
+/// what it is doing.
+#[cfg(unix)]
+const SAYS_WHAT_IT_DOES: &str = "#!/bin/sh
+echo \"frames: $PWD/frames.bin\"
+echo 'status: 3 of 8 samples'
+for n in 1 2 3; do
+  while [ ! -f go$n ]; do sleep 0.01; done
+  echo \"frame: 0 $((n * 2))\"
+done
+while read line; do :; done
+";
+
+/// Preferences > Display > 3D Information Overlays > Live Renderer Progress:
+/// the line passes on what the renderer says, says Finished only of the view
+/// as it is now, and isn't there unless it is asked for.
+#[cfg(unix)]
+#[test]
+fn the_progress_line_says_finished_only_of_the_view_as_it_is_now() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("progress");
+    std::fs::write(dir.join("frames.bin"), "").unwrap();
+    let table = vec![storm(&dir, SAYS_WHAT_IT_DOES)];
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    let size = Vec2::new(800., 600.);
+    kit_render::set_kit_renderers(table.clone());
+    a.execute("operandi.view.hydra on:true");
+    draw(&mut a, &ctx, size, vec![]);
+    let pixels = crate::storm_view::live_view_pixels(&ctx, a.viewport_rect);
+    let bounds = [glam::DVec3::splat(-0.5), glam::DVec3::splat(0.5)];
+    let line = |a: &Operandi| a.storm_views.progress_line(view);
+    let says = |a: &Operandi, what: &str| line(a).is_some_and(|l| l.contains(what));
+    assert_eq!(line(&a), None, "the message at the bottom centre says it");
+
+    // The picture `write_box_picture` lays out is a finished one.
+    write_box_picture(&dir, 1, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "Finished", |a| {
+        says(a, "Storm: Finished · ")
+    });
+    kit_render::set_kit_renderers(table.clone());
+    let out = draw(&mut a, &ctx, size, vec![]);
+    assert!(text_rect(&out, "Storm: ").is_none(), "off unless asked for");
+    a.defaults_preferences.overlays.live_renderer_progress = true;
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let shown = text_rect(&out, "Storm: Finished").expect("the line");
+    let r = a.viewport_rect;
+    assert!(shown.right() <= r.right() && shown.right() > r.right() - 20.);
+
+    // The view turned: the finished picture is of the view before.
+    a.camera.yaw += 0.2;
+    kit_render::set_kit_renderers(table.clone());
+    draw(&mut a, &ctx, size, vec![]);
+    frames_until(&mut a, &ctx, &table, "the renderer's words", |a| {
+        assert!(!says(a, "Finished"), "{:?}", line(a));
+        says(a, "Storm: 3 of 8 samples · ")
+    });
+    // A late picture of the old view changes nothing.
+    write_box_picture(&dir, 2, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "the late picture", |a| {
+        a.storm_views.picture_key(view) == Some(4)
+    });
+    assert!(!says(&a, "Finished"), "{:?}", line(&a));
+    // The view's own picture does.
+    write_box_picture(&dir, 3, 2, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "Finished", |a| says(a, "Finished"));
+    kit_render::set_kit_renderers(Vec::new());
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -330,6 +330,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_status\""),
     },
     Sight {
+        state: "A live renderer's progress in a 3D view",
+        read: "",
+        hear: &[],
+        change: "",
+        gap: "No event. The line in the view shows it, and scripts can't read it. Its on and off is a preference.",
+        anchor: ("crates/operandi-app/src/render/live_progress.rs", "pub(super) fn line("),
+    },
+    Sight {
         state: "Undo history",
         read: "history()",
         hear: &["history_changed"],

@@ -17,6 +17,7 @@ pub(crate) mod item_icons;
 pub(crate) mod light_preview;
 pub(crate) mod light_tier2_ui;
 pub(crate) mod light_tier3_ui;
+mod live_progress;
 pub(crate) mod locator_shape_ui;
 pub(crate) mod lpe_rows;
 pub(crate) mod pass_group_tree_ui;
