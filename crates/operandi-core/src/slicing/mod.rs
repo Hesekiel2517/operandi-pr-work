@@ -20,6 +20,7 @@ pub mod dicer;
 pub mod drill;
 pub(crate) mod drill_front;
 pub mod multi_slice;
+pub mod offset_cut;
 pub mod path_slice;
 pub mod point_loop;
 pub(crate) mod polygon_slice_apply;
