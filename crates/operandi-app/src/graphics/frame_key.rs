@@ -271,6 +271,7 @@ impl Key {
             materials,
             env_picture,
             point_values,
+            point_colours,
             topology,
             kinds,
         } = world;
@@ -383,6 +384,7 @@ impl Key {
         self.word(materials.as_ref().map_or(0, |m| m.generation));
         self.word(env_picture.as_ref().map_or(0, |p| p.key));
         self.word(point_values.as_ref().map_or(0, |v| v.generation));
+        self.word(point_colours.as_ref().map_or(0, |v| v.generation));
         self.flag(*topology);
         Some(())
     }
@@ -438,6 +440,7 @@ mod tests {
             materials: None,
             env_picture: None,
             point_values: None,
+            point_colours: None,
             topology: false,
             kinds: Vec::new(),
         }

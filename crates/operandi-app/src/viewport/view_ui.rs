@@ -695,6 +695,8 @@ impl Operandi {
         let mut tints = self.view_tints();
         let scene = items.display_scene;
         tints.looked_up = (self.resident_cache).weights_looked_up(scene.active(), scene, &tints);
+        tints.colours_looked_up =
+            (self.resident_cache).colours_looked_up(scene.active(), scene, &tints);
         crate::gpu_scene::set_tints(tints);
         crate::gpu_scene::set_falloff(self.falloff_tint());
         // Which items draw as boxes, which Instancer copies draw by
@@ -837,8 +839,9 @@ impl Operandi {
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),
             falloff: self.falloff_tint().map(|f| f.item),
-            // What is drawn decides that (`Resident::weights_looked_up`).
+            // What is drawn decides these (`Resident::weights_looked_up`).
             looked_up: None,
+            colours_looked_up: None,
         }
     }
 }
