@@ -110,7 +110,7 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/sculpt-*
 ### Edge toolbox
 
 [Edge icons](edge-contact-sheet.png) use the satin studio. The renderer
-reads the 24 names from `edge-studios.txt`. Edge Bridge and Set Position
+reads the 25 names from `edge-studios.txt`. Edge Bridge and Set Position
 have their own artwork (`edge-bridge` and `edge-position`) so Polygon can
 keep its versions. The form keeps compact icons on compact rows (UIC-22).
 
@@ -119,6 +119,13 @@ At 32 px each adjoining face contributes a 0.425 px strip of Ink for a
 between points silver and omit hidden edges and rendering triangulation.
 Render at 512 samples without an exterior outline. Both themes use the
 same PNGs and the theme supplies the active button color (UIC-23).
+
+`edge-offset-cut` is a gold seam with a strip of ice blue quads on each side.
+Its scene carries the shipped silver and ink shades, so it is its own studio:
+
+```sh
+target/qa/operandi-icon-studio render tools/icon-studio/icons/edge-offset-cut.opscene --studio tools/icon-studio/icons/edge-offset-cut.opscene --no-outline --samples 512 --out development/icon-studio
+```
 
 ### Edit toolbox
 

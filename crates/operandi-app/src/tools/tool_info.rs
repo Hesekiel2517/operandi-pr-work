@@ -196,10 +196,9 @@ pub(crate) const TOOLS: [ToolInfo; 67] = [
         command_id: "edge.relax",
         names: &["edge relax"],
     },
-    // PLACEHOLDER icon: Edge Bevel's, until the icon studio makes its own.
     ToolInfo {
         tool: Tool::OffsetCut,
-        icon: icons::Icon::EdgeBevel,
+        icon: icons::Icon::EdgeOffsetCut,
         tooltip: "Cut a strip of even polygons along a seam so it bevels cleanly; nothing selected uses the Boolean's seam",
         command_id: "edge.offsetCut",
         names: &["offset cut"],
