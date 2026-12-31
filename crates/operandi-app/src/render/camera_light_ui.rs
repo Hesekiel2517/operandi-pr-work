@@ -2086,8 +2086,9 @@ impl Operandi {
     }
 
     /// A number control shown in `scale` units (1000 for mm, 100 for %,
-    /// degrees for angles via `to_shown`). One undo step when the drag or
-    /// typing ends.
+    /// degrees for angles via `to_shown`). A " m" row is a distance: it reads
+    /// and shows the user's units. One undo step when the drag or typing
+    /// ends.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn locator_number(
         &mut self,
@@ -2110,6 +2111,8 @@ impl Operandi {
         if drafting {
             crate::form::rows::mixed(false);
         }
+        // Metres drag as slowly as the other distance fields do.
+        let speed = if suffix == " m" { 0.01 } else { 0.1 };
         let response = ui
             .horizontal(|ui| {
                 crate::option_row::label(ui, label);
@@ -2117,9 +2120,8 @@ impl Operandi {
                     ui.add(
                         crate::numeric_tab::DragValue::new(&mut shown)
                             .range(range)
-                            .speed(0.1)
-                            .max_decimals(3)
-                            .suffix(suffix),
+                            .speed(speed)
+                            .unit(suffix, 3),
                     )
                 })
             })
