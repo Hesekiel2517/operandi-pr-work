@@ -64,3 +64,4 @@
 264 expression_functions
 265 node_chains
 266 non_adjacent_selection
+267 coplanar_connect
