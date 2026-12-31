@@ -58,6 +58,8 @@ pub(crate) mod environment_preset_tests;
 #[cfg(test)]
 pub(crate) mod environment_ui_tests;
 #[cfg(test)]
+pub(crate) mod light_field_tests;
+#[cfg(test)]
 pub(crate) mod light_preview_tests;
 #[cfg(test)]
 pub(crate) mod light_properties_tests;

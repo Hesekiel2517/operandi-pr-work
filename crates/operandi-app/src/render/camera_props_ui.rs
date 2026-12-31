@@ -85,7 +85,8 @@ impl Operandi {
         self.run(Command::EditCamera { item: id, edit });
     }
 
-    /// A camera number shown in `scale` units, blank when the selected
+    /// A camera number shown in `scale` units (" m" rows in the user's
+    /// Distance Units), blank when the selected
     /// cameras differ. One undo step when the drag or typing ends.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn camera_number(
@@ -129,8 +130,7 @@ impl Operandi {
                     let drag = crate::numeric_tab::DragValue::new(&mut shown)
                         .range(range)
                         .speed(0.1)
-                        .max_decimals(decimals)
-                        .suffix(suffix);
+                        .unit(suffix, decimals);
                     // UIC-118: "(mixed)" until edited.
                     crate::form::rows::mixed(mixed && draft.is_none());
                     ui.add(drag)
@@ -304,7 +304,7 @@ impl Operandi {
                 if c.projection == Projection::Orthographic {
                     let [w, h] = c.render_size(self.editor.scene.render.frame);
                     let width = c.orthographic_width(f64::from(w) / f64::from(h.max(1)));
-                    crate::option_row::value(ui, "Ortho Width", &format!("{width:.3} m"))
+                    crate::option_row::value(ui, "Ortho Width", &operandi_core::units::format_distance(width))
                         .on_hover_text("Film Width × Target Distance ÷ Focal Length (CP-Q1)");
                 }
             });
