@@ -12,6 +12,8 @@ use operandi_core::animation::ChannelKey;
 
 /// The graph editor's size in these tests.
 const GRAPH: Vec2 = vec2(1200., 340.);
+/// How often the timed drag's frames come (a 60 Hz display).
+const DISPLAY_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
 /// One frame of the graph editor in a window of its own, with `events`.
 fn graph(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
@@ -33,6 +35,9 @@ fn grab(b: &Bench, a: &mut Operandi) -> (Context, Pos2) {
     let x = ChannelKey::new(ship, "pos.X");
     a.execute(&format!("operandi.channel.select channel:{}", x.text()));
     a.execute("operandi.time.set frame:50");
+    // The frame that shows the new time leaves small meshes to settle at
+    // their places over the next ones (`Resident::begin_frame`).
+    b.frame(a, vec![]);
     while {
         b.frame(a, vec![]);
         a.resident_cache.deferred()
@@ -96,7 +101,10 @@ fn curve_drag_frames() {
         let t = std::time::Instant::now();
         graph(a, &ctx, events);
         in_graph.push(ms(t));
-        b.frame(a, vec![])
+        let took = b.frame(a, vec![]);
+        // A drag's frames come no faster than the display's.
+        std::thread::sleep(DISPLAY_FRAME.saturating_sub(t.elapsed()));
+        took
     };
     // Frames that moved the 3D view, and the ones a heavy scene leaves to
     // the graph (drag_pace.rs).
