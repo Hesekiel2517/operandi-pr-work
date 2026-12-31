@@ -355,22 +355,35 @@ pub struct PathOp {
     /// What becomes of Curve Extrude's source: 0 Extruded (the sweep starts
     /// on it, as built and in older scenes), [`KEEP`] or [`REMOVE`]. With
     /// those two the sweep has points of its own (LMO-147, 150).
-    #[serde(default, skip_serializing_if = "is_extruded")]
+    #[serde(default, skip_serializing_if = "is_first")]
     pub source: u32,
+    /// Curve Extrude's Pivot: what sits on the path, an index into
+    /// [`path_tools::SWEEP_PIVOTS`] (CES-41). Older scenes read Center.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub pivot: u32,
+}
+/// Whether a scene has a Curve Extrude step with a Pivot other than Center.
+pub(crate) fn has_pivots(scene: &crate::Scene) -> bool {
+    has_setting(scene, "pivot")
 }
 /// Whether a scene has a Curve Extrude step with a Source choice.
 pub(crate) fn has_source_choices(scene: &crate::Scene) -> bool {
+    has_setting(scene, "source")
+}
+/// Whether a Curve Extrude step saves `key`, which it only does when it isn't
+/// at its first choice.
+fn has_setting(scene: &crate::Scene, key: &str) -> bool {
     (scene.items.iter())
         .filter_map(|item| item.mesh_stack.as_ref())
         .flat_map(|stack| &stack.ops)
-        .any(|op| op.kind.type_id() == CURVE_EXTRUDE && op.kind.values().get("source").is_some())
+        .any(|op| op.kind.type_id() == CURVE_EXTRUDE && op.kind.values().get(key).is_some())
 }
 const CURVE_EXTRUDE: &str = "curve.extrude.item";
 /// A sweep step's Source choices beside the one as built.
 pub(crate) const KEEP: u32 = 1;
 pub(crate) const REMOVE: u32 = 2;
-fn is_extruded(source: &u32) -> bool {
-    *source == 0
+fn is_first(choice: &u32) -> bool {
+    *choice == 0
 }
 fn on() -> bool {
     true
@@ -438,6 +451,7 @@ impl PathOp {
             cage: false,
             sources: vec![],
             source: 0,
+            pivot: 0,
         }
     }
     /// Vertex Only, applied as the other clone ops do.
@@ -460,6 +474,9 @@ impl PathOp {
         if self.source > REMOVE {
             return Err("Source must be 0 (Extruded), 1 (Keep) or 2 (Remove)".into());
         }
+        if self.pivot as usize >= path_tools::SWEEP_PIVOTS.len() {
+            return Err("Pivot must be 0 (Center) to 9 (Origin)".into());
+        }
         crate::mesh_stack_builtin::finite(&[self.angle], "Angle")
     }
     /// The tool settings these values describe.
@@ -472,6 +489,7 @@ impl PathOp {
         t.curve.points = self.points.iter().map(|&p| DVec3::from_array(p)).collect();
         t.curve.closed = self.closed;
         t.curve.by_length = self.by_length;
+        t.curve.live = true;
         t.curve.bank = self.bank;
         t.curve.twist = self.twist;
         t.curve.stretch = PathStretch {
@@ -495,6 +513,9 @@ impl PathOp {
             .copied()
             .unwrap_or_default();
         t.sweep.angle = self.angle.to_degrees();
+        t.sweep.pivot = path_tools::SWEEP_PIVOTS
+            .get(self.pivot as usize)
+            .map_or_else(Default::default, |&(_, pivot)| pivot);
         t.sweep.cage = self.cage;
         t.corner_scale = self.corner;
         // The live op's Invert doesn't depend on the source's facing
@@ -865,6 +886,18 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
                 "uvs",
                 "Sweep UVs",
                 FieldKind::Choice(vec!["None".into(), "U".into(), "V".into()]),
+            ),
+        ),
+        shown(
+            sweep,
+            field(
+                "pivot",
+                "Pivot",
+                FieldKind::Choice(
+                    (path_tools::SWEEP_PIVOTS.iter())
+                        .map(|(name, _)| (*name).into())
+                        .collect(),
+                ),
             ),
         ),
         shown(sweep, field("angle", "Angle", FieldKind::Angle)),

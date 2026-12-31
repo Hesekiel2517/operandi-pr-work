@@ -916,6 +916,8 @@ mod meshop_curve_fill;
 mod meshop_curve_rebuild;
 #[path = "meshop_curve_rebuild_spans.rs"]
 mod meshop_curve_rebuild_spans;
+#[path = "meshop_curve_sections.rs"]
+mod meshop_curve_sections;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
 #[path = "meshop_curve_sweep_keys.rs"]
