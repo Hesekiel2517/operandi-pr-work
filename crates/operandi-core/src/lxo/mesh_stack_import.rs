@@ -93,6 +93,10 @@ const DISPLAY_ONLY: &[&str] = &[
     "handleId", "handleLineWidth", "alpha1", "alpha2", "alphaN",
 ];
 
+/// A setting that changes nothing in the reference: how a Push reads its
+/// falloff (LMO-90).
+const NO_EFFECT: (&str, &str) = ("xfrm.push.item", "useWorldXfrm");
+
 /// The steps made, by the Modo items' reference IDs.
 #[derive(Default)]
 pub(super) struct Steps {
@@ -761,6 +765,7 @@ impl<'a> Values<'a> {
             for layer in layers(extras) {
                 for (key, record) in layer.records.get(&part.id).into_iter().flatten() {
                     let known = matches!(key.as_str(), "enable" | "selectionType")
+                        || (self.kind, key.as_str()) == NO_EFFECT
                         || self.def.fields().iter().any(|f| f.key == here(key));
                     if !known && record.ty & PLACEHOLDER == 0 {
                         self.lose(key);

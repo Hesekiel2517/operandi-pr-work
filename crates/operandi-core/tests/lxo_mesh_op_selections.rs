@@ -15,7 +15,7 @@ fn measured() -> Value {
     serde_json::from_str(include_str!("fixtures/lxo-mesh-operations/selections.json")).unwrap()
 }
 
-fn editor(c: Candidate) -> Editor {
+pub(super) fn editor(c: Candidate) -> Editor {
     let mut editor = Editor::default();
     let scene = Box::new(c.scene);
     editor.dispatch(Command::ImportScene { scene }).unwrap();
@@ -101,22 +101,22 @@ fn every_type_takes_what_was_measured() {
     assert_eq!(listed, open.len());
 }
 
-type Outline = Vec<[f64; 3]>;
+pub(super) type Outline = Vec<[f64; 3]>;
 
 /// Each polygon as its corners' places.
-fn outlines(points: &[[f64; 3]], polygons: &[Vec<usize>]) -> Vec<Outline> {
+pub(super) fn outlines(points: &[[f64; 3]], polygons: &[Vec<usize>]) -> Vec<Outline> {
     let places = |corners: &Vec<usize>| corners.iter().map(|&p| points[p]).collect();
     polygons.iter().map(places).collect()
 }
 
 /// Whether two polygons are the same, whatever corner is first. The file's
 /// program places a bevel on a warped polygon a little differently.
-fn alike(a: &Outline, b: &Outline) -> bool {
+pub(super) fn alike(a: &Outline, b: &Outline) -> bool {
     let near = |p: &[f64; 3], q: &[f64; 3]| p.iter().zip(q).all(|(p, q)| (p - q).abs() < 0.05);
     a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| near(p, q)))
 }
 
-fn finished(editor: &Editor, mesh: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
+pub(super) fn finished(editor: &Editor, mesh: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
     let result = editor.stack_result(id(&editor.scene, mesh)).unwrap();
     let failed = |s: &OpStatus| matches!(s, OpStatus::Failed(_));
     assert!(!result.statuses.iter().any(failed), "{:?}", result.statuses);
@@ -127,7 +127,7 @@ fn finished(editor: &Editor, mesh: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
 }
 
 /// `mesh`'s measured points and polygons.
-fn there(meshes: &Value, mesh: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
+pub(super) fn there(meshes: &Value, mesh: &str) -> (Vec<[f64; 3]>, Vec<Vec<usize>>) {
     let read = |key: &str| meshes[mesh][key].clone();
     let points = serde_json::from_value(read("points")).unwrap();
     (points, serde_json::from_value(read("polygons")).unwrap())

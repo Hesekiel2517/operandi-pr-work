@@ -25,16 +25,17 @@ use crate::{
 use glam::{DMat4, DVec3};
 use std::collections::BTreeMap;
 
+/// Why a falloff can't come in: a value nothing here expects.
+const LOST: &str = "with settings Operandi can't read";
 const AXES: [&str; 3] = ["X", "Y", "Z"];
-/// The start of the settings that turn a falloff off or hold its data.
-const ENABLED: &str = "enableFalloff";
+/// The keys of the gradient a falloff starts with.
+const START_GRADIENT: [(f64, f64); 2] = [(0., 0.), (1., 1.)];
 /// How far a parent's place may be from the origin's to count as there.
 const SAME: f64 = 1e-9;
 
 /// Whether an item of type `kind` is a falloff, known here or not (LMO-101).
 pub(super) fn is_falloff(kind: &str) -> bool {
-    kind.starts_with("falloff.")
-        || matches!(kind, "blend.falloff" | "curveParam" | "probeFalloff")
+    kind.starts_with("falloff.") || matches!(kind, "blend.falloff" | "curveParam" | "probeFalloff")
 }
 
 /// The falloffs made so far, by the file's items.
@@ -86,7 +87,6 @@ impl Source<'_> {
 
     /// LMO-92 to 94.
     fn linear(&self, item: &RawItem) -> Result<(Falloff, usize), &'static str> {
-        const LOST: &str = "with settings Operandi can't read";
         let axis = self.number(item, "linearAxis", 2.).ok_or(LOST)?;
         let axis = (0..3).find(|a| *a as f64 == axis).ok_or(LOST)?;
         let mut end = DVec3::ZERO;
@@ -115,7 +115,6 @@ impl Source<'_> {
 
     /// LMO-95. Power and Gaussian never reach 0, which none of ours does.
     fn radial(&self, item: &RawItem) -> Result<Falloff, &'static str> {
-        const LOST: &str = "with settings Operandi can't read";
         match &*self.text(item, "decayMode", "smooth").ok_or(LOST)? {
             "smooth" => {}
             "power" | "gaussian" => return Err("of the Radial type with Power or Gaussian decay"),
@@ -136,7 +135,29 @@ impl Source<'_> {
         }))
     }
 
-    /// Makes `item`, a falloff on a step of mesh `mesh`.
+    /// Whether `item`'s gradient isn't the one every falloff starts with,
+    /// which changes nothing (LMO-94).
+    fn has_gradient(&self, item: &RawItem) -> bool {
+        let actions = &self.extras.actions;
+        [&actions.edit, &actions.scene, &actions.setup]
+            .into_iter()
+            .filter_map(|layer| layer.grads.get(&item.id))
+            .flat_map(BTreeMap::values)
+            .any(|number| {
+                let curve = self.extras.envelopes.get(number);
+                let keys = curve.map_or(&[][..], |c| &c.keys);
+                let same = keys.len() == START_GRADIENT.len()
+                    && keys.iter().zip(START_GRADIENT).all(|(key, start)| {
+                        let sides = [key.incoming, key.outgoing];
+                        (key.time, key.value) == start
+                            && key.broken == 0
+                            && sides.iter().all(|side| side.slope == 0.)
+                    });
+                !same
+            })
+    }
+
+    /// Makes `item`'s falloff.
     fn make(
         &self,
         scene: &mut Scene,
@@ -169,17 +190,12 @@ impl Source<'_> {
         ) {
             return Err("that work about one axis (their Mode)");
         }
-        let actions = &self.extras.actions;
-        if [&actions.edit, &actions.scene, &actions.setup]
-            .iter()
-            .any(|layer| layer.grads.contains_key(&item.id))
-        {
-            return Err("with a gradient");
+        if self.has_gradient(item) {
+            return Err("with a changed gradient");
         }
-        const LOST: &str = "with settings Operandi can't read";
         let strength = self.number(item, "strength", 1.).ok_or(LOST)?;
         let invert = self.number(item, "invert", 0.).ok_or(LOST)? != 0.;
-        let off = self.number(item, ENABLED, 1.).ok_or(LOST)? == 0.;
+        let off = self.number(item, "enableFalloff", 1.).ok_or(LOST)? == 0.;
         let (transform, moved) = self.place(scene, item)?;
         let layers = ShapeWeights::new(falloff, Vec::new()).map_err(|_| LOST)?;
         let id = scene.add_falloff_item(None, layers).map_err(|_| FULL)?;
