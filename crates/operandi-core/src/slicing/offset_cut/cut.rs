@@ -3,10 +3,9 @@
 //! left of a polygon is then read off round its sides, so no angle or
 //! rounding decides which piece is which. Lines that come out in the wrong
 //! order have run into each other.
-use super::rungs::{Rung, TooClose};
+use super::rungs::Rung;
 use super::seam::Seam;
 use super::surface::{Crossing, Place, Side, Surface};
-use crate::Result;
 use crate::geometry::polygon_maths::signed_area;
 use crate::topology::edge_key;
 use glam::{DVec2, DVec3};
@@ -64,6 +63,7 @@ struct Pass {
 /// The stretch of the strip between two cross lines: the points where its
 /// edge crosses old edges, in order, with the polygon it is in before each.
 struct Gap {
+    way: usize,
     from: Rung,
     to: Rung,
     tips: (u32, u32),
@@ -77,22 +77,21 @@ struct Crossed {
 }
 
 /// Why a cut could not be made.
-pub(super) enum Trouble {
-    TooClose,
+pub(super) enum Trouble<At> {
+    /// Parts of the strip run into each other at these places.
+    TooClose(Vec<At>),
     Other(String),
 }
-impl From<TooClose> for Trouble {
-    fn from(_: TooClose) -> Self {
-        Self::TooClose
-    }
-}
-impl From<String> for Trouble {
+impl<At> From<String> for Trouble<At> {
     fn from(why: String) -> Self {
         Self::Other(why)
     }
 }
 
-pub(super) type Outcome<T> = std::result::Result<T, Trouble>;
+/// Trouble at points of the cut, by their numbers.
+type Outcome<T> = std::result::Result<T, Trouble<u32>>;
+/// A stop of one of the loops round the seam.
+pub(super) type StopOf = (usize, usize);
 
 struct Cutter<'a, 'm> {
     s: &'a Surface<'m>,
@@ -101,6 +100,8 @@ struct Cutter<'a, 'm> {
     seam_ids: Vec<u32>,
     passes: BTreeMap<usize, Vec<Pass>>,
     gaps: Vec<Gap>,
+    /// The stops each strip corner belongs to.
+    tips: Vec<(u32, StopOf)>,
 }
 
 /// Cut out the strip whose cross lines are `loops` (each with whether it is
@@ -111,7 +112,7 @@ pub(super) fn cut(
     loops: &[(Vec<Rung>, bool)],
     width: f64,
     join: bool,
-) -> Outcome<Cut> {
+) -> std::result::Result<Cut, Trouble<StopOf>> {
     let mut c = Cutter {
         s,
         base: s.mesh.vertices.len() as u32,
@@ -119,38 +120,16 @@ pub(super) fn cut(
         seam_ids: Vec::new(),
         passes: BTreeMap::new(),
         gaps: Vec::new(),
+        tips: Vec::new(),
     };
     for p in &seam.points {
         let id = p.old.unwrap_or_else(|| c.add(p.pos));
         c.seam_ids.push(id);
     }
-    for (rungs, closed) in loops {
-        c.follow(rungs, *closed)?;
-    }
-    let mut kept = c.leftovers()?;
-    let gone = c.under_strip(loops, &kept)?;
-    let mut merged = HashMap::new();
-    if join {
-        let reach = MOVE * width.max(seam.spacing);
-        merged = c.join_ends(&mut kept, reach);
-    }
-    let strip = c.strip(&merged);
-    let mut out: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
-    for (face, whole) in kept {
-        let pieces = whole.pieces;
-        out.insert(
-            face,
-            pieces.into_iter().filter(|p| p.corners.len() > 2).collect(),
-        );
-    }
-    if out.values().flatten().chain(&strip).any(|p| folded(s, p)) {
-        return Err(Trouble::TooClose);
-    }
-    Ok(Cut {
-        points: c.points,
-        kept: out,
-        gone,
-        strip,
+    let reach = join.then(|| MOVE * width.max(seam.spacing));
+    c.cut(loops, reach).map_err(|trouble| match trouble {
+        Trouble::TooClose(ids) => Trouble::TooClose(c.stops_at(&ids)),
+        Trouble::Other(why) => Trouble::Other(why),
     })
 }
 
@@ -174,8 +153,59 @@ impl Cutter<'_, '_> {
         }
     }
 
+    /// Cut along every loop; `reach` is how far old edges' ends may move to
+    /// the strip's corners, if they do.
+    fn cut(&mut self, loops: &[(Vec<Rung>, bool)], reach: Option<f64>) -> Outcome<Cut> {
+        for (way, (rungs, closed)) in loops.iter().enumerate() {
+            self.follow(way, rungs, *closed)?;
+        }
+        let mut kept = self.leftovers()?;
+        let gone = self.under_strip(loops, &kept)?;
+        let mut merged = HashMap::new();
+        if let Some(reach) = reach {
+            merged = self.join_ends(&mut kept, reach);
+        }
+        let strip = self.strip(&merged);
+        let mut out: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
+        for (face, whole) in kept {
+            let pieces = whole.pieces;
+            out.insert(
+                face,
+                pieces.into_iter().filter(|p| p.corners.len() > 2).collect(),
+            );
+        }
+        let folds: Vec<u32> = (out.values().flatten().chain(&strip))
+            .filter_map(|piece| fold(self.s, piece))
+            .flatten()
+            .collect();
+        if !folds.is_empty() {
+            return Err(Trouble::TooClose(folds));
+        }
+        Ok(Cut {
+            points: std::mem::take(&mut self.points),
+            kept: out,
+            gone,
+            strip,
+        })
+    }
+
+    /// The stops of the strip that points of the cut belong to.
+    fn stops_at(&self, ids: &[u32]) -> Vec<StopOf> {
+        let ids: BTreeSet<u32> = ids.iter().copied().collect();
+        let mut stops: BTreeSet<StopOf> = (self.tips.iter())
+            .filter(|(id, _)| ids.contains(id))
+            .map(|&(_, stop)| stop)
+            .collect();
+        for gap in &self.gaps {
+            if gap.crossed.iter().any(|x| ids.contains(&x.id)) {
+                stops.extend([(gap.way, gap.from.stop), (gap.way, gap.to.stop)]);
+            }
+        }
+        stops.into_iter().collect()
+    }
+
     /// Follow the strip's edge along one loop.
-    fn follow(&mut self, rungs: &[Rung], closed: bool) -> Result<()> {
+    fn follow(&mut self, way: usize, rungs: &[Rung], closed: bool) -> Outcome<()> {
         let mut ids: HashMap<usize, u32> = HashMap::new();
         let mut tip = Vec::with_capacity(rungs.len());
         for r in rungs {
@@ -184,6 +214,7 @@ impl Cutter<'_, '_> {
                 None => self.add(r.end.pos),
             };
             ids.insert(r.tip, id);
+            self.tips.push((id, (way, r.stop)));
             tip.push(id);
         }
         let n = rungs.len();
@@ -209,8 +240,9 @@ impl Cutter<'_, '_> {
             }
             let next = (k + 1) % n;
             let to = &rungs[next];
-            let crossed = self.cross(r, to, tip[k] == tip[next], &mut pass, &mut opening)?;
+            let crossed = self.cross(r, to, (tip[k], tip[next]), &mut pass, &mut opening)?;
             self.gaps.push(Gap {
+                way,
                 from: *r,
                 to: *to,
                 tips: (tip[k], tip[next]),
@@ -302,14 +334,16 @@ impl Cutter<'_, '_> {
         &mut self,
         from: &Rung,
         to: &Rung,
-        same: bool,
+        tips: (u32, u32),
         pass: &mut Option<(usize, Pass)>,
         opening: &mut Option<(usize, Pass)>,
-    ) -> Result<Vec<Crossed>> {
+    ) -> Outcome<Vec<Crossed>> {
         let (Some(a), Some(b)) = (from.end.after, to.end.before) else {
-            return Err("The strip's edge has a gap at the mesh's border".into());
+            return Err(Trouble::Other(
+                "The strip's edge has a gap at the mesh's border".into(),
+            ));
         };
-        if same {
+        if tips.0 == tips.1 {
             return Ok(Vec::new());
         }
         let (a, b) = (
@@ -324,13 +358,12 @@ impl Cutter<'_, '_> {
         );
         let line = self
             .s
-            .line(a, b, from.end.on_after.map(|(side, _)| side.1))?;
+            .line(a, b, from.end.on_after.map(|(side, _)| side.1))
+            .map_err(|_| Trouble::TooClose(vec![tips.0, tips.1]))?;
         let mut crossed = Vec::with_capacity(line.len());
         for Crossing { side, share, pos } in line {
-            let mate = self
-                .s
-                .mate(side)
-                .ok_or("Missing polygon beside the strip")?;
+            let mate =
+                (self.s.mate(side)).ok_or_else(|| "Missing polygon beside the strip".to_owned())?;
             let id = self.add(pos);
             let corner = |face, along| Corner {
                 id,
@@ -379,7 +412,8 @@ impl Cutter<'_, '_> {
         // A loop wholly inside: only what it surrounds is left.
         if passes.iter().any(|p| p.enter.is_none() || p.exit.is_none()) {
             if passes.len() > 1 {
-                return Err(Trouble::TooClose);
+                let ids = passes.iter().flat_map(|p| p.corners.iter().map(|c| c.id));
+                return Err(Trouble::TooClose(ids.collect()));
             }
             let corners = passes.remove(0).corners;
             left.pieces.push(Piece { face, corners });
@@ -393,13 +427,24 @@ impl Cutter<'_, '_> {
         }
         order.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
         let m = order.len();
+        let end = |(_, k, entering): (OnRing, usize, bool)| {
+            let corners = &passes[k].corners;
+            if entering {
+                corners.first()
+            } else {
+                corners.last()
+            }
+            .map(|c| c.id)
+        };
+        let ends: Vec<Option<u32>> = order.iter().map(|&at| end(at)).collect();
         for k in 0..m {
             let (at, _, entering) = order[k];
             left.crossed[at.0] = true;
             // They take turns, or two edges have crossed.
             let next = order[(k + 1) % m];
             if next.2 == entering || next.0 == at {
-                return Err(Trouble::TooClose);
+                let ids = [ends[k], ends[(k + 1) % m]];
+                return Err(Trouble::TooClose(ids.into_iter().flatten().collect()));
             }
         }
         let place: HashMap<(usize, bool), usize> = (order
@@ -417,7 +462,10 @@ impl Cutter<'_, '_> {
                 let i = place[&(k, false)];
                 let (out, _, _) = order[i];
                 let (back, next, _) = order[(i + 1) % m];
-                self.along_ring(face, out, back, &mut corners, &mut left.whole)?;
+                if !self.along_ring(face, out, back, &mut corners, &mut left.whole) {
+                    let ids = [ends[i], ends[(i + 1) % m]];
+                    return Err(Trouble::TooClose(ids.into_iter().flatten().collect()));
+                }
                 k = next;
             }
             if !corners.is_empty() {
@@ -428,7 +476,8 @@ impl Cutter<'_, '_> {
     }
 
     /// The polygon's own corners from where the strip's edge goes out to
-    /// where it comes back in.
+    /// where it comes back in. False when it comes upon the seam from the part
+    /// to keep: the strip on the other side of this polygon is in the way.
     fn along_ring(
         &self,
         face: usize,
@@ -436,18 +485,16 @@ impl Cutter<'_, '_> {
         back: OnRing,
         corners: &mut Vec<Corner>,
         whole: &mut [bool],
-    ) -> Outcome<()> {
+    ) -> bool {
         let n = self.s.len(face);
         let mut side = out.0;
         if side == back.0 && out.1 < back.1 {
-            return Ok(());
+            return true;
         }
         loop {
             side = (side + 1) % n;
-            // Coming upon the seam from the part to keep: the strip on the
-            // other side of this polygon is in the way.
             if self.s.is_seam((face, side)) {
-                return Err(Trouble::TooClose);
+                return false;
             }
             let id = self.s.ends((face, side)).0;
             corners.push(Corner {
@@ -459,7 +506,7 @@ impl Cutter<'_, '_> {
                 along: Some(self.s.key((face, side))),
             });
             if side == back.0 {
-                return Ok(());
+                return true;
             }
             whole[side] = true;
         }
@@ -477,7 +524,10 @@ impl Cutter<'_, '_> {
         let mut todo: Vec<usize> = Vec::new();
         let mut reach = |f: usize, side: Side, todo: &mut Vec<usize>| match kept.get(&f) {
             // It must have lost this side too.
-            Some(left) if left.whole[side.1] || left.crossed[side.1] => Err(Trouble::TooClose),
+            Some(left) if left.whole[side.1] || left.crossed[side.1] => {
+                let corners = left.pieces.iter().flat_map(|p| &p.corners);
+                Err(Trouble::TooClose(corners.map(|c| c.id).collect()))
+            }
             Some(_) => Ok(()),
             None => {
                 if gone.insert(f) {
@@ -657,8 +707,15 @@ fn repeats(piece: &Piece) -> bool {
 /// Whether a polygon turned over, lost its area or crosses itself, seen
 /// square on to the old polygon it is part of.
 fn folded(s: &Surface<'_>, piece: &Piece) -> bool {
+    fold(s, piece).is_some()
+}
+
+/// The points where a folded polygon crosses itself, or all of them when it
+/// turned over or has no area left.
+fn fold(s: &Surface<'_>, piece: &Piece) -> Option<Vec<u32>> {
+    let all = || Some(piece.corners.iter().map(|c| c.id).collect());
     let Some(flat) = s.flat(piece.face) else {
-        return true;
+        return all();
     };
     let ring: Vec<DVec2> = (piece.corners.iter())
         .map(|c| flat.flat(c.from.pos))
@@ -666,23 +723,24 @@ fn folded(s: &Surface<'_>, piece: &Piece) -> bool {
     let n = ring.len();
     let size: f64 = (0..n).map(|i| ring[i].distance(ring[(i + 1) % n])).sum();
     if signed_area(&ring) <= NO_AREA * size * size {
-        return true;
+        return all();
     }
     // Only sides that are new can cross.
-    (0..n).any(|i| {
+    let mut crossed = Vec::new();
+    for i in 0..n {
         let own = |c: &Corner| s.mesh.faces[piece.face].vertices.contains(&c.id);
         if own(&piece.corners[i]) && own(&piece.corners[(i + 1) % n]) {
-            return false;
+            continue;
         }
-        (0..n).any(|j| {
+        for j in 0..n {
             let apart = (j + n - i) % n;
-            apart > 1 && apart < n - 1 && {
-                let (a, b) = (ring[i], ring[(i + 1) % n]);
-                let (c, d) = (ring[j], ring[(j + 1) % n]);
-                crosses([a, b, c, d], size)
+            let at = [i, (i + 1) % n, j, (j + 1) % n];
+            if apart > 1 && apart < n - 1 && crosses(at.map(|k| ring[k]), size) {
+                crossed.extend(at.map(|k| piece.corners[k].id));
             }
-        })
-    })
+        }
+    }
+    (!crossed.is_empty()).then_some(crossed)
 }
 
 /// Whether line a-b crosses line c-d. Touching within rounding isn't

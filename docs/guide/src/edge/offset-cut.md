@@ -39,8 +39,21 @@ lettering, Edge Bevel usually does well without it.
   they had in each place.
 - The seam needs a polygon on both sides. It may end at the border of an open
   mesh.
-- When the strip is too wide for the space round the seam, **Offset Cut** says
-  so and changes nothing. Use a smaller **Width**.
+- Where there isn't room for the whole **Width**, such as between two holes or
+  beside a sharp edge, the strip gets narrower there and stays full width
+  everywhere else. The status line says how wide it is at its narrowest. Keep
+  the bevel under half of that.
+- Where even points would leave no room for the strip, the seam keeps its own
+  points.
+
+## When it says no
+
+Offset Cut leaves the mesh as it was and says why when:
+
+- the strip would have to be less than about a tenth of its **Width**
+  somewhere. Use a smaller **Width**.
+- the two shapes barely touch, so the seam has a needle-sharp point. Move the
+  shapes so they overlap more or less, or select only part of the seam.
 
 ## Related
 

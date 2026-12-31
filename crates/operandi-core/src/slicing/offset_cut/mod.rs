@@ -17,6 +17,7 @@ mod surface;
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use cut::Trouble;
+use rungs::TooClose;
 pub use seam::OffsetCutSides;
 use seam::{Seam, SeamOptions};
 use std::collections::HashSet;
@@ -57,8 +58,28 @@ pub struct OffsetCut {
     pub seam: Vec<(u32, u32)>,
     /// The strip's polygons.
     pub strip: Vec<u32>,
+    /// How wide the strip is where it had to be narrowest: the width asked
+    /// for, unless the seam is close to another part of itself or to a
+    /// sharp edge.
+    pub narrowest: f64,
 }
 
+/// The strip counts as narrowed below this share of its width; rounding a
+/// curve takes a little off anyway.
+const NARROWED: f64 = 0.95;
+
+impl OffsetCut {
+    /// How wide the strip is at its narrowest, if that is less than the
+    /// `width` asked for.
+    pub fn narrowed(&self, width: f64) -> Option<f64> {
+        (self.narrowest < NARROWED * width).then_some(self.narrowest)
+    }
+}
+
+/// Goes at narrowing the strip where it runs into itself.
+const TRIES: usize = 12;
+/// How much narrower the strip gets there each time.
+const GIVE_WAY: f64 = 0.7;
 const TOO_WIDE: &str = "The strip is too wide for this seam: parts of it would run into each other. Use a smaller Width";
 
 /// Cut a strip along `edges`. A width of 0 changes nothing.
@@ -77,34 +98,83 @@ pub fn offset_cut(
             mesh: mesh.clone(),
             seam: edges,
             strip: Vec::new(),
+            narrowest: width,
         });
     }
     let surface = Surface::new(mesh, edges.iter().copied().collect());
+    // Spaced evenly the seam cuts its own corners a little; where a sharp
+    // edge is nearer than that, only its own points leave room.
+    let even = settings.even_points && settings.sides == OffsetCutSides::Both;
+    let first = with_points(&surface, &edges, settings, even);
+    if even && first.is_err() {
+        return with_points(&surface, &edges, settings, false).or(first);
+    }
+    first
+}
+
+fn with_points(
+    surface: &Surface<'_>,
+    edges: &[(u32, u32)],
+    settings: &OffsetCutSettings,
+    even: bool,
+) -> Result<OffsetCut> {
+    let width = settings.width;
     let options = SeamOptions {
         width,
         sides: settings.sides,
         flip: settings.flip,
-        even: settings.even_points,
+        even,
     };
-    let seam = Seam::new(&surface, &edges, &options)?;
+    let seam = Seam::new(surface, edges, &options)?;
+    let mut widths: Vec<Vec<f64>> = (seam.loops.iter())
+        .map(|way| vec![width; way.stops.len()])
+        .collect();
+    for _ in 0..TRIES {
+        let close = match attempt(surface, &seam, width, &mut widths) {
+            Ok(out) => return Ok(out),
+            Err(Trouble::TooClose(close)) => close,
+            Err(Trouble::Other(why)) => return Err(format!("{why}. Try a smaller Width")),
+        };
+        if close.is_empty() {
+            break;
+        }
+        // Give way where the strip ran into itself, and try again.
+        for &(way, stop) in &close {
+            widths[way][stop] *= GIVE_WAY;
+            if widths[way][stop] < width * rungs::NARROWEST {
+                return Err(TOO_WIDE.into());
+            }
+        }
+        for (way, widths) in seam.loops.iter().zip(&mut widths) {
+            rungs::ease(&seam, way, widths);
+        }
+    }
+    Err(TOO_WIDE.into())
+}
+
+/// One go at the strip, `widths` wide at each stop of each loop.
+fn attempt(
+    surface: &Surface<'_>,
+    seam: &Seam,
+    width: f64,
+    widths: &mut [Vec<f64>],
+) -> std::result::Result<OffsetCut, Trouble<cut::StopOf>> {
+    let mut loops = Vec::with_capacity(seam.loops.len());
+    for (way, widths) in seam.loops.iter().zip(widths.iter_mut()) {
+        let rungs = rungs::rungs(surface, seam, way, width, widths)?;
+        let rungs = rungs.map_err(|TooClose| Trouble::TooClose(Vec::new()))?;
+        loops.push((rungs, way.closed));
+    }
+    let ends = loops.iter().flat_map(|(rungs, _)| rungs).map(|r| r.need);
+    let narrowest = (widths.iter().flatten().copied().chain(ends)).fold(width, f64::min);
     // Moving the ends of old edges onto the strip's corners gives the
     // cleanest polygons; where it doesn't work out, the strip gets corners
     // where they are.
-    let attempt = |join| {
-        let mut loops = Vec::with_capacity(seam.loops.len());
-        for way in &seam.loops {
-            let rungs = rungs::rungs(&surface, &seam, way, width)?;
-            loops.push((rungs?, way.closed));
-        }
-        let cut = cut::cut(&surface, &seam, &loops, width, join)?;
-        carry::build(&surface, &seam, cut).map_err(Trouble::Other)
+    let cut = |join| {
+        let cut = cut::cut(surface, seam, &loops, width, join)?;
+        carry::build(surface, seam, cut, narrowest).map_err(Trouble::Other)
     };
-    attempt(true)
-        .or_else(|_| attempt(false))
-        .map_err(|trouble| match trouble {
-            Trouble::TooClose => TOO_WIDE.into(),
-            Trouble::Other(why) => format!("{why}. Try a smaller Width"),
-        })
+    cut(true).or_else(|_| cut(false))
 }
 
 /// The seam Offset Cut works on: the edges `selected`, or with none the
@@ -121,7 +191,9 @@ pub fn seam_of(mesh: &Mesh, selected: &[(u32, u32)]) -> Result<Vec<(u32, u32)>> 
 /// Whether a strip can go along `edges` at all, before it has a width.
 pub fn check(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<()> {
     let edges = seam_edges(mesh, edges)?;
-    seam::half_edges(&Surface::new(mesh, HashSet::new()), &edges).map(drop)
+    let surface = Surface::new(mesh, HashSet::new());
+    seam::half_edges(&surface, &edges)?;
+    seam::no_spikes(&surface, &edges)
 }
 
 /// The seam's edges, low point first, each once and all in the mesh.

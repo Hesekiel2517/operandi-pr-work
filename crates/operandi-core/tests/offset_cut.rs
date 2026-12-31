@@ -57,29 +57,59 @@ fn sound(name: &str, m: &Mesh, out: &OffsetCut) {
     assert!(!out.strip.is_empty(), "{name}");
 }
 
-/// Every shape at three widths comes out sound or is refused in words; the
-/// ordinary ones are never refused.
+/// Every shape at three widths comes out sound and takes a bevel half as
+/// wide as the strip is at its narrowest, or is refused in words.
 #[test]
 fn every_shape_is_sound_or_refused() {
-    // Tight places, for a later step.
-    let tight = ["grazing pipes", "letter 2", "letter A", "two balls"];
     for name in NAMES {
         let m = shape(name);
         for width in [0.01, 0.03, 0.06] {
-            let name = format!("{name} at {width}");
+            let at = format!("{name} at {width}");
             match cut(&m, width) {
                 Ok(out) => {
-                    sound(&name, &m, &out);
+                    sound(&at, &m, &out);
                     let (before, after) = (volume(&m), volume(&out.mesh));
-                    assert!((before - after).abs() < 0.002 * before, "{name}");
+                    assert!((before - after).abs() < 0.002 * before, "{at}");
+                    let bevel = bevelled(&out.mesh, &out.seam, out.narrowest / 2.);
+                    assert_eq!((broken(&bevel), borders(&bevel)), (0, 0), "{at}");
                 }
+                // Its seam has needle-sharp points.
+                Err(why) if name == "grazing pipes" => {
+                    assert!(why.contains("needle-sharp"), "{at}: {why}");
+                }
+                // One ball all but touches the box's edge.
                 Err(why) => {
-                    assert!(why.contains("Width"), "{name}: {why}");
-                    assert!(tight.iter().any(|t| name.starts_with(t)), "{name}: {why}");
+                    assert!(why.contains("Width"), "{at}: {why}");
+                    assert_eq!(name, "two balls", "{at}: {why}");
                 }
             }
         }
     }
+}
+
+/// Where two parts of the seam, or the seam and a sharp edge, are nearer
+/// than two strips are wide, the strip gets narrower there and only there.
+#[test]
+fn a_tight_place_narrows_the_strip_only_there() {
+    // The holes are 0.04 apart.
+    let m = shape("two holes");
+    let out = cut(&m, 0.06).unwrap();
+    let narrowest = out.narrowed(0.06).expect("narrowed");
+    assert!((0.01..0.02).contains(&narrowest), "{narrowest}");
+    // On the far side of a hole it is as wide as asked for.
+    let far = DVec3::new(0.17 + 0.15 + 0.06, 0., 0.5);
+    let nearest = (out.strip.iter())
+        .flat_map(|&f| &out.mesh.faces[f as usize].vertices)
+        .map(|&v| out.mesh.vertices[v as usize].distance(far))
+        .fold(f64::MAX, f64::min);
+    assert!(nearest < 0.02, "{nearest}");
+    assert_eq!(cut(&m, 0.01).unwrap().narrowed(0.01), None);
+
+    // This hole is 0.02 from the box's edge.
+    let edge = cut(&shape("hole near edge"), 0.06).unwrap();
+    let narrowest = edge.narrowed(0.06).expect("held back");
+    assert!((0.015..0.02).contains(&narrowest), "{narrowest}");
+    assert_eq!(cut(&shape("hole"), 0.06).unwrap().narrowed(0.06), None);
 }
 
 /// The point of it: a bevel up to half the strip's width is clean, on
@@ -364,7 +394,7 @@ fn what_cannot_have_a_strip_says_why() {
     assert!(err(&m, &[], 0.03).contains("Select the seam"));
     assert!(err(&m, &[(0, 999_999)], 0.03).contains("missing edge"));
     // Wider than the box has room for.
-    assert!(err(&shape("two holes"), &seam(&shape("two holes")), 0.4).contains("Width"));
+    assert!(err(&m, &seam(&m), 5.).contains("Width"));
     let mut open = m.clone();
     open.remove_faces(&[0].into()).unwrap();
     let border = open.edge_counts().iter().find(|e| *e.1 == 1).map(|e| *e.0);
@@ -440,6 +470,33 @@ fn too_wide_is_refused_live() {
     assert!(why.contains("Width"), "{why}");
     e.dispatch(Command::Cancel).unwrap();
     assert_eq!(e.scene, before);
+}
+
+/// The status line says when the strip had to be narrower, in the scene's
+/// lengths, and a seam no strip fits is refused before the drag.
+#[test]
+fn the_tool_says_when_the_strip_is_narrower() {
+    let start = |name: &str| {
+        let mut e = Editor::default();
+        e.scene.new_mesh().unwrap();
+        let item = e.scene.items.last_mut().unwrap();
+        item.mesh = shape(name).into();
+        item.transform.scale = DVec3::splat(2.);
+        let id = item.id;
+        e.scene.select_item(Some(id));
+        e.dispatch(Command::Mode(Mode::Edge)).unwrap();
+        let started = e.dispatch(Command::Activate(Tool::OffsetCut)).map(|_| ());
+        (e, started)
+    };
+    let (mut e, _) = start("hole near edge");
+    drag(&mut e, 0.02).unwrap();
+    assert_eq!(e.symmetry_note, None);
+    drag(&mut e, 0.12).unwrap();
+    let note = e.symmetry_note.take().unwrap();
+    assert!(note.contains("36"), "{note}");
+
+    let (_, started) = start("grazing pipes");
+    assert!(started.unwrap_err().contains("needle-sharp"));
 }
 
 /// Without a seam or a selection there is nothing to start on, and Width is
