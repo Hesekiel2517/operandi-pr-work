@@ -721,7 +721,7 @@ fn font_t06_family_then_size_are_independent_layout_variables() {
         assert!(typography::report(&ctx).fallback.is_none());
         let _ = ctx.run(RawInput::default(), |ctx| {
             for size in [10., 11.] {
-                let widths: Vec<_> = ["Main", "Polygon", "Primitives"]
+                let widths: Vec<_> = ["Create", "Polygon", "Primitives"]
                     .into_iter()
                     .map(|text| {
                         ctx.fonts_mut(|f| {
