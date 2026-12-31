@@ -198,6 +198,10 @@ fn reports_syntax_errors_at_character_positions() {
         ("clamp(1,2)", 0, "Wrong number of arguments for clamp"),
         ("noise()", 0, "Wrong number of arguments for noise"),
         ("noise(1,2,3,4)", 0, "Wrong number of arguments for noise"),
+        ("atan2(1)", 0, "Wrong number of arguments for atan2"),
+        ("round(1,2)", 0, "Wrong number of arguments for round"),
+        ("3 ! 2", 4, "Unexpected token"),
+        ("1 & ", 4, "Expected a value"),
         ("a ? b", 5, "Missing :"),
         ("a ? b : ", 8, "Expected a value"),
         ("#", 0, "Unknown character"),
@@ -219,6 +223,7 @@ fn limits_nesting_and_accepts_long_flat_chains() {
         (format!("{}1", "-".repeat(4000)), 257),
         (format!("{}1", "1^".repeat(4000)), 514),
         (format!("{}1", "0?0:".repeat(4000)), 1026),
+        (format!("1{}", "!".repeat(4000)), 257),
     ] {
         let error = Expr::parse(&source).unwrap_err();
         assert_eq!(error.position, position);
@@ -268,4 +273,91 @@ fn nonfinite_results_and_invalid_bounds_are_safe() {
     assert!(eval("clamp(1, 2, 0)").is_nan());
     assert!(eval("clamp(1, 0/0, 2)").is_nan());
     assert!(eval("noise(1/0)").is_nan());
+}
+
+#[test]
+fn rounding_roots_and_two_argument_functions() {
+    for (source, expected) in [
+        ("round(2.5)", 3.0),
+        ("round(-2.5)", -3.0),
+        ("trunc(-2.7)", -2.0),
+        ("frac(2.75)", 0.75),
+        ("frac(-2.75)", -0.75),
+        ("cbrt(-27)", -3.0),
+        ("fmod(-5, 3)", -2.0),
+        ("fmod(5, -3)", 2.0),
+        ("pow(2, 10)", 1024.0),
+        ("hypot(3, 4)", 5.0),
+        ("atan2(1, -1)", 3.0 * FRAC_PI_4),
+        ("atan2(-1, 0)", -FRAC_PI_2),
+    ] {
+        assert_value(source, expected);
+    }
+}
+
+#[test]
+fn factorials_bind_tighter_than_powers_and_signs() {
+    for (source, expected) in [
+        ("0!", 1.0),
+        ("5!", 120.0),
+        ("3!!", 720.0),
+        ("-3!", -6.0),
+        ("2^3!", 64.0),
+        ("(1 + 2)! + 1", 7.0),
+        ("3! != 6", 0.0),
+        ("!0!", 0.0),
+    ] {
+        assert_value(source, expected);
+    }
+    for source in ["(-1)!", "2.5!", "171!", "(0/0)!"] {
+        assert!(eval(source).is_nan(), "{source}");
+    }
+}
+
+#[test]
+fn bit_operators_work_on_whole_numbers() {
+    for (source, expected) in [
+        ("6 & 3", 2.0),
+        ("6 | 3", 7.0),
+        ("1 << 4", 16.0),
+        ("20 >> 2", 5.0),
+        ("-8 >> 1", -4.0),
+        ("1 << 2 + 1", 8.0),
+        ("1 | 2 == 2", 1.0),
+        ("4 | 6 & 3", 6.0),
+        ("1 && 2 | 4", 1.0),
+    ] {
+        assert_value(source, expected);
+    }
+    for source in ["1.5 & 1", "1 << -1", "1 << 64", "4 >> 99", "1e300 | 1"] {
+        assert!(eval(source).is_nan(), "{source}");
+    }
+}
+
+#[test]
+fn a_scene_with_an_added_function_saves_as_its_own_version() {
+    use operandi_core::{Editor, command_line, persistence, scene_features};
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let item = e.scene.items.last().unwrap().id;
+    let run = |e: &mut Editor, line: &str| {
+        command_line::run_line(e, line).expect("headless").unwrap();
+    };
+    run(
+        &mut e,
+        &format!("operandi.rig.modifierAdd kind:expression output:{item}:pos.X expr:{{sin(1)}}"),
+    );
+    let piece = e.scene.animation.rig.pieces[0].id;
+    let version = |e: &Editor| {
+        let saved: serde_json::Value =
+            serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
+        saved["version"].as_u64().unwrap()
+    };
+    let feature = scene_features::version_of("expression_functions").expect("a feature");
+    assert!(version(&e) < u64::from(feature));
+    run(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{piece} expr:{{1 + hypot(3, 4)}}"),
+    );
+    assert!(version(&e) >= u64::from(feature));
 }

@@ -935,6 +935,17 @@ pub fn expression_inputs(p: &Piece) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whether a formula in the scene uses a function or operator added after
+/// the first set.
+pub(crate) fn has_added_functions(scene: &crate::Scene) -> bool {
+    scene.animation.rig.pieces.iter().any(|p| {
+        p.names
+            .get("expr")
+            .and_then(|source| crate::rig_expression::Expr::parse(source).ok())
+            .is_some_and(|expr| expr.uses_added_functions())
+    })
+}
+
 /// RG-60: the expression with its inputs, `time` (seconds) and `frame`
 /// built in; a syntax error gives 0.
 fn expression_value(p: &Piece, value: &dyn Fn(&str) -> Option<f64>, scene: &crate::Scene) -> f64 {
