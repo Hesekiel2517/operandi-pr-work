@@ -1,4 +1,4 @@
-<!-- help-ids: selop.create, selop.edit, selop.group, selop.ungroup, selop.selection, Select Edges by Angle, Select Border, Select Triangles, Select Quads, Select N-gons, Select Polygons by Vertex Count, Select Polygons by Area, Select Edges by Length, Select Edges by UV Seam, Select Vertices by Edge Count, Select by Normal, Select by Plane, Select by Distance, Select N Randomly, Select Random Parts, Select Symmetric, Select Connected, Select by Polygon Tag, Select Coplanar Polygons, Select by Hard Edges, Select Vertex Map Value, Select by Falloff, Select Conditional Loop, Select Loop, Select Ring, loop.selop.item, ring.selop.item, pmodel.falloffSelOp, selop.loopConditional.item ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: selop.create, selop.edit, selop.group, selop.ungroup, selop.selection, Select Edges by Angle, Select Border, Select Triangles, Select Quads, Select N-gons, Select Polygons by Vertex Count, Select Polygons by Area, Select Edges by Length, Select Edges by UV Seam, Select Vertices by Edge Count, Select by Normal, Select by Plane, Select by Distance, Select N Randomly, Select Random Parts, Select Symmetric, Select Connected, Select by Polygon Tag, Select Coplanar Polygons, Select by Hard Edges, Select by Boolean Seam, Select Vertex Map Value, Select by Falloff, Select Conditional Loop, Select Loop, Select Ring, loop.selop.item, ring.selop.item, pmodel.falloffSelOp, selop.loopConditional.item ; template: concept ; since: 0.1.2 -->
 # Mesh Stack selections
 
 A step in a mesh's **Mesh Stack** can work on part of the mesh instead of
@@ -184,6 +184,7 @@ Positions and sizes are in the mesh's own space.
 | **Select by Polygon Tag** | Polygons whose **Material** or **Part** tag is **Name**. | Material, Default |
 | **Select Coplanar Polygons** | Grows the selection below it across edges to neighbors facing within **Angle** of the polygon they grew from. | 1° |
 | **Select by Hard Edges** | Edges marked hard (see Hard Edge in [Tool steps in the Mesh Stack](mesh-stack-tool-steps.md)). | |
+| **Select by Boolean Seam** | The edges where the shapes of the last **Boolean** below it cross, or the seam an **Offset Cut** left in the middle of its strip. | |
 | **Select Vertex Map Value** | Points whose value in **Weight Map** is **Minimum** to **Maximum**; a point with no value counts as 0. | Weight, 0.5 to 1 |
 | **Select by Plane** | Elements whose centre is on one side of the plane through **Position** facing **Normal**. **Negative Side** picks the other side, and **Include Zero** counts elements on the plane. | Above Y 0 |
 | **Select by Distance** | Elements whose centre is **Minimum** to **Maximum** from **From**. | 0 m to 1 m |

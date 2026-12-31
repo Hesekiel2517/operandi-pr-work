@@ -748,6 +748,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     ));
     table.extend(crate::meshop_bridge::entries());
     table.extend(crate::meshop_edge_slide::entries());
+    table.extend(crate::meshops::meshop_offset_cut::entries());
     table.extend(crate::meshop_chamfer_edit::entries());
     table.extend(crate::meshop_types::with_element(
         crate::mesh_stack_tools::vertex_entries(),

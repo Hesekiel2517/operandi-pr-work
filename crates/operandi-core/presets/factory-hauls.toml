@@ -274,6 +274,11 @@ tool = "edge.relax.item"
 left = { sideways = "offset" }
 
 [[meshop]]
+tool = "edge.offsetCut.item"
+left = { sideways = "width" }
+middle = { sideways = "rows" }
+
+[[meshop]]
 tool = "edge.slide.item"
 left = { sideways = "dist" }
 middle = { sideways = "tension" }

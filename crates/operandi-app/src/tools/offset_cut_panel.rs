@@ -1,8 +1,8 @@
 //! Offset Cut's Tool Properties (GitHub #928).
 use crate::tool_form::ToolForm;
-use crate::tools::live_fields::{check, dist, pick};
+use crate::tools::live_fields::{check, dist, pick, whole};
 use crate::*;
-use operandi_core::offset_cut::OffsetCutSides;
+use operandi_core::offset_cut::{MAX_ROWS, OffsetCutSides};
 
 pub(crate) fn offset_cut_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
     let one = p.offset_cut.sides == OffsetCutSides::One;
@@ -47,6 +47,17 @@ pub(crate) fn offset_cut_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         )
         .enabled_if(!one, "Only with Both Sides: the other side would lose its points")
         .tip("Space the seam's points evenly where it curves, so a bevel has no slivers"),
+    )
+    .field(
+        whole(
+            "offset_cut_rows",
+            "Rows",
+            (1., f64::from(MAX_ROWS)),
+            "Rows must be a whole number from 1 to 32",
+            |p| f64::from(p.offset_cut.rows),
+            |p, v| p.offset_cut.rows = v,
+        )
+        .tip("How many rows of polygons run across the strip. Keep the bevel inside the row beside the seam"),
     );
     f.note("Nothing selected uses the Boolean's seam. The seam stays selected, ready to bevel.");
 }
