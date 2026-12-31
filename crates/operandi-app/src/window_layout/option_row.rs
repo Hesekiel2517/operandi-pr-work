@@ -24,6 +24,12 @@ pub(crate) fn label(ui: &mut Ui, label: &str) -> Response {
     rows::label_cell(ui, label)
 }
 
+/// `label` for a row without one, which a search finds by `words`: what
+/// its button says (UIC-335).
+pub(crate) fn no_label(ui: &mut Ui, words: &str) -> Response {
+    rows::label_cell_for(ui, "", words)
+}
+
 /// Lays out `add` across the rest of the row, right to left: a number
 /// field, colour swatch or dropdown stretches to the field column's right
 /// edge (UIC-113).

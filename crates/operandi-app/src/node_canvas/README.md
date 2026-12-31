@@ -58,6 +58,9 @@ editor uses yet, which fails the build once it is no longer needed.
 - `lift.rs` (NG-76b, NG-76c): the boxes last dragged, or the selected
   ones, are drawn and hit above the
   others, with their wires, until the next drag; display only.
+- `refusal.rs`: the reason by the pointer while a wire is over a port that
+  refuses it, and after a drop there (NG-143). A level gives its reasons in
+  `CanvasInput::refuses`; `CanvasOutput::refused` goes to the status bar.
 - `dots.rs` (node graph 1.5, #1387): where a box's port dots sit.
   Expanded boxes keep their rows; a `Display::Compact` box gets one dot
   per edge that has wires, on the edge facing its neighbours (free sides,

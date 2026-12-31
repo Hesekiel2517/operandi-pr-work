@@ -15,7 +15,8 @@
 //!   the mesh below, nothing welded (MM-07/08), placed by the source's
 //!   world transform without undoing the target's, or by its own points
 //!   with Source World Transform off (MM-05). Index picks sources by link
-//!   order (MM-06); Merge Hierarchy adds their child meshes (MM-11); the
+//!   order (MM-06); Merge Hierarchy adds their child meshes (MM-11) and
+//!   what linked item groups hold (`merge_sources.rs`, MMS-xx); the
 //!   polygon type and map switches drop what they turn off (MM-10).
 //!
 //! Operandi keeps the links in the op's values (`driver`, `sources`,
@@ -23,9 +24,8 @@
 //! MM-02/03), which the LXO reader and writer translate.
 use crate::boolean::{BooleanOp, Gathered, Input, boolean_with};
 use crate::boolean_smoothing::Kinds;
-use crate::meshop_types::{
-    Field, FieldKind, OpContext, OpDef, Source, Typed, TypedOp, field_links,
-};
+use crate::merge_sources::{MESH_LAYER_KEY, MeshLayer, merged_meshes};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Source, Typed, TypedOp};
 use crate::{Mesh, PolygonRepresentation, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -290,9 +290,11 @@ impl TypedOp for AxisDrillOp {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MergeMeshesOp {
-    /// The sources, in link order (Index counts in this order).
+    /// The sources, in link order (Index counts in this order): mesh
+    /// items, Group Locators and item groups.
     pub sources: Vec<u64>,
-    /// Merge Hierarchy: the sources' child meshes merge too.
+    /// Merge Hierarchy: the sources' child meshes merge too, and the
+    /// meshes of linked item groups.
     pub hierarchy: bool,
     /// Source World Transform.
     pub world: bool,
@@ -325,7 +327,8 @@ pub struct MergeMeshesOp {
     pub text: bool,
     pub line: bool,
     pub curve_fill: bool,
-    /// Internal; kept and saved as read.
+    /// Mesh Layer: the step of a source's own stack the merge stops at,
+    /// as [`crate::merge_sources::MeshLayer`] writes it.
     pub filter_ident: String,
 }
 impl Default for MergeMeshesOp {
@@ -495,9 +498,9 @@ impl TypedOp for MergeMeshesOp {
 }
 
 /// The meshes `id` stands for: itself if it's a mesh, else its mesh
-/// descendants (a group); with `children`, a mesh's descendants too. An id
-/// that names nothing is kept, so it shows as a missing input (SAFE-08).
-fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
+/// descendants (a group). An id that names nothing is kept, so it shows as
+/// a missing input (SAFE-08).
+fn meshes_of(scene: &crate::Scene, id: u64) -> Vec<u64> {
     let Some(item) = scene.item(id) else {
         return vec![id];
     };
@@ -505,7 +508,7 @@ fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
     if item.is_mesh() {
         out.push(id);
     }
-    if !item.is_mesh() || children {
+    if !item.is_mesh() {
         let mut stack = vec![id];
         while let Some(p) = stack.pop() {
             for i in scene.items.iter().filter(|i| i.parent == Some(p)) {
@@ -521,11 +524,15 @@ fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
     out
 }
 
+/// The meshes a type's values link to in a scene, for the item whose stack
+/// reads them (`None`: not known).
+type Expand = fn(&serde_json::Value, &crate::Scene, Option<u64>) -> Vec<u64>;
+
 /// A table entry whose links expand: a group stands for its meshes, and
 /// `expand` may pick and add more (Merge Meshes' Index and Hierarchy).
 struct ExpandLinks<T> {
     inner: Typed<T>,
-    expand: fn(&serde_json::Value, &crate::Scene, Vec<u64>) -> Vec<u64>,
+    expand: Expand,
     created: fn(&mut serde_json::Value, &[u64]),
 }
 impl<T: TypedOp> OpDef for ExpandLinks<T> {
@@ -551,14 +558,14 @@ impl<T: TypedOp> OpDef for ExpandLinks<T> {
         self.inner.read(version, values)
     }
     fn links(&self, values: &serde_json::Value, scene: &crate::Scene) -> Vec<u64> {
-        let ids = field_links(self.inner.fields(), values);
-        let mut out = Vec::new();
-        for id in (self.expand)(values, scene, ids) {
-            if !out.contains(&id) {
-                out.push(id);
-            }
-        }
-        out
+        (self.expand)(values, scene, None)
+    }
+    fn links_of(&self, values: &serde_json::Value, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        (self.expand)(values, scene, Some(reader))
+    }
+    fn mesh_layer(&self, values: &serde_json::Value) -> MeshLayer {
+        // Only Merge Meshes has the value.
+        MeshLayer::read(values[MESH_LAYER_KEY].as_str().unwrap_or_default())
     }
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         (self.created)(values, picked)
@@ -574,22 +581,10 @@ impl<T: TypedOp> OpDef for ExpandLinks<T> {
     }
 }
 
-fn boolean_links(_: &serde_json::Value, scene: &crate::Scene, ids: Vec<u64>) -> Vec<u64> {
-    ids.into_iter()
-        .flat_map(|id| meshes_of(scene, id, false))
-        .collect()
-}
-fn merge_links(values: &serde_json::Value, scene: &crate::Scene, ids: Vec<u64>) -> Vec<u64> {
-    let text = values["index"].as_str().unwrap_or_default();
-    let hierarchy = values["hierarchy"].as_bool().unwrap_or(false);
-    let Ok(picks) = index_picks(text, ids.len()) else {
-        // Bad text: link nothing; the op fails with the reason.
-        return Vec::new();
-    };
-    picks
-        .into_iter()
-        .flat_map(|i| meshes_of(scene, ids[i], hierarchy))
-        .collect()
+/// The one mesh, or Group Locator, a Boolean or a drill is driven by.
+fn driver_links(values: &serde_json::Value, scene: &crate::Scene, _: Option<u64>) -> Vec<u64> {
+    let driver = values["driver"].as_u64().filter(|&id| id != 0);
+    driver.map_or_else(Vec::new, |id| meshes_of(scene, id))
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
@@ -597,6 +592,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     let merge_fields = vec![
         Field::new("sources", "Source", FieldKind::Items),
         check("hierarchy", "Merge Hierarchy"),
+        // MMS-40: under Merge Hierarchy.
+        Field::new(MESH_LAYER_KEY, "Mesh Layer", FieldKind::MeshLayer),
         check("world", "Source World Transform"),
         check("useWorldXfrm", "Use World Transforms"),
         Field::new("index", "Index", FieldKind::Text),
@@ -618,7 +615,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         check("text", "Text"),
         check("line", "Polyline"),
         check("curveFill", "Curve Fill"),
-        Field::new("filterIdent", "Filter", FieldKind::Hidden),
     ];
     vec![
         Arc::new(ExpandLinks::<BooleanMeshOp> {
@@ -642,7 +638,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 ("geometry", "Polygons from Geometry"),
                 ("driver", "Polygons from Driver Surface"),
             ]),
-            expand: boolean_links,
+            expand: driver_links,
             // BOP-10: the other selected mesh drives (provisional stand-in
             // for the create dialog, MOQ-16).
             created: |values, picked| {
@@ -672,7 +668,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 ("geometry", "Polygons from Geometry"),
                 ("driver", "Polygons from Driver Surface"),
             ]),
-            expand: boolean_links,
+            expand: driver_links,
             created: |values, picked| {
                 if let Some(&driver) = picked.first() {
                     values["driver"] = driver.into();
@@ -704,7 +700,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     Field::new("selectionSetName", "Edge Selection Set", FieldKind::Text),
                 ],
             ),
-            expand: boolean_links,
+            expand: driver_links,
             created: |values, picked| {
                 if let Some(&driver) = picked.first() {
                     values["driver"] = driver.into();
@@ -713,7 +709,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         }),
         Arc::new(ExpandLinks::<MergeMeshesOp> {
             inner: Typed::new(MERGE_MESHES_OP, "Merge Meshes", "Edit", false, merge_fields),
-            expand: merge_links,
+            expand: merged_meshes,
             // MM-20: it starts with no sources.
             created: |_, _| {},
         }),

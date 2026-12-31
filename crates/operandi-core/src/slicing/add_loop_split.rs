@@ -5,7 +5,9 @@
 //! loop's stops are the same with it on or off, and a straight ring never
 //! turns a corner). This sits in the
 //! slicing area so edges never reach up into slicing.
-use crate::edge_insert::{EdgeInsertOptions, add_loop_placed, add_loop_preflight, placements};
+use crate::edge_insert::{
+    EdgeInsertOptions, add_loop_placed, add_loop_preflight, clamp_t, placements,
+};
 use crate::{Mesh, Result};
 
 /// Add a loop through the band crossing `a`–`b` at `t`, with every Add
@@ -35,7 +37,8 @@ fn add_loop_sliced(
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
     let (t1, t2) = placements(mesh, a, b, t, o);
     // At the middle Both Sides' two loops coincide and one is made (AL-05).
-    let both = o.both_sides && (t1 - t2).abs() >= 1e-9;
+    let limit = |t| if o.absolute { clamp_t(t) } else { t };
+    let both = o.both_sides && (limit(t1) - limit(t2)).abs() >= 1e-9;
     let mut positions = vec![t];
     let mut distances = Vec::new();
     if o.absolute {

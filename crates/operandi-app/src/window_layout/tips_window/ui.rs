@@ -202,7 +202,10 @@ fn bottom_row(ui: &mut Ui, area: Rect, open: &Open, tip: &Tip) -> Option<Did> {
         );
         let button = ui
             .put(rect, egui::Button::new("Try It"))
-            .on_hover_text("Opens it beside this window");
+            .on_hover_text(match what.width() {
+                Some(_) => "Opens it beside this window",
+                None => "Shows it in the main window",
+            });
         record("try", rect);
         if button.clicked() {
             did = Some(Did::Try(what));

@@ -564,10 +564,16 @@ impl ToolChain {
         if !def.takes_falloffs() || def.applies_falloff_weights() {
             return None;
         }
-        // MSF-07: UV and vertex map steps have the slot, but what they
-        // write isn't weighed yet.
-        if type_id.starts_with("uv.") || type_id.starts_with("setvmap.") {
-            return Some("Not shaped by falloffs yet: its Falloffs don't weigh UVs or vertex maps");
+        match type_id {
+            // MFO-52: they have the slot (MSF-07), but it does nothing.
+            "uv.create.item" | "uv.unwrap.item" => {
+                return Some("Falloffs don't change this step");
+            }
+            // MFO-40: only the method Falloff uses one, and it isn't built.
+            "setvmap.vnorm.item" => {
+                return Some("Falloffs don't change this step's normals");
+            }
+            _ => {}
         }
         if out.vertices.len() != input.vertices.len() {
             return Some(

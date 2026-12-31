@@ -6,6 +6,9 @@
 //!
 //! Only a wired input stops editing: its row shows the value it receives,
 //! the number alone, greyed, and its tooltip names what drives it.
+//!
+//! A modifier's input shows the setting it reads while unwired, or the
+//! number its wire brings; an input that reads 0 has no value to edit.
 use crate::anim::channel_value_editors::{self as editors, DragPhase, Edit, ValueKind};
 use crate::anim::channels_list_values::{number_text, parse_number};
 use crate::node_canvas::canvas::BoxFrame;
@@ -43,10 +46,12 @@ fn cell_id(ui: &Ui, box_id: &str, key: &ChannelKey) -> Id {
     ui.id().with(("node-value", box_id, key.text()))
 }
 
-/// The channel a box's port stands for: an item node's own channel, or a
-/// step's value on its mesh (`op<id>.<key>`). `stack` is the mesh of a
-/// Mesh Stack level; a box in an unfolded stack names its own.
-fn channel_of(id: &str, port: &str, stack: Option<u64>) -> Option<ChannelKey> {
+/// The channel a box's port stands for: an item node's own channel, a
+/// step's value on its mesh (`op<id>.<key>`), or the setting a rig node's
+/// input reads. `stack` is the mesh of a Mesh Stack level; a box in an
+/// unfolded stack names its own.
+fn channel_of(scene: &Scene, id: &str, port: &Port, stack: Option<u64>) -> Option<ChannelKey> {
+    let (side, port) = (port.side, port.name.as_str());
     let (mesh, key) = match super::stack_frames::split(id) {
         Some((mesh, key)) => (Some(mesh), key),
         None => (stack, id),
@@ -54,6 +59,11 @@ fn channel_of(id: &str, port: &str, stack: Option<u64>) -> Option<ChannelKey> {
     if let Some(op) = key.strip_prefix("op:") {
         let channel = operandi_core::stack_values::channel(op.parse().ok()?, port);
         return Some(ChannelKey::new(mesh?, &channel));
+    }
+    if let Some(piece) = key.strip_prefix("piece:") {
+        let piece = scene.animation.rig.piece(piece.parse().ok()?)?;
+        let setting = operandi_core::rig::input_setting(piece, port)?;
+        return (side == Side::Input).then(|| ChannelKey::new(piece.id, setting));
     }
     let item = key.strip_prefix("item:")?.parse().ok()?;
     Some(ChannelKey::new(item, port))
@@ -118,6 +128,18 @@ fn cell_kind(scene: &Scene, key: &ChannelKey) -> Option<(CellKind, Option<&'stat
     })
 }
 
+/// The channel wired to a rig node's input, and that input as the cell's
+/// key: such a cell only shows what the wire brings.
+fn received(scene: &Scene, id: &str, port: &Port) -> Option<(ChannelKey, ChannelKey)> {
+    let piece = scene
+        .animation
+        .rig
+        .piece(id.strip_prefix("piece:")?.parse().ok()?)?;
+    let mut wired = operandi_core::rig::modifier_inputs(piece).into_iter();
+    let (name, from) = wired.find(|(name, _)| port.side == Side::Input && *name == port.name)?;
+    Some((ChannelKey::new(piece.id, &name), from))
+}
+
 /// A channel's value as its cell writes it.
 fn shown(scene: &Scene, key: &ChannelKey, kind: &CellKind) -> Option<String> {
     match kind {
@@ -152,11 +174,28 @@ impl Operandi {
             };
             let mut cells = Vec::new();
             for p in row_ports(b) {
-                let Some(key) = channel_of(&b.id.0, &p.name, stack) else {
-                    continue;
-                };
                 let at = PortRef::new(&b.id.0, &p.name, p.side);
                 let wired = driver(model, &at);
+                if let Some((key, from)) = received(scene, &b.id.0, p) {
+                    let posed = posed.get_or_insert_with(|| self.editor.posed());
+                    if let Some(text) = number_text(posed, &from) {
+                        let cell = ValueCell {
+                            y: p.y,
+                            span,
+                            text: bare(&text),
+                            kind: CellKind::Number,
+                            locked: Some(
+                                wired
+                                    .unwrap_or_else(|| crate::anim::channel_row::DRIVEN.to_owned()),
+                            ),
+                        };
+                        cells.push((key, cell));
+                    }
+                    continue;
+                }
+                let Some(key) = channel_of(scene, &b.id.0, p, stack) else {
+                    continue;
+                };
                 let refused = editors::refusal(scene, &key).map(str::to_owned);
                 let driven = wired.is_some()
                     || operandi_core::rig::driven_by(scene, key.item, &key.channel).is_some();

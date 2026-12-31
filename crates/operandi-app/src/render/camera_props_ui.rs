@@ -259,7 +259,7 @@ impl Operandi {
             self.camera_number(ui, id, "target", "Target Distance", |c| c.target_distance, 0.001..=1e6, " m", 1., 3, CameraEdit::TargetDistance);
             // CP-V12 Sync to View.
             ui.horizontal(|ui| {
-                crate::option_row::label(ui, "");
+                crate::option_row::no_label(ui, "Sync to View");
                 let through = self.camera.through
                     && crate::camera_light_ui::view_camera(&self.editor.scene) == Some(id);
                 if ui
@@ -335,7 +335,7 @@ impl Operandi {
             ui.add_space(4.);
             let is_render = self.editor.scene.render_camera() == Some(id);
             ui.horizontal(|ui| {
-                crate::option_row::label(ui, "");
+                crate::option_row::no_label(ui, "Set as Render Camera");
                 if ui
                     .gated(crate::unavailable::unless(!is_render, "This is already the render camera"), Button::new(if is_render { "Render Camera" } else { "Set as Render Camera" }))
                     .on_hover_text("Cycles renders and Camera view look through the render camera")
@@ -355,7 +355,7 @@ impl Operandi {
             .then(|| ids.iter().copied().find(|i| *i != id))
             .flatten();
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Set Target");
             if ui
                 .gated(
                     crate::unavailable::unless(
@@ -455,7 +455,7 @@ impl Operandi {
                 )
                 .on_hover_text("Scales the background image, keeping its shape");
                 ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
+                    crate::option_row::no_label(ui, "Set Resolution from Clip");
                     if ui
                         .gated(
                             crate::unavailable::unless(
@@ -706,7 +706,7 @@ impl Operandi {
                     "Turn on Depth of Field"
                 });
                 ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
+                    crate::option_row::no_label(ui, "Autofocus");
                     if ui
                         .button("Autofocus")
                         .on_hover_text("Focus on the surface under the centre of the camera's view")
@@ -842,7 +842,7 @@ impl Operandi {
             );
             let on = c.overlay.is_some();
             ui.horizontal(|ui| {
-                crate::option_row::label(ui, "");
+                crate::option_row::no_label(ui, "Show Camera Overlay");
                 if ui
                     .button(if on {
                         "Hide Camera Overlay"
@@ -861,7 +861,7 @@ impl Operandi {
                 }
             });
             ui.horizontal(|ui| {
-                crate::option_row::label(ui, "");
+                crate::option_row::no_label(ui, "Show Stereo Volume");
                 ui.gated(
                     Some("Needs stereo cameras (not built yet)"),
                     Button::new("Show Stereo Volume"),

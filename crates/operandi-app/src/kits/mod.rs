@@ -5,6 +5,7 @@
 pub(crate) mod kit_changes;
 #[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_changes_tests;
+pub(crate) mod kit_channel_row_ui;
 pub(crate) mod kit_command_dialog;
 #[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_command_dialog_tests;

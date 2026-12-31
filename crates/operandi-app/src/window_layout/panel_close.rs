@@ -48,6 +48,9 @@ impl Operandi {
     pub(crate) fn close_registry_panel(&mut self, kind: PanelKind) -> Result<(), String> {
         let name = crate::window_layout::kit_panel_tab::label(kind);
         if let Some(pane) = self.registry_dock_pane(kind) {
+            if super::view_panels::in_view_area(&self.views, pane) {
+                return self.close_panel_in_view(pane);
+            }
             if self.panel_maximized == Some(pane) {
                 self.panel_maximized = None;
             }

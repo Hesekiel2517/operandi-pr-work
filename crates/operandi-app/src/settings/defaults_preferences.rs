@@ -185,6 +185,8 @@ pub struct Overlays {
     pub current_tool: bool,
     /// Which snapping is on. Provisional: off.
     pub snapping_state: bool,
+    /// What the renderer drawing a live view is doing. Provisional: off.
+    pub live_renderer_progress: bool,
 }
 impl Default for Overlays {
     fn default() -> Self {
@@ -195,6 +197,7 @@ impl Default for Overlays {
             polygon_type: false,
             current_tool: false,
             snapping_state: false,
+            live_renderer_progress: false,
         }
     }
 }
@@ -582,6 +585,9 @@ impl crate::Operandi {
                 "Snapping: Off".into()
             });
         }
+        if o.live_renderer_progress {
+            lines.extend(self.storm_views.progress_line(self.drawing_view));
+        }
         // Always shown: some items are graphics memory stand-ins.
         lines.extend(
             self.gpu_memory
@@ -812,6 +818,17 @@ impl crate::Operandi {
                 d.snapping_state,
                 "Whether snapping is on, and to what",
             );
+            rows::check_d(
+                ui,
+                "Live Renderer Progress",
+                &mut o.live_renderer_progress,
+                d.live_renderer_progress,
+                "What the renderer drawing this view is doing: its samples or \
+                 other status, the time so far, or Finished. Only in views drawn \
+                 by Cycles, Storm or another live renderer. The text changes while \
+                 the picture refines, which can distract, and screenshots of the \
+                 view include it",
+            );
         });
         rows::note(ui, "Shown at the lower right of each 3D view.");
         self.save_defaults(before);
@@ -1018,6 +1035,7 @@ mod tests {
             polygon_type: true,
             current_tool: true,
             snapping_state: true,
+            live_renderer_progress: true,
         };
         a.editor.scene.selection.mode = Mode::Polygon;
         a.editor.scene.selection.faces = vec![0, 1].into();

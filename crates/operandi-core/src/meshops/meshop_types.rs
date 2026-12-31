@@ -69,6 +69,9 @@ pub enum FieldKind {
     /// path and a value, both fractions shown as percentages, and a shape
     /// (ring_shape.rs).
     AlongPath,
+    /// Merge Meshes' Mesh Layer, saved as text: "(none)", a step of a
+    /// linked mesh's stack, or its Base Mesh (merge_sources.rs).
+    MeshLayer,
     /// Saved and loaded as it is, never shown (a value only files use).
     Hidden,
 }
@@ -375,6 +378,17 @@ pub trait OpDef: Send + Sync {
     fn links(&self, values: &serde_json::Value, scene: &crate::Scene) -> Vec<u64> {
         let _ = scene;
         field_links(self.fields(), values)
+    }
+    /// [`Self::links`] for the step on item `reader`'s stack: a type whose
+    /// link can stand for many meshes leaves `reader` itself out.
+    fn links_of(&self, values: &serde_json::Value, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        let _ = reader;
+        self.links(values, scene)
+    }
+    /// How far up the linked meshes' own stacks this op reads.
+    fn mesh_layer(&self, values: &serde_json::Value) -> crate::merge_sources::MeshLayer {
+        let _ = values;
+        crate::merge_sources::MeshLayer::Finished
     }
     /// A new op's values, given the other items selected when it was
     /// added (in selection order). Boolean takes the first as its driver

@@ -20,7 +20,7 @@
 |---|---|---|
 | **Mode** | What a click does: **Add** points, **Edit** them, or **Delete** them. | Add |
 | **Type** | What the points make: **Polygon**, **Vertices**, **Subdivision**, **Polyline**, **Catmull-Clark** or **B-Spline**. (**Spline Patch** is greyed: not available yet.) | Polygon |
-| **Current Point** | Which point the Position fields edit. | the last one |
+| **Current Point** | Which point the Position fields edit. It's filled in the 3D view; the others are hollow. Click a point to make it current. | the last one |
 | **Position X**, **Y**, **Z** | The current point's position. | where you clicked |
 | **Flip Polygon** | Reverses the new polygons so they face the other way. | Off |
 | **Close** | Joins the last point back to the first (for **Polyline** and walls). | Off |

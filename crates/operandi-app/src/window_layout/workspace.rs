@@ -400,6 +400,10 @@ impl Operandi {
         if self.mesh_op_tab() {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
         }
+        // NG-221: a rig node picked on the Schematic, over the items.
+        if let Some(tab) = self.rig_node_tab() {
+            return vec![tab];
+        }
         // #279: a light picked in the Shader Tree shows its own tabs.
         if self.shader_properties_active() {
             use crate::environment_ui::{
@@ -742,8 +746,11 @@ impl Operandi {
                     // which then spans the row; short labels ("Y") keep
                     // the three columns (UIC-110/111). The field always
                     // fits the panel instead of running past its edge.
-                    let (rects, _) = crate::form::rows::frame(ui, Some(&row.shown_label()), "");
-                    self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    let label = row.shown_label();
+                    crate::form::find_rows::row(ui, &label, |ui| {
+                        let (rects, _) = crate::form::rows::frame(ui, Some(&label), "");
+                        self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    });
                 })
             },
         );

@@ -68,6 +68,7 @@ pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         style: &style,
         nav: &SimpleNav,
         accepts: &|_, _| false,
+        refuses: None,
         tool: None,
         outside_wire: None,
         pinned: None,

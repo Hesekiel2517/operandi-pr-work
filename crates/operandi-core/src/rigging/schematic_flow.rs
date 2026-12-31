@@ -161,7 +161,7 @@ fn flow_command(e: &mut Editor, a: &Args) -> Result<(), String> {
     e.anim_step("Flow", |e| {
         let w = schematic_pages::workspace_mut(&mut e.scene, ws);
         w.flow = Some(flow);
-        schematic_pages::apply_plan(w, plan);
+        schematic_pages::apply_plan(&mut e.scene, ws, plan);
         Ok(true)
     })?;
     Ok(())
@@ -200,7 +200,7 @@ fn display_command(e: &mut Editor, a: &Args) -> Result<(), String> {
         let w = schematic_pages::workspace_mut(&mut e.scene, ws);
         w.display = Some(display);
         if let Some(plan) = plan {
-            schematic_pages::apply_plan(w, plan);
+            schematic_pages::apply_plan(&mut e.scene, ws, plan);
         }
         Ok(true)
     })?;

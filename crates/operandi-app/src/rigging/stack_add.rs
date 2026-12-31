@@ -161,6 +161,7 @@ impl Operandi {
         at: &[Pos2],
         level: &str,
     ) -> Vec<String> {
+        self.stack_chain_browser(ctx);
         let Some(to) = self.schematic.stack.add_to.clone() else {
             return Vec::new();
         };

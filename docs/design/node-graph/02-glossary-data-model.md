@@ -1,6 +1,6 @@
 # Node graphs: glossary and data model
 
-**Draft 23, 2026-12-26** (a channel can be both an input and an output on one node, NG-17b; a composed port with a whole wire takes no component wire on that side, NG-29a; **Draft 22, 2026-12-25**: a port follows its channel: deleted with it, renamed with it, NG-17a; rig → mesh wires are rig links, drawn on both levels, NG-35; **Draft 21, 2026-12-21**: a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
+**Draft 24, 2026-12-31** (inputs that grow, named A, B, C…, NG-25a; an option is an `integer` channel, NG-25b; **Draft 23, 2026-12-26**: a channel can be both an input and an output on one node, NG-17b; a composed port with a whole wire takes no component wire on that side, NG-29a; **Draft 22, 2026-12-25**: a port follows its channel: deleted with it, renamed with it, NG-17a; rig → mesh wires are rig links, drawn on both levels, NG-35; **Draft 21, 2026-12-21**: a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
 the words and the structure every Operandi node graph shares (rig
 Schematic, material board, imported material graphs, and future levels
 such as procedural modelling). UI and interaction come in later pages.
@@ -250,7 +250,7 @@ node *points at* a target and maps some of its channels.
   | Type | Holds | Rig today | Material today |
   |---|---|---|---|
   | `number` | one floating-point value | every channel | `float` |
-  | `integer` | a whole number | (choice channels) | `integer` |
+  | `integer` | a whole number | choice channels (NG-25b) | `integer` |
   | `boolean` | on/off | (toggle channels) | `boolean` |
   | `vector2` | two numbers (a UV) | (none) | `vector2` |
   | `vector3` | three numbers | (pos/rot/scale as three ports) | `vector3` |
@@ -311,10 +311,29 @@ node *points at* a target and maps some of its channels.
   matrix). *(The material board does exactly this; the rig mostly does,
   with unwired modifier inputs reading 0.)*
 - **NG-25** **Dynamic ports.** A node kind may make its port list depend
-  on its settings, for example one input per name in an Expression's
-  formula, or one per target of a constraint. When a setting removes a
-  port, wires into it are removed in the same undo step, and the command
-  says so. *(PR #1196 does this for Expression nodes.)*
+  on its settings, for example one per target of a constraint. When a
+  setting removes a port, wires into it are removed in the same undo
+  step, and the command says so.
+- **NG-25a** **Inputs that grow** (Sylvain, 2026-12-31). A Math Multi, a
+  Switch and an Expression take as many inputs as they need, named
+  **A, B, C…** in order, up to Z. Once every input shown is in use, the
+  node offers the first free letter; an input is in use when it is wired, has a value
+  of its own, or is named in the node's formula. Removing a wire never
+  renames the other inputs.
+- **NG-25b** **An option is an `integer` channel** (Sylvain, 2026-12-31).
+  A setting picked from a menu (a Math node's Operation, a falloff's
+  shape…) is a channel like any other, on every kind of node and in
+  every domain. It can be mapped as an input or an output (NG-17) and
+  its type is `integer` (NG-21):
+  - each choice has a **fixed number**, counted from 0 in menu order. A
+    choice added later takes the next free number, wherever the menu
+    shows it, so saved wires keep their meaning;
+  - a wired input picks the choice with that number; the number is
+    rounded, and held between the first and the last choice;
+  - an output gives the number of the choice in use;
+  - a choice that changes the node's ports, or that the domain can't
+    change while it evaluates, can be edited but not wired as an input,
+    and the refusal says why (NG-34).
 - **NG-26** **Add-port placeholders** (the rig's `+` port) are a UI
   affordance, not a port: they never appear in queries or saved data.
 
@@ -409,8 +428,8 @@ the two.
 
   Only a node kind can declare an array; the user's channel mapping
   (NG-17) never makes one. Nodes that grow one port per wire (NG-25)
-  stay valid where each input needs its own name (an Expression's `a`,
-  `b`).
+  stay valid where each input needs its own name (an Expression's `A`,
+  `B`, NG-25a).
 - **NG-32** **No loops inside a level.** A connect that would make a node
   depend on itself is refused with a message naming the loop. A loop that
   arrives in a file is kept, its nodes are shown broken, and they evaluate
@@ -420,7 +439,10 @@ the two.
   wires; it never keeps its own list.
 - **NG-34** Every refused connect gives a **reason** the user can read
   ("Those types don't fit", "Wire constraints from Animate > Constrain",
-  "That would make X depend on itself"). A refusal changes nothing.
+  "That would make X depend on itself"). A refusal changes nothing: when
+  a gesture makes a wire and something with it (a nodegraph port's
+  instance, the old wire it replaces), a refused wire takes the whole
+  gesture back (Sylvain, 2026-12-30).
 - **NG-35** **Wires between levels** (a rig channel driving a material
   input, a procedural output feeding a deformer) follow the rules of
   rig → mesh (page 05, NG-288b) (Jason, 2026-12-13, Q6; built after One Schematic steps 4 to 6):
@@ -670,7 +692,7 @@ port is made on purpose, named, and can be placed many times.
 | NG-27..29 composed / decomposed ports | Decomposed only (X/Y/Z channels, no `pos` port) | Composed only (no component wires) | Neither has the switch; SC-Q12's "expanded vector rows" is the rig side of it |
 | NG-22 compatibility | Refuses `world` and text only | Yes | |
 | NG-24 own value | Partly (unwired inputs read 0) | Yes | |
-| NG-25 dynamic ports | Expression (PR #1196), constraint targets | No | |
+| NG-25 dynamic ports | Expression, Switch, constraint targets | No | Inputs that grow (NG-25a) and option ports (NG-25b) are new |
 | NG-31 replace on connect | Yes | Yes | |
 | NG-32 loops refused | Yes | Yes | |
 | NG-40 layout saved | Saved workspaces only | Yes | |
