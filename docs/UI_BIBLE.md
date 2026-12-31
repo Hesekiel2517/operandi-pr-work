@@ -1261,13 +1261,20 @@ Added 2026-11-14, the maintainer's OK.
   pop-up or a badge (2026-12-26). It opens by
   itself at launch, last: after the first frame, the recovery question, the
   crash prompt and the update question, and never on top of another. Each
-  launch shows the next tip. The checkbox stops that, but a tip marked as
+  launch shows a tip not seen yet, newest first, and no window once all were
+  seen (the maintainer, 2026-12-31). The checkbox stops that, but a tip marked as
   news still shows once, after the update that brings it. Help > Tips opens
   it any time. Esc closes it (exception to UIC-183: nobody asked for it to
   open), and Left and Right change the tip. Try It opens the panel beside
   it, pinned where it can be, and the window stays. Keys in a tip are the
   user's own, and a tip never names another app. (the maintainer,
   2026-12-25.)
+  Window > Panels > Tips has the same as a panel that docks, tabs and floats
+  like any other (the maintainer, 2026-12-31). The picture fits its width, and
+  in a narrow one the star link goes under the text and the checkbox under the
+  buttons. While it is open, Help > Tips brings it forward, and while it shows
+  the launch's tip comes up in it and no window opens. The arrow keys and Esc
+  stay the scene's there.
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1781,5 +1788,5 @@ UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
 UIC-333 · 13 Popovers · Find: one search for commands, items and Shader Tree rows.
-UIC-334 · 13 Popovers · Tips: a tip at launch and from Help > Tips.
+UIC-334 · 13 Popovers · Tips: a tip at launch, from Help > Tips and as a panel.
 UIC-335 · 9 Property panels · Search field in Properties and Preferences.
