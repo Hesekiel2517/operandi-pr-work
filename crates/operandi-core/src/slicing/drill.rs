@@ -30,15 +30,22 @@
 //!    area, the open-edge length is unchanged (no gaps or T-junctions) and
 //!    the rebuilt mesh validates. Any failure, or a panic, changes nothing.
 //!
+//! A cutter may also have polygons that enclose nothing (`drill_open.rs`):
+//! they cut lines, whose loose ends are tied to the polygon's outline.
+//!
 //! Provisional (docs/SPECIFICATION_QUESTIONS.md DRILL-Q*): no named result
 //! sets (DRILL-22), no progress bar or Esc cancel (DRILL-09), per-point maps
 //! on new points are not interpolated (as Boolean), and the procedural
 //! versions (DRILL-30) are a later stage.
 use crate::boolean::{
-    BooleanOptions, BooleanProblem, DriveMesh, EngineOp, Gathered, Tri, bbox, corner_blend,
+    BooleanOptions, BooleanProblem, DriveMesh, EngineOp, Gathered, Input, Tri, bbox, corner_blend,
     guarded, manifold_run, orient, plural, preflight,
 };
 use crate::drill_front::{StepOptions, auto_direction, front_sides, keep_edges, sliced_edges};
+use crate::drill_open::{
+    NO_AREA, Rims, Walls, distance_to, edge_on_lines, front_sides_of_lines, has_polygons,
+    kept_lines, lies_in,
+};
 use crate::drill_split::{Frame, Node, cut_polygon};
 use crate::edge_commands::{OutFace, rebuild};
 use crate::topology::edge_key;
@@ -209,7 +216,7 @@ const NO_DRIVER: &str = "No driver: show a background mesh or pick a Surface Ite
 
 /// A uniform grid over the driver's triangles, for "which triangles are
 /// near this box" questions.
-struct Grid {
+pub(crate) struct Grid {
     lo: DVec3,
     cell: DVec3,
     dims: [usize; 3],
@@ -218,7 +225,7 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(pos: &[DVec3], tris: &[[u32; 3]]) -> Self {
+    pub(crate) fn new(pos: &[DVec3], tris: &[[u32; 3]]) -> Self {
         let boxes: Vec<(DVec3, DVec3)> = tris
             .iter()
             .map(|t| bbox(&t.map(|i| pos[i as usize])))
@@ -260,7 +267,7 @@ impl Grid {
         ([0, 1, 2].map(|k| at(lo, k)), [0, 1, 2].map(|k| at(hi, k)))
     }
     /// Triangles whose box meets `lo..hi` (grown by `pad`).
-    fn near(&self, lo: DVec3, hi: DVec3, pad: f64) -> Vec<u32> {
+    pub(crate) fn near(&self, lo: DVec3, hi: DVec3, pad: f64) -> Vec<u32> {
         let (lo, hi) = (lo - DVec3::splat(pad), hi + DVec3::splat(pad));
         let (a, b) = self.range(lo, hi);
         let mut out = BTreeSet::new();
@@ -300,11 +307,15 @@ impl Shadow {
     }
 }
 
-/// A closed driver surface in work space (the target's local space, moved
+/// A driver surface in work space (the target's local space, moved
 /// so the run is centred on the origin).
 pub(crate) struct Cutter {
     pos: Vec<DVec3>,
     tris: Vec<[u32; 3]>,
+    /// The first `solid` triangles enclose space. The rest only cut.
+    solid: usize,
+    /// Where those that only cut end.
+    rims: Option<Rims>,
     grid: Grid,
     shadow: Option<Shadow>,
     /// Distance under which a point is on the surface (Q6).
@@ -335,16 +346,43 @@ impl Cutter {
         let grid = Grid::new(&pos, &tris);
         Self {
             pos,
+            solid: tris.len(),
             tris,
+            rims: None,
             grid,
             shadow,
             on: 1e-7 * size,
             far: 16. * size,
         }
     }
+    /// This cutter with `walls` that cut but enclose nothing.
+    fn with_walls(solid: Option<(Tri, Option<Shadow>)>, walls: Walls, size: f64) -> Self {
+        let (mut tri, shadow) = solid.unwrap_or_default();
+        let (solid, base) = (tri.tris.len(), tri.pos.len() as u32);
+        tri.pos.extend(walls.pos);
+        tri.tris
+            .extend(walls.tris.iter().map(|t| t.map(|i| i + base)));
+        Self {
+            solid,
+            rims: Rims::new(walls.rims),
+            ..Self::new(tri.pos, tri.tris, shadow, size)
+        }
+    }
+    /// Can anything be inside it?
+    pub(crate) fn encloses(&self) -> bool {
+        self.solid > 0
+    }
+    /// Has it polygons that only cut?
+    fn has_walls(&self) -> bool {
+        self.solid < self.tris.len()
+    }
+    /// Is `t` one of them?
+    fn is_wall(&self, t: u32) -> bool {
+        t as usize >= self.solid
+    }
     /// The area of the shadow a [`prism_cutter`] was made from.
     pub(crate) fn shadow_area(&self, size: f64) -> f64 {
-        let volume: f64 = (0..self.tris.len() as u32)
+        let volume: f64 = (0..self.solid as u32)
             .map(|t| self.tri(t))
             .map(|[a, b, c]| a.dot(b.cross(c)) / 6.)
             .sum();
@@ -359,13 +397,14 @@ impl Cutter {
         self.grid
             .near(p, p, self.on)
             .into_iter()
+            .filter(|&t| !self.is_wall(t))
             .any(|t| point_triangle_distance(p, self.tri(t)) <= self.on)
     }
 
     /// Test 1: the generalized winding number (|w| > ½ is inside).
     fn winding_inside(&self, p: DVec3) -> bool {
         let mut total = 0.;
-        for t in 0..self.tris.len() as u32 {
+        for t in 0..self.solid as u32 {
             let [a, b, c] = self.tri(t).map(|v| v - p);
             let (la, lb, lc) = (a.length(), b.length(), c.length());
             let num = a.dot(b.cross(c));
@@ -389,7 +428,7 @@ impl Cutter {
         'direction: for d in DIRECTIONS {
             let q = p + DVec3::from_array(d).normalize() * self.far;
             let mut crossings = 0;
-            for (t, &(lo, hi)) in self.grid.boxes.iter().enumerate() {
+            for (t, &(lo, hi)) in self.grid.boxes[..self.solid].iter().enumerate() {
                 let (sl, sh) = (p.min(q), p.max(q));
                 if (hi.cmplt(sl) | lo.cmpgt(sh)).any() {
                     continue;
@@ -419,6 +458,9 @@ impl Cutter {
 
     /// DRILL-15/20: inside or outside, from two independent tests.
     fn inside(&self, p: DVec3) -> Result<bool> {
+        if !self.encloses() {
+            return Ok(false);
+        }
         if self.on_surface(p) {
             return Ok(true);
         }
@@ -630,6 +672,8 @@ pub(crate) struct Pieces {
     pub(crate) faces: Vec<(OutFace, bool)>,
     /// New points (target local space).
     pub(crate) new_points: Vec<DVec3>,
+    /// The edges the driver cut, when it has polygons that enclose nothing.
+    pub(crate) lines: BTreeSet<(u32, u32)>,
     /// Did the driver cut or touch any polygon?
     touched: bool,
 }
@@ -673,6 +717,7 @@ fn drill_pieces(
         only,
     };
     let mut new_points: Vec<DVec3> = Vec::new();
+    let mut lines = BTreeSet::new();
     let target: Vec<usize> = g
         .target
         .faces
@@ -688,7 +733,7 @@ fn drill_pieces(
     let mut whole: Vec<usize> = Vec::new(); // polygons the driver doesn't touch
     let mut touched = !edge_cuts.is_empty();
     for &f in &target {
-        match run.split_face(f, &edge_cuts, &mut new_points)? {
+        match run.split_face(f, &edge_cuts, &mut new_points, &mut lines)? {
             Some(pieces) => {
                 touched = true;
                 faces.extend(pieces);
@@ -708,16 +753,17 @@ fn drill_pieces(
     Ok(Pieces {
         faces,
         new_points,
+        lines,
         touched,
     })
 }
 
 /// A target polygon in work space.
-struct Flat {
-    frame: Frame,
+pub(crate) struct Flat {
+    pub(crate) frame: Frame,
     /// Its corners, in 3D and in `frame`.
-    pts: Vec<DVec3>,
-    flat: Vec<DVec2>,
+    pub(crate) pts: Vec<DVec3>,
+    pub(crate) flat: Vec<DVec2>,
     triangles: Vec<[usize; 3]>,
 }
 
@@ -737,6 +783,13 @@ impl Flat {
             flat,
             triangles,
         })
+    }
+    /// Does this cut lie along one side?
+    fn on_outline(&self, (a, b): (DVec3, DVec3), eps: f64) -> bool {
+        let n = self.pts.len();
+        (0..n)
+            .map(|i| [self.pts[i], self.pts[(i + 1) % n]])
+            .any(|side| [a, b].iter().all(|&p| distance_to(p, side).0 <= eps))
     }
     /// The point of the polygon at `q`: barycentric on its triangle holding
     /// `q` (nearest).
@@ -802,7 +855,13 @@ impl Run<'_> {
             let (lo, hi) = bbox(&[p, q]);
             let mut ts: Vec<f64> = Vec::new();
             for t in self.cutter.grid.near(lo, hi, self.eps) {
-                ts.extend(edge_hits(p, q, self.cutter.tri(t)));
+                let tri = self.cutter.tri(t);
+                if !(self.cutter.is_wall(t) && lies_in(&[p, q], tri, self.eps)) {
+                    ts.extend(edge_hits(p, q, tri));
+                }
+            }
+            if let Some(rims) = &self.cutter.rims {
+                ts.extend(rims.edge_hits(p, q, self.eps));
             }
             ts.retain(|&t| t * len > self.eps && (1. - t) * len > self.eps);
             ts.sort_by(f64::total_cmp);
@@ -828,9 +887,18 @@ impl Run<'_> {
         let mut segments = Vec::new();
         for t in self.cutter.grid.near(lo, hi, self.eps) {
             let dt = self.cutter.tri(t);
-            for tri in &flat.triangles {
-                segments.extend(tri_tri(tri.map(|i| flat.pts[i]), dt));
+            if self.cutter.is_wall(t) && lies_in(&flat.pts, dt, self.eps) {
+                continue;
             }
+            let cuts = (flat.triangles.iter()).filter_map(|t| tri_tri(t.map(|i| flat.pts[i]), dt));
+            match self.cutter.is_wall(t) {
+                // A wall that lies along the outline cuts nothing there.
+                true => segments.extend(cuts.filter(|&s| !flat.on_outline(s, self.eps))),
+                false => segments.extend(cuts),
+            }
+        }
+        if let Some(rims) = &self.cutter.rims {
+            segments.extend(rims.segments_in(flat, self.eps));
         }
         segments
     }
@@ -879,6 +947,7 @@ impl Run<'_> {
         f: usize,
         edge_cuts: &EdgeCuts,
         new_points: &mut Vec<DVec3>,
+        lines: &mut BTreeSet<(u32, u32)>,
     ) -> Result<Option<Vec<(OutFace, bool)>>> {
         let (mesh, base) = (self.mesh, self.base);
         let verts = &mesh.faces[f].vertices;
@@ -903,7 +972,8 @@ impl Run<'_> {
         let boundary = self.outline(f, &flat, edge_cuts, new_points);
         let to_2d = |p: DVec3| flat.frame.flat(p);
         let lift = |q: DVec2| flat.lift(q);
-        let cut = cut_polygon(boundary, &segments, &to_2d, &lift, self.eps)?;
+        let open = self.cutter.has_walls();
+        let cut = cut_polygon(boundary, &segments, &to_2d, &lift, self.eps, open)?;
         let mut ids: Vec<Option<u32>> = cut.nodes.iter().map(|n| n.id).collect();
         let own_area = newell(&flat.pts).length();
         let normal = newell(&flat.pts).normalize();
@@ -944,6 +1014,7 @@ impl Run<'_> {
             }
             faces.push((out_face(mesh, f, vertices, new_points, base), inside));
         }
+        lines.extend((cut.lines.iter()).filter_map(|&(a, b)| Some(edge_key(ids[a]?, ids[b]?))));
         // DRILL-19: the pieces cover the polygon exactly.
         if (covered - own_area).abs() > 1e-6 * own_area {
             return Err("the cut pieces didn't cover their polygon".into());
@@ -1059,21 +1130,46 @@ fn open_length(points: &dyn Fn(u32) -> DVec3, faces: &[&[u32]]) -> f64 {
 // ── Drivers ─────────────────────────────────────────────────────────────
 
 /// Solid Drill: the drivers, pre-flighted (DRILL-03) and unioned when
-/// there are several (DRILL-02, BOOL-07), in work space.
-fn solid_cutter(g: &Gathered, what: &str, centre: DVec3, size: f64) -> Result<Cutter> {
+/// there are several (DRILL-02, BOOL-07), in work space. Slice also takes
+/// drivers that don't pass (EOC-21).
+fn solid_cutter(g: &Gathered, op: DrillOp, what: &str, centre: DVec3, size: f64) -> Result<Cutter> {
     let to_local = g.to_world.inverse();
     let mut solids = Vec::new();
+    let mut walls = Walls::default();
     for input in &g.drivers {
-        let (mut tri, _) =
-            preflight(g, input).map_err(|p| format!("{what}: {}. Nothing changed.", p.message))?;
+        let mut tri = match preflight(g, input) {
+            Ok((tri, _)) => tri,
+            Err(_) if slices_open(g, input, op) => {
+                walls
+                    .add_polygons(g, input, centre)
+                    .map_err(|e| format!("{what}: {e}. Nothing changed."))?;
+                continue;
+            }
+            Err(p) => {
+                let hint = match has_polygons(&g.combined, input) {
+                    true => " Only Slice takes a driver like this.",
+                    false => "",
+                };
+                return Err(format!("{what}: {}.{hint} Nothing changed.", p.message));
+            }
+        };
         for p in &mut tri.pos {
             *p = to_local.transform_point3(*p) - centre;
         }
         tri.owner = vec![0; tri.tris.len()];
         solids.push(tri);
     }
-    let solid = union(solids, what)?;
-    Ok(Cutter::new(solid.pos, solid.tris, None, size))
+    let solid = match solids.is_empty() {
+        true => None,
+        false => Some((union(solids, what)?, None)),
+    };
+    Ok(Cutter::with_walls(solid, walls, size))
+}
+
+/// Does Solid Drill cut with this driver as it stands, closed or not
+/// (EOC-21)? The rule for what is inside an open one isn't known (EOC-22).
+fn slices_open(g: &Gathered, input: &Input, op: DrillOp) -> bool {
+    op == DrillOp::Slice && has_polygons(&g.combined, input)
 }
 
 fn union(mut solids: Vec<Tri>, what: &str) -> Result<Tri> {
@@ -1108,7 +1204,8 @@ fn local_axis(g: &Gathered, axis: DrillAxis, what: &str) -> Result<DVec3> {
 }
 
 /// Axis Drill: every driver polygon's shadow along `d` (called `along`),
-/// extruded far both ways, unioned (DRILL-04/14).
+/// extruded far both ways, unioned (DRILL-04/14). Polygons that stand
+/// edge-on are walls (EOC-02).
 fn prism_cutter(
     g: &Gathered,
     d: DVec3,
@@ -1137,7 +1234,7 @@ fn prism_cutter(
                 })
                 .collect();
             let area = area_2d(&flat);
-            if area.abs() <= 1e-12 * size * size {
+            if area.abs() <= NO_AREA * size * size {
                 continue;
             }
             if area < 0. {
@@ -1178,19 +1275,20 @@ fn prism_cutter(
             polygons.push((flat, lo, hi));
         }
     }
-    if solids.is_empty() {
+    let flat = |p: DVec3| DVec2::new((p - centre).dot(e1), (p - centre).dot(e2));
+    let at = |q: DVec2, s: f64| e1 * q.x + e2 * q.y + d * s;
+    let walls = Walls::of_lines(&edge_on_lines(g, &flat, size), &at, h);
+    if solids.is_empty() && walls.tris.is_empty() {
         return Err(format!(
             "{what}: The driver has no outline along {}. Nothing changed.",
             along
         ));
     }
-    let solid = union(solids, what)?;
-    Ok(Cutter::new(
-        solid.pos,
-        solid.tris,
-        Some(Shadow { e1, e2, polygons }),
-        size,
-    ))
+    let solid = match solids.is_empty() {
+        true => None,
+        false => Some((union(solids, what)?, Some(Shadow { e1, e2, polygons }))),
+    };
+    Ok(Cutter::with_walls(solid, walls, size))
 }
 
 // ── The command ─────────────────────────────────────────────────────────
@@ -1207,6 +1305,7 @@ impl Editor {
             .ok()?;
         g.drivers
             .iter()
+            .filter(|input| !slices_open(&g, input, o.op))
             .find_map(|input| preflight(&g, input).err())
     }
 
@@ -1241,9 +1340,9 @@ impl Editor {
             DrillKind::Axis => *self.presets.get_mut::<crate::drill::AxisDrillPreset>() = o.clone(),
         }
         let before = self.scene.clone();
-        if o.op == DrillOp::Stencil {
+        let key = o.stencil_material().to_owned();
+        if o.op == DrillOp::Stencil && mesh.faces.iter().any(|f| f.material == key) {
             // The material and the cut are one undo step.
-            let key = o.stencil_material().to_owned();
             let shown = self.scene.material_or_default(&key);
             let made = self.scene.map_materials_into_default_tree().and_then(|()| {
                 self.scene
@@ -1397,15 +1496,25 @@ pub(crate) fn drill_mesh(
         (DrillKind::Axis, false) => Some((local_axis(g, o.axis, what)?, o.axis.label())),
     };
     let cutter = match direction {
-        None => solid_cutter(g, what, centre, size)?,
+        None => solid_cutter(g, o.op, what, centre, size)?,
         Some((d, along)) => prism_cutter(g, d, along, what, centre, size)?,
     };
+    if let (DrillOp::Core, false, Some((_, along))) = (o.op, cutter.encloses(), direction) {
+        // EOC-05: ours, rather than an empty mesh with loose points.
+        return Err(format!(
+            "{what}: the cutter encloses no area along {along}, so nothing would be left. Use Slice to cut lines. Nothing changed."
+        ));
+    }
     let refused = |e| format!("{what}: {e}. Nothing changed.");
     let mut pieces = drill_pieces(g, &cutter, centre, size, None).map_err(refused)?;
     if step.front_only
         && let Some((d, _)) = direction
     {
-        let front = front_sides(g, &pieces, d, step.auto, &cutter, size).map_err(refused)?;
+        let front = match cutter.encloses() {
+            true => front_sides(g, &pieces, d, step.auto, &cutter, size),
+            false => front_sides_of_lines(g, &pieces, d, size),
+        }
+        .map_err(refused)?;
         pieces = drill_pieces(g, &cutter, centre, size, Some(&front)).map_err(refused)?;
     }
     check_gaps(g, &pieces, size, what)?;
@@ -1415,8 +1524,9 @@ pub(crate) fn drill_mesh(
     {
         return Err(format!("{what}: {why}, so nothing changed."));
     }
-    let new_edges = sliced_edges(&pieces);
+    let mut new_edges = sliced_edges(&pieces);
     let (out, stencil) = picked(g, o.op, pieces.faces);
+    new_edges.extend(kept_lines(&pieces.lines, out.iter().map(|f| &f.vertices)));
     let mut vertices = mesh.vertices.clone();
     vertices.extend_from_slice(&pieces.new_points);
     let mut result = rebuild(mesh, vertices, out, &[], what)?;
@@ -1426,11 +1536,13 @@ pub(crate) fn drill_mesh(
     if let Some(name) = &step.sliced_edges {
         keep_edges(&mut result, name, new_edges);
     }
+    // Loose points of the target stay. A driver's go with the driver.
+    let (own_faces, own_points) = own_counts(g);
     let was_used: BTreeSet<u32> = mesh
         .used_points()
         .iter()
         .enumerate()
-        .filter(|(_, u)| **u)
+        .filter(|(v, u)| **u || *v >= own_points)
         .map(|(v, _)| v as u32)
         .chain(mesh.vertices.len() as u32..result.vertices.len() as u32)
         .collect();
@@ -1439,7 +1551,6 @@ pub(crate) fn drill_mesh(
         .validate()
         .map_err(|e| format!("{what}: the result couldn't be rebuilt ({e}). Nothing changed."))?;
     // Unchanged (a Slice along existing edges): no step.
-    let (own_faces, own_points) = own_counts(g);
     if result.faces[..] == mesh.faces[..own_faces]
         && result.vertices[..] == mesh.vertices[..own_points]
     {
@@ -1447,7 +1558,7 @@ pub(crate) fn drill_mesh(
             "{what}: the cut lines lie on existing edges, so nothing changed."
         ));
     }
-    let message = match (o.op, result.faces.is_empty()) {
+    let mut message = match (o.op, result.faces.is_empty()) {
         (DrillOp::Core, true) => {
             "Core: the driver doesn't reach the target, so nothing is left.".to_string()
         }
@@ -1461,6 +1572,9 @@ pub(crate) fn drill_mesh(
             plural(result.faces.len(), "polygon", "polygons")
         ),
     };
+    if let Some(note) = cutter.nothing_inside(o.op, material) {
+        message = format!("{message}; {note}");
+    }
     Ok((result, message))
 }
 

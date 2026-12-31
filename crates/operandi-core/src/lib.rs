@@ -114,7 +114,7 @@ pub use slicing::{
 #[allow(unused_imports)]
 pub(crate) use slicing::{
     boolean_pieces, boolean_sides, boolean_smoothing, boolean_targets, boolean_uvs, drill_front,
-    drill_split, support_edges,
+    drill_open, drill_split, support_edges,
 };
 mod meshops;
 pub use meshops::add_deformer;
