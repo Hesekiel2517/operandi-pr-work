@@ -142,6 +142,7 @@ for the keys it shares with this list (see
 | `light_group` | The light's own pass name, if any. |
 | `links` | Light linking, or absent: `mode` (`include` or `exclude`) and `items` (item ids). |
 | `mesh` | Cylinder and mesh lights: the `meshes` index of the glowing surface. That mesh already carries the light as its material's emission: use the mesh or the light, not both. |
+| `user_channels` | The light's [user channels](forms-and-keys.md#rows-that-add-their-channel) by name, or absent without any: a number, a list with one number for each component (a colour is linear `[r, g, b]`), or text. Keys and links are already applied. |
 
 ## world
 

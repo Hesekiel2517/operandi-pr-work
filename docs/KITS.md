@@ -1084,6 +1084,11 @@ does the rest.
   `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
   `item.channel` also sets the fields of an API 4 kit's data on an item
   (`<package>.<field>`), which it could only read before.
+  A channel row with [`create`](guide/src/kits/forms-and-keys.md#rows-that-add-their-channel)
+  (core `kit_channel_rows.rs`, app `kit_channel_row_ui.rs`) adds its own
+  user channel on the first change, through `operandi.rig.userChannelAdd`
+  and `userChannelSet` in one undo step. Lights hand theirs to renderers
+  as `user_channels` in the render snapshot and `operandi.scene.snapshot`.
   A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
   adds buttons to Material Ref and can match an active renderer id.
   API 3 renderer kits can also bind [inline fields](guide/src/kits/forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer)

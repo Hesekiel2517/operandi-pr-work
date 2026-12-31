@@ -406,6 +406,11 @@ pub struct Light {
     /// emission. Use the mesh or the light, not both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<usize>,
+    /// The light item's user channels now, by name: a number, a list with
+    /// one number for each component, or text. How a kit's own per-light
+    /// settings reach its renderer.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub user_channels: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
