@@ -652,6 +652,9 @@ fn insert_items(
                 None => copy.common.target = None,
             }
         }
+        for region in &mut copy.common.command_regions {
+            region.item = region.item.and_then(|i| ids.get(&i).copied());
+        }
         if let Some(light) = copy.light.as_mut() {
             light.prototype = light.prototype.and_then(|p| ids.get(&p).copied());
         }

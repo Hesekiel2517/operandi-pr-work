@@ -157,6 +157,21 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          control yet (a Choice control fed by a live list would retire it)",
     ),
     (
+        "controls.region",
+        "Controls tab: the picked command region's name, item, command and \
+         color; forms have no text, item or color field yet",
+    ),
+    (
+        "controls.selectByName",
+        "Controls tab: selects a command region from the live list of names; \
+         forms have no drop-down control yet",
+    ),
+    (
+        "controls.clearByName",
+        "Controls tab: clears a command region from the live list of names; \
+         forms have no drop-down control yet",
+    ),
+    (
         "rename.fields",
         "Rename tab's fields and their buttons: forms have no text or \
          number field yet (one feeding a button's line would retire it)",

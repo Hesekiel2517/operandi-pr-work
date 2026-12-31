@@ -66,6 +66,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `hide.sel` | Hides the selected elements. Undoable. | `hide.sel` |
 | `hide.unsel` | Hides the unselected elements. Undoable. | `hide.unsel` |
 | `item.addDeformer type:rotation\|deform.bend\|deform.vortex\|deform.magnet\|morphDeform [mesh:bool] [category:text]` | Adds a deformer to every selected mesh, with one effector item that moves them all. Undoable.<br>`type` (string, required): rotation, deform.bend, deform.vortex (Twist), deform.magnet or morphDeform.<br>`mesh` (boolean): Accepted and not used.<br>`category` (string): Accepted and not used. | `item.addDeformer deform.bend` |
+| `item.pcrClear name:text` | Takes the named command region off all its polygons. Undoable.<br>`name` (string, required): The region's name. | `item.pcrClear Hand` |
 | `lock.invert` | Inverts which elements are locked. Undoable. | `lock.invert` |
 | `lock.sel` | Locks the selected elements. Undoable. | `lock.sel` |
 | `lock.unsel` | Locks the unselected elements. Undoable. | `lock.unsel` |
@@ -194,6 +195,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `poly.makeCurveFill` | Adds a flat Curve Fill polygon to each selected closed curve, keeping the curve. Undoable. | `poly.makeCurveFill` |
 | `poly.makeCurveOpen` | Makes an open Curve through the selected vertices, in selection order. Undoable. | `poly.makeCurveOpen` |
 | `poly.merge` | Merges each connected region of selected polygons into one. Undoable. | `poly.merge` |
+| `poly.pcrAdd` | The selected polygons join the command region some of them are in. Undoable. | `poly.pcrAdd` |
+| `poly.pcrAssign [name:text] [selItem:text] [cmd:text] [color:text]` | Makes the selected polygons a command region: a click on them in Items mode selects an item and runs a command. Bare opens the dialog. Undoable.<br>`name` (string, required): The region's name.<br>`selItem` (string): The item a click selects, by id.<br>`cmd` (string): The command line a click runs.<br>`color` (string): Red, green and blue from 0 to 1; default 0.5 1 0.5. | `poly.pcrAssign Hand cmd:Rotate` |
+| `poly.pcrClear` | Takes the selected polygons out of their command region. Undoable. | `poly.pcrClear` |
+| `poly.pcrColor color:text` | Sets the color of the selected polygons' command region. Undoable.<br>`color` (string, required): Red, green and blue from 0 to 1. | `poly.pcrColor {1 0.5 0}` |
+| `poly.pcrCommand cmd:text` | Sets the command a click on the selected polygons' command region runs. Undoable.<br>`cmd` (string, required): The command line: anything Undo takes back, a tool or a view change. | `poly.pcrCommand Rotate` |
+| `poly.pcrItemToSelect item:text` | Sets the item a click on the selected polygons' command region selects. Undoable.<br>`item` (string, required): The item's id, or none. | `poly.pcrItemToSelect none` |
+| `poly.pcrName name:text` | Renames the command region the selected polygons are in. Undoable.<br>`name` (string, required): The region's name. | `poly.pcrName Hand` |
 | `poly.quadruple` | Turns polygons laid out as two rows into a row of quads. Undoable. | `poly.quadruple` |
 | `poly.remove` | Removes the selected polygons, keeping their vertices. Undoable. | `poly.remove` |
 | `poly.setMaterial [name:text]` | Tags the selected polygons with a material, creating it if new; bare opens the dialog. Undoable.<br>`name` (string, required): Material name. | `poly.setMaterial Clay` |
@@ -361,6 +369,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 |---|---|---|
 | `@ppi_invert_selection.py` | Inverts within connected pieces. Undoable. | `@ppi_invert_selection.py` |
 | `componentMode.autoSelect [on:bool]` | Auto Select: with nothing selected, a click on another kind of element switches to its mode and selects it; bare toggles. Vertices, Edges or Polygons mode only. Needs the window. | `componentMode.autoSelect` |
+| `item.pcrSelect name:text [mode:set\|add\|remove\|toggle=set]` | Selects the polygons of the named command region. Undoable.<br>`name` (string, required): The region's name.<br>`mode` (string): set (default), add, remove or toggle. | `item.pcrSelect Hand` |
 | `operandi.groups.borders tag:string [item:integer] [angle:number]` | Selects the edges between a mesh's polygon groups (tag: the item tag that holds them, as a CAD bridge writes it; item: default the active item): the CAD borders. Undoable.<br>`tag` (string, required): The item tag holding the groups (for example PLFG).<br>`item` (integer): The mesh item (default the active item).<br>`angle` (number): Degrees: only borders where the groups meet at more than this, their edges' bends averaged by length (default 0: every border). | `operandi.groups.borders tag:PLFG` |
 | `operandi.groups.parts tag:string [item:integer] [prefix:string]` | Gives each polygon group of a mesh its own Part tag (prefix: default "Face "; tag: the item tag that holds the groups). Undoable.<br>`tag` (string, required): The item tag holding the groups.<br>`item` (integer): The mesh item (default the active item).<br>`prefix` (string): Part name before the group number (default "Face "). | `operandi.groups.parts tag:PLFG` |
 | `operandi.groups.select tag:string [item:integer] [fillets:boolean] [angle:number] [ratio:number]` | Grows the polygon selection to the whole polygon groups it touches (tag: the item tag that holds them; fillets:true also the fillets next to them): Select CAD Faces. Undoable.<br>`tag` (string, required): The item tag holding the groups.<br>`item` (integer): The mesh item (default the active item).<br>`fillets` (boolean): Add the fillets next to the faces.<br>`angle` (number): With fillets: the least bend, degrees (default 5).<br>`ratio` (number): With fillets: the largest area share of a neighbour (default 0.06). | `operandi.groups.select tag:PLFG` |
@@ -386,6 +395,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.statistics.paste row:text from:text` | Pastes a copied selection set (adds members) or vertex map (overwrites values) onto another. Undoable.<br>`row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.<br>`from` (string, required): The copied row. | `operandi.statistics.paste polygons.set:Top from:polygons.set:Front` |
 | `operandi.statistics.rename row:text name:text` | Renames a part, material, selection set, vertex map, smoothing group or item group everywhere. Undoable.<br>`row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.<br>`name` (string, required): The new name. | `operandi.statistics.rename polygons.part:Wheel name:Tyre` |
 | `operandi.statistics.select row:text [action:add\|remove\|only=add]` | Adds a Statistics row's elements to the selection, removes them, or selects only them; + switches to the row's mode. Undoable.<br>`row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.<br>`action` (string): "add" (default), "remove" or "only". | `operandi.statistics.select polygons.vertices:3 action:add` |
+| `poly.pcrSelect [mode:set\|add\|remove\|toggle=set]` | Selects the whole command regions the selected polygons are in. Undoable.<br>`mode` (string): set (default), add, remove or toggle. | `poly.pcrSelect add` |
 | `select.all` | Selects everything. Undoable. | `select.all` |
 | `select.between` | Selects between two selected elements. Undoable. Also: `Between`. | `select.between` |
 | `select.boundary` | Selects the selection's boundary. Undoable. | `select.boundary` |
@@ -839,7 +849,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | Command | What it does | Example |
 |---|---|---|
 | `attr.formPopover form:text [proficiency:text] [pin:bool=true] [lockProficiency:bool=false] [focusFirstField:bool=false] [open:bool]` | Shows a form in a floating panel (form:MiniProps is Mini Properties, the floating Tool Properties); again hides it. Needs the window. | `attr.formPopover form:MiniProps proficiency:mini lockProficiency:true pin:true` |
+| `cmdRegions.disable [disable:bool]` | Turns command regions off, so a click on one is an ordinary click; bare turns them off, disable:false on. Needs the window. | `cmdRegions.disable false` |
 | `curves.setColor [override:bool=true] [color:text]` | Sets the display colour of curves in the viewports: a view setting, not saved in the scene. Needs the window. | `curves.setColor` |
+| `gesture.enable [state:bool]` | The Command Region tool: on, a click on a region does only what the region does; off, the ordinary click follows. Bare toggles. Needs the window. | `gesture.enable true` |
 | `layout.lockDividers [lock:bool]` | Lock Divider Dragging for the current layout: dividers don't resize; bare toggles. Needs the window. | `layout.lockDividers` |
 | `layout.lockThumbs [lock:bool]` | Lock Thumb Dragging, kept for scripts: panels now move only in UI build mode, so the lock has no effect; bare toggles. Needs the window. | `layout.lockThumbs` |
 | `layout.restore name:text` | Shows the layout called name: (Layout > Layouts lists them). The layout being left keeps its state; the scene, undo and selection don't change. Needs the window. | `layout.restore UV` |

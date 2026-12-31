@@ -260,6 +260,8 @@ mod color_map_edit;
 mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
+#[path = "command_regions.rs"]
+mod command_regions;
 #[path = "command_runtime.rs"]
 mod command_runtime;
 #[path = "cone_bulge.rs"]

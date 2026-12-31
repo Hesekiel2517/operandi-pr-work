@@ -9,6 +9,7 @@ mod app_history;
 mod bake_items;
 mod center_pivot;
 mod cloud_set;
+mod command_regions;
 mod curves;
 mod deformers_tab;
 mod driven_actions;
@@ -133,6 +134,7 @@ const SECTIONS: &[&[Entry]] = &[
     instancer::COMMANDS,
     rename_tools::COMMANDS,
     deformers_tab::COMMANDS,
+    command_regions::COMMANDS,
     action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,

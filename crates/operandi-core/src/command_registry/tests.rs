@@ -111,15 +111,18 @@ fn map_names() -> BTreeSet<String> {
 /// (MAC-10, MAC-30, MAC-40, HIS-23, HIS-40), select.element by MAC-12b;
 /// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
 /// the rename.* commands by COMMANDS 2026-12-30;
-/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30.
+/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30;
+/// the poly.pcr*, item.pcr*, cmdRegions.disable and gesture.enable commands by CONTROLS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
     "transform.freeze",
     "layout.restore",
+    "cmdRegions.disable",
     "cmds.batch",
     "cmds.undoTo",
     "deform.lattice.create",
+    "gesture.enable",
     "hardedge.select",
     "hardedge.set",
     "history.clear",
@@ -127,6 +130,8 @@ const RECORDED: &[&str] = &[
     "history.resultsMax",
     "attr.formWorkbenchAddRecordedMacro",
     "item.addDeformer",
+    "item.pcrClear",
+    "item.pcrSelect",
     "macro.createFromHistory",
     "macro.record",
     "macro.recordUICommands",
@@ -135,6 +140,14 @@ const RECORDED: &[&str] = &[
     "macro.runFile",
     "macro.saveRecorded",
     "macro.storeRecorded",
+    "poly.pcrAdd",
+    "poly.pcrAssign",
+    "poly.pcrClear",
+    "poly.pcrColor",
+    "poly.pcrCommand",
+    "poly.pcrItemToSelect",
+    "poly.pcrName",
+    "poly.pcrSelect",
     "rename.addNumericSuffix",
     "rename.addPrefixSuffix",
     "rename.removeWhitespace",

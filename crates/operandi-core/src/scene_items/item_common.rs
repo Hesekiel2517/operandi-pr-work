@@ -175,6 +175,11 @@ pub struct ItemCommon {
     /// `instance_centers`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_copies_in_place: bool,
+    /// What a click on each of a mesh's command regions does
+    /// (command_regions.rs). Kept here so every item kind's constructor stays
+    /// as it is. Scene feature `command_regions`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command_regions: Vec<crate::scene_items::command_regions::CommandRegion>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {

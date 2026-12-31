@@ -726,6 +726,9 @@ pub enum Command {
     /// A Deformers tab button (`meshops::add_deformer`): a deformer on
     /// every selected mesh, one undo step.
     AddDeformer(crate::add_deformer::TabDeformer),
+    /// The Controls tab's command regions (`scene_items::command_regions`),
+    /// one undo step.
+    CommandRegion(crate::command_regions::RegionEdit),
     /// The Deformers tab's Lattice window (`meshops::add_deformer`).
     AddLattice(crate::add_deformer::LatticeSetup),
     Visibility(u64),

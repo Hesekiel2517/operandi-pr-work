@@ -10,6 +10,7 @@ pub(crate) mod command_help_types;
 pub mod command_line;
 pub mod command_names;
 pub mod command_record;
+pub mod command_region_line;
 pub mod command_runtime;
 pub(crate) mod document_state;
 pub(crate) mod history_completion;

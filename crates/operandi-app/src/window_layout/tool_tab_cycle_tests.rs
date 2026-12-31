@@ -99,7 +99,7 @@ fn a_hidden_tab_is_skipped() {
         crate::anim_switch::set_for_test(animation);
         let mut a = box_app();
         a.execute("operandi.toolbox.set setup");
-        a.category = Category::Deformers;
+        a.category = Category::Controls;
         for _ in 0..2 {
             keys(&mut a, &ctx, vec![]);
         }

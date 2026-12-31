@@ -9,6 +9,7 @@ mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
 pub(crate) mod center_hover;
+mod command_region_view;
 mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;

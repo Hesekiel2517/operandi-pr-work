@@ -13,6 +13,7 @@ pub(crate) mod cage_ui;
 pub(crate) mod color_map_forms;
 #[cfg(test)]
 pub(crate) mod color_map_forms_tests;
+pub(crate) mod controls_tab;
 pub(crate) mod create_utility;
 #[cfg(test)]
 pub(crate) mod create_utility_tests;

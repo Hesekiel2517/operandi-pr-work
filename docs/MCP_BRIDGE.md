@@ -1166,6 +1166,28 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.
   - `parent` (string): The item the lattice goes under, by id, or none; default the mesh.
   - `mesh` (string): Not supported: select the mesh instead.
+- **`poly.pcrAssign`** — Make the selected polygons a command region, out of any other region they were in. Give it an item, a command or both. The command can be anything Undo takes back, a tool or a view change.
+  - `name` (string, required): The region's name.
+  - `selItem` (string): The item a click selects, by id.
+  - `cmd` (string): The command line a click runs.
+  - `color` (string): Red, green and blue from 0 to 1; default 0.5 1 0.5.
+- **`poly.pcrName`** — Rename the command region the selected polygons are in; its other polygons go along.
+  - `name` (string, required): The region's name.
+- **`poly.pcrItemToSelect`** — Set the item a click on the command region of the selected polygons selects.
+  - `item` (string, required): The item's id, or none.
+- **`poly.pcrCommand`** — Set the command line a click on the command region of the selected polygons runs; empty for none.
+  - `cmd` (string, required): The command line: anything Undo takes back, a tool or a view change.
+- **`poly.pcrColor`** — Set the color the command region of the selected polygons lights up in.
+  - `color` (string, required): Red, green and blue from 0 to 1.
+- **`poly.pcrAdd`** — Add the selected polygons to the command region some of them are in already. No arguments.
+- **`poly.pcrClear`** — Take the selected polygons out of their command region. A region without polygons goes. No arguments.
+- **`item.pcrClear`** — Take the named command region off all its polygons, on every selected mesh.
+  - `name` (string, required): The region's name.
+- **`poly.pcrSelect`** — Select by the command regions the selected polygons are in: set leaves only them, add grows, remove takes them out, toggle turns each of their polygons on or off.
+  - `mode` (string): set (default), add, remove or toggle.
+- **`item.pcrSelect`** — Select the polygons of the named command region on every selected mesh, in Polygon mode.
+  - `name` (string, required): The region's name.
+  - `mode` (string): set (default), add, remove or toggle.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).
