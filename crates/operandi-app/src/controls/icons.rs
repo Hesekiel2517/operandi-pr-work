@@ -810,6 +810,9 @@ pub enum Icon {
     DeformerRotation,
     /// Deformers tab: Transform.
     DeformerTransform,
+    MacroReplay,
+    MacroOptions,
+    ScriptEditor,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
     /// Teapot Item: the Ellipsoid button's Shift face.
@@ -1715,6 +1718,9 @@ icon_files! {
     DeformerBend => "deformer-bend",
     DeformerRotation => "deformer-rotation",
     DeformerTransform => "deformer-transform",
+    MacroReplay => "macro-replay",
+    MacroOptions => "macro-options",
+    ScriptEditor => "script-editor",
     PrimPlane => "prim-plane",
     PrimTeapot => "prim-teapot",
     UvExport => "uv-export",

@@ -17,6 +17,13 @@ use std::time::{Duration, Instant};
 
 /// One button of the strip.
 const BUTTON: Vec2 = vec2(22., 20.);
+/// Its icon, in points.
+const ICON: f32 = 16.;
+/// Record's ring and Stop's square: flat shapes, not rendered icons
+/// (Jason, 2026-12-30).
+const RING_RADIUS: f32 = 5.;
+const RING_WIDTH: f32 = 2.;
+const STOP_SIDE: f32 = 8.;
 /// Replay held this long asks for Replay Repeat.
 const HOLD_SECONDS: f64 = 0.45;
 /// How often the open Scripts tab looks at the Macros folder, which other
@@ -33,7 +40,7 @@ pub(crate) enum Key {
 
 #[derive(Default)]
 pub(crate) struct Panel {
-    /// The strip shows its buttons, not just the red circle.
+    /// The strip shows its buttons, not just the red ring.
     pub(crate) strip: bool,
     /// Replay's press has asked for Replay Repeat already.
     held: bool,
@@ -44,8 +51,7 @@ pub(crate) struct Panel {
     looked: Option<Instant>,
 }
 
-/// What a button of the strip draws. Placeholder icons until the icon
-/// studio has them: record, macro options, script editor.
+/// What a button of the strip shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Glyph {
     Record,
@@ -61,20 +67,24 @@ impl Operandi {
         buttons * (BUTTON.x + ui.spacing().item_spacing.x)
     }
 
-    /// The red circle, or once it was clicked the recorder's buttons. A
-    /// click in the command `entry` hides them again, for room to type.
+    /// The red ring, or once it was clicked the recorder's buttons. A click
+    /// in the command `entry` hides them again, for room to type; while it
+    /// records, Stop stays.
     pub(crate) fn recorder_strip(&mut self, ui: &mut Ui, entry: &Response) {
         let recording = self.macros.recorder.on;
         if !self.macros.panel.strip {
-            let tip = match recording {
-                true => "A macro is being recorded. Click for the recorder's buttons",
-                false => "Record a macro",
+            let (glyph, tip) = match recording {
+                true => (Glyph::Stop, "Stop recording\nmacro.record"),
+                false => (Glyph::Record, "Record a macro"),
             };
-            if strip_button(ui, Glyph::Record, recording, None)
+            if strip_button(ui, glyph, false, None)
                 .on_hover_text(tip)
                 .clicked()
             {
                 self.macros.panel.strip = true;
+                if recording {
+                    self.execute("macro.record");
+                }
             }
             return;
         }
@@ -88,7 +98,7 @@ impl Operandi {
                 "Record a macro: every command you run joins it, until you click again",
             ),
         };
-        if strip_button(ui, glyph, recording, None)
+        if strip_button(ui, glyph, false, None)
             .on_hover_text(format!("{tip}\nmacro.record"))
             .clicked()
         {
@@ -413,40 +423,34 @@ impl TreeHooks<Key> for ScriptRows {
     }
 }
 
-/// A small flat button with a drawn picture.
+/// A small flat button with its icon, faded while `why` greys it out. Stop
+/// is lit in the highlight color.
 fn strip_button(ui: &mut Ui, glyph: Glyph, on: bool, why: Option<&str>) -> Response {
-    let button = Button::new("").min_size(BUTTON).selected(on);
+    let mut button = Button::new("").min_size(BUTTON).selected(on);
+    if glyph == Glyph::Stop {
+        button = button.fill(theme::orange());
+    }
     let response = ui.gated(why, button);
     let at = response.rect.center();
-    let ink = match why {
-        Some(_) => theme::weak_text().gamma_multiply(0.5),
-        None => ui.style().interact(&response).text_color(),
-    };
-    let red = theme::error();
-    let paint = ui.painter();
-    let line = Stroke::new(1.3f32, ink);
-    match glyph {
+    let icon = match glyph {
         Glyph::Record => {
-            paint.circle_filled(at, 4.5, red);
+            let ring = Stroke::new(RING_WIDTH, theme::record());
+            ui.painter().circle_stroke(at, RING_RADIUS, ring);
+            return response;
         }
         Glyph::Stop => {
-            paint.rect_filled(Rect::from_center_size(at, Vec2::splat(8.)), 1., red);
+            let square = Rect::from_center_size(at, Vec2::splat(STOP_SIDE));
+            ui.painter().rect_filled(square, 0., Color32::BLACK);
+            return response;
         }
-        Glyph::Replay => {
-            let points = [vec2(-3.5, -5.), vec2(5., 0.), vec2(-3.5, 5.)];
-            let points = points.map(|p| at + p).to_vec();
-            paint.add(egui::Shape::convex_polygon(points, ink, Stroke::NONE));
-        }
-        Glyph::Options => {
-            for y in [-4., 0., 4.] {
-                paint.hline(at.x - 5. ..=at.x + 5., at.y + y, line);
-            }
-        }
-        Glyph::Script => {
-            let prompt = [vec2(-5., -4.), vec2(-1., 0.), vec2(-5., 4.)];
-            paint.add(egui::Shape::line(prompt.map(|p| at + p).to_vec(), line));
-            paint.hline(at.x + 1. ..=at.x + 6., at.y + 4., line);
-        }
+        Glyph::Replay => icons::Icon::MacroReplay,
+        Glyph::Options => icons::Icon::MacroOptions,
+        Glyph::Script => icons::Icon::ScriptEditor,
+    };
+    let at = Rect::from_center_size(at, Vec2::splat(ICON));
+    match why {
+        Some(_) => icons::paint_faded(ui, at, icon),
+        None => icons::paint(ui, at, icon),
     }
     response
 }

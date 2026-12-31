@@ -479,6 +479,42 @@ fn a_recorded_macro_becomes_a_workbench_button() {
 }
 
 #[test]
+fn the_folded_strips_one_button_stops_the_recording() {
+    let mut a = app();
+    let ctx = window(&mut a);
+    a.execute("macro.record");
+    a.macros.panel.strip = false;
+    let mut at = Pos2::ZERO;
+    let mut show = |events| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let entry = ui.label("Command");
+                let top = ui.next_widget_position();
+                a.recorder_strip(ui, &entry);
+                at = top + vec2(8., 8.);
+            });
+        });
+        (at, a.macros.recorder.on)
+    };
+    let (at, on) = show(vec![]);
+    assert!(on);
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    show(vec![Event::PointerMoved(at)]);
+    show(vec![press(true)]);
+    assert!(!show(vec![press(false)]).1);
+    assert!(a.macros.panel.strip, "the strip shows, ready to replay");
+}
+
+#[test]
 fn a_script_or_a_batch_cant_wait_inside_a_macro() {
     let mut a = app();
     store(&a, "Asks", &["poly.flip", "macro.storeRecorded"]);
