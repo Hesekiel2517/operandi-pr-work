@@ -76,6 +76,7 @@ impl Editor {
             .is_some_and(|h| h.is_settled())
             && self.anim.channel_haul_drag.is_none();
         self.selection_start.is_none()
+            && !self.curve_preview_held()
             && (!self.session.has_active_task()
                 || idle_haul
                 || (armed_transform && self.active_task_is_live()))

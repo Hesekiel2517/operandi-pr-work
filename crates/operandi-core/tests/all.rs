@@ -290,6 +290,8 @@ mod curve_commands;
 mod curve_convert;
 #[path = "curve_deformer_items.rs"]
 mod curve_deformer_items;
+#[path = "curve_drag_preview.rs"]
+mod curve_drag_preview;
 #[path = "curve_edge_pieces.rs"]
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
