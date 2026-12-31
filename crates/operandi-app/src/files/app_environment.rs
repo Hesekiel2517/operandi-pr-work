@@ -496,6 +496,11 @@ impl AppPaths {
     pub fn layout_locks(&self) -> PathBuf {
         self.data_root.join("layout-locks.json")
     }
+    /// Kits whose ray marched surfaces stay off after a graphics driver
+    /// reset (kits/kit_item_draw/surfaces.rs).
+    pub fn kit_surfaces_off(&self) -> PathBuf {
+        self.data_root.join("kit-surfaces-off.json")
+    }
     pub fn viewport_display(&self) -> PathBuf {
         self.data_root.join("viewport-display.json")
     }

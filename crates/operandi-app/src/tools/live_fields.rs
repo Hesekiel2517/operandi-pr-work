@@ -907,6 +907,7 @@ impl Operandi {
                     .note("Each polygon moves along its own normal on new points, joined by side polygons. Nothing selected shifts every polygon.");
             }
             Tool::EdgeRelax => crate::tools::edge_relax_panel::edge_relax_form(p, &mut f),
+            Tool::OffsetCut => crate::tools::offset_cut_panel::offset_cut_form(p, &mut f),
             Tool::VertexCreate
             | Tool::VertexBevel
             | Tool::VertexExtrude

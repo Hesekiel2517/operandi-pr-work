@@ -474,6 +474,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Edge Bevel", "B"),
     ("Edge Chamfer", ""),
     ("Edge Relax", ""),
+    ("Offset Cut", ""),
     // M2 Edge command rows. Guide chords; the Edge-mode actions share
     // Remove/Collapse chords with the Polygon-mode actions by context.
     ("Grow Quads", "Shift+Q"),
@@ -1482,7 +1483,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // KEY-02: B is Polygon Bevel only in Polygon mode.
         "Bevel" => mode == operandi_core::Mode::Polygon,
         "Inset" | "Shift" | "Smart Inset" | "Twist Bevel" => mode == operandi_core::Mode::Polygon,
-        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax" => {
+        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax"
+        | "Offset Cut" => {
             mode == operandi_core::Mode::Edge
         }
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"

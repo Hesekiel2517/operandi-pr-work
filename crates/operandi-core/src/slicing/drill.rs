@@ -1900,6 +1900,7 @@ pub(crate) fn drill_mesh(
     let mut result = rebuild(mesh, vertices, out, &[], what)?;
     let material = o.stencil_material();
     tag_stencil(&mut result, &stencil, material);
+    crate::slicing::boolean_seam::set_boolean_seam(&mut result, new_edges.clone());
     if let Some(name) = &step.sliced_edges {
         keep_edges(&mut result, name, new_edges);
     }
