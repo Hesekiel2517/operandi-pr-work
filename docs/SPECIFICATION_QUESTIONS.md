@@ -12823,9 +12823,8 @@ Not built; each waits for research (no guessed behaviour):
   light-blue square; Operandi shows the snapping marker, a filled ring)
   and what edge and grid targets show on hover. Only vertex targets mark
   on hover; polygon targets show nothing, as measured.
-- **AS-Q2:** Element's hover highlight in Vertices and Edges mode, and
-  when the pick would be an edge or a point. Only Polygons mode
-  highlights, and only when the pick is a polygon.
+- **AS-Q2 (answered 2026-12-31, ELP-15):** Element's hover highlight. The
+  point, edge or polygon a click would pick lights up, in every mode.
 - **AS-Q3 / AS-08 for Move:** measured "the centre stayed at the placed
   point" after a handle drag. Operandi's Move handle travels with what it
   moved (it never goes back to the selection's middle). Whether Modo's
