@@ -54,8 +54,10 @@ camera arrives.
 
 Paint on an image shows after each brush stroke, before you save the image.
 
-Quick edits can also update live. During edits that take longer to prepare,
-the view uses regular shading and resumes Cycles when the edit settles.
+Quick edits update live: while you drag, each picture stays up until the next
+one is ready. When Cycles can't keep up with a drag, the view uses
+regular shading, so you always see the mesh as it is, and goes back to Cycles
+when you pause or let go.
 A final render takes priority and the viewport preview resumes afterwards.
 
 One view at a time can use Cycles. Orthographic and scene-camera views use
