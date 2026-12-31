@@ -29,11 +29,25 @@ impl Editor {
     /// Kit items. Returns the undo step's label.
     pub(crate) fn item_command_kit(&mut self, cmd: Command) -> Result<&'static str> {
         Ok(match cmd {
-            Command::AddKitMaterial { kind, selected } => {
+            Command::AddKitMaterial { kind, selected, at } => {
                 let kind = crate::kits::kit_materials::kind(&kind)
                     .ok_or_else(|| format!("No turned-on kit has material type {kind}"))?;
                 self.scene.map_materials_into_default_tree()?;
-                crate::kits::kit_materials::add(&mut self.scene.shader_tree, &kind, selected)?;
+                let tree = &mut self.scene.shader_tree;
+                let layer = crate::kits::kit_materials::add(tree, &kind, selected)?;
+                if let Some(at) = at {
+                    let group = tree
+                        .material_group_of(layer)
+                        .ok_or("Only a layer in a Material Group has a place on a board")?;
+                    let places = vec![(crate::node_view::layer_name(layer), at)];
+                    tree.edit_nodes(
+                        group,
+                        crate::node_view::NodeEdit::Move {
+                            places,
+                            continuing: false,
+                        },
+                    )?;
+                }
                 "Add Kit Material"
             }
             Command::SetKitItemValue { item, key, value } => {

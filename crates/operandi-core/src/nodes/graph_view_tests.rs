@@ -411,7 +411,9 @@ fn a_principled_graph_draws_its_inputs() {
         assert!((r - fac * 0.5).abs() < 1e-6, "{r} {fac}");
     }
     // The GPU program for it builds (per pixel, no images).
-    let p = crate::shader_wgsl::translate(base, &mut |_| None).unwrap();
+    let p =
+        crate::shader_wgsl::translate(base, &mut |_| crate::shader_wgsl::Picture::Flat([0.; 4]))
+            .unwrap();
     assert!(p.per_pixel() && p.body.contains("op_g_noise"));
 }
 
@@ -578,7 +580,10 @@ fn materialx_example_graphs_draw_from_their_nodes() {
                         assert!(x.iter().all(|c| c.is_finite()), "{name} {ch:?} {x:?}");
                     }
                     assert!(
-                        crate::shader_wgsl::translate(e, &mut |_| Some(0)).is_some(),
+                        crate::shader_wgsl::translate(e, &mut |_| {
+                            crate::shader_wgsl::Picture::Layer { stack: 0, layer: 0 }
+                        })
+                        .is_some(),
                         "{name} {ch:?}"
                     );
                 }

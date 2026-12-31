@@ -12,13 +12,18 @@ fn allowed(depth: f64) -> f64 {
 }
 
 fn cases() -> Vec<Value> {
-    let text = std::fs::read_to_string(concat!(
+    let folder = concat!(
         env!("OPERANDI_SPECS_DIR"),
-        "/specifications/edge-bevel-smooth-corner-2026-12-29/corner-cases.json"
-    ))
-    .unwrap();
-    let doc: Value = serde_json::from_str(&text).unwrap();
-    doc["cases"].as_array().unwrap().clone()
+        "/specifications/edge-bevel-smooth-corner-2026-12-29"
+    );
+    let read = |file: &str| {
+        let text = std::fs::read_to_string(format!("{folder}/{file}")).unwrap();
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        doc["cases"].as_array().unwrap().clone()
+    };
+    let mut all = read("corner-cases.json");
+    all.extend(read("corner-cases-2.json"));
+    all
 }
 
 fn points(v: &Value) -> Vec<DVec3> {
@@ -62,7 +67,11 @@ fn corners_match_the_measured_ones() {
         // The corners whose rim we draw as measured. The others' inside is
         // checked on the measured rims, in `edge_bevel_corner_surface.rs`;
         // mixed corners keep our own surface.
-        if !(name == "cube corner" || name.starts_with("inner corner")) {
+        let drawn = name == "cube corner"
+            || name.starts_with("inner corner")
+            // An unselected edge at the corner changes nothing (EBK-15).
+            || name.ends_with("split line NOT selected");
+        if !drawn {
             continue;
         }
         let polygons: Vec<Vec<u32>> =
@@ -93,6 +102,6 @@ fn corners_match_the_measured_ones() {
             ));
         }
     }
-    assert!(checked >= 13, "only {checked} cases");
+    assert!(checked >= 25, "only {checked} cases");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -32,6 +32,9 @@ pub(crate) fn view_camera(camera: &Camera, rect: Rect) -> Value {
     let lens = camera.lens.max(f64::MIN_POSITIVE);
     let half_h = 1.0 / (2.0 * lens);
     let ortho = camera.view != View::Perspective;
+    // A slid picture (2D Pan/Zoom) is a lens shifted the other way, in
+    // picture widths and heights.
+    let shift = glam::DVec2::ZERO - camera.view_shift();
     let mut c = json!({
         "view": camera.view_label(),
         "through": camera.looks_through(),
@@ -43,7 +46,7 @@ pub(crate) fn view_camera(camera: &Camera, rect: Rect) -> Value {
         ],
         "fov": (2.0 * (half_h * aspect).atan()).to_degrees(),
         "projection": if ortho { "orthographic" } else { "perspective" },
-        "lens_shift": [0.0, 0.0],
+        "lens_shift": [shift.x / aspect, shift.y],
         "focus_distance": camera.distance,
         "dof": false,
         "aperture_radius": 0.0,

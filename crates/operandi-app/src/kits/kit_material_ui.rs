@@ -5,10 +5,134 @@
 //! the other layers use. Its Material channels are the kit's stand-in
 //! look and aren't shown: the kit's renderer draws the real material.
 use crate::*;
+use operandi_core::kits::kit_material_menu::{KitLayerEntry, KitLayerMenu, kit_layer_menus};
 use operandi_core::kits::kit_materials;
 use operandi_core::shader_tree::{Node, ShaderTreeEdit};
 
+/// A kit's Add Layer sub-menu with more entries than this gets a filter
+/// field (UIC-42), as form choice lists do.
+const KIT_LAYER_FILTER_FROM: usize = 12;
+/// How wide that field, and so the sub-menu, is (points).
+const KIT_LAYER_FILTER_WIDTH: f32 = 180.;
+/// The tallest a list of kit layers grows before it scrolls (points).
+const KIT_LAYER_LIST_HEIGHT: f32 = 420.;
+
+/// `list` as menu entries; returns the kind clicked.
+fn kit_layer_entries<'a>(
+    ui: &mut Ui,
+    list: impl IntoIterator<Item = &'a KitLayerEntry>,
+) -> Option<String> {
+    let mut chosen = None;
+    egui::ScrollArea::vertical()
+        .max_height(KIT_LAYER_LIST_HEIGHT)
+        .show(ui, |ui| {
+            for entry in list {
+                if ui.button(&entry.label).clicked() {
+                    chosen = Some(entry.kind.clone());
+                    ui.close();
+                }
+            }
+        });
+    chosen
+}
+
+/// One kit's Add Layer sub-menu: its materials, then Nodes with the kit's
+/// own folders. Typing in the filter lists every match at once.
+fn kit_layer_menu(ui: &mut Ui, menu: &KitLayerMenu) -> Option<String> {
+    let filter_id = egui::Id::new(("add-kit-layer-filter", &menu.kit));
+    let mut filter = String::new();
+    if menu.entries().count() > KIT_LAYER_FILTER_FROM {
+        filter = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
+        let edit = ui.add(
+            crate::controls::field_edit::singleline(&mut filter)
+                .hint_text("Filter")
+                .desired_width(KIT_LAYER_FILTER_WIDTH),
+        );
+        crate::numeric_tab::register(ui, &edit, Some(&filter));
+        if !edit.has_focus() && filter.is_empty() {
+            edit.request_focus();
+        }
+        ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+    }
+    let needle = filter.trim().to_lowercase();
+    let chosen = if needle.is_empty() {
+        let mut chosen = kit_layer_entries(ui, &menu.materials);
+        if !(menu.nodes.is_empty() && menu.folders.is_empty()) {
+            ui.menu_button("Nodes", |ui| {
+                for (folder, list) in &menu.folders {
+                    ui.menu_button(folder, |ui| {
+                        chosen = chosen.take().or(kit_layer_entries(ui, list));
+                    });
+                }
+                chosen = chosen.take().or(kit_layer_entries(ui, &menu.nodes));
+            });
+        }
+        chosen
+    } else {
+        let hits: Vec<_> = menu
+            .entries()
+            .filter(|e| e.label.to_lowercase().contains(&needle))
+            .collect();
+        if hits.is_empty() {
+            ui.weak("No match");
+        }
+        kit_layer_entries(ui, hits)
+    };
+    if chosen.is_some() {
+        ui.data_mut(|d| d.remove::<String>(filter_id));
+    }
+    chosen
+}
+
 impl Operandi {
+    /// The turned-on kits' materials and nodes as sub-menus, one per kit
+    /// (UIC-10), for Add Layer and the material board's Add; nothing when no
+    /// kit has any. Returns the kind picked.
+    pub(crate) fn kit_layer_submenus(ui: &mut Ui) -> Option<String> {
+        let mut chosen = None;
+        for menu in &kit_layer_menus(&kit_materials::kit_material_kinds()) {
+            // A click in the filter field must not close the menu.
+            let config = egui::containers::menu::MenuConfig::new()
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::SubMenuButton::new(&menu.name)
+                .config(config)
+                .ui(ui, |ui| {
+                    chosen = chosen.take().or(kit_layer_menu(ui, menu));
+                });
+        }
+        chosen
+    }
+
+    /// Add Layer > a kit's material: the command a script runs (UIC-160),
+    /// placed by the selected layer. The new layer is selected and shown.
+    pub(crate) fn add_kit_layer(&mut self, kind: &str) {
+        let mut line = format!("operandi.shader.create {kind}");
+        if let Some(layer) = self.shading.selected.last() {
+            line.push_str(&format!(" layer:{layer}"));
+        }
+        if self
+            .execute_reporting(operandi_core::Source::Menu, &line)
+            .is_ok()
+        {
+            self.show_new_kit_layer(kind);
+        }
+    }
+
+    /// Selects the kit layer just added and opens the rows above it. An
+    /// older scene's materials get their own layers in the same step, so
+    /// the newest layer of the kind is the one meant.
+    pub(crate) fn show_new_kit_layer(&mut self, kind: &str) {
+        let tree = &self.editor.scene.shader_tree;
+        let of_kind = |n: &&Node| n.extras.kit.as_deref().is_some_and(|k| k.kind == kind);
+        let Some(new) = tree.nodes.iter().filter(of_kind).map(|n| n.id).max() else {
+            return;
+        };
+        self.shading.environment = None;
+        self.shading.selected = vec![new];
+        self.shading.anchor = Some(new);
+        self.shading.reveal_layers(tree, &[new]);
+    }
+
     pub(crate) fn kit_material_rows(&mut self, ui: &mut Ui, node: &Node) {
         let Some(data) = node.extras.kit.as_deref() else {
             return;

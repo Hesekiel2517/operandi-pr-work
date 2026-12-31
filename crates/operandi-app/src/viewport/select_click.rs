@@ -132,13 +132,20 @@ impl Operandi {
     /// the previous polygon seeds in case that click starts a double-click.
     pub(crate) fn remember_polygon_click_seeds(&mut self) {
         let selection = &self.editor.scene.selection;
-        self.polygon_click_seeds = (selection.mode == Mode::Polygon
-            && selection.component_count() > 1)
-            .then(|| crate::PolygonClickSeeds {
-                selection: Box::new(selection.clone()),
-                view: self.active_view,
-                tab: self.scenes.active_tab().id,
-                revision: self.editor.revision,
+        self.polygon_click_seeds =
+            (selection.mode == Mode::Polygon && self.editor.picked_count() > 1).then(|| {
+                let mut selection = Box::new(selection.clone());
+                // On a Mesh Stack's result the seeds are the picks made
+                // there (MSS-30), as the command that expands them reads.
+                if let Some(item) = selection.item {
+                    selection.faces = self.editor.picked_components(item).faces;
+                }
+                crate::PolygonClickSeeds {
+                    selection,
+                    view: self.active_view,
+                    tab: self.scenes.active_tab().id,
+                    revision: self.editor.revision,
+                }
             });
     }
 
@@ -158,7 +165,7 @@ impl Operandi {
             && seeds.tab == self.scenes.active_tab().id
             && seeds.revision == self.editor.revision
             && seeds.selection.faces_of(item).contains(&face)
-            && self.editor.scene.selection.faces_of(item).contains(&face))
+            && self.editor.picked_components(item).faces.contains(&face))
         .then_some(seeds.selection)
     }
 
@@ -204,7 +211,7 @@ impl Operandi {
             },
         };
         if self.run_ok(command) {
-            let total = self.editor.scene.selection.component_count();
+            let total = self.editor.picked_count();
             self.status = format!("Select Connected: {total} selected Polygons");
         }
         Some(input::GestureKind::Blocked)
@@ -253,7 +260,7 @@ impl Operandi {
                 add: mods.shift,
             });
         }
-        let after = self.editor.scene.selection.component_count();
+        let after = self.editor.picked_count();
         // With Shift the first press already added the clicked edge.
         let grew = if mods.shift {
             after > before
@@ -290,6 +297,12 @@ impl Operandi {
                 self.paint_selection_hit(item, Component::Vertex(vertex), remove);
             }
             return;
+        }
+        if through && mode == Mode::Polygon {
+            // #2972: view rays never cross a polygon seen edge-on.
+            for (item, face) in self.edge_on_polygons_near(g.last, pos, r) {
+                self.paint_selection_hit(item, Component::Polygon(face), remove);
+            }
         }
         let surface = self.pick_surface();
         let camera = self.camera.clone();
@@ -388,6 +401,16 @@ impl Operandi {
             .flatten()
             .any(|c| selected(c) == remove)
     }
+    /// Whether a click at `p` would find anything, another mesh included.
+    pub(crate) fn press_is_on_something(&self, p: Pos2, r: Rect) -> bool {
+        self.glyph_at(p, r).is_some()
+            || self.pick_replica_copy(p, r).is_some()
+            || !self.click_hits(p, r).is_empty()
+            || self.pick_reference_member(p, r).is_some()
+            || self.pick_backdrop(p, r).is_some()
+            || self.on_other_mesh(p, r)
+    }
+
     /// Picks at `p` and applies the click; true when it hit a component.
     /// A click on an Instancer copy selects the whole Instancer (a
     /// double-click picks the copy alone, copy_pick_click.rs).
@@ -481,14 +504,7 @@ impl Operandi {
             "{} selected {:?}",
             match s.mode {
                 // Picks on a Mesh Stack's result (MSS-30) count too.
-                Mode::Vertex | Mode::Edge | Mode::Polygon => {
-                    s.component_count()
-                        + self.editor.stack_selection().map_or(0, |st| match s.mode {
-                            Mode::Vertex => st.vertices.len(),
-                            Mode::Edge => st.edges.len(),
-                            _ => st.faces.len(),
-                        })
-                }
+                Mode::Vertex | Mode::Edge | Mode::Polygon => self.editor.picked_count(),
                 Mode::Item | Mode::Center | Mode::Pivot => usize::from(s.item.is_some()),
             },
             s.mode

@@ -291,3 +291,46 @@ fn key_toggles_off_leaves_only_the_tap() {
     r.release();
     assert!(r.props());
 }
+
+/// The hold stays on Space when Mini Properties moves to another key
+/// (the maintainer, 2026-12-29).
+#[test]
+fn the_hold_stays_on_space_when_mini_properties_moves() {
+    use super::space_mode_keys::{NEXT_MODE_ACTION, SpaceAnswer};
+    for next_mode_on_space in [true, false] {
+        let mut r = Rig::new("compact");
+        if next_mode_on_space {
+            r.a.answer_space_offer(SpaceAnswer::SelectionModes);
+        } else {
+            r.a.bindings
+                .insert(mini_properties::ACTION.into(), "Ctrl+Shift+M".into());
+        }
+        r.a.run(Command::Mode(Mode::Polygon));
+        r.a.activate(Tool::Move);
+        r.idle();
+        r.hold();
+        assert!(r.toolbox(), "{next_mode_on_space}");
+        r.release();
+        assert!(!r.toolbox());
+        assert_eq!(r.tool(), Some(Tool::Move), "a hold is not a tap");
+        assert_eq!(r.a.editor.scene.selection.mode, Mode::Polygon);
+        assert_eq!(
+            r.a.bindings[NEXT_MODE_ACTION] == "Space",
+            next_mode_on_space
+        );
+    }
+}
+
+#[test]
+fn another_command_on_space_acts_on_the_press_without_a_hold() {
+    let mut r = Rig::new("compact");
+    r.a.bindings
+        .insert(mini_properties::ACTION.into(), String::new());
+    r.a.bindings.insert("Edges".into(), "Space".into());
+    r.a.run(Command::Mode(Mode::Polygon));
+    r.idle();
+    r.space(true);
+    assert_eq!(r.a.editor.scene.selection.mode, Mode::Edge);
+    r.hold();
+    assert!(!r.toolbox());
+}

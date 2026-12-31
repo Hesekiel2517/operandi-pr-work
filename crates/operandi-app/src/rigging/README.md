@@ -22,6 +22,7 @@ tab and the Schematic window. Core is
 - `material_arrange.rs`: Arrange on that graph (NG-212)
 - `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
 - `material_inputs.rs`: the list a node's + IN opens on that graph (NG-115, NG-178)
+- `material_state.rs`: the lines over that graph (NG-311f, #2727): why it can't be edited or rendered, which layers share it, Make Unique
 - `material_values.rs`: that graph's values (NG-311c, #2725), edited in its nodes and in the side panel; `nodes/material_rows.rs` says what each row shows
 - `material_wires.rs`: wiring, replacing, cutting and deleting on that graph; what fits is core's `WireCheck`
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
@@ -33,6 +34,8 @@ tab and the Schematic window. Core is
 - `stack_columns.rs`: the stack tab's port columns at the canvas's edges,
   in place of the items that feed it (NG-467): their ports, wires, drops,
   hints and go-in marks.
+- `stack_end_port.rs`: the wire into the stack's `mesh` output, in its tab
+  and its frame: the step it ends at, and what that turns off (NG-467a).
 - `stack_feed.rs`: the list of what can feed a step, opened from the left
   column (NG-467): item, channel, then the step value when none is known.
 - `split_ports.rs`: composed ports on the rig's nodes (NG-120..123): the

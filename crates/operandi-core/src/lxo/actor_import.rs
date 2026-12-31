@@ -33,6 +33,7 @@ use super::anim_import::{keyable, layer_number, target};
 use super::envelope::{self, Interpolation};
 use super::morph_influence_import::{self, MorphOps};
 use super::phase1::{Extras, RawItem, Value, scene_kind};
+use super::render_camera_import;
 use super::render_pass_import::{PASS_KIND, linked_items, pass_layers};
 use super::rig_import::Pieces;
 use super::user_channels::user_type;
@@ -42,6 +43,7 @@ use crate::anim::actors::onion::{MOST_STEPS, OnionSkin, SkinItems, SkinMode};
 use crate::anim::curve_mix::LayerKind;
 use crate::anim_curve::{Curve, PlayAs};
 use crate::animation::{self, AnimChannel, ChannelKey, Marker};
+use crate::render_camera_channel;
 use crate::rig::{UserChannel, UserType};
 use crate::time_tick::Tick;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +55,7 @@ const POSE_KIND: &str = "actionpose";
 /// The graph a group's single channels are linked on (LCS-04).
 const CHANNEL_GRAPH: &str = "chanGroups";
 /// The graph a group's items are linked on (LCS-11).
-const ITEM_GRAPH: &str = "itemGroups";
+pub(super) const ITEM_GRAPH: &str = "itemGroups";
 /// The scene item's link to the current group of each kind (LCS-12).
 const CURRENT_GRAPH: &str = "currentGroups";
 /// AF-05: in a record's type word, a channel the action doesn't hold.
@@ -109,6 +111,7 @@ impl File<'_> {
     /// The Operandi channel `name` of file item `item` is, if it has one.
     fn channel(&self, scene: &Scene, item: u32, name: &str) -> Option<ChannelKey> {
         morph_influence_import::channel(self.morphs, item, name)
+            .or_else(|| render_camera_import::channel(self.items, item, name))
             .or_else(|| target(self.items, Some(self.pieces), item, name))
             .filter(|k| animation::read(scene, k).is_some() && keyable(scene, k))
     }
@@ -123,6 +126,7 @@ impl File<'_> {
         let scene_value = own.then(|| layer_number(&a.scene, item, name)).flatten();
         scene_value
             .or_else(|| layer_number(&a.setup, item, name))
+            .and_then(|n| render_camera_import::value(self.items, key, n))
             .unwrap_or_else(|| animation::default_value(scene, key))
     }
 }
@@ -182,6 +186,7 @@ fn values(
     // A layer of an action has no Interpolation (AL-22): a mark on it goes
     // into the keys.
     let common = common_mark(layer).filter(|_| layer.over.is_none());
+    let added = layer.over.is_some_and(|over| !over.replaces);
     let mut held = BTreeMap::new();
     for (&item, records) in &layer.records {
         for (name, r) in records.iter().filter(|(_, r)| holds(r)) {
@@ -198,6 +203,14 @@ fn values(
                 (None, Some(Value::Number(n))) => Some(Held::Plain(*n)),
                 (None, _) => None,
             };
+            let value = key.as_ref().zip(value);
+            let value = value.and_then(|(k, v)| match v {
+                // An additive layer adds to the camera's index, which has
+                // no meaning for a camera's id.
+                _ if added && *k == render_camera_channel::key() => None,
+                Held::Keys(c) => render_camera_import::curve(file.items, k, c).map(Held::Keys),
+                Held::Plain(n) => render_camera_import::value(file.items, k, n).map(Held::Plain),
+            });
             let (Some(key), Some(value)) = (key, value) else {
                 left.channels += 1;
                 continue;
@@ -287,8 +300,9 @@ fn pose_values(
                 continue;
             };
             let key = file.channel(scene, item, name);
-            match key.filter(|k| actor.has(k)) {
-                Some(k) => {
+            let ours = key.filter(|k| actor.has(k));
+            match ours.and_then(|k| Some((render_camera_import::value(file.items, &k, v)?, k))) {
+                Some((v, k)) => {
                     out.insert(k, v);
                 }
                 None => left.channels += 1,
@@ -298,18 +312,23 @@ fn pose_values(
     out
 }
 
+/// The Operandi item a group's whole-item `member` became, if it did.
+pub(super) fn member_id(scene: &Scene, member: &RawItem, pieces: &Pieces) -> Option<u64> {
+    let id = match pieces.get(&member.id) {
+        Some((id, _)) => *id,
+        None if scene_kind(&member.kind) => u64::from(member.id) + 1,
+        None => return None,
+    };
+    scene.owns_channels(id).then_some(id)
+}
+
 /// The actor's members (AF-01).
 fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, left: &mut Left) {
     for (_, to, _) in raw.links.iter().filter(|(g, _, _)| g == ITEM_GRAPH) {
         let Some(member) = file.items.get(to) else {
             continue;
         };
-        let id = match file.pieces.get(to) {
-            Some((id, _)) => *id,
-            None => u64::from(*to) + 1,
-        };
-        let ours = scene_kind(&member.kind) || file.pieces.contains_key(to);
-        if ours && scene.owns_channels(id) {
+        if let Some(id) = member_id(scene, member, file.pieces) {
             actor.items.insert(id);
         } else if member.kind != PASS_KIND && member.kind != POSE_KIND {
             left.items += 1;

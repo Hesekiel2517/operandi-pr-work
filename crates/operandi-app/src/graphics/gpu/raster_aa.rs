@@ -59,6 +59,8 @@ pub(super) struct KindRenderers {
     splat: crate::splat_gpu::Renderer,
     points: crate::particle_gpu::Renderer,
     onion: crate::onion_gpu::Renderer,
+    cage_fill: crate::onion_gpu::Renderer,
+    cage_lines: crate::morph_cage_gpu::Renderer,
 }
 
 impl KindRenderers {
@@ -73,6 +75,12 @@ impl KindRenderers {
             splat: crate::splat_gpu::Renderer::new(&state.device, targets),
             points: crate::particle_gpu::Renderer::new(&state.device, targets),
             onion: crate::onion_gpu::Renderer::new(targets),
+            cage_fill: crate::onion_gpu::Renderer::of_kind(
+                crate::morph_cage_gpu::FILL,
+                true,
+                targets,
+            ),
+            cage_lines: crate::morph_cage_gpu::Renderer::new(targets),
         }
     }
 
@@ -81,20 +89,30 @@ impl KindRenderers {
         self.splat.take_scene_assets(&mut previous.splat);
         self.points.take_scene_assets(&mut previous.points);
         self.onion.take_scene_assets(&mut previous.onion);
+        self.cage_fill.take_scene_assets(&mut previous.cage_fill);
+        self.cage_lines.take_scene_assets(&mut previous.cage_lines);
     }
 
-    pub(super) fn iter(&self) -> std::array::IntoIter<&dyn crate::item_kinds_gpu::KindRenderer, 4> {
-        let renderers: [&dyn crate::item_kinds_gpu::KindRenderer; 4] =
-            [&self.volume, &self.splat, &self.points, &self.onion];
+    pub(super) fn iter(&self) -> std::array::IntoIter<&dyn crate::item_kinds_gpu::KindRenderer, 6> {
+        let renderers: [&dyn crate::item_kinds_gpu::KindRenderer; 6] = [
+            &self.volume,
+            &self.splat,
+            &self.points,
+            &self.onion,
+            &self.cage_fill,
+            &self.cage_lines,
+        ];
         renderers.into_iter()
     }
 
-    pub(super) fn iter_mut(&mut self) -> [&mut dyn crate::item_kinds_gpu::KindRenderer; 4] {
+    pub(super) fn iter_mut(&mut self) -> [&mut dyn crate::item_kinds_gpu::KindRenderer; 6] {
         [
             &mut self.volume,
             &mut self.splat,
             &mut self.points,
             &mut self.onion,
+            &mut self.cage_fill,
+            &mut self.cage_lines,
         ]
     }
 
@@ -103,6 +121,8 @@ impl KindRenderers {
         self.splat.forget_view(view);
         self.points.forget_view(view);
         self.onion.forget_view(view);
+        self.cage_fill.forget_view(view);
+        self.cage_lines.forget_view(view);
     }
 }
 

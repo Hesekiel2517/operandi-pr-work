@@ -11,14 +11,15 @@
 //!   the corner triangle, a right-click or press-and-hold opens the list.
 //!
 //! The list: the strip's quick contents first (the zone's presets, with
-//! their icons, to get back to a usual content fast), then All Panels with
+//! their icons, to get back to a usual content fast), then the views of the
+//! kits that are on (zone_kit_views.rs), then All Panels with
 //! every registered panel by the "+" menu's categories (UIC-156). The
 //! content on show (or, for a shut zone, the one it opens with) is lit. A
 //! pick runs the zone's line, `operandi.layout.zone zone:<word>
 //! show:{<name>}`, so it opens the zone with that content.
 //!
 //! Provisional: Modo-style Custom presets (a user's own saved zone
-//! contents) and kit views are not offered yet.
+//! contents) are not offered yet.
 use crate::panel_registry::{Category, PanelKind, REGISTRY, panel_type};
 use crate::window_pie::{CONTENTS, Content, STRIP, ZONE, Zone};
 use crate::*;
@@ -29,15 +30,27 @@ const MENU_BUTTON: f32 = 18.;
 /// Room kept between a shown panel's name and the menu button.
 const NAME_GAP: f32 = 4.;
 
+/// The left edge of the panel menu button on `strip`, less a gap: where
+/// the strip's buttons end when no name sits beside it.
+pub(crate) fn menu_left(strip: Rect) -> f32 {
+    strip.right() - MENU_BUTTON - 4. - NAME_GAP
+}
+
 /// The zone line that shows `content` in `zone` (and opens it).
 pub(crate) fn show_line(zone: Zone, content: Content) -> String {
-    format!("{ZONE} zone:{} show:{{{}}}", zone.word(), content.name())
+    format!("{ZONE} {}", show_args(zone, content))
+}
+
+/// [`show_line`]'s arguments.
+pub(crate) fn show_args(zone: Zone, content: Content) -> String {
+    format!("zone:{} show:{{{}}}", zone.word(), content.name())
 }
 
 /// Every panel the list offers under All Panels, by category: (category,
 /// contents). The 3D and UV View sit under 3D Views, as in the "+" menu;
-/// `kits` are the panels of the kits that are on.
-pub(crate) fn all_panels(kits: &[PanelKind]) -> Vec<(Category, Vec<Content>)> {
+/// `kits` are the panels of the kits that are on and `views` their views,
+/// both in Utilities (UIC-156 fixes the categories).
+pub(crate) fn all_panels(kits: &[PanelKind], views: &[Content]) -> Vec<(Category, Vec<Content>)> {
     Category::ALL
         .iter()
         .map(|&c| {
@@ -53,6 +66,9 @@ pub(crate) fn all_panels(kits: &[PanelKind]) -> Vec<(Category, Vec<Content>)> {
                     .filter(|t| t.category == c)
                     .map(|t| Content::Panel(t.kind)),
             );
+            if c == Category::Utilities {
+                contents.extend(views);
+            }
             (c, contents)
         })
         .filter(|(_, contents)| !contents.is_empty())
@@ -85,10 +101,14 @@ impl Operandi {
                 chosen = Some(content);
             }
         }
+        if let Some(view) = crate::window_layout::zone_kit_views::menu_rows(ui, lit) {
+            chosen = Some(view);
+        }
         ui.separator();
         let kits = self.kit_panel_kinds();
+        let views = crate::window_layout::zone_kit_views::contents();
         ui.menu_button("All Panels", |ui| {
-            for (category, contents) in all_panels(&kits) {
+            for (category, contents) in all_panels(&kits, &views) {
                 ui.menu_button(category.label(), |ui| {
                     for content in contents {
                         let on = lit == Some(content);
@@ -106,7 +126,7 @@ impl Operandi {
     }
 
     /// The panel menu at the right end of `zone`'s strip (and the name of
-    /// a panel the quick icons don't have); returns where the quick icons
+    /// what it shows when `name_it`: no button of the strip has it); returns where the quick icons
     /// must end.
     pub(crate) fn zone_strip_menu(
         &mut self,
@@ -115,6 +135,7 @@ impl Operandi {
         zone: Zone,
         strip: Rect,
         current: Option<Content>,
+        name_it: bool,
     ) -> f32 {
         let button = Rect::from_min_size(
             pos2(strip.right() - MENU_BUTTON - 4., strip.top() + 2.),
@@ -131,18 +152,18 @@ impl Operandi {
         #[cfg(test)]
         self.window_pie.menus.insert(zone, button);
         let mut end = button.left() - NAME_GAP;
-        if let Some(content) = current.filter(|c| !c.quick()) {
+        if let Some(content) = current.filter(|c| name_it && !c.quick()) {
             let galley = ui.painter().layout_no_wrap(
                 content.label(),
                 crate::typography::standard_font(),
-                crate::theme::on_orange(),
+                theme::text(),
             );
             let at = pos2(
                 end - galley.size().x,
                 strip.center().y - galley.size().y / 2.,
             );
             end = at.x - NAME_GAP;
-            ui.painter().galley(at, galley, crate::theme::on_orange());
+            ui.painter().galley(at, galley, theme::text());
         }
         let chosen = egui::Popup::menu(&response)
             .id(id.with("popup"))
@@ -174,7 +195,10 @@ mod tests {
 
     #[test]
     fn all_panels_holds_every_registered_panel_and_the_views_once() {
-        let all: Vec<Content> = all_panels(&[]).into_iter().flat_map(|(_, c)| c).collect();
+        let all: Vec<Content> = all_panels(&[], &[])
+            .into_iter()
+            .flat_map(|(_, c)| c)
+            .collect();
         for t in REGISTRY {
             let n = all.iter().filter(|&&c| c == Content::Panel(t.kind)).count();
             assert_eq!(n, 1, "{}", t.name);
@@ -185,7 +209,7 @@ mod tests {
 
     #[test]
     fn every_panel_is_named_back_to_itself() {
-        for (_, contents) in all_panels(&[]) {
+        for (_, contents) in all_panels(&[], &[]) {
             for content in contents {
                 assert_eq!(Content::named(content.name()), Some(content));
                 let line = show_line(Zone::Lower, content);

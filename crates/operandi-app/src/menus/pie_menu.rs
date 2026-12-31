@@ -667,15 +667,20 @@ fn lux_preset_named(name: &str) -> Option<crate::view::advanced_view::Preset> {
     })
 }
 
-/// Part as the `action center part` phrase puts it in force: each part
-/// about the middle of its own box, with the World axes (beyond the rule
-/// sheet, after Taz's PartActionCenter kit; the Action Center menu's
-/// Center list picks the box side). Every other phrase is a pick from
-/// core's table of modes (`action_center_menu.rs`).
-fn part_center() -> ActionContext {
-    ActionContext {
-        center: CenterMode::Part(Default::default()),
-        axis: AxisOrientation::World,
+/// The Action Centers outside the rule sheet, by their command words. Part:
+/// each part about the middle of its own box, with the World axes (after
+/// Taz's PartActionCenter kit; the Action Center menu's Center list picks
+/// the box side). World Axis: the World button's (WLT-01). Every other
+/// phrase is a pick from core's table of modes (`action_center_menu.rs`).
+fn unlisted_center(words: &str) -> Option<ActionContext> {
+    match words {
+        "part" => Some(ActionContext {
+            center: CenterMode::Part(Default::default()),
+            axis: AxisOrientation::World,
+        }),
+        "world axis" => Some(ActionContext::WORLD_AXIS),
+        "local axis" => Some(ActionContext::LOCAL_AXIS),
+        _ => None,
     }
 }
 
@@ -823,19 +828,16 @@ impl Operandi {
             return (None, Mark::Toggle(self.palette_shown(hash)));
         }
         if let Some(rest) = lowered.strip_prefix("action center ") {
-            if rest == "part" {
+            if let Some(context) = unlisted_center(rest) {
                 let why = if self.field_errors.is_empty() {
                     self.editor
-                        .validate_action_context(part_center())
+                        .validate_action_context(context)
                         .err()
                         .map(|e| e.to_string())
                 } else {
                     Some(crate::unavailable::FIELD_ERRORS.to_owned())
                 };
-                return (
-                    why,
-                    Mark::Choice(self.editor.action_context == part_center()),
-                );
+                return (why, Mark::Choice(self.editor.action_context == context));
             }
             // The table's modes and its Center and Axis lists: ticked and
             // greyed exactly as in the Action Center menu.
@@ -861,12 +863,7 @@ impl Operandi {
             };
             // As the Falloff menu: a live tool without falloff support
             // must be dropped first.
-            let ok = self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_none_or(|l| self.editor.takes_falloff(l.tool));
+            let ok = self.editor.open_tool_takes_falloff();
             return (
                 unless(ok, "The active tool has no falloff; drop it first").map(str::to_owned),
                 Mark::Choice(active),
@@ -1030,13 +1027,13 @@ impl Operandi {
             return true;
         }
         if let Some(rest) = lowered.strip_prefix("action center ") {
-            if rest == "part" {
+            if let Some(context) = unlisted_center(rest) {
                 if !self.field_errors.is_empty() {
                     self.status =
                         "Correct or revert invalid numeric fields before changing Action Center"
                             .into();
                 } else {
-                    self.choose_action_context(part_center());
+                    self.choose_action_context(context);
                 }
                 return true;
             }

@@ -386,6 +386,40 @@ fn run_kit_jobs(e: &mut Editor) -> Vec<Outcome> {
     out
 }
 
+/// #2875: the new version's `start` met the old version's submodule.
+#[test]
+fn a_kit_updated_while_operandi_runs_replaces_its_submodules_too() {
+    let _kits = KITS.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("operandi-kit-update-{}", std::process::id()));
+    let pkg = dir.join("python").join("updated_kit");
+    let mut e = Editor::default();
+    let mut start = |init: &str, part: &str| {
+        std::fs::create_dir_all(pkg.join("sub")).unwrap();
+        std::fs::write(pkg.join("__init__.py"), init).unwrap();
+        std::fs::write(pkg.join("part.py"), part).unwrap();
+        std::fs::write(pkg.join("sub").join("__init__.py"), "").unwrap();
+        std::fs::write(pkg.join("sub").join("deep.py"), part).unwrap();
+        kit_jobs::push(kit_jobs::start_job(
+            "updated_kit",
+            "Updated",
+            &dir.to_string_lossy(),
+            &dir.join("python").to_string_lossy(),
+        ));
+        run_kit_jobs(&mut e).remove(0)
+    };
+    let imports = "from . import part\nfrom .sub import deep\n";
+    let first = start(&format!("{imports}def start(kit): pass\n"), "old = 1\n");
+    assert!(first.ok, "{first:?}");
+    let second = start(
+        &format!(
+            "{imports}def start(kit):\n    assert part.new() + deep.new() == 4\n    assert not hasattr(part, 'old')\n"
+        ),
+        "def new():\n    return 2\n",
+    );
+    assert!(second.ok, "{second:?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn a_kit_starts_answers_commands_and_posts_its_own_undo_steps() {
     let _kits = KITS.lock().unwrap_or_else(|p| p.into_inner());

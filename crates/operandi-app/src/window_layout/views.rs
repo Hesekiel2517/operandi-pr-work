@@ -769,6 +769,9 @@ impl FixedToolTabs {
     }
 }
 
+/// The empty tree that stands in for the main window's while it draws.
+pub(crate) const DRAWING_TREE: &str = "operandi-views-drawing";
+
 impl Operandi {
     /// The view area: every view in the main window, then torn-off views in
     /// their own windows.
@@ -796,10 +799,8 @@ impl Operandi {
                     return;
                 }
                 requests.closed_zone_at_divider = self.collapse_zone_at_divider(ui);
-                let mut tree = std::mem::replace(
-                    &mut self.views.main,
-                    egui_tiles::Tree::empty("operandi-views-drawing"),
-                );
+                let mut tree =
+                    std::mem::replace(&mut self.views.main, egui_tiles::Tree::empty(DRAWING_TREE));
                 if self.layouts.mixed_dock && self.layouts.mode_bar_bottom {
                     self.draw_dock_tree_over_bottom_bar(ui, tree, &mut requests, count, maximized);
                     return;

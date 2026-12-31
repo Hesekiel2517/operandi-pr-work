@@ -1104,7 +1104,10 @@ impl Operandi {
             distance: self.camera.distance,
             near: self.camera.near(),
             lens: self.camera.lens,
-            center: glam::DVec2::new(f64::from(r.center().x), f64::from(r.center().y)),
+            center: {
+                let ahead = self.camera.straight_ahead(r);
+                glam::DVec2::new(ahead.x.into(), ahead.y.into())
+            },
             size: glam::DVec2::new(f64::from(r.width()), f64::from(r.height())),
         }
     }

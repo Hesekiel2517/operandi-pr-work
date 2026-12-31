@@ -180,6 +180,7 @@ fn posing(side: u32) {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }],
         next_id: 1,
     });

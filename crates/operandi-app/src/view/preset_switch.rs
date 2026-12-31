@@ -263,6 +263,29 @@ impl ViewDisplay {
         }
     }
 
+    /// The look this view starts Operandi with, from how it was left:
+    /// `fresh`, a new view's look, with the user's own settings kept
+    /// (#3054). The Shading Style and its light level are always `fresh`'s,
+    /// so a heavy scene never opens straight into Quality.
+    pub fn at_launch(&self, fresh: &Self, presets: &[Preset]) -> Self {
+        let mut left = self.clone();
+        left.settings = with_lighting_source(left.settings);
+        let changed = differing(&flat(&left.settings), &flat(&fresh.settings));
+        // In `fresh`'s own look, all that differs from it is the user's
+        // doing, also a value put back to the preset's when `fresh` is
+        // their saved default. Another look brought values of its own, and
+        // those don't stay.
+        let kept = if changed.iter().any(|path| follows_always(path)) {
+            left.touched(presets)
+        } else {
+            changed
+        };
+        Self {
+            settings: keeping(fresh.settings, &left.settings, &kept),
+            applied: fresh.applied.clone(),
+        }
+    }
+
     /// Put every setting back to the preset this view shows, and name it.
     pub fn reset(&mut self, presets: &[Preset]) -> Option<String> {
         let preset = self.base(presets)?;
@@ -315,9 +338,11 @@ impl crate::Operandi {
         all
     }
 
+    /// A built-in preset as this user and the open layout want it.
     pub(crate) fn fit_to_preferences(&self, preset: &mut Preset) {
         if let Some(drawing) = preset.drawing.as_mut().filter(|_| preset.built_in) {
             drawing.grid = self.viewport_preferences.grid_visibility;
+            drawing.inactive_same_as_active |= self.layouts.shades_every_mesh();
         }
     }
 

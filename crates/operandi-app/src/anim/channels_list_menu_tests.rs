@@ -34,7 +34,7 @@ fn value(a: &Operandi, key: &ChannelKey) -> f64 {
 #[test]
 fn the_menu_has_every_entry_once_in_spec_order() {
     let all: Vec<Entry> = SECTIONS.iter().flat_map(|s| s.iter().copied()).collect();
-    assert_eq!(all.len(), 23);
+    assert_eq!(all.len(), 24);
     assert_eq!(all[0], Entry::Cut);
     assert_eq!(all[2], Entry::Paste);
     assert_eq!(SECTIONS[1][0].label(), "Graph Editor");
@@ -199,6 +199,18 @@ fn add_to_the_current_channel_set() {
     choose(&mut a, Entry::AddToChannelSet, &k(id, "rot.Y"));
     let set = a.editor.scene.current_channel_set().unwrap();
     assert!(set.members.contains(&ChannelKey::new(id, "rot.Y")));
+}
+
+/// KYS-05: greyed with no current key set.
+#[test]
+fn add_to_the_current_key_set() {
+    let (mut a, id) = app();
+    let row = k(id, "rot.Y");
+    assert!(a.channels_menu_why(Entry::AddToKeySet, &row).is_some());
+    a.execute("operandi.keySet.new");
+    choose(&mut a, Entry::AddToKeySet, &row);
+    let set = a.editor.scene.current_key_set().unwrap();
+    assert_eq!(set.channels, [ChannelKey::new(id, "rot.Y")]);
 }
 
 #[test]

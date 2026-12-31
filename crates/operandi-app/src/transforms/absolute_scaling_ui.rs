@@ -62,7 +62,7 @@ impl Operandi {
                 self.absolute = fields;
                 self.absolute_press(mode);
             }
-            Err(error) => self.status = error,
+            Err(error) => self.refuse(&error),
         }
     }
 

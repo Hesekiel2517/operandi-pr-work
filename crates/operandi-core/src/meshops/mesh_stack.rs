@@ -25,6 +25,7 @@
 //! the op. A loop is refused when made and broken on load (SAFE-07); a
 //! link to a deleted item fails only that op (SAFE-08); hidden items
 //! evaluate as usual (SAFE-09).
+use crate::merge_sources::MeshLayer;
 use crate::meshop_selection::SelOp;
 use crate::meshop_selection_items::SelLink;
 use crate::meshop_types::{Linked, OpContext, OpDef, Source, op_def};
@@ -39,6 +40,9 @@ use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+mod shown_step;
+pub use shown_step::ShownStep;
 
 /// One stack (MO-01, MO-11). `ops[0]` runs first, right above the Base
 /// Mesh; the list shows them the other way up (top = last evaluated).
@@ -149,13 +153,23 @@ pub struct MeshOp {
     /// through wherever it sits, and the stack order skips it. Saved from
     /// native version 157.
     pub unplugged: bool,
+    /// Past the step the stack ends at (NG-467a, stack_end.rs): it keeps
+    /// its place on the chain but isn't evaluated.
+    pub past_end: bool,
 }
 impl MeshOp {
-    /// Whether the step runs: its eye is on and it's on the chain (MO-12,
-    /// NG-462). Every evaluation, cache and loop check reads this, not
-    /// `enabled` alone.
+    /// Whether the step runs: its eye is on, it's on the chain and the
+    /// stack doesn't end before it (MO-12, NG-462, NG-467a). Every
+    /// evaluation, cache and loop check reads this, not `enabled` alone.
     pub fn live(&self) -> bool {
-        self.enabled && !self.unplugged
+        self.enabled && !self.unplugged && !self.past_end
+    }
+
+    /// Whether its eye shows on. A step past the end shows it off, so one
+    /// click turns the step on again (NG-467a); an unplugged one shows its
+    /// own setting.
+    pub fn eye(&self) -> bool {
+        self.enabled && (self.unplugged || !self.past_end)
     }
 }
 
@@ -171,32 +185,43 @@ pub struct SelectByIndex {
     pub made_on: Option<u32>,
 }
 impl SelectByIndex {
-    /// `0-9,12,18-30` form (MO-53).
+    /// `0-9,12,18-30` form (MO-53), lowest number first.
     pub fn text(&self) -> String {
         let mut sorted = self.polygons.clone();
         sorted.sort_unstable();
         sorted.dedup();
+        Self::text_in_order(&sorted)
+    }
+    /// `numbers` in the same form in the order they come, for the steps
+    /// where that order counts (Bridge, BMO-06).
+    pub(crate) fn text_in_order(numbers: &[u32]) -> String {
         let mut out = Vec::new();
-        let mut i = 0;
-        while i < sorted.len() {
-            let start = sorted[i];
-            let mut end = start;
-            while i + 1 < sorted.len() && sorted[i + 1] == end + 1 {
-                i += 1;
-                end = sorted[i];
-            }
+        for run in numbers.chunk_by(|a, b| a.checked_add(1) == Some(*b)) {
+            let (start, end) = (run[0], run[run.len() - 1]);
             out.push(if start == end {
                 start.to_string()
             } else {
                 format!("{start}-{end}")
             });
-            i += 1;
         }
         out.join(",")
     }
     /// Parses the `0-9,12` form. Spaces are allowed; an empty text is an
     /// empty selection.
     pub fn parse(text: &str) -> Result<Self> {
+        let mut polygons = Self::parse_as_written(text)?;
+        polygons.sort_unstable();
+        polygons.dedup();
+        Ok(Self {
+            polygons,
+            made_on: None,
+        })
+    }
+    /// The numbers `text` names in the order it names them, each once.
+    pub(crate) fn parse_in_order(text: &str) -> Result<Vec<u32>> {
+        Ok(each_once(Self::parse_as_written(text)?))
+    }
+    fn parse_as_written(text: &str) -> Result<Vec<u32>> {
         const LIMIT: u64 = 10_000_000;
         let mut polygons = Vec::new();
         for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
@@ -215,13 +240,15 @@ impl SelectByIndex {
             }
             polygons.extend(a..=b);
         }
-        polygons.sort_unstable();
-        polygons.dedup();
-        Ok(Self {
-            polygons,
-            made_on: None,
-        })
+        Ok(polygons)
     }
+}
+
+/// `numbers` without repeats, each where it came first.
+pub(crate) fn each_once(mut numbers: Vec<u32>) -> Vec<u32> {
+    let mut seen = std::collections::HashSet::with_capacity(numbers.len());
+    numbers.retain(|&n| seen.insert(n));
+    numbers
 }
 
 /// What an op is: a type from the op table with its values, or a
@@ -261,6 +288,22 @@ impl OpKind {
             Self::Op { type_id, .. } => op_def(type_id),
             Self::Placeholder { .. } => None,
         }
+    }
+    /// What its Selection input picks, with the values it has now.
+    pub fn selection_element(&self) -> crate::meshop_types::SelElement {
+        let revived = self.revived();
+        match (revived.as_ref(), revived.def()) {
+            (Self::Op { values, .. }, Some(def)) => def
+                .selection_element_from(values)
+                .unwrap_or_else(|| def.selection_element()),
+            _ => crate::meshop_types::SelElement::Polygon,
+        }
+    }
+    /// Whether the order its elements were picked in counts, so Select by
+    /// Index keeps it (BMO-06): Bridge joins polygon islands in that order.
+    pub(crate) fn keeps_pick_order(&self) -> bool {
+        self.type_id() == crate::meshop_bridge::BRIDGE_OP
+            && self.selection_element() == crate::meshop_types::SelElement::Polygon
     }
     pub fn type_id(&self) -> &str {
         match self {
@@ -303,6 +346,23 @@ impl OpKind {
                 op_def(type_id).map_or_else(Vec::new, |def| def.links(values, scene))
             }
             Self::Placeholder { .. } => Vec::new(),
+        }
+    }
+    /// [`Self::links`] for the step on item `reader`'s stack
+    /// ([`OpDef::links_of`]).
+    pub fn links_of(&self, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).map_or_else(Vec::new, |def| def.links_of(values, scene, reader))
+            }
+            Self::Placeholder { .. } => Vec::new(),
+        }
+    }
+    /// How far up its linked meshes' stacks the op reads.
+    fn mesh_layer(&self) -> MeshLayer {
+        match (self, self.def()) {
+            (Self::Op { values, .. }, Some(d)) => d.mesh_layer(values),
+            _ => MeshLayer::Finished,
         }
     }
     /// Whether the op's result depends on the scene time.
@@ -396,7 +456,11 @@ impl OpKind {
             {
                 return Err(format!("{}: “{k}” is not implemented yet", kind.label()));
             }
-            if !map.contains_key(k) && !moved(k) {
+            // A value may be saved only once it is set; its row names it.
+            let listed = def
+                .as_ref()
+                .is_some_and(|d| d.fields().iter().any(|f| f.key == *k));
+            if !map.contains_key(k) && !moved(k) && !listed {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",
@@ -411,6 +475,7 @@ impl OpKind {
             map.insert(k.clone(), v.clone());
         }
         crate::mesh_stack_tools::direction_follows_axis(kind.type_id(), changes, map);
+        crate::meshops::meshop_bend_box::rings_follow(kind.type_id(), changes, map)?;
         match Self::from_raw(kind.type_id(), kind.version(), values) {
             Self::Placeholder { reason, .. } => Err(reason),
             next => Ok(next),
@@ -454,6 +519,9 @@ struct RawOp {
     /// Off the chain on the node graph (native version 157).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unplugged: bool,
+    /// Past the step the stack ends at (stack_end.feature).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    past_end: bool,
 }
 /// Mirror and Array are saved as two items (registry rev 3, confirmed): a
 /// Clone Effector op carrying the copy channels (merge, dist) with a
@@ -566,6 +634,7 @@ impl Serialize for MeshOp {
             falloffs: self.falloffs.clone(),
             stash: self.stash.clone(),
             unplugged: self.unplugged,
+            past_end: self.past_end,
         }
         .serialize(s)
     }
@@ -602,6 +671,7 @@ impl<'de> Deserialize<'de> for MeshOp {
             falloffs: raw.falloffs,
             stash: raw.stash,
             unplugged: raw.unplugged,
+            past_end: raw.past_end,
         })
     }
 }
@@ -730,19 +800,26 @@ fn run_op(
     if def.takes_selection()
         && !def.runs_without_polygons()
         && input.faces.is_empty()
-        && (def.selection_element() != crate::meshop_types::SelElement::Point
+        && (kind.selection_element() != crate::meshop_types::SelElement::Point
             || input.vertices.is_empty())
     {
         return Ok((input.clone(), Vec::new()));
     }
-    let element = def.selection_element();
+    let element = kind.selection_element();
     let rows: Vec<SelOp> = selection.iter().flatten().cloned().collect();
+    if let Some(note) = crate::meshop_bridge::wrong_kind_note(&kind, &rows, input) {
+        return Ok((input.clone(), vec![note]));
+    }
     let selection_len = selection.len();
     let selection = if def.takes_selection() {
         crate::meshop_selection::resolve_in(&rows, input, element, selection_world)?
             // A Symmetry step below adds the picked elements' mirror
             // partners (meshop_tool_pipe.rs).
             .map(|s| pipe.mirrored(input, element, s))
+            .map(|s| match kind.keeps_pick_order() {
+                true => crate::meshop_selection::in_pick_order(&rows, s),
+                false => s,
+            })
     } else {
         None
     };
@@ -849,7 +926,7 @@ pub fn guarded_point_op(
             input,
             op: op.id,
             selection: None,
-            element: def.selection_element(),
+            element: kind.selection_element(),
             links,
             reads,
             effector: None,
@@ -1031,7 +1108,7 @@ pub fn find_loop(scene: &crate::Scene) -> Option<(u64, u64)> {
     for item in &scene.items {
         for op in item.mesh_stack.iter().flat_map(|s| &s.ops) {
             if op.live() {
-                for to in op.kind.links(scene) {
+                for to in op.kind.links_of(scene, item.id) {
                     edges.entry(item.id).or_default().push((op.id, to));
                 }
             }
@@ -1495,6 +1572,15 @@ struct Job {
     inputs: Vec<OpInputs>,
     cancel: Arc<AtomicBool>,
 }
+impl Job {
+    /// Whether this run is for the recipe `base`, `ops` and `inputs`.
+    fn runs(&self, base: &Shared<Mesh>, ops: &[MeshOp], inputs: &[OpInputs]) -> bool {
+        Shared::same(&self.base, base)
+            && self.ops == ops
+            && self.inputs.len() == inputs.len()
+            && self.inputs.iter().zip(inputs).all(|(a, b)| a.same(b))
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -1507,6 +1593,8 @@ struct State {
     logs: crate::meshop_python_log::Logs,
     /// What a pointer drag in the app does to evaluations (#980).
     interaction: Interaction,
+    /// The part of a stack the view shows, run ahead of the rest (#3080).
+    shown_run: shown_step::ShownRun,
 }
 
 /// How background evaluations behave while the app's pointer is held down
@@ -1555,10 +1643,13 @@ impl State {
     /// Keeps `chain` as `item`'s latest evaluation, logging the Python
     /// ops that ran for it.
     fn keep(&mut self, item: u64, mut chain: Chain) {
+        self.log_runs(item, &mut chain);
+        self.chains.insert(item, chain);
+    }
+    fn log_runs(&mut self, item: u64, chain: &mut Chain) {
         for (op, status) in chain.ran.drain(..) {
             self.logs.record(item, op, &status);
         }
-        self.chains.insert(item, chain);
     }
 }
 impl Runtime {
@@ -1583,6 +1674,7 @@ impl Runtime {
             job.cancel.store(true, Ordering::SeqCst);
         }
         s.jobs.clear();
+        s.shown_run.forget();
     }
     /// Background mode: `result` never blocks; evaluations run on worker
     /// threads and `waker` asks for a repaint when one lands.
@@ -1615,6 +1707,7 @@ impl Runtime {
         let mut s = self.lock();
         s.limits = limits;
         s.chains.clear();
+        s.shown_run.forget();
     }
     /// Ops run so far.
     pub fn op_runs(&self) -> u64 {
@@ -1622,19 +1715,21 @@ impl Runtime {
     }
     /// Whether an evaluation is running.
     pub fn busy(&self) -> bool {
-        !self.lock().jobs.is_empty()
+        let s = self.lock();
+        !s.jobs.is_empty() || s.shown_run.busy()
     }
 
     /// One link of `reader`'s op, resolved (SAFE-07..09): the linked
     /// item's shown result in `reader`'s space. Hidden items evaluate the
     /// same way (SAFE-09). `None` while that result is still being worked
     /// out in the background: the reader then waits rather than flash a
-    /// failure.
+    /// failure. The layer says how much of the item's own stack to take
+    /// (MMS-41).
     fn resolve(
         &self,
         scene: &crate::Scene,
         reader: u64,
-        id: u64,
+        (id, layer): (u64, MeshLayer),
         want: Want,
         visiting: &mut Vec<u64>,
     ) -> Option<Linked> {
@@ -1676,6 +1771,8 @@ impl Runtime {
                 }
                 _ => shown.mesh(true).shared().clone(),
             }
+        } else if layer == MeshLayer::Base {
+            source.mesh.shared().clone()
         } else if let Some(stacked) = stacked {
             visiting.push(reader);
             let result = match want {
@@ -1684,7 +1781,13 @@ impl Runtime {
             };
             visiting.pop();
             match result {
-                Some(e) if e.current => e.mesh,
+                Some(e) if e.current => {
+                    let step = stacked.mesh_stack.as_ref();
+                    match step.and_then(|s| layer.step_in(id, s)) {
+                        Some(op) => self.shown_after(stacked.id, op)?,
+                        None => e.mesh,
+                    }
+                }
                 _ => return None,
             }
         } else {
@@ -1730,8 +1833,9 @@ impl Runtime {
             let kind = op.kind.revived();
             let time = kind.uses_time().then_some(scene.time.current);
             let mut links = Vec::new();
-            for id in kind.links(scene) {
-                links.push(self.resolve(scene, item.id, id, want, visiting)?);
+            let layer = kind.mesh_layer();
+            for id in kind.links_of(scene, item.id) {
+                links.push(self.resolve(scene, item.id, (id, layer), want, visiting)?);
             }
             let falloffs = if crate::meshop_tool_chain::takes_falloff(kind.type_id()) {
                 crate::meshop_tool_chain::resolve(scene, item.id, &op.falloffs)
@@ -1805,13 +1909,18 @@ impl Runtime {
             // A linked item is still evaluating: keep the last result.
             return last(&self.lock());
         };
-        let mut s = self.lock();
-        let limits = s.limits;
-        if let Some(chain) = s.chains.get(&item.id)
+        if let Some(chain) = self.lock().chains.get(&item.id)
             && chain.complete(item.mesh.shared(), &stack.ops, &inputs)
         {
             return Some(evaluated(chain, true));
         }
+        // #3080: the steps nobody sees run last.
+        let waits = self.upper_steps_wait(scene, item, visiting);
+        let mut s = self.lock();
+        if waits {
+            return last(&s);
+        }
+        let limits = s.limits;
         if !s.background {
             let reuse = s.chains.get(&item.id).cloned();
             drop(s);
@@ -1828,12 +1937,8 @@ impl Runtime {
             self.lock().keep(item.id, chain);
             return Some(out);
         }
-        let running = s.jobs.get(&item.id).is_some_and(|j| {
-            Shared::same(&j.base, item.mesh.shared())
-                && j.ops == stack.ops
-                && j.inputs.len() == inputs.len()
-                && j.inputs.iter().zip(&inputs).all(|(a, b)| a.same(b))
-        });
+        let running =
+            (s.jobs.get(&item.id)).is_some_and(|j| j.runs(item.mesh.shared(), &stack.ops, &inputs));
         if !running && s.interaction.dragging {
             // #980: during a drag the running evaluation finishes first
             // (live mode); with Defer on, none starts until the mouse-up.
@@ -1856,7 +1961,7 @@ impl Runtime {
                     cancel: cancel.clone(),
                 },
             );
-            let reuse = s.chains.get(&item.id).cloned();
+            let reuse = s.reusable(item, &stack.ops, &inputs);
             let (runtime, id, base, ops) =
                 (self.clone(), item.id, item.mesh.clone(), stack.ops.clone());
             let spawned = std::thread::Builder::new()
@@ -1912,23 +2017,29 @@ impl Runtime {
         item: &crate::Item,
         upto: Option<u64>,
     ) -> Option<(Shared<Mesh>, bool)> {
+        if let Some(shown) = upto.and_then(|op| self.shown_step_mesh(scene, item, op, false)) {
+            return shown;
+        }
         let result = self.result(scene, item)?;
         let Some(op) = upto else {
             return Some((result.mesh, result.current));
         };
-        self.make_output(item.id, |e| e.op.id == op)?;
+        Some((self.shown_after(item.id, op)?, result.current))
+    }
+    /// The mesh `item`'s last evaluation shows after its step `op`.
+    fn shown_after(&self, item: u64, op: u64) -> Option<Shared<Mesh>> {
+        self.make_output(item, |e| e.op.id == op)?;
         let s = self.lock();
         let entry = s
             .chains
-            .get(&item.id)?
+            .get(&item)?
             .entries
             .iter()
             .find(|e| e.op.id == op)?;
         let shown = entry
             .shown
-            .get_or_init(|| crate::meshop_selection::strip_groups(entry.output.mesh()))
-            .clone();
-        Some((shown, result.current))
+            .get_or_init(|| crate::meshop_selection::strip_groups(entry.output.mesh()));
+        Some(shown.clone())
     }
     /// [`Self::level`] with the ops' named groups kept (the reserved
     /// sets `level` strips): what a selection row above that level
@@ -1941,6 +2052,9 @@ impl Runtime {
         item: &crate::Item,
         upto: Option<u64>,
     ) -> Option<Shared<Mesh>> {
+        if let Some(shown) = upto.and_then(|op| self.shown_step_mesh(scene, item, op, true)) {
+            return shown.map(|(mesh, _)| mesh);
+        }
         let result = self.result(scene, item)?;
         if let Some(op) = upto {
             return self.make_output(item.id, |e| e.op.id == op);
@@ -1983,7 +2097,7 @@ impl Runtime {
         let inputs = self.inputs_for(scene, item, &stack.ops, Want::Final, visiting)?;
         let (reuse, limits) = {
             let s = self.lock();
-            (s.chains.get(&item.id).cloned(), s.limits)
+            (s.reusable(item, &stack.ops, &inputs), s.limits)
         };
         if let Some(c) = &reuse
             && c.complete(item.mesh.shared(), &stack.ops, &inputs)
@@ -2128,6 +2242,7 @@ mod tests {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }
     }
     fn stack(kinds: Vec<OpKind>) -> MeshStack {
@@ -2504,6 +2619,7 @@ mod op_label_tests {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         };
         let ops = [
             op(1, "prim.cube.item"),

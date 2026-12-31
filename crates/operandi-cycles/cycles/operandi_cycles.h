@@ -83,7 +83,10 @@ extern "C" {
  * fire_blackbody. A volume with fire_core 0 renders as in v51. */
 /* v53 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
  * and OcSurface.hair. A render without strands renders as in v52. */
-#define OC_ABI_VERSION 53
+/* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
+ * thread now ends the render with a message; before, it closed the app
+ * (patches/render-thread-errors.patch). Pictures are as in v53. */
+#define OC_ABI_VERSION 55
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -593,8 +596,8 @@ enum {
 /* One texture layer of an environment (spec §5), blended over what is
  * below it with Cycles' Mix Color `mix` mode at `opacity`. */
 typedef struct OcEnvLayer {
-  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = Light
-   * Probe (mirror-ball) image file. */
+  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = mirror
+   * ball image file, 3 = angular map image file (ABI 55). */
   uint32_t kind;
   float color[3];
   float opacity;
@@ -603,7 +606,7 @@ typedef struct OcEnvLayer {
   const char *image;
   /* Rows of the 3x3 matrix taking a world ray direction into the image's
    * Z-up equirectangular frame (kind 1) or Cycles' mirror-ball frame
-   * (kind 2). */
+   * (kinds 2 and 3). */
   float to_image[9];
 } OcEnvLayer;
 
@@ -1083,6 +1086,10 @@ enum {
   OC_PAUSE = 1,  /* hold between sample batches until the command changes */
   OC_FINISH = 2, /* stop adding samples; denoise and deliver what is there */
   OC_CANCEL = 3, /* stop now; oc_render returns an error */
+  /* For tests only: throw once inside Cycles, on its own threads, as a
+   * failure there would. */
+  OC_TEST_THROW_PREPARING = 100, /* while Cycles takes in the scene */
+  OC_TEST_THROW_SAMPLING = 101,  /* once there are samples */
 };
 
 /* Lets the caller steer a render while it runs and watch it come in.

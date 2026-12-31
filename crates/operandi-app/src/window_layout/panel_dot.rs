@@ -1896,11 +1896,14 @@ impl Operandi {
             self.status = "The view is too small to split into four".into();
             return;
         }
-        let others = [
-            self.copy_view(view),
-            self.copy_view(view),
-            self.copy_view(view),
-        ];
+        let is_view = self.view_pane_of(view).view_key().is_some();
+        let others = [(); 3].map(|()| {
+            if is_view {
+                self.copy_view(view)
+            } else {
+                self.views.new_viewport_key()
+            }
+        });
         match self.views.split_quad(view, others) {
             Ok(()) => {
                 self.forget_unlisted_views();

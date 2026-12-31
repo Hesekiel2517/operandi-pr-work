@@ -134,6 +134,9 @@ pub static TABLES: &[&[Channel]] = &[
     crate::environment_channels::LAYER,
     crate::scene_time::CHANNELS,
     crate::anim_camera_channels::CAMERA,
+    crate::render::render_camera_channel::CHANNELS,
+    crate::render::render_channels::CHANNELS,
+    crate::render::render_channels::GLARE,
     crate::render::locator_shape_channels::ITEM,
     crate::render::motion_blur_channels::CHANNELS,
     crate::volume_channels::ITEM,
@@ -181,7 +184,7 @@ pub fn names(scene: &Scene, target: Target) -> Vec<&'static str> {
 }
 
 /// `name` split into a channel and a colour component (`color.r`).
-fn component(name: &str) -> (&str, Option<usize>) {
+pub(crate) fn component(name: &str) -> (&str, Option<usize>) {
     match name.rsplit_once('.') {
         Some((base, "r" | "R")) => (base, Some(0)),
         Some((base, "g" | "G")) => (base, Some(1)),
@@ -404,6 +407,9 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = crate::render::ocio_config::channel_get(scene, target, name) {
         return answer;
     }
+    if let Some(answer) = crate::render::render_channels::channel_get(target, scene, name) {
+        return answer;
+    }
     if let Some(answer) = user_channel_get(scene, target, name) {
         return answer;
     }
@@ -472,6 +478,11 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
         return command;
     }
     if let Some(command) = crate::render::ocio_config::channel_command(scene, target, name, value) {
+        return command;
+    }
+    if let Some(command) =
+        crate::render::render_channels::channel_command(target, scene, name, value)
+    {
         return command;
     }
     if let Some(command) = layer_field_command(scene, target, name, value) {
@@ -1292,6 +1303,13 @@ static LAYER: &[Channel] = &[
     },
 ];
 
+/// A stored distance (metres) as a command line's value. The unit is
+/// written out: a bare number would be read in the user's Default Unit,
+/// so 1.7 m would come back as 1.7 mm.
+pub fn distance_value(metres: f64) -> String {
+    format!("{metres}m")
+}
+
 /// The typed line that makes `edit` on light `item` (UIC-164/165): an
 /// `item.channel`, or the map's own `item.setType` / `light.temperature`
 /// / `light.mesh`. `None` for edits no command covers yet.
@@ -1337,7 +1355,7 @@ pub fn light_line(item: u64, edit: &LightEdit) -> Option<String> {
         LightEdit::Color(c) => ("color", format!("{},{},{}", c[0], c[1], c[2])),
         LightEdit::AffectDiffuse(v) => ("diffuse", v.to_string()),
         LightEdit::AffectSpecular(v) => ("specular", v.to_string()),
-        LightEdit::Radius(v) => ("radius", v.to_string()),
+        LightEdit::Radius(v) => ("radius", distance_value(*v)),
         LightEdit::Falloff(f) => (
             "falloff",
             pick(FALLOFFS, LightFalloff::ALL.iter().position(|x| x == f))?,
@@ -1348,12 +1366,12 @@ pub fn light_line(item: u64, edit: &LightEdit) -> Option<String> {
             "shape",
             pick(SHAPES, AreaShape::ALL.iter().position(|x| x == sh))?,
         ),
-        LightEdit::Width(v) => ("width", v.to_string()),
-        LightEdit::Height(v) => ("height", v.to_string()),
+        LightEdit::Width(v) => ("width", distance_value(*v)),
+        LightEdit::Height(v) => ("height", distance_value(*v)),
         LightEdit::VisibleToReflection(b) => ("visReflection", b.to_string()),
         LightEdit::VisibleToRefraction(b) => ("visRefraction", b.to_string()),
         LightEdit::EnvironmentOnly(b) => ("envOnly", b.to_string()),
-        LightEdit::Length(v) => ("length", v.to_string()),
+        LightEdit::Length(v) => ("length", distance_value(*v)),
         LightEdit::UsePrototypeTransform(b) => ("usePrototypeTransform", b.to_string()),
         LightEdit::LpeLabel(t) => ("lpeLabel", t.clone()),
         LightEdit::Importance(v) => ("importance", v.to_string()),

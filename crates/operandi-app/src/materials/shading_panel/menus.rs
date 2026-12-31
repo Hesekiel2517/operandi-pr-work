@@ -436,6 +436,8 @@ impl Operandi {
                 pick(ui, NewLayer::Procedural(*kind));
             }
         });
+        // The turned-on kits' materials and nodes, a sub-menu per kit.
+        let kit_layer = Self::kit_layer_submenus(ui);
         // ENV §8: a whole new environment item.
         let environment = ui.button("Environment").clicked();
         if environment {
@@ -449,6 +451,9 @@ impl Operandi {
             } else {
                 self.shading_add(layer);
             }
+        }
+        if let Some(kind) = kit_layer {
+            self.add_kit_layer(&kind);
         }
         if environment {
             self.create_environment();
@@ -631,16 +636,30 @@ impl Operandi {
             let dx = response.drag_delta().x as f64;
             if dx != 0. {
                 let mut edited = node.clone();
-                edited.layer.opacity = (node.layer.opacity + dx * 0.005).clamp(0., 1.);
-                let continuing = self.shading.opacity_drag == Some(node.id);
-                self.shading.opacity_drag = Some(node.id);
-                self.replace_layer(edited, continuing);
+                // PF-12: Ctrl snaps to 5 %; the exact travel is kept.
+                let travel = response.id.with("percent-travel");
+                let exact = ui
+                    .data(|d| d.get_temp(travel))
+                    .unwrap_or(node.layer.opacity);
+                let exact = (exact + dx * 0.005_f64).clamp(0., 1.);
+                ui.data_mut(|d| d.insert_temp(travel, exact));
+                edited.layer.opacity = if ui.input(|i| i.modifiers.ctrl) {
+                    crate::controls::percent_snap::snap_ctrl(exact, 0.01)
+                } else {
+                    exact
+                };
+                if edited.layer.opacity != node.layer.opacity {
+                    let continuing = self.shading.opacity_drag == Some(node.id);
+                    self.shading.opacity_drag = Some(node.id);
+                    self.replace_layer(edited, continuing);
+                }
             }
         }
         if response.drag_stopped() {
             self.shading.opacity_drag = None;
+            ui.data_mut(|d| d.remove::<f64>(response.id.with("percent-travel")));
         }
-        response.on_hover_text("Opacity · drag to change");
+        response.on_hover_text("Opacity · drag to change · Ctrl: steps of 5");
     }
 
     pub(super) fn effect_cell(&mut self, ui: &mut Ui, cell: Rect, node: &Node) {
@@ -888,7 +907,8 @@ impl Operandi {
         }
         if self.render_item_selected() {
             // UIC-101: a tab Render doesn't have shows the first.
-            let tab = crate::render_item_ui::TABS
+            let tab = self
+                .render_item_tabs()
                 .into_iter()
                 .find(|t| *t == self.properties_tab)
                 .unwrap_or(crate::render_item_ui::FRAME_TAB);
@@ -999,6 +1019,8 @@ pub(crate) fn effect_cell_text(
 ) -> (String, bool) {
     match node.kind {
         NodeKind::Material(_) | NodeKind::Group(_) => ("(all)".into(), false),
+        // A nested mask masks whatever its effect (NMK-32).
+        NodeKind::Texture(_) if tree.is_nested_mask(node.id) => (tree.effect_label(node), false),
         NodeKind::Texture(_) | NodeKind::Shader(_) | NodeKind::RenderOutput(_) => {
             (tree.effect_label(node), true)
         }

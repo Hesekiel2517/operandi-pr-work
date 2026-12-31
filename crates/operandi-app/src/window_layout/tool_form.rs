@@ -1176,15 +1176,17 @@ impl Operandi {
     /// the active tool's panel. Read-only rows are left out. The Command
     /// History compares two of these to record changed values (CMD-14).
     pub(crate) fn tool_form_values<T: ToolFields>(&self) -> Option<Vec<(String, String)>> {
-        let p = T::params(self)?;
-        let form = T::form(self, &p);
-        Some(
-            form.fields()
-                .iter()
-                .filter(|f| !matches!(f.bind, Bind::Value(_) | Bind::Draft { .. }))
-                .map(|f| (f.row.key.clone(), script_value(f, &p)))
-                .collect(),
-        )
+        T::params(self).map(|p| self.tool_form_values_of::<T>(&p))
+    }
+
+    /// The panel's values if the tool had the parameters `p`.
+    pub(crate) fn tool_form_values_of<T: ToolFields>(&self, p: &T::P) -> Vec<(String, String)> {
+        T::form(self, p)
+            .fields()
+            .iter()
+            .filter(|f| !matches!(f.bind, Bind::Value(_) | Bind::Draft { .. }))
+            .map(|f| (f.row.key.clone(), script_value(f, p)))
+            .collect()
     }
 
     /// `tool.attr <tool> <attr> <value|?>` for any data-driven panel
@@ -1796,7 +1798,7 @@ impl Operandi {
             }
             (Bind::Check { get, set }, _) => {
                 let mut on = get(p);
-                let response = option_row::check(ui, label, &mut on);
+                let response = crate::form::rows::check_with_key(ui, key, label, &mut on);
                 let changed = response.changed();
                 if !f.row.tooltip.is_empty() {
                     response.on_hover_text(&f.row.tooltip);
@@ -2174,6 +2176,7 @@ mod tests {
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
+            | Tool::BendBox
             | Tool::LoopSlice
             | Tool::EdgeSlice
             | Tool::PolygonSlice
@@ -2206,7 +2209,7 @@ mod tests {
         }
     }
 
-    const LIVE_TOOLS: [Tool; 65] = [
+    const LIVE_TOOLS: [Tool; 66] = [
         Tool::Inset,
         Tool::Shift,
         Tool::SmartInset,
@@ -2247,6 +2250,7 @@ mod tests {
         Tool::RadialAlign,
         Tool::LinearAlign,
         Tool::Bend,
+        Tool::BendBox,
         Tool::LoopSlice,
         Tool::EdgeSlice,
         Tool::PolygonSlice,

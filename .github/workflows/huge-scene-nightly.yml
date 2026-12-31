@@ -10,7 +10,10 @@
 # runner on the Mac would let a pull request run code there (docs/CI.md).
 # Its job here sat queued every night until GitHub cancelled it.
 #
-# Runs every night on main (3 AM Central), or by hand: Actions >
+# Runs every night on main: a timer on the Windows box starts it by hand at
+# 4:30 AM Central, because GitHub's own timer runs hours late. GitHub's
+# timer stays as the backup: when the test already ran that night, "Already
+# ran tonight?" says so and the Windows box isn't touched. By hand: Actions >
 # Huge-scene nightly > Run workflow, where "write limits" records this run's numbers plus 20% as
 # that machine's limits and opens nothing: it uploads the new limits file
 # as an artifact to put in a pull request. Only on this repository and,
@@ -46,9 +49,40 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  tonight:
+    name: Already ran tonight?
+    if: github.repository_owner == 'operandi3d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      ran: ${{ steps.look.outputs.ran }}
+    steps:
+      # A night starts at 09:00 UTC, when GitHub's timer is due. If GitHub
+      # can't be asked, the test runs: twice is better than never.
+      - name: Look for a run started by hand or by the box's own timer
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ran=no
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            since=$(date -u -d '9 hours ago' +%Y-%m-%dT09:00:00Z)
+            url=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/huge-scene-nightly.yml/runs?event=workflow_dispatch&branch=main&per_page=20" \
+              --jq "[.workflow_runs[] | select(.created_at >= \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"startup_failure\")][0].html_url // \"\"") || url=
+            if [ -n "$url" ]; then
+              ran=yes
+              echo "Already ran tonight: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "ran=$ran" >>"$GITHUB_OUTPUT"
+
   windows:
     name: Windows box
+    needs: tonight
     if: >-
+      !cancelled() && needs.tonight.outputs.ran != 'yes' &&
       github.repository_owner == 'operandi3d' &&
       ((github.event_name == 'schedule' && github.event.schedule == '0 9 * * *') ||
        (github.event_name == 'workflow_dispatch' && inputs.windows && github.actor == 'manfriday'))

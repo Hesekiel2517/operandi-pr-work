@@ -24,6 +24,7 @@ pub mod protocol;
 pub mod pymeshop;
 pub mod references;
 pub mod render;
+mod render_by_command;
 pub mod render_outputs;
 pub mod scene_info_filter;
 pub mod script_host;

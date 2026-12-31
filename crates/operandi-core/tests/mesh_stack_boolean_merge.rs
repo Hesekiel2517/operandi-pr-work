@@ -90,6 +90,7 @@ fn direct(mode: BooleanOp) -> Mesh {
         drive: DriveMesh::Item,
         item: Some(b),
         children: false,
+        close_holes: false,
     }))
     .unwrap();
     (*e.scene.item(a).unwrap().mesh).clone()

@@ -14,6 +14,9 @@ const EDGE_INSERT_LABEL_OFFSET: Vec2 = vec2(12., -14.);
 const ITEM_TOOLTIP_OFFSET: Vec2 = vec2(14., 14.);
 /// The plane widget's axes are this long, in points.
 const PLANE_WIDGET_AXIS: f32 = 26.;
+/// The Frame Time readout's distance from the view's right edge and from
+/// the view's buttons above it.
+const FRAME_TIME_MARGIN: f32 = 10.;
 
 impl Operandi {
     /// The view's right-click menu: modeling operations and the lasso's
@@ -536,17 +539,10 @@ impl Operandi {
         self.draw_cycles_view_status(ui, self.drawing_view, r);
         // Window > Frame Time, or while an orbit benchmark runs.
         if self.show_frame_time || self.orbit_bench.is_some() {
-            painter.text(
-                r.right_top() + vec2(-10., 10.),
-                Align2::RIGHT_TOP,
-                format!(
-                    "{}\n{}",
-                    self.frame_stats.label(),
-                    self.frame_stats.rebuilds_label()
-                ),
-                FontId::monospace(12.),
-                theme::text(),
-            );
+            // Under the view's own buttons, which cover the corner.
+            let below = viewport_buttons::HEADER_CLEARANCE + FRAME_TIME_MARGIN;
+            self.frame_stats
+                .draw(painter, r.right_top() + vec2(-FRAME_TIME_MARGIN, below));
         }
     }
 
@@ -606,17 +602,30 @@ impl Operandi {
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
+        self.draw_spline_nodes(painter, r);
         self.draw_kit_event_tool(painter, r);
         self.draw_bend(
             painter,
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         );
-        // UIC-05: Bend's handles say what dragging them does.
+        self.draw_bend_box(
+            painter,
+            r,
+            response.hover_pos().filter(|_| self.navigation.is_none()),
+        );
+        // UIC-05: Bend's and Bend++'s handles say what dragging them does.
         if let Some(text) = response
             .hover_pos()
             .filter(|_| self.navigation.is_none())
-            .and_then(|p| self.bend_tooltip(p, r))
+            .and_then(|p| self.bend_tooltip(p, r).or(self.bend_box_tooltip(p, r)))
+        {
+            response.clone().on_hover_text(text);
+        }
+        if let Some(text) = response
+            .hover_pos()
+            .filter(|_| self.navigation.is_none())
+            .and_then(|p| self.primitive_slice_tooltip(p, r))
         {
             response.clone().on_hover_text(text);
         }

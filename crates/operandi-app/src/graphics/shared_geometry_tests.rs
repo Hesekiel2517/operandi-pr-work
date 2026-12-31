@@ -1571,6 +1571,59 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     assert!(rebuilt.fill == in_frame(&fewer).fill);
 }
 
+/// While a giant mesh with fewer polygons is built behind the frames, the
+/// view shows the old one, whose corners name the old mesh's points: the
+/// falloff's weights stay the ones made for it, then change with the mesh.
+#[test]
+fn a_falloffs_weights_change_with_the_mesh_they_belong_to() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let tint = |w: f32| crate::gpu_scene::FalloffTint {
+        item: source.id,
+        weights: vec![w; source.mesh.vertices.len()].into(),
+    };
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    frames_until_built(&mut resident, &source);
+    let (old, new) = (tint(0.), tint(1.));
+    let shown = |resident: &mut Resident, tint: &crate::gpu_scene::FalloffTint, item| {
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            falloff: Some(tint.item),
+            ..Default::default()
+        });
+        crate::gpu_scene::set_falloff(Some(tint.clone()));
+        let values = resident.point_values(Some(item));
+        crate::gpu_scene::set_tints(Default::default());
+        crate::gpu_scene::set_falloff(None);
+        values.unwrap().points[0]
+    };
+    assert_eq!(shown(&mut resident, &old, &source), 127);
+    let mut fewer = (*source.mesh).clone();
+    fewer.faces.pop();
+    let fewer = showing(&source, &fewer.into());
+    begin(&mut resident, &[&fewer], fewer.id, &[fewer.id]);
+    resident.item_patched(
+        &fewer,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(resident.building_behind());
+    assert_eq!(shown(&mut resident, &new, &fewer), 127);
+    frames_until_built(&mut resident, &fewer);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!(shown(&mut resident, &new, &fewer), 254);
+    // A moved point keeps every number.
+    let moved = showing(&fewer, &nudged(&fewer.mesh));
+    assert_eq!(shown(&mut resident, &old, &moved), 127);
+    assert!(resident.point_values(None).is_none());
+}
+
 /// A material edit that changes what many small parts show builds a
 /// frame's share of them again (gpu_scene.rs `RELOOK_POLYGONS`); the
 /// rest show their old colours and are built in the frames after it. A

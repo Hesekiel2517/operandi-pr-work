@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/operandi-core", "crates/operandi-uv", "crates/operandi-remesh", "crates/operandi-alembic", "crates/operandi-app", "crates/operandi-mcp",
+    "crates/operandi-kit",
     "crates/operandi-kit-api",
     "crates/operandi-kit-worker",
     "crates/operandi-kit-host",

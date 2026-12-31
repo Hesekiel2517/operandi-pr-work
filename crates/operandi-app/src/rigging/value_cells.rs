@@ -193,13 +193,14 @@ impl Operandi {
             let edit = match edit {
                 CellEdit::Drag {
                     dx,
+                    snap,
                     started,
                     stopped,
                     cancel,
                 } => {
                     let phase = DragPhase::of(started, stopped, cancel);
                     let slot = Id::new(("node-value-drag", &key));
-                    self.channel_value_drag(slot, &[key], true, (dx, phase));
+                    self.channel_value_drag(slot, &[key], true, (dx, snap, phase));
                     continue;
                 }
                 CellEdit::Switched(on) => Some(Edit::Number(f64::from(u8::from(on)))),

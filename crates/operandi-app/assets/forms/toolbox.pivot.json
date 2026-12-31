@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "id": "toolbox.pivot",
+  "label": "Pivot",
+  "exported": true,
+  "controls": [
+    {
+      "divider": "Pivot to Bounding Box",
+      "id": "pivot-bounds"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.pivot.toBounds side:center",
+            "label": "Middle",
+            "tooltip": "Pivot to Middle{andBinding} · move the pivot to the middle of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.pivot.toBounds side:top",
+            "label": "Top",
+            "tooltip": "Pivot to Top{andBinding} · move the pivot to the middle of the top (highest Y) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.pivot.toBounds side:bottom",
+            "label": "Bottom",
+            "tooltip": "Pivot to Bottom{andBinding} · move the pivot to the middle of the bottom (lowest Y) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.pivot.toBounds side:left",
+            "label": "Left",
+            "tooltip": "Pivot to Left{andBinding} · move the pivot to the middle of the left side (lowest X) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.pivot.toBounds side:right",
+            "label": "Right",
+            "tooltip": "Pivot to Right{andBinding} · move the pivot to the middle of the right side (highest X) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.pivot.toBounds side:front",
+            "label": "Front",
+            "tooltip": "Pivot to Front{andBinding} · move the pivot to the middle of the front (highest Z) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.pivot.toBounds side:back",
+            "label": "Back",
+            "tooltip": "Pivot to Back{andBinding} · move the pivot to the middle of the back (lowest Z) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "divider": "Match",
+      "id": "pivot-match"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "item.drop action:match_position",
+            "label": "Match Position",
+            "tooltip": "Match Position · select the items to change, then the item to match last: their pivots take its pivot's position · item.drop"
+          },
+          {
+            "command": "item.drop action:match_rotation",
+            "label": "Match Rotation",
+            "tooltip": "Match Rotation · select the items to change, then the item to match last: their pivots take its pivot's rotation · item.drop"
+          }
+        ]
+      }
+    }
+  ]
+}

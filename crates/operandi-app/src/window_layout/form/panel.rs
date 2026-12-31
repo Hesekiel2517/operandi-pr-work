@@ -139,6 +139,48 @@ pub(crate) fn content_height(tab: &Tab, state: &State, spacing: f32) -> f32 {
         .sum()
 }
 
+/// How high `tab` is when `show` draws it `width` wide with no other tabs:
+/// `content_height` plus the lines that long messages and labels wrap to.
+pub(crate) fn height_at(ui: &Ui, tab: &Tab, state: &State, width: f32) -> f32 {
+    let bar = layout::scroll_bar_room(ui);
+    let cap = layout::label_cap(width - bar);
+    let longest = tab
+        .rows()
+        .filter(|r| r.label_in_column())
+        .map(|r| widgets::text_width(ui, &r.label))
+        .filter(|w| *w <= cap)
+        .fold(0., f32::max);
+    let cols = layout::panel_layout(width, longest, false, bar);
+    let extra: f32 = tab
+        .sections
+        .iter()
+        .filter(|s| {
+            !s.name
+                .as_ref()
+                .is_some_and(|name| state.folded.contains(&format!("{}/{name}", tab.name)))
+        })
+        .flat_map(|s| &s.rows)
+        .map(|row| {
+            if row.kind == Kind::Message {
+                message_row_height(ui, &cols, row) - ROW_HEIGHT
+            } else if row.label_in_column() && cols.label_above(widgets::text_width(ui, &row.label))
+            {
+                LABEL_LINE
+            } else {
+                0.
+            }
+        })
+        .sum();
+    content_height(tab, state, ui.spacing().item_spacing.y) + extra
+}
+
+/// A message wraps across the label and field columns and takes the lines
+/// it needs, like in dialogs, instead of spilling over its neighbours.
+fn message_row_height(ui: &Ui, cols: &layout::PanelLayout, row: &Row) -> f32 {
+    let width = (cols.field_x + cols.field_width - cols.label_x).max(1.);
+    widgets::message_height(ui, &row.label, width).max(ROW_HEIGHT)
+}
+
 /// How long the tab strip is for `tabs` (each name's length plus margins).
 pub(crate) fn strip_length(ui: &Ui, tabs: &[Tab]) -> f32 {
     let font = TextStyle::Body.resolve(ui.style());
@@ -382,12 +424,8 @@ fn draw_row(
         .label_above(label_width)
         .then(|| layout::stacked_row(&cols, label_width, status.is_some()));
     let line = stacked.map_or(0., |s| s.field_top);
-    // A message wraps across the label and field columns and takes the
-    // lines it needs, like in dialogs, instead of spilling over its
-    // neighbours.
     let height = if row.kind == Kind::Message {
-        let width = (cols.field_x + cols.field_width - cols.label_x).max(1.);
-        widgets::message_height(ui, &row.label, width).max(ROW_HEIGHT)
+        message_row_height(ui, &cols, row)
     } else {
         ROW_HEIGHT
     };
@@ -735,6 +773,55 @@ mod message_tests {
             },
         );
         h
+    }
+
+    #[test]
+    fn height_at_is_the_height_the_panel_draws() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(320., 900.));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let tab = Tab::new(
+                    "Kit",
+                    vec![
+                        Section::plain(vec![Row::message(&"A long question. ".repeat(12))]),
+                        Section::new(
+                            "Options",
+                            vec![
+                                Row::check(
+                                    "long",
+                                    "A Label Far Too Long To Fit In The Label Column",
+                                    true,
+                                ),
+                                Row::text("t", "A Label Far Too Long To Fit The Column", ""),
+                                Row::button("last", "Go"),
+                            ],
+                        ),
+                    ],
+                );
+                let mut state = State::default();
+                let area = ui.available_rect_before_wrap();
+                let expected = height_at(ui, &tab, &state, area.width());
+                let changes = show(
+                    ui,
+                    "height-test",
+                    &[tab],
+                    &mut state,
+                    &mut Values::default(),
+                    &BTreeSet::new(),
+                );
+                let end = changes.rects["last"].bottom() - area.top();
+                let gap = ROW_GAP + ui.spacing().item_spacing.y;
+                assert!(
+                    (end + gap - expected).abs() < 0.5,
+                    "{end} + {gap}: {expected}"
+                );
+            });
+        });
     }
 
     #[test]

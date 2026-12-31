@@ -199,6 +199,8 @@ struct Look {
   // The falloff's and weight maps' colours (gpu_scene.rs tint_rows).
   falloff_cool: vec4<f32>, falloff_warm: vec4<f32>,
   weight_zero: vec4<f32>, weight_positive: vec4<f32>, weight_negative: vec4<f32>,
+  // Selected polygons' dots (gpu/selection_dots.rs): (colour, strength).
+  dots: vec4<f32>, mirror_dots: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> look: Look;
 // What the view's Performance switches leave out (gpu.rs Look::left_out):

@@ -16,6 +16,7 @@ fn node(role: &'static str, key: &str, kind: Option<&str>) -> StackNode {
         locked: false,
         enabled: true,
         unplugged: false,
+        past_end: false,
         broken: None,
         notes: vec![],
         inputs: vec![],

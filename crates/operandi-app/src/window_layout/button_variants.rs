@@ -447,6 +447,33 @@ impl Operandi {
             self.run_button_action(action);
         }
     }
+    /// A click on a mode's button: an open tool finishes its result and
+    /// stays on for the next one (LSW-26, 29). Its keys, menu entries and
+    /// commands drop the tool instead.
+    pub(crate) fn click_mode(&mut self, mode: Mode) {
+        let tool_was_on = self.editor.session.has_active_task();
+        // Drop turns a drawn polygon to face the viewer; an empty Pen is
+        // left for the button.
+        let drawn = |draft: &operandi_core::PenDraft| !draft.points().is_empty();
+        if self.editor.session.pen_draft.as_ref().is_some_and(drawn)
+            && !(self.run_ok(Command::Drop) && self.run_ok(Command::PenStart))
+        {
+            return;
+        }
+        if self.run_ok(Command::ModeButton(mode)) && tool_was_on {
+            // The fields showed the finished result's amounts.
+            self.clear_fields();
+        }
+    }
+    /// The commands Vertices, Edges, Polygons and Items. From a layout that
+    /// opens they are a click on the button (LSW-27).
+    pub(crate) fn mode_command(&mut self, mode: Mode) {
+        if self.layouts.opening {
+            self.click_mode(mode);
+        } else {
+            self.run(Command::Mode(mode));
+        }
+    }
     pub(crate) fn run_button_action(&mut self, action: ButtonAction) {
         match action {
             ButtonAction::Mode(mode) => {
@@ -455,8 +482,9 @@ impl Operandi {
                 } else {
                     mode
                 };
-                self.run(Command::Mode(mode));
+                self.click_mode(mode);
             }
+            ButtonAction::Selection(SelectionOperation::Convert(to)) => self.convert_selection(to),
             ButtonAction::Selection(op) => self.run(Command::Selection(op)),
         }
     }

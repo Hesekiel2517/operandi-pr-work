@@ -5,7 +5,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // ------------------------------------------------------ preset browser
     // Names from the registry thread (2026-11-11), Stage 1 PB-100..122.
     // Layouts stage 6 (LAY-50, UIC-205): every palette.
-    script("layout.window", Presets, "Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory or vertexNormalTools. Bare open: toggles; open:true on an open one brings it forward (LAY-50).")
+    script("layout.window", Presets, "Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory, vertexNormalTools or smoothingGroups. Bare open: toggles; open:true on an open one brings it forward (LAY-50).")
         .args(&[
             arg(
                 "hash",
@@ -22,6 +22,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                     "commandHistory",
                     "formEditor",
                     "vertexNormalTools",
+                    "smoothingGroups",
                 ]),
                 N,
             ),
@@ -130,7 +131,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
         .example("operandi.workbench.addDivider label:Bevels")
         .ui(),
-    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet.")
+    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet (attr.formWorkbenchAddRecordedMacro adds a recorded macro).")
         .operandi()
         .aliases(&["operandi.workbench.addPipe"])
         .args(&[opt("as", ArgType::Choice(&["preset", "macro", "script"]), N, Some("preset")), opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
@@ -271,10 +272,15 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.
-    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material); a form's showWhen names it. Running it says which mode is on.")
+    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material, center, pivot); a form's showWhen names it. Running it says which mode is on.")
         .operandi()
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")
+        .quiet(),
+    script("operandi.menuBar.is", View, "Available only while the menus are in the system's own menu bar (system, as on a Mac) or in Operandi's window (window, as on Windows and Linux); a menu form's showWhen names it. Running it says which one is on.")
+        .operandi()
+        .args(&[arg("place", ArgType::Choice(&["system", "window"]), N)])
+        .example("operandi.menuBar.is window")
         .quiet(),
     script("operandi.notBuilt", View, "A placeholder for a command Operandi doesn't have yet (name:, e.g. \"Shortest Path\"); does nothing but say so.")
         .operandi()
@@ -528,6 +534,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.lasso.within", Selection, "Lasso within selection: a lasso without Shift or Ctrl keeps only the selected elements it encloses, in front and behind; bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
+        .ui(),
+    script("operandi.view.gameNavigation", View, "Game Navigation: walk through the scene with W, A, S and D and look round with the mouse, in a Perspective or Camera view. Esc leaves.")
+        .operandi()
+        .aliases(&["Game Navigation"])
         .ui(),
     script("operandi.view.cycles", ViewportOptions, "Draws the active Perspective view live with Cycles; bare toggles.")
         .operandi()

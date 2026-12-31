@@ -121,7 +121,7 @@ pub(crate) struct Hover {
 struct HoverKey {
     pointer: Pos2,
     rect: Rect,
-    camera: [f64; 7],
+    camera: [f64; 9],
     view: u8,
     meshes: Vec<(u64, operandi_core::Shared<operandi_core::Mesh>, glam::DMat4)>,
 }
@@ -1218,10 +1218,7 @@ impl Operandi {
         ui.checkbox(&mut draft.init, "Init Value");
         use crate::unavailable::Gate;
         ui.gated_ui(
-            crate::unavailable::unless(
-                draft.init,
-                "Turn on Init Value to give every point a value",
-            ),
+            crate::unavailable::unless(draft.init, "Turn on Init Value to give points a value"),
             |ui| {
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Value");
@@ -1519,7 +1516,15 @@ impl Operandi {
             pointer: p,
             rect: r,
             camera: [
-                c.target.x, c.target.y, c.target.z, c.distance, c.yaw, c.pitch, c.lens,
+                c.target.x,
+                c.target.y,
+                c.target.z,
+                c.distance,
+                c.yaw,
+                c.pitch,
+                c.lens,
+                c.view_shift().x,
+                c.view_shift().y,
             ],
             view: c.view as u8,
             meshes: targets
@@ -1678,7 +1683,8 @@ impl Operandi {
             self.sculpt_nozzle(first, live.nozzle.0, 0, 0.)
         };
         // SF-03: a press lays no dab (grab brushes capture, per-sample
-        // brushes act once); the first dab lands one spacing along.
+        // brushes and Vertex Map Tools act once); the first dab lands one
+        // spacing along.
         live.stroke.press(first);
         if live.stroke.is_grab() && !live.stroke.grabbed() {
             self.status = format!("{}: nothing under the brush to grab", title(brush));

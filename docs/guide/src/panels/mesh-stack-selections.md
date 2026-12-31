@@ -118,10 +118,21 @@ by default. Two buttons at the top of the list change that:
   is drawn as a see-through ghost over the row you're working on. The
   ghost is only a picture: you can't pick on it.
 
+With **Hide** on, the steps above your row don't slow you down: while you
+drag, only the steps you see run, and the others catch up when you let go.
+If another mesh uses this one, in its Mesh Stack or as an instance, they
+all keep running so it follows too.
+
 How the ghost looks is set in **Preferences > Display > Ghosted Mesh
 Drawing**: **Drawing Style** (Shade, Wireframe or Hide; the Hide button
 is the same setting) and **Opacity** (14% to start). Its colour is
 **Ghosted Mesh** under **Preferences > Display > Colors**.
+
+The usual ways to select work here too: clicks, painting, lassos (with
+**Within Selection** as well), double-clicks, **Grow**, **Loop** and the
+other Select commands, and selection sets the result still has.
+**Shift+A** frames what you picked. The **Statistics** panel is the
+exception: it counts and selects on the Base Mesh.
 
 The selection remembers the row it was made on. Select another row and
 it's hidden until you go back. If a change at or below that row adds or

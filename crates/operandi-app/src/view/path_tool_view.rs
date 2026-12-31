@@ -42,10 +42,29 @@ pub(crate) fn smooth_handles(anchors: &[DVec3]) -> Vec<[DVec3; 3]> {
         .collect()
 }
 
-/// Add `at` after the last point. Bezier: a new anchor, with the last two
-/// anchors' handles made smooth.
-fn push_point(t: &mut PathTool, at: DVec3) -> usize {
+/// Insert after the current point, or extend the path when drawing at its end.
+fn push_point(t: &mut PathTool, at: DVec3, current: Option<usize>) -> usize {
     let c = &mut t.curve;
+    if let Some(i) = current
+        .map(|point| point + 1)
+        .filter(|&i| i < c.point_count())
+    {
+        for values in [&mut c.banks, &mut c.weights] {
+            if i < values.len() {
+                values.insert(i, 0.);
+            }
+        }
+        if c.kind != PathKind::Bezier {
+            c.points.insert(i, at);
+            return i;
+        }
+        let mut anchors = bezier_anchors(&c.points, c.closed);
+        let mut plain: Vec<_> = anchors.iter().map(|a| a[1]).collect();
+        plain.insert(i, at);
+        anchors.insert(i, smooth_handles(&plain)[i]);
+        c.points = bezier_points(&anchors, c.closed);
+        return i * 3;
+    }
     if c.kind != PathKind::Bezier {
         c.points.push(at);
         return c.points.len() - 1;
@@ -271,7 +290,13 @@ impl Operandi {
                     return Some(input::GestureKind::Blocked);
                 };
                 let t = get_mut(&mut p);
-                let index = push_point(t, at);
+                let index = push_point(
+                    t,
+                    at,
+                    (tool == Tool::CurveExtrude)
+                        .then(|| self.path_current(t))
+                        .flatten(),
+                );
                 let point = t.curve.point_of(index);
                 self.set_path_current(Some(point));
                 self.slice_publish(p);
@@ -415,14 +440,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn add_after_selected_path_point() {
+        for kind in PathKind::ALL {
+            let mut t = PathTool::default();
+            t.curve.kind = kind;
+            for at in [DVec3::ZERO, DVec3::X, DVec3::Z] {
+                push_point(&mut t, at, None);
+            }
+            t.curve.set_point_bank(2, 30.);
+            t.curve.set_weight(2, 0.5);
+            let index = push_point(&mut t, DVec3::Y, Some(1));
+            assert_eq!(t.curve.point_of(index), 2);
+            assert_eq!(t.curve.points[index], DVec3::Y);
+            assert_eq!(t.curve.points.last(), Some(&DVec3::Z));
+            assert_eq!(t.curve.point_bank(3), 30.);
+            assert_eq!(t.curve.weight(3), 0.5);
+        }
+    }
+
+    #[test]
     fn bezier_clicks_get_smooth_handles_and_delete_takes_an_anchor() {
         let mut t = PathTool::default();
         t.curve.kind = PathKind::Bezier;
-        push_point(&mut t, DVec3::ZERO);
+        push_point(&mut t, DVec3::ZERO, None);
         assert_eq!(t.curve.points.len(), 1);
-        push_point(&mut t, DVec3::new(1., 0., 0.));
+        push_point(&mut t, DVec3::new(1., 0., 0.), None);
         assert_eq!(t.curve.points.len(), 4);
-        push_point(&mut t, DVec3::new(2., 1., 0.));
+        push_point(&mut t, DVec3::new(2., 1., 0.), None);
         assert_eq!(t.curve.points.len(), 7);
         assert!(t.has_path());
         // The middle anchor's handles line up through it.

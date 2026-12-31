@@ -10,7 +10,8 @@ use operandi_python::kit_jobs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const WAIT: Duration = Duration::from_secs(60);
+/// Longer than Operandi gives a kit to start, so a test hears why it didn't.
+const WAIT: Duration = Duration::from_secs(120);
 
 /// The app program beside this test program.
 fn app_program() -> PathBuf {
@@ -63,6 +64,11 @@ impl Bench {
         std::fs::write(source.join("kit.toml"), manifest).unwrap();
         std::fs::write(source.join(LOCK_FILE), lock).unwrap();
         std::fs::write(source.join("entry.py"), entry).unwrap();
+        self.install(id, &source);
+    }
+
+    /// Installs the kit in the folder `source` and turns it on.
+    fn install(&mut self, id: &str, source: &Path) {
         self.app.execute(&format!(
             "operandi.kit.install path:{{{}}}",
             source.display()
@@ -72,7 +78,9 @@ impl Bench {
         let digest = WorkerPackage::read(&installed).unwrap().digest;
         self.app.enable_reviewed_worker(id.into(), digest);
         self.until("the kit runs", |app| {
-            app.kit_pythons.workers.status(id) == (true, "Worker on")
+            let (on, status) = app.kit_pythons.workers.status(id);
+            assert!(on, "{status}");
+            status == "Worker on"
         });
     }
 
@@ -703,6 +711,66 @@ fn a_kits_click_tool_with_the_app_program() {
     assert!(bench.app.editor.session.live.is_none());
     bench.app.execute("app.undo");
     assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
+/// The Rust example's Pin, built and packed by its own script: one Undo per
+/// press while it is on, and one for all of it after Drop.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_compiled_kits_click_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("pins");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits/rust_demo");
+    let packed = bench.root.join("rust_demo");
+    let built = std::process::Command::new("python3")
+        .arg(example.join("package.py"))
+        .arg(&packed)
+        .env("CARGO_TARGET_DIR", bench.root.join("build"))
+        .status()
+        .unwrap();
+    assert!(built.success());
+    bench.install("rust_demo", &packed);
+    let before = bench.app.editor.scene.items.len();
+    let pins = |app: &Operandi| {
+        let items = app.editor.scene.items.iter();
+        items.filter(|item| item.name.starts_with("Pin")).count()
+    };
+    let click = |x: f64| {
+        format!(
+            "tool.event kit.rust_demo.pin {{[{{\"kind\":\"press\",\"position\":[{x},0,0]}},\
+             {{\"kind\":\"drag\",\"position\":[{x},0,1]}},\
+             {{\"kind\":\"release\",\"position\":[{x},0,1]}}]}}"
+        )
+    };
+    bench.app.execute("tool.set kit.rust_demo.pin on");
+    for count in 1..=3 {
+        bench.app.execute(&click(f64::from(count)));
+        assert_eq!(pins(&bench.app), count as usize, "{}", bench.app.status);
+    }
+    bench.app.execute("app.undo");
+    assert_eq!(pins(&bench.app), 2);
+    // The kit goes on from the older state.
+    bench.app.execute(&click(9.));
+    assert_eq!(pins(&bench.app), 3, "{}", bench.app.status);
+    let steps = bench.labels().len();
+    bench.app.execute("tool.set kit.rust_demo.pin off");
+    assert_eq!(bench.labels().len(), steps + 1, "{:?}", bench.labels());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
+/// The first start of a new program or library can take many seconds.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_that_starts_slowly_still_runs_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("slow");
+    let entry = "import time\ntime.sleep(6)\n\ndef callback(request):\n    return {'kind': 'echo', 'value': request}\n";
+    bench.turn_on("jobs_slow", "", entry);
 }
 
 /// The example kit's falloff through a live tool and a Mesh Stack step,

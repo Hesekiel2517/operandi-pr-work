@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "Smoothing Group Manager",
+  "order": 13,
+  "palette": { "hash": "smoothingGroups", "size": [260, 560] },
+  "frame": { "type": "panel", "kind": "Smoothing Group Manager" }
+}

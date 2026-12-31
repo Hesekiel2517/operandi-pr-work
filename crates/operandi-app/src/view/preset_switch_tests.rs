@@ -244,3 +244,74 @@ fn hidden_line_keeps_its_stronger_wire() {
 fn every_setting_can_be_kept_alone() {
     every_path_for_tests();
 }
+
+/// Quit with these settings, start again.
+fn relaunch(a: &Operandi) -> Operandi {
+    let mut b = box_app();
+    b.corner.properties.presets.default = a.corner.properties.presets.default;
+    // What a layout file keeps of a view: its settings, nothing else.
+    b.display = view_display::ViewDisplay {
+        settings: a.display.settings,
+        applied: None,
+    };
+    b.start_views_on_new_look();
+    b
+}
+
+/// #3054: Viewport Properties the user changed are still there after a
+/// restart, in each of their groups.
+#[test]
+fn changed_settings_survive_a_restart() {
+    let mut a = fresh();
+    let s = &mut a.display.settings;
+    s.drawing.background = Background::Environment;
+    s.drawing.grid = false;
+    s.drawing.show_verts = true;
+    s.drawing.advanced.occlusion.mode = AmbientOcclusion::Off;
+    s.inactive.style = Style::Cel;
+    s.active.opacity = 65;
+    let left = a.display.settings;
+    let mut b = relaunch(&a);
+    assert_eq!(b.display.settings, left);
+    // They are still the user's when the preset changes, and Reset clears
+    // them for the next start too.
+    pick(&mut b, "Quality");
+    assert_eq!(b.display.settings.inactive.style, Style::Cel);
+    pick(&mut b, "Performance");
+    b.reset_view_to_preset();
+    // Vertex Display's Show Vertices is no part of a preset.
+    assert!(b.display.settings.drawing.show_verts);
+    b.display.settings.drawing.show_verts = false;
+    assert_eq!(relaunch(&b).display.settings, fresh().display.settings);
+}
+
+/// Left in Quality, a view starts in Performance (Jason 2026-12-20) with
+/// the user's own changes, but none of Quality's values.
+#[test]
+fn a_restart_leaves_quality_but_keeps_the_changes() {
+    let mut a = fresh();
+    pick(&mut a, "Quality");
+    a.display.settings.drawing.grid = false;
+    let mut expected = fresh().display.settings;
+    expected.drawing.grid = false;
+    let b = relaunch(&a);
+    // The asterisk says a setting differs from the preset.
+    assert_eq!(b.shading_button_label(), "Performance*");
+    assert_eq!(b.display.settings, expected);
+}
+
+/// Changes made after Save Default stay as well, also one that goes back to
+/// the built-in value.
+#[test]
+fn changes_on_top_of_a_saved_default_survive_a_restart() {
+    let mut a = fresh();
+    let mut saved = a.display.settings;
+    saved.active.opacity = 70;
+    saved.drawing.grid = false;
+    a.corner.properties.presets.default = Some(saved);
+    a.display = a.new_view_display();
+    a.display.settings.drawing.grid = true;
+    a.display.settings.inactive.style = Style::Cel;
+    let left = a.display.settings;
+    assert_eq!(relaunch(&a).display.settings, left);
+}

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 /// In a record's type word: the layer lists the channel but doesn't hold
 /// it, and the value is only a placeholder (measured, spec actors-actions
 /// AF-10).
-const PLACEHOLDER: u16 = 0x20;
+pub(super) const PLACEHOLDER: u16 = 0x20;
 
 /// One channel record of a layer.
 #[derive(Clone, Debug)]
@@ -63,6 +63,9 @@ pub struct Layer {
     /// It is a layer of an action (`ALYR`, AF-04), not an action.
     pub over: Option<Over>,
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
+    /// Text settings stored by themselves (`CHNS`, LMO-06), by item and
+    /// channel name.
+    pub texts: BTreeMap<u32, BTreeMap<String, Value>>,
     /// The channels it only lists, by item. In a mask they are what is
     /// masked (AF-04).
     pub listed: Vec<(u32, String)>,
@@ -195,6 +198,27 @@ fn read_over(s: &mut Reader<'_>) -> Result<Over> {
     })
 }
 
+/// Reads a text setting of `item` (LMO-06): a word that was 0 in every
+/// measured file (another value isn't measured, so it is skipped), the
+/// channel's place in `names`, the text. Returns whether it wasn't UTF-8.
+fn read_text(
+    s: &mut Reader<'_>,
+    item: u32,
+    names: &[String],
+    layer: &mut Layer,
+    c: &mut Control<'_>,
+) -> Result<bool> {
+    let word = s.u16()?;
+    let index = usize::from(s.u16()?);
+    let (text, bad) = s.text(c)?;
+    if let (0, Some(name)) = (word, names.get(index)) {
+        c.charge(96 + name.len())?;
+        let texts = layer.texts.entry(item).or_default();
+        texts.insert(name.clone(), Value::Text(text));
+    }
+    Ok(bad)
+}
+
 /// Reads one `ACTN` chunk into `actions`; returns how many of its text
 /// records weren't UTF-8.
 pub(super) fn read(
@@ -295,7 +319,13 @@ pub(super) fn read(
             }
             b"ACTL" => layer.laid = Some(read_laid(&mut s, c)?),
             b"ALYR" => layer.over = Some(read_over(&mut s)?),
-            // CHNS (strings) and others carry nothing the import reads.
+            b"CHNS" => {
+                let Some(item) = owner else {
+                    continue;
+                };
+                not_utf8 += usize::from(read_text(&mut s, item, names, layer, c)?);
+            }
+            // Others carry nothing the import reads.
             _ => {}
         }
     }

@@ -95,13 +95,16 @@ pub(super) fn shape_inner(model: &mut CanvasModel, g: &StackGraph, flow: FrameFl
 /// The frame's inside laid out along the flow (NG-212, NG-212f, at the
 /// safe zone `safe`): places as the stack keeps them, `[along, across]`,
 /// and the content's size on the page. Linked meshes aren't in the frame
-/// (they come in through its bank), so they aren't placed.
+/// (they come in through its bank) and neither is the chain's end (it is
+/// the frame's own port), so they aren't placed.
 pub(super) fn inside_plan(
     g: &StackGraph,
     flow: FrameFlow,
     safe: f32,
 ) -> (Vec<(String, [f32; 2])>, Vec2) {
-    let held: Vec<&StackNode> = g.nodes.iter().filter(|n| n.role != "item").collect();
+    let held: Vec<&StackNode> = (g.nodes.iter())
+        .filter(|n| !matches!(n.role, "item" | "result"))
+        .collect();
     let keys: Vec<String> = held.iter().map(|n| n.key.clone()).collect();
     let sizes: Sizes = held
         .iter()
@@ -110,6 +113,7 @@ pub(super) fn inside_plan(
     let edges: Vec<(String, String)> = g
         .wires
         .iter()
+        .filter(|w| w.to != stack_level::RESULT)
         .map(|w| (w.from.clone(), w.to.clone()))
         .collect();
     let shape = Shape {

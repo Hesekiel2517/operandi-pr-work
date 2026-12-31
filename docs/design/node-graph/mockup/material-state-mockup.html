@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Material graph state mockup</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#1b1c1f;color:#e4e5e8;font:13px Inter,system-ui,sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+button,select{font:inherit;color:#e4e5e8;background:#3c3e45;border:1px solid #55585f;border-radius:4px;padding:2px 9px;cursor:pointer}
+button:hover{background:#4a4d55}
+.demo{display:flex;gap:10px;align-items:center;padding:7px 12px;background:#17334a;color:#cfe5f7}
+.main{flex:1;display:flex;min-height:0}
+.tree{width:210px;background:#232428;border-right:1px solid #3b3d43;padding:8px 0}
+h4{margin:4px 12px 6px;font-size:11px;color:#9a9ca3;font-weight:600}
+.lay{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer}
+.lay:hover{background:#2c2e33}.lay.on{background:#3a3020;color:#ffd39a}
+.sw{width:18px;height:18px;border-radius:50%;border:1px solid #111;flex:none}
+.lay small{display:block;color:#8a8c93}
+.mid{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.tab{background:#25262a;padding:4px 8px 0}
+.tab span{display:inline-block;padding:4px 14px 6px;background:#303136;color:#8cc2ef;border-top:3px solid #6fa8dc;border-radius:5px 5px 0 0}
+.strip{display:flex;align-items:center;gap:8px;padding:4px 12px;background:#2f3036;border-bottom:1px solid #3b3d43;min-height:31px}
+.strip.ro{color:#f2a33a}.strip.err{color:#ff7a6b}.strip.lit{background:#f2a33a;color:#000}
+.strip .ln{text-decoration:underline dotted;cursor:pointer}
+.canvas{flex:1;position:relative;overflow:hidden;background:#222327 radial-gradient(#34363c 1px,transparent 1px) 0 0/20px 20px}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.node{position:absolute;width:160px;background:#2e3035;border:1px solid #4a4d55;border-radius:7px;cursor:grab}
+.node b{display:flex;justify-content:space-between;height:24px;align-items:center;padding:0 9px;font-weight:500;background:#34363c;border-radius:6px 6px 0 0}
+.node div{height:21px;display:flex;align-items:center;justify-content:space-between;padding:0 9px;font-size:11px;color:#b9bbc1}
+.node.sel{border-color:#f2a33a;box-shadow:0 0 0 1px #f2a33a}.node.bad{border-color:#ff7a6b}.node.bad b{color:#ff7a6b}
+.col{position:absolute;right:0;top:0;bottom:0;width:92px;background:rgba(27,28,32,.94);border-left:1px dashed #6b6e77;font-size:11px;color:#b9bbc1}
+.col span{position:absolute;top:132px;left:14px}
+.side{width:230px;background:#26272b;border-left:1px solid #3b3d43;padding:10px 12px}
+.side p{color:#9a9ca3;margin:8px 0}
+.status{padding:4px 12px;background:#25262a;border-top:1px solid #3b3d43;min-height:26px;color:#c9cbd0}
+.menu{position:absolute;z-index:9;background:#2b2c31;border:1px solid #4a4d55;border-radius:6px;box-shadow:0 10px 30px #0009;padding:4px 0;min-width:190px;color:#e4e5e8}
+.menu div{padding:5px 12px;cursor:pointer}.menu div:hover{background:#3a3c43}.menu small{color:#9a9ca3;padding:4px 12px;display:block}
+input[type=color]{width:34px;height:16px;padding:0;border:0;background:none}
+</style></head><body>
+<div class="demo"><b>Mockup</b> Situation:
+<select id="case">
+<option value="shared">1. Shared by three layers</option>
+<option value="own">2. One layer only</option>
+<option value="blender">3. Blender-style graph</option>
+<option value="bad">4. Nodes that can't be rendered</option>
+<option value="row">5. Shared, opened without a layer</option>
+<option value="unused">6. No layer uses it any more</option>
+</select><span>Undo: Cmd+Z</span></div>
+<div class="main">
+<div class="tree"><h4>Shader Tree</h4><div id="layers"></div></div>
+<div class="mid"><div class="tab"><span id="tab"></span></div><div id="strip"></div>
+<div class="canvas" id="canvas"></div><div class="status" id="status"></div></div>
+<div class="side" id="side"></div></div>
+<script>
+const $=id=>document.getElementById(id), LOCK=' \u{1F512}';
+const RO={blender:"This is a Blender-style graph: it can be looked at, not edited",unused:"No layer uses this graph any more"};
+let kind='shared',S,undo=[],lit=0,timer,at=0;
+function start(k){kind=k;undo=[];at=0;lit=0;
+  const three=[['Door',1],['Table',1],['Chair',1]], one=[['Door',1]];
+  const layers=({shared:three,row:three,own:one,blender:one,bad:one,unused:[]})[k].map(([n,g])=>({n,g}));
+  S={layers,cur:k=='row'||k=='unused'?null:0,shown:1,sel:null,
+     graphs:{1:{name:'Painted Wood',color:'#cc4d1a',pos:{Noise:[30,60],Falloff:[30,190],Mix:[235,80],Surface:[440,90]}}}};
+  say('');draw();}
+const copy=()=>JSON.stringify(S), step=()=>undo.push(copy());
+const say=t=>$('status').textContent=t;
+const G=()=>S.graphs[S.shown], users=()=>S.layers.filter(l=>l.g==S.shown);
+const bad=()=>kind=='bad'?[['Noise','fractal3d'],['Falloff','ramp4']]:[];
+function refuse(){lit=1;say(RO[kind]);draw();clearTimeout(timer);timer=setTimeout(()=>{lit=0;draw()},1200);}
+function unique(i){step();const id=Object.keys(S.graphs).length+1,src=G();
+  S.graphs[id]=JSON.parse(JSON.stringify(src));S.graphs[id].name='Painted Wood '+id;
+  S.layers[i].g=id;S.cur=i;S.shown=id;say(S.layers[i].n+' has its own copy now: '+G().name);draw();}
+function menu(e,title,pick){document.querySelector('.menu')?.remove();
+  const m=document.createElement('div');m.className='menu';m.innerHTML='<small>'+title+'</small>';
+  S.layers.forEach((l,i)=>{if(l.g!=S.shown)return;const d=document.createElement('div');
+    d.textContent=l.n+(i===S.cur?'  (this one)':'');d.onclick=()=>{m.remove();pick(i)};m.append(d)});
+  m.style.left=e.clientX+'px';m.style.top=e.clientY+10+'px';m.style.position='fixed';document.body.append(m);e.stopPropagation();}
+document.addEventListener('click',()=>document.querySelector('.menu')?.remove());
+function strip(){const el=$('strip');el.innerHTML='';
+  const row=(cls,...kids)=>{const d=document.createElement('div');d.className='strip '+cls;d.append(...kids);el.append(d)};
+  const mk=(tag,text,fn,tip)=>{const b=document.createElement(tag);b.textContent=text;b.title=tip||'';if(fn)b.onclick=fn;if(tag=='span'&&fn)b.className='ln';return b};
+  if(RO[kind])row('ro'+(lit?' lit':''),mk('span','Read only. '+RO[kind]));
+  const b=bad();
+  if(b.length){const [n,w]=b[at%b.length];
+    row('err',mk('span',`Not rendering: ${n} (${w}) can't be rendered`),mk('button','Show',()=>{S.sel=n;say('');draw()},'Select this node and frame it'),
+      ...(b.length>1?[mk('button',`Next (${at%b.length+1} of ${b.length})`,()=>{at++;S.sel=b[at%b.length][0];draw()})]:[]));}
+  const u=users();
+  if(u.length>1&&!RO[kind])row('',mk('span',`Used by ${u.length} layers`,e=>menu(e,'Layers that use this graph',i=>{S.cur=i;draw()}),'See which layers'),
+    mk('span','An edit here changes them all.'),
+    mk('button',S.cur==null?'Make Unique \u25BE':'Make Unique',e=>S.cur==null?menu(e,'Give a copy to',unique):unique(S.cur),
+      S.cur==null?'Choose the layer that gets its own copy':`Give ${S.layers[S.cur].n} its own copy, so editing it leaves the others alone`));}
+function draw(){
+  $('layers').innerHTML='';S.layers.forEach((l,i)=>{const d=document.createElement('div');d.className='lay'+(i===S.cur?' on':'');
+    d.innerHTML=`<i class="sw" style="background:${S.graphs[l.g].color}"></i><span>${l.n}<small>${S.graphs[l.g].name}</small></span>`;
+    d.onclick=()=>{S.cur=i;S.shown=l.g;S.sel=null;draw()};$('layers').append(d)});
+  if(!S.layers.length)$('layers').innerHTML='<h4>No Node Material layer</h4>';
+  $('tab').textContent=G().name;strip();
+  const c=$('canvas'),ro=RO[kind],P=G().pos,B=Object.fromEntries(bad());
+  const wire=(a,b)=>`<path d="M${a} C${a[0]+60},${a[1]} ${b[0]-60},${b[1]} ${b}" fill="none" stroke="#b9a05a" stroke-width="2" ${ro?'stroke-dasharray="6 4"':''}/>`;
+  const out=n=>[P[n][0]+160,P[n][1]+35],inp=(n,r)=>[P[n][0],P[n][1]+35+21*r],W=c.clientWidth;
+  c.innerHTML='<svg>'+wire(out('Noise'),inp('Mix',0))+wire(out('Falloff'),inp('Mix',2))+wire(out('Mix'),inp('Surface',0))+wire(out('Surface'),[W-92,140])+'</svg><div class="col"><span>surface</span></div>';
+  const rows={Noise:['<span></span><span>out</span>'],Falloff:['<span></span><span>out</span>'],
+    Mix:['<span>fg</span><span>out</span>',`<span>bg</span><input type="color" value="${G().color}">`,'<span>mix</span>'],Surface:['<span>base_color</span><span>out</span>']};
+  for(const n in P){const d=document.createElement('div');d.className='node'+(S.sel==n?' sel':'')+(B[n]?' bad':'');
+    d.style.left=P[n][0]+'px';d.style.top=P[n][1]+'px';if(B[n])d.title=`${n} (${B[n]}) can't be rendered`;
+    d.innerHTML=`<b>${n}<span>${B[n]?'!':ro?LOCK:''}</span></b>`+rows[n].map(r=>`<div>${r}</div>`).join('');
+    const col=d.querySelector('input');
+    if(col){col.onpointerdown=e=>{e.stopPropagation();if(ro){e.preventDefault();refuse()}};col.onclick=e=>{if(ro)e.preventDefault()};
+      let first=1;col.oninput=()=>{if(first){step();first=0}G().color=col.value;document.querySelectorAll('.lay .sw').forEach((s,i)=>s.style.background=S.graphs[S.layers[i].g].color)};col.onchange=()=>{const n=users().length;say(n>1?`Changed on ${n} layers`:'');draw()};}
+    d.onpointerdown=e=>{const x=e.clientX,y=e.clientY,p=[...P[n]],before=copy();let moved=0;S.sel=n;
+      onpointermove=v=>{if(Math.hypot(v.clientX-x,v.clientY-y)<4&&!moved)return;if(ro){if(!moved){moved=1;refuse()}return}
+        if(!moved){moved=1;undo.push(before)}P[n]=[p[0]+v.clientX-x,p[1]+v.clientY-y];draw()};
+      onpointerup=()=>{onpointermove=onpointerup=null;draw()};};
+    c.append(d);}
+  c.onpointerdown=e=>{if(e.target==c){S.sel=null;draw()}};
+  $('side').innerHTML=`<b>${G().name}</b><p>${S.sel?'Values of '+S.sel:'Select a node to see its values'}</p>`+(S.sel&&B[S.sel]?`<p style="color:#ff7a6b">${S.sel} (${B[S.sel]}) can't be rendered</p>`:'');
+}
+addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key=='z'){e.preventDefault();if(undo.length){S=JSON.parse(undo.pop());say('Undone');draw()}}
+  if((e.key=='Delete'||e.key=='Backspace')&&S.sel&&RO[kind])refuse();});
+addEventListener('resize',draw);$('case').onchange=e=>start(e.target.value);start('shared');
+</script></body></html>

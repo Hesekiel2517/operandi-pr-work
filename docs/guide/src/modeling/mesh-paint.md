@@ -18,8 +18,21 @@
    go places them.
 5. Press **Q**, or click **Drop**, to close the tool.
 
-**Alt**-click **Mesh Paint** for **Mesh Paint Instance**, which places
-instance items instead of copying geometry.
+To copy one mesh and leave the others alone, set **Geometry Source** to
+**Specific Mesh** and pick it in **Mesh Item**. To scatter a set of variations,
+such as five different rocks, put them in a group in the **Groups** panel, set **Geometry Source** to
+**Random from Group** and pick the group. You can hide the rocks themselves.
+
+Geometry, instances and Instancer each remember their own **Geometry Source**
+and pick. The pick belongs to its scene: a new scene starts without one.
+
+Hold down **Mesh Paint**, or right-click it, to pick another kind:
+
+- **Mesh Paint Instance** places instance items instead of copying geometry.
+  **Alt**-click **Mesh Paint** does the same.
+- **Mesh Paint Instancer** collects the copies in one **Instancer** instead of
+  separate meshes. In the **Duplicate** tab, **Ctrl**-click **Mesh Paint** does
+  the same.
 
 The button stays lit while the tool is on. Mesh Paint keeps the settings
 you last used, so turning it off and on again carries on where you left
@@ -41,7 +54,9 @@ off.
 | **Offset** | Lifts the copies off the surface. | 0 m |
 | Parameter rows | Let **Falloff**, **Pressure**, **Slope** or **Altitude** change the copies' **Density**, **Size** or **Rotation**. | Falloff and Pressure → Density |
 | **Linear Count**, **Array Count X/Y**, **Radial Count** | How many copies the **Linear**, **Array** and **Radial** modes place. | 2; 2 × 2; 6 |
-| **Geometry Source** | With several background meshes: **All BG Layers** or **Random BG Layer**. | Random BG Layer |
+| **Geometry Source** | What is copied. **Active Meshes**: the selected mesh itself. **Specific Mesh**: the one mesh picked in **Mesh Item**. **Random from Group**: each copy is one mesh of **Group**, picked at random. **All BG**: a copy of every background mesh on each spot. **Random BG**: each copy is one background mesh, picked at random. Instances call these **Active Items** and **Specific Item**; the Instancer **Active Item**, **Specific Item** and **All BG Meshes**, which gives each copy one of them at random. | Random BG; All BG Meshes for the Instancer |
+| **Mesh Item** (**Item** for instances and the Instancer) | What to copy with **Specific Mesh** or **Specific Item**. It can be hidden, or the painted mesh itself. An instance of a hidden mesh is hidden too. For instances it can also be a locator, a camera or a light, which gives another one of its kind. | (none) |
+| **Group** | The item group to copy from with **Random from Group**. Its hidden meshes count too. | (none) |
 | **Create Instances** | Each copy is a new instance item of its background mesh instead of geometry added to the selected mesh. | Off |
 | **Create Instancer** | The copies become points of an **Instancer** instead of separate copies. Later strokes with the same background mesh add to the same Instancer, also after you reopen the scene. | Off |
 | **Parent** | Where new instance items go: **Off**, **Hierarchy**, **Root** or **Primary**. | Off |

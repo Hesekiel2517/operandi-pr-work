@@ -28,6 +28,9 @@ impl Operandi {
         r: Rect,
     ) {
         let delta = to - from;
+        if self.navigate_in_2d(kind, from, to, r) {
+            return;
+        }
         let kind = match self.camera.drag_kind(kind) {
             // NAV-03 look around: the eye stays put, so Orbit Selected and
             // Trackball Rotation don't apply. In Camera and Light view the
@@ -161,6 +164,7 @@ impl Operandi {
             input::GestureKind::MeshOpHandle(grab) => {
                 self.drag_meshop_handle(grab, g.start, pos, r)
             }
+            input::GestureKind::NodeTangent(grab) => self.drag_tangent(grab, g.start, pos, r),
             input::GestureKind::AxisHandle(square, base) => {
                 self.drag_axis_handle(*square, *base, pos, r)
             }
@@ -204,10 +208,9 @@ impl Operandi {
             }
             input::GestureKind::PolyHaul(drag) => self.poly_haul_drag(drag, g.start, pos, r),
             input::GestureKind::Handle(axis, params, tool) => {
-                // DT-06: a middle press standing in for a left drag acts
-                // only once the pointer has moved (a click stays MR-06's
-                // no-op).
-                if self.middle_drag_waiting(g, *tool, pos) {
+                // UIC-77: the drag acts only once the pointer has moved, so
+                // a click changes nothing.
+                if self.still_a_click(g.start, *tool, pos) {
                     return;
                 }
                 self.update_handle(*axis, params.clone(), g.start, pos, *tool, r);
@@ -236,6 +239,9 @@ impl Operandi {
             } => self.tweak_range_drag(*metres_per_pixel, g.last, pos),
             input::GestureKind::Bend(drag) => {
                 self.bend_drag(drag, g.start, pos, r, g.modifiers.ctrl)
+            }
+            input::GestureKind::DeformBox(drag) => {
+                self.bend_box_drag(drag, g.start, pos, r, g.modifiers.ctrl)
             }
             input::GestureKind::FalloffSteps { layer, start } => {
                 self.falloff_steps_drag(*layer, *start, g.start, pos)

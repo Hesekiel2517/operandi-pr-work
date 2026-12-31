@@ -25,7 +25,7 @@ strict="-Wall -Wextra -Werror -Wpedantic -Wconversion -fPIC -fvisibility=hidden"
 "${CXX:-c++}" -std=c++17 -x c++ $strict "$link" -I"$include" "$example" -o "$output/demo_cxx.$suffix" -lm
 if command -v nm >/dev/null 2>&1 && [ "$suffix" != dll ]; then
     for built in demo_c demo_cxx; do
-        for name in op_kit_open op_mesh_evaluate_lift op_mesh_evaluate_poke; do
+        for name in op_kit_open op_mesh_evaluate_lift op_mesh_evaluate_poke op_tool_event_pin; do
             nm -g "$output/$built.$suffix" | grep -q "[ _]$name\$" || {
                 echo "$built does not export $name" >&2
                 exit 1

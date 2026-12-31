@@ -3,8 +3,8 @@
 
 A kit can add a modeling tool that works like Operandi's own: you pick it,
 drag in the 3D view or pull its handles, change its values in **Tool
-Properties**, and drop it. The kit writes one function, in Python or
-[in C or C++](native-tools.md). Operandi does
+Properties**, and drop it. The kit writes one function, in Python,
+[in Rust](rust-tools.md) or [in C or C++](native-tools.md). Operandi does
 the rest: the drags, the handles, the live result, undo, **Apply** and
 cancel.
 
@@ -201,6 +201,6 @@ A tool that one of your own `[[menu]]` lines starts isn't added to the
 
 ## Not yet
 
-- A tool in [C or C++](native-tools.md) is experimental: its header may
-  change until it is declared stable, and a kit built on it may need
-  building again. Tools that react to clicks need Python.
+- A tool in [Rust](rust-tools.md) or [C or C++](native-tools.md) is
+  experimental: its interface may change until it is declared stable, and a
+  kit built on it may need building again. Tools that react to clicks need Python.

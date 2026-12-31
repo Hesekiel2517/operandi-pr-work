@@ -118,6 +118,22 @@ fn a_bake_saves_each_output_with_its_border_and_joins_the_render_window() {
 }
 
 #[test]
+fn a_file_name_can_hold_the_mesh_the_map_and_the_scene() {
+    let (mut a, ctx, folder) = app("names");
+    a.path = Some(folder.join("House.opscene"));
+    run(
+        &mut a,
+        "operandi.bake.item.set pattern:{<file>_<mesh>_<map>}",
+    );
+    run(&mut a, "operandi.bake.item.bake");
+    wait(&mut a, &ctx);
+    let mesh = a.editor.scene.active_mut().unwrap().name.clone();
+    let file = folder.join(format!("House_{mesh}_Bake.png"));
+    assert!(file.is_file(), "{}: {}", file.display(), a.status);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn one_layered_file_per_udim_tile_and_nothing_without_save() {
     let (mut a, ctx, folder) = app("tiles");
     run(&mut a, "operandi.render.addOutput effect:Depth");
