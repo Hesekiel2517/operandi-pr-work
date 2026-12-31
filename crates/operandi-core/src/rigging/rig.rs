@@ -889,14 +889,15 @@ pub(crate) fn is_step_switch(scene: &crate::Scene, item: u64, name: &str) -> boo
 }
 
 /// Whether `name` on the item is driven by one of its enabled pieces
-/// (RG-04), and by which.
+/// (RG-04), and by which. A modifier that's off still drives: it gives 0.
 pub fn driven_by<'a>(scene: &'a crate::Scene, item: u64, name: &str) -> Option<&'a Piece> {
     // A channel link or modifier output on exactly this channel (RG-51).
     if let Some(p) = scene
         .animation
         .rig
         .on(item)
-        .find(|p| p.flag("enable") && p.names.get("driven").is_some_and(|d| d == name))
+        .filter(|p| p.flag("enable") || modifier(&p.kind).is_some())
+        .find(|p| p.names.get("driven").is_some_and(|d| d == name))
     {
         return Some(p);
     }
