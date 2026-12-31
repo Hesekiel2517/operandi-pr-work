@@ -25,6 +25,7 @@
 //! the op. A loop is refused when made and broken on load (SAFE-07); a
 //! link to a deleted item fails only that op (SAFE-08); hidden items
 //! evaluate as usual (SAFE-09).
+use crate::merge_sources::MeshLayer;
 use crate::meshop_selection::SelOp;
 use crate::meshop_selection_items::SelLink;
 use crate::meshop_types::{Linked, OpContext, OpDef, Source, op_def};
@@ -342,6 +343,23 @@ impl OpKind {
                 op_def(type_id).map_or_else(Vec::new, |def| def.links(values, scene))
             }
             Self::Placeholder { .. } => Vec::new(),
+        }
+    }
+    /// [`Self::links`] for the step on item `reader`'s stack
+    /// ([`OpDef::links_of`]).
+    pub fn links_of(&self, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        match self.revived().as_ref() {
+            Self::Op { type_id, values } => {
+                op_def(type_id).map_or_else(Vec::new, |def| def.links_of(values, scene, reader))
+            }
+            Self::Placeholder { .. } => Vec::new(),
+        }
+    }
+    /// How far up its linked meshes' stacks the op reads.
+    fn mesh_layer(&self) -> MeshLayer {
+        match (self, self.def()) {
+            (Self::Op { values, .. }, Some(d)) => d.mesh_layer(values),
+            _ => MeshLayer::Finished,
         }
     }
     /// Whether the op's result depends on the scene time.
@@ -1087,7 +1105,7 @@ pub fn find_loop(scene: &crate::Scene) -> Option<(u64, u64)> {
     for item in &scene.items {
         for op in item.mesh_stack.iter().flat_map(|s| &s.ops) {
             if op.live() {
-                for to in op.kind.links(scene) {
+                for to in op.kind.links_of(scene, item.id) {
                     edges.entry(item.id).or_default().push((op.id, to));
                 }
             }
@@ -1685,12 +1703,13 @@ impl Runtime {
     /// item's shown result in `reader`'s space. Hidden items evaluate the
     /// same way (SAFE-09). `None` while that result is still being worked
     /// out in the background: the reader then waits rather than flash a
-    /// failure.
+    /// failure. The layer says how much of the item's own stack to take
+    /// (MMS-41).
     fn resolve(
         &self,
         scene: &crate::Scene,
         reader: u64,
-        id: u64,
+        (id, layer): (u64, MeshLayer),
         want: Want,
         visiting: &mut Vec<u64>,
     ) -> Option<Linked> {
@@ -1732,6 +1751,8 @@ impl Runtime {
                 }
                 _ => shown.mesh(true).shared().clone(),
             }
+        } else if layer == MeshLayer::Base {
+            source.mesh.shared().clone()
         } else if let Some(stacked) = stacked {
             visiting.push(reader);
             let result = match want {
@@ -1740,7 +1761,13 @@ impl Runtime {
             };
             visiting.pop();
             match result {
-                Some(e) if e.current => e.mesh,
+                Some(e) if e.current => {
+                    let step = stacked.mesh_stack.as_ref();
+                    match step.and_then(|s| layer.step_in(id, s)) {
+                        Some(op) => self.shown_after(stacked.id, op)?,
+                        None => e.mesh,
+                    }
+                }
                 _ => return None,
             }
         } else {
@@ -1786,8 +1813,9 @@ impl Runtime {
             let kind = op.kind.revived();
             let time = kind.uses_time().then_some(scene.time.current);
             let mut links = Vec::new();
-            for id in kind.links(scene) {
-                links.push(self.resolve(scene, item.id, id, want, visiting)?);
+            let layer = kind.mesh_layer();
+            for id in kind.links_of(scene, item.id) {
+                links.push(self.resolve(scene, item.id, (id, layer), want, visiting)?);
             }
             let falloffs = if crate::meshop_tool_chain::takes_falloff(kind.type_id()) {
                 crate::meshop_tool_chain::resolve(scene, item.id, &op.falloffs)
@@ -1972,19 +2000,22 @@ impl Runtime {
         let Some(op) = upto else {
             return Some((result.mesh, result.current));
         };
-        self.make_output(item.id, |e| e.op.id == op)?;
+        Some((self.shown_after(item.id, op)?, result.current))
+    }
+    /// The mesh `item`'s last evaluation shows after its step `op`.
+    fn shown_after(&self, item: u64, op: u64) -> Option<Shared<Mesh>> {
+        self.make_output(item, |e| e.op.id == op)?;
         let s = self.lock();
         let entry = s
             .chains
-            .get(&item.id)?
+            .get(&item)?
             .entries
             .iter()
             .find(|e| e.op.id == op)?;
         let shown = entry
             .shown
-            .get_or_init(|| crate::meshop_selection::strip_groups(entry.output.mesh()))
-            .clone();
-        Some((shown, result.current))
+            .get_or_init(|| crate::meshop_selection::strip_groups(entry.output.mesh()));
+        Some(shown.clone())
     }
     /// [`Self::level`] with the ops' named groups kept (the reserved
     /// sets `level` strips): what a selection row above that level

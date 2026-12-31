@@ -670,6 +670,59 @@ fn merge_meshes_switches_toggle_from_the_panel() {
     }
 }
 
+/// GitHub #3034: Merge Meshes' panel offers item groups as sources and a
+/// source's steps as Mesh Layers, and says why a group adds nothing.
+#[test]
+fn merge_meshes_offers_groups_and_layers() {
+    let (mut a, ctx, source) = stacked();
+    a.run(Command::NewGroup {
+        name: Some("Rocks".into()),
+        members: vec![source],
+    });
+    let group = a.editor.scene.groups.last().unwrap().id;
+    a.run(Command::NewMesh);
+    let target = a.editor.scene.items.last().unwrap().id;
+    a.editor.scene.select_item(Some(target));
+    let id = operandi_core::mesh_stack_items::MERGE_MESHES_OP;
+    let def = operandi_core::meshop_types::op_def(id).unwrap();
+    let lists = |sources: Vec<u64>| {
+        let values = serde_json::json!({ "sources": sources });
+        a.field_lists(a.editor.scene.item(target).unwrap(), &*def, &values)
+    };
+    let list = lists(vec![source]);
+    assert!(list.meshes.contains(&(group, "Rocks (group)".into())));
+    let labels: Vec<&str> = list.layers.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(labels, ["(none)", "Triangulate", "Cube", "Base Mesh"]);
+    assert_eq!(lists(vec![]).layers.len(), 1, "no source, nothing to pick");
+    // Boolean doesn't take groups.
+    let boolean = operandi_core::mesh_stack_items::BOOLEAN_OP;
+    let def = operandi_core::meshop_types::op_def(boolean).unwrap();
+    let values = serde_json::json!({});
+    let list = a.field_lists(a.editor.scene.item(target).unwrap(), &*def, &values);
+    assert!(list.meshes.iter().all(|(id, _)| *id != group));
+
+    // MMS-14: the list reads from the bottom up, numbered as Index counts.
+    a.run(Command::MeshOpCreate(id.into()));
+    let (_, op) = a.selected_mesh_op().unwrap();
+    let op = operandi_core::mesh_stack_editor::OpRef { item: target, op };
+    let mut values = serde_json::Map::new();
+    values.insert("sources".into(), vec![source, group].into());
+    a.run(Command::MeshOpSet { op, values });
+    draw(&mut a, &ctx, TALL, vec![]);
+    crate::ui_inventory::take_rects();
+    draw(&mut a, &ctx, TALL, vec![]);
+    let rects = crate::ui_inventory::take_rects();
+    let y = |name: &str| rects.get(name).unwrap_or_else(|| panic!("{name}")).min.y;
+    assert!(y("Source 1") < y("Source 0") && y("Source 0") < y("Add Source"));
+
+    // MMS-10, MMS-03: a new one comes in first, a known one stays put.
+    let mut ids = vec![1, 2];
+    for new in [3, 2, 0] {
+        crate::mesh_stack_ui::add_source(&mut ids, new);
+    }
+    assert_eq!(ids, [3, 1, 2]);
+}
+
 /// MU-16 (Jason, 2026-11-29): selecting a muscle item shows its Muscle
 /// step in Properties with the Items list in front; no trip to the Mesh
 /// Stack tab.
