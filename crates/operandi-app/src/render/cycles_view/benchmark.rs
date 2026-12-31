@@ -465,6 +465,21 @@ fn drag_step(app: &mut Operandi) {
     }
 }
 
+/// Until the view of `size` has its finished picture.
+fn rest(app: &mut Operandi, ctx: &egui::Context, size: [u32; 2]) {
+    let start = Instant::now();
+    loop {
+        app.cycles_frame(ctx, app.active_view, size);
+        let cycles = app.storm_views.cycles.as_ref().unwrap();
+        assert_eq!(cycles.error, None);
+        if cycles.finished && !cycles.motion {
+            return;
+        }
+        assert!(start.elapsed() < TIMEOUT, "render timed out");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// A drag that changes the mesh every display frame for two seconds: how
 /// often Cycles shows a new picture, how far behind the shown one gets, and
 /// for how much of the drag the regular shading stands in.
@@ -473,8 +488,18 @@ fn drag_step(app: &mut Operandi) {
 fn cycles_view_edit_drag_timings() {
     use operandi_cycles::render_device::set_device_choice;
     let ctx = egui::Context::default();
+    // Triangles are 2 n^2; a bigger view takes longer to trace and denoise.
+    let (small, large) = ([1280, 720], [2560, 1440]);
+    let runs = [
+        (24, small),
+        (24, large),
+        (100, small),
+        (100, large),
+        (158, large),
+        (224, large),
+    ];
     for (device_name, device) in devices() {
-        for n in [10, 100, 316, 708] {
+        for (n, size) in runs {
             let mut app = super::tests::app();
             app.editor.scene.active_mut().unwrap().mesh = wavy_grid(n).into();
             app.editor.scene.add_environment().unwrap();
@@ -482,7 +507,7 @@ fn cycles_view_edit_drag_timings() {
             app.camera.distance = 5.;
             set_device_choice(device);
             app.storm_views.cycles = Some(CyclesView::new(app.active_view));
-            wait_for_frame(&mut app, &ctx, converged);
+            rest(&mut app, &ctx, size);
             for drag in 1..=2 {
                 let (mut pictures, mut regular, mut looks) = (0u32, 0u32, 0u32);
                 let (mut last, mut behind) = (0, Duration::ZERO);
@@ -494,7 +519,7 @@ fn cycles_view_edit_drag_timings() {
                     drag_step(&mut app);
                     let next = start + DISPLAY_FRAME * (frame + 1);
                     loop {
-                        let shown = app.cycles_frame(&ctx, app.active_view, SIZE);
+                        let shown = app.cycles_frame(&ctx, app.active_view, size);
                         let cycles = app.storm_views.cycles.as_ref().unwrap();
                         looks += 1;
                         if cycles.pictured_job != pictured {
@@ -519,14 +544,14 @@ fn cycles_view_edit_drag_timings() {
                 let seconds = start.elapsed().as_secs_f64();
                 let export = app.storm_views.cycles.as_ref().unwrap().export_time;
                 println!(
-                    "[{device_name}] {} tris, drag {drag}: {:.1} new pictures/s, at most {behind:?} \
+                    "[{device_name}] {size:?}, {} tris, drag {drag}: {:.1} new pictures/s, at most {behind:?} \
                      behind, regular shading {:.0}% of the time (export {export:?})",
                     2 * n * n,
                     f64::from(pictures) / seconds,
                     f64::from(regular) * 100. / f64::from(looks),
                 );
                 println!("    ms per picture: {:?}", &took[..took.len().min(24)]);
-                wait_for_frame(&mut app, &ctx, converged);
+                rest(&mut app, &ctx, size);
             }
         }
     }

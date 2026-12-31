@@ -1,6 +1,6 @@
 ## What's new
 
-- **Cycles in the viewport**: meshes no longer disappear while you edit them. The last picture stays up until the next one is ready, and on scenes too heavy for that the view uses regular shading until you pause.
+- **Cycles in the viewport**: meshes no longer disappear while you edit them. The wire and selection stay visible, and when Cycles can't draw a sharp picture in time the view uses regular shading until you pause.
 
 ## Build log
 
@@ -14,4 +14,7 @@
   mid-drag too, as soon as a picture comes within 150 ms. The mesh export may
   take 50 ms (was 20; it runs on the worker). The empty cover
   picture is gone. While the regular shading stands in, Wireframe groups (new views' inactive meshes) keep a surface.
+  Coarse pictures made a drag unreadable (Jason tried it), so an edit of a
+  shape (`shape_changed`) asks for full-size pictures of one denoised sample
+  and draws the overlays with them; materials and lights still use blocks.
   Timing: ignored test `cycles_view_edit_drag_timings`.
