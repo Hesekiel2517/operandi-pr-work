@@ -1013,6 +1013,8 @@ mod meshop_vertex_maps_batch4;
 mod meshop_weight_ops;
 #[path = "mid_tool_undo.rs"]
 mod mid_tool_undo;
+#[path = "mirror_slice.rs"]
+mod mirror_slice;
 #[path = "mode_availability.rs"]
 mod mode_availability;
 #[path = "morph_carry.rs"]

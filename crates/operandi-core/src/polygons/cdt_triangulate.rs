@@ -880,7 +880,7 @@ fn apply_cuts(mesh: &Mesh, cuts: &BTreeMap<(u32, u32), Vec<f64>>) -> Result<Mesh
 /// and morphs (where a point without a record means 0) are summed; other
 /// maps get a value only when every source has one. A vertex set takes the
 /// point when every source is in it.
-fn blend_point_data(mesh: &mut Mesh, p: u32, sources: &[(u32, f64)]) {
+pub(crate) fn blend_point_data(mesh: &mut Mesh, p: u32, sources: &[(u32, f64)]) {
     let sources: Vec<(u32, f64)> = sources
         .iter()
         .copied()
