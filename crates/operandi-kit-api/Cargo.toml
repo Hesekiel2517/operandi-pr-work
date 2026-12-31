@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[features]
+default = ["wire"]
+# The messages between Operandi and a kit's process, as JSON. A compiled kit
+# never sees those: without this the crate is the C tables and the mesh
+# packet, and needs no other crate (operandi-kit builds it that way).
+wire = ["dep:serde", "dep:serde_json"]
+
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }

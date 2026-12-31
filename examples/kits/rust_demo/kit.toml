@@ -1,0 +1,51 @@
+[kit]
+id = "rust_demo"
+name = "Rust Demo"
+version = "1.0.0"
+api_version = 4
+licence = "MIT"
+authors = ["Operandi contributors"]
+description = "Example kit: two modeling tools written in Rust."
+
+# package.py builds src/lib.rs for the computer it runs on.
+[runtime.native]
+linux-aarch64 = "rust_demo.so"
+linux-x86_64 = "rust_demo.so"
+macos-aarch64 = "rust_demo.dylib"
+windows-x86_64 = "rust_demo.dll"
+
+[[tool]]
+id = "lift"
+label = "Lift (Rust)"
+hint = "Moves the selected polygons up"
+takes = "polygons"
+layers = ["falloff"]
+evaluate = "lift"
+meshop = true
+
+[[tool.field]]
+key = "height"
+kind = "distance"
+default = 0.0
+haul = "left-y"
+
+[[tool.handle]]
+kind = "arrow"
+field = "height"
+axis = "y"
+anchor = "selection"
+
+[[tool]]
+id = "poke"
+label = "Poke (Rust)"
+hint = "Puts a point in the middle of each selected polygon"
+modes = ["polygon"]
+takes = "polygons"
+evaluate = "poke"
+
+[[tool.field]]
+key = "height"
+kind = "distance"
+default = 0.0
+haul = "left-y"
+hint = "How far the new point stands out"

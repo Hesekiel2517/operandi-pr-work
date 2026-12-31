@@ -1,0 +1,12 @@
+[package]
+name = "operandi-kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+description = "Write modeling tools and Mesh Stack steps for Operandi in Rust"
+repository = "https://github.com/operandi3d/operandi"
+
+[dependencies]
+# No other crates: a kit builds from these two alone.
+operandi-kit-api = { path = "../operandi-kit-api", default-features = false }

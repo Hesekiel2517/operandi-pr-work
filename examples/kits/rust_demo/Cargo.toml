@@ -1,0 +1,18 @@
+# The example kit's library. Its own workspace, so it never builds with
+# Operandi itself: a kit is a separate program (docs/KITS.md).
+[package]
+name = "rust_demo"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+# In a kit of your own, outside this repository:
+# operandi-kit = { git = "https://github.com/operandi3d/operandi" }
+operandi-kit = { path = "../../../crates/operandi-kit" }

@@ -272,6 +272,10 @@ remove: Removed kit procedural_volume
 install: Missing runtime.lock
 list: No kits installed (Kits folder: <data>/data/Kits)
 
+== in-repo/examples/rust_demo
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/same_way
 install: Missing runtime.lock
 list: No kits installed (Kits folder: <data>/data/Kits)
