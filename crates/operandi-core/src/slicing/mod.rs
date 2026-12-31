@@ -19,6 +19,7 @@ pub mod box_cut;
 pub mod dicer;
 pub mod drill;
 pub(crate) mod drill_front;
+pub(crate) mod drill_split;
 pub mod multi_slice;
 pub mod offset_cut;
 pub mod path_slice;
