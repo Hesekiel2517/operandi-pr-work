@@ -100,9 +100,8 @@ disagree, the specs win until we've talked.
     the old text back;
   - a formula **with a mistake is kept as typed**: the node is drawn
     broken (red, NG-100), its tooltip and Properties say what is wrong
-    and where. Until it is fixed the node counts as turned off, so the
-    channels it drives show their own value. An empty formula gives 0
-    and isn't a mistake;
+    and where. Until it is fixed its `Out` is 0 (RG-60). An empty
+    formula gives 0 too, and isn't a mistake;
   - a scene made before this rule keeps its formula, its named inputs
     (`speed`) and their wires, and gives the same result. A named input
     stays until its wire is removed and the formula no longer uses it.
@@ -194,8 +193,8 @@ disagree, the specs win until we've talked.
     (Sylvain, 2026-12-26). Invert (a number node) moves to Value.
   - **Expression isn't offered on materials**: MaterialX has no node
     for a formula. An option of a material node shows as a row
-    (NG-95a); it is a fixed setting of a MaterialX node, so it can't be
-    wired (NG-25b).
+    (NG-95a); MaterialX fixes most of them, and those can't be wired
+    (NG-25b).
   - **They calculate as MaterialX does** (Sylvain, 2026-12-25), which
     differs from the rig only at the edges: Blend isn't held between 0
     and 1; when Min is above Max, Max wins; Switch picks among A … J by

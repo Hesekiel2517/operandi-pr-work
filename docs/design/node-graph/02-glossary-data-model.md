@@ -316,8 +316,8 @@ node *points at* a target and maps some of its channels.
   step, and the command says so.
 - **NG-25a** **Inputs that grow** (Sylvain, 2026-12-31). A Math Multi, a
   Switch and an Expression take as many inputs as they need, named
-  **A, B, C…** in order, up to Z. There is always one free input after
-  the last one in use; an input is in use when it is wired, has a value
+  **A, B, C…** in order, up to Z. Once every input shown is in use, the
+  node offers the first free letter; an input is in use when it is wired, has a value
   of its own, or is named in the node's formula. Removing a wire never
   renames the other inputs.
 - **NG-25b** **An option is an `integer` channel** (Sylvain, 2026-12-31).

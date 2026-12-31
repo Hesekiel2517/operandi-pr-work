@@ -576,8 +576,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     showing the choice in use, with the same list and the same command as
     Properties, one undo step per pick;
   - the row is there **whether or not its port is mapped**, because the
-    choice says what the node does; its `integer` port (NG-25b) shows
-    once it is mapped or wired;
+    choice says what the node does. Its `integer` port (NG-25b) shows as
+    the node's other ports do: always on a value node, in and out;
   - while its input is wired, the row shows the name of the choice it
     receives, greyed, and doesn't open (NG-95);
   - a compact node keeps the choice in its detail line.

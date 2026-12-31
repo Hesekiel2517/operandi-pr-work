@@ -97,7 +97,8 @@ an Expression takes inputs A, B, C… Sylvain's request didn't settle three
 points; the pages assume:
 
 - a wired option outside the list is held at the first or last choice;
-- a formula with a mistake turns the node off, instead of giving 0;
+- a formula with a mistake is saved as typed and gives 0, as RG-60 says
+  (it was refused when typed until now);
 - older scenes keep the names their formulas already use.
 
 **For Jason:** the option's wire and a formula saved with a mistake are
