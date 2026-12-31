@@ -31,6 +31,7 @@ use crate::node_canvas::model::{
     Side, Wire,
 };
 use crate::nodes::schematic_level::{FitWords, LevelShell, level_style};
+use crate::nodes::state_banner::Refusal;
 use crate::unavailable::Gate;
 use crate::*;
 use eframe::egui::Pos2;
@@ -79,10 +80,8 @@ pub(crate) struct PresetLevel {
     /// A number being dragged in its cell: its key and value now, saved
     /// when the drag ends (one undo step).
     pub(super) dragged: Option<(String, f64)>,
-    /// An edit was just refused on a factory preset: its banner lights up.
-    pub(super) refused: bool,
-    /// Until when the banner stays lit, in egui's time.
-    lit_until: f64,
+    /// An edit refused on a factory preset lights its banner.
+    pub(super) refusal: Refusal,
 }
 
 /// The Add browser's key for a preset's graph, and its one folder.
@@ -101,9 +100,6 @@ pub(super) fn unused_slots(table: &Table) -> Vec<(&'static str, &'static str)> {
     let slots = pg::SLOTS.into_iter();
     slots.filter(|(slot, _)| !used(slot)).collect()
 }
-
-/// How long a refused edit keeps the read-only banner lit, in seconds.
-const BANNER_LIT: f64 = 3.;
 
 /// The toolbar's Fit group on a preset level, which selects one node.
 const FIT_WORDS: FitWords = FitWords {
@@ -432,44 +428,25 @@ impl Operandi {
     /// with its Duplicate button (NG-298).
     pub(super) fn preset_refuse(&mut self) {
         self.status = pg::READ_ONLY.into();
-        self.schematic.preset.refused = true;
+        self.schematic.preset.refusal.asked = true;
     }
 
-    /// NG-298: a factory preset's banner, with Duplicate. It lights up for
-    /// a moment when an edit is refused, so the refusal is seen where the
-    /// person is looking (Sylvain's QA, 2026-12-27).
+    /// NG-298: a factory preset's banner, with Duplicate.
     fn preset_read_only_banner(&mut self, ui: &mut Ui, id: &str) {
-        let now = ui.input(|i| i.time);
-        let state = &mut self.schematic.preset;
-        if std::mem::take(&mut state.refused) {
-            state.lit_until = now + BANNER_LIT;
-        }
-        let left = state.lit_until - now;
-        let lit = left > 0.;
-        let mark = crate::node_canvas::schematic_look::MARK;
-        let (fill, text) = if lit {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(left));
-            (mark, Color32::BLACK)
-        } else {
-            (Color32::TRANSPARENT, mark)
-        };
-        egui::Frame::new().fill(fill).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.colored_label(text, pg::READ_ONLY);
-                if ui
-                    .button("Duplicate")
-                    .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
-                    .clicked()
-                {
-                    self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
-                    if let Some(copy) = self.tool_presets.selected.clone() {
-                        self.preset_show(&copy);
-                    }
-                }
-                ui.allocate_space(vec2(ui.available_width(), 0.));
-            });
+        let mut duplicate = false;
+        let refusal = &mut self.schematic.preset.refusal;
+        refusal.banner(ui, pg::READ_ONLY, |ui| {
+            duplicate = ui
+                .button("Duplicate")
+                .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
+                .clicked();
         });
+        if duplicate {
+            self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
+            if let Some(copy) = self.tool_presets.selected.clone() {
+                self.preset_show(&copy);
+            }
+        }
     }
 
     /// Saves `table` as preset `id`'s row: one undo step (NG-299), the
@@ -698,6 +675,7 @@ impl Operandi {
             roots: vec![LAYERS.into()],
             entries: entries.collect(),
             plain: false,
+            noted_roots: Vec::new(),
         };
         let picked = self.show_add_browser(ui.ctx(), PRESET_ADD, "Add Layer", catalog);
         let browser = self.add_browsers.get_mut(PRESET_ADD);

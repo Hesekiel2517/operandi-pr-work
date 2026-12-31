@@ -24,6 +24,7 @@ use crate::nodes::material_places::places;
 use crate::nodes::material_rows::{self, Fields, Row, Shown, rows};
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::nodes::schematic_level::LevelShell;
+use crate::nodes::state_banner::Refusal;
 use crate::theme;
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use operandi_core::node_graph::StoredGraph;
@@ -46,8 +47,7 @@ pub(crate) const NODE_W: f32 = 176.;
 pub(crate) const HEADER_H: f32 = 24.;
 pub(crate) const ROW_H: f32 = 20.75;
 /// Why nothing is wired or moved on a graph that can't be edited.
-pub(crate) const VIEW_ONLY: &str =
-    "This graph can only be looked at: the panel on the right says why";
+pub(crate) const VIEW_ONLY: &str = "This graph can only be looked at: the line above it says why";
 
 /// One panel's Node Material level, kept in its `GraphWindow`.
 #[derive(Default)]
@@ -81,6 +81,10 @@ pub(crate) struct MaterialLevel {
     pub(crate) adding: Option<Adding>,
     /// The open list of a node's inputs (its + IN).
     pub(crate) pick: Option<InputPick>,
+    /// The read-only line lights up when an edit is refused (NG-83).
+    pub(crate) refusal: Refusal,
+    /// The problem the state line shows, by its place in the list.
+    pub(crate) problem: usize,
     /// A wire waiting for the user's OK to replace another (NG-182).
     pub(crate) replace: Option<ReplaceWire>,
 }
@@ -340,9 +344,16 @@ fn stops_at(level: &GraphLevel, key: &NodeKey) -> bool {
 }
 
 fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2)) -> CanvasBox {
-    // A red stripe on a node the graph can't render (NG-90b).
-    let family = material_look::graph_family(!(n.broken || stops_at(level, &n.key)));
-    let card = material_look::node_look(theme::text(), family, 1.);
+    // Red on a node the graph can't render (NG-90b, NG-311f), and a padlock
+    // on every node of a graph that can't be edited (NG-105).
+    let stops = n.broken || stops_at(level, &n.key);
+    let family = material_look::graph_family(!stops);
+    let mut card = material_look::node_look(theme::text(), family, 1.);
+    card.locked = level.read_only.is_some();
+    if stops {
+        card.outline = theme::error();
+        card.text = theme::error();
+    }
     let group = n.kind == GROUP;
     let look = if group {
         // As a closed rig group (NG-311a): ▸, the double contour and the
@@ -420,6 +431,8 @@ fn material_model(level: &GraphLevel, shown: &Shown) -> CanvasModel {
             from: canvas_port(&w.from, Side::Output),
             to: canvas_port(&w.to, Side::Input),
             colour: port_icons::card_colour(&end_type(level, &w.from)),
+            // Locked, as on every read-only level (NG-105).
+            dashed: level.read_only.is_some(),
             ..Wire::default()
         })
         .collect();

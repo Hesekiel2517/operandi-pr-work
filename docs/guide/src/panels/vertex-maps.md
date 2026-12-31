@@ -44,6 +44,11 @@ map left takes over from a deleted one.
 - **Set weights by dragging**: with a weight map selected, press
   **Shift+W** and drag sideways. See
   [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
+- **Paint or erase weights with a brush**: select the weight map, click
+  **Paint**, **Erase** or **Set Value** under **Paint Weights** in the
+  **Setup** toolbox, then click a point or drag over several. With points,
+  edges or polygons selected, the brush changes only those. With nothing
+  selected, it changes any point it touches.
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
