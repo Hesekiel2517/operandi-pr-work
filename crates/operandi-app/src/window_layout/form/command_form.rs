@@ -141,6 +141,11 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          would retire it)",
     ),
     (
+        "normals.hardenAngle",
+        "Game set's Angle field under Harden: a Vertex Normal Tools option \
+         no command sets; forms have no number control yet",
+    ),
+    (
         "acs.clayControls",
         "Rig Clay setup and region menus: choices use the current rig's module and controller lists.",
     ),

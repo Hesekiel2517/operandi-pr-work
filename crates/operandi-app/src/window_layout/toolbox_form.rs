@@ -934,6 +934,7 @@ impl Operandi {
             "sculpt.multiresLevel" => self.multires_readout(ui),
             "sculpt.weightMap" => self.weight_map_row(ui),
             "sculpt.newWeightMap" => self.new_weight_map_button(ui),
+            "normals.hardenAngle" => self.harden_angle_field(ui),
             other => {
                 ui.label(RichText::new(format!("Unknown widget {other}")).color(theme::error()));
             }

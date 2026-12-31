@@ -73,6 +73,12 @@ meshes selected, each one uses its own selection.
 These marks are separate from the hard edges in **Vertex Normal Tools**, which
 only shape the vertex normal map.
 
+To harden by angle for a game export, open the **Game** tool set. Under
+**Hard Edges**, set **Angle**, then right-click **Harden** and choose
+**Harden by Angle**: every edge sharper than the angle goes hard, or only the
+selected edges if you have some. It starts at 40° and is the same setting as
+**Angle** under **Options** in **Vertex Normal Tools**.
+
 ## Related
 
 - [Edge tab](index.md)
