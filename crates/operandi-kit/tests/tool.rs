@@ -382,13 +382,16 @@ fn a_host_without_the_evaluators_is_turned_down() {
     assert_eq!(kit.mesh_evaluate_revision, 0);
 }
 
+/// An answer's JSON, state and meshes.
+type Heard = (serde_json::Value, Option<Vec<u8>>, Vec<u8>);
+
 /// Tells `tool` about an event that `set` fills in, with the state it gave
 /// before. Its answer's JSON, state and meshes; `None` for no answer.
 fn hear(
     tool: unsafe extern "C" fn(*const HostV4, *const ToolEventCall) -> Status,
     state: Option<&[u8]>,
     set: impl FnOnce(&mut ToolEventCall),
-) -> Result<Option<(serde_json::Value, Option<Vec<u8>>, Vec<u8>)>, String> {
+) -> Result<Option<Heard>, String> {
     RESULT.take();
     let call = MeshCall {
         header: header::<MeshCall>(),
