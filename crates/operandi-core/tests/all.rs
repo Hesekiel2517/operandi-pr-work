@@ -128,6 +128,8 @@ mod action_query;
 mod active_task;
 #[path = "actors.rs"]
 mod actors;
+#[path = "add_deformer.rs"]
+mod add_deformer;
 #[path = "add_loop_slide_options.rs"]
 mod add_loop_slide_options;
 #[path = "add_loop_split_options.rs"]

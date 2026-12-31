@@ -99,13 +99,13 @@ impl ToolSet {
                 Category::VertexMaps,
                 Category::PaintUtilities,
             ],
-            // Deformers and Controls are left out until commands exist to
-            // fill them.
+            // Controls is left out until commands exist to fill it.
             Self::Setup => [
                 Category::Setup,
                 Category::Constraints,
                 Category::InverseKinematics,
                 Category::Weighting,
+                Category::Deformers,
             ]
             .into_iter()
             .chain(rig)
@@ -196,6 +196,7 @@ pub(crate) fn form_for(shown: Category) -> &'static str {
         Category::Constraints => forms::CONSTRAINTS_FORM,
         Category::InverseKinematics => forms::IK_FORM,
         Category::Weighting => forms::WEIGHTING_FORM,
+        Category::Deformers => forms::DEFORMERS_FORM,
         Category::Rename => forms::RENAME_FORM,
         Category::GameVertexMap => forms::GAME_VERTEX_MAP_FORM,
         Category::Baking => forms::BAKING_FORM,
@@ -312,6 +313,8 @@ pub(crate) enum Category {
     Constraints,
     InverseKinematics,
     Weighting,
+    /// Adds deformers to the selected meshes (deformers_tab.rs).
+    Deformers,
     /// Renames the selected items (rename_tab.rs, RENAME.md).
     Rename,
     /// The Game set's Vertex Map and Baking tabs (`toolbox.game.*.json`).
@@ -330,7 +333,7 @@ pub(crate) enum Category {
     User(u8),
 }
 impl Category {
-    pub(crate) const ALL: [Self; 25] = [
+    pub(crate) const ALL: [Self; 26] = [
         Self::Create,
         Self::Select,
         Self::Deform,
@@ -352,6 +355,7 @@ impl Category {
         Self::Constraints,
         Self::InverseKinematics,
         Self::Weighting,
+        Self::Deformers,
         Self::Rename,
         Self::GameVertexMap,
         Self::Baking,
@@ -383,6 +387,7 @@ impl Category {
             Self::Constraints => "Constraints",
             Self::InverseKinematics => "Inverse Kinematics",
             Self::Weighting => "Weighting",
+            Self::Deformers => "Deformers",
             Self::Rename => "Rename",
             Self::GameVertexMap => "Vertex Map",
             Self::Baking => "Baking",

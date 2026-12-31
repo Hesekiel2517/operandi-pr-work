@@ -40,6 +40,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `curve.convert [from:text] [to:text]` | Converts the selected curves to another curve type in a new item Converted_&lt;type>, then edits it with that curve tool. Undoable. | `curve.convert` |
 | `curve.winding [merge:bool=true] [reverse:bool=false]` | Makes the selected closed curves run the same way round. Undoable.<br>`merge` (boolean): Join open curves that share end points first (default true).<br>`reverse` (boolean): Wind the other way (default false). | `curve.winding` |
 | `cut` | Cuts the selection to the clipboard. Undoable. | `cut` |
+| `deform.lattice.create [divX:int] [divY:int] [divZ:int] [autoFit:bool] [parent:text] [mesh:text]` | Adds a lattice to the selected mesh; bare opens the Lattice dialog. Undoable.<br>`divX` (integer): Parts along X, 1 to 15; default 2. There is one more control point than parts.<br>`divY` (integer): Parts along Y, 1 to 15; default 4.<br>`divZ` (integer): Parts along Z, 1 to 15; default 2.<br>`autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.<br>`parent` (string): The item the lattice goes under, by id, or none; default the mesh.<br>`mesh` (string): Not supported: select the mesh instead. | `deform.lattice.create 2 4 2` |
 | `deformer.enable [deformer:string] [enable:boolean]` | Turns a mesh operation on or off. Undoable.<br>`deformer` (string): The op, op:&lt;item>:&lt;op>; default the selected one.<br>`enable` (boolean): Default true. | `deformer.enable` |
 | `deformer.freeze [duplicate:boolean] [deformer:string] [mesh:integer]` | Freezes a mesh operation and those below it into the Base Mesh; duplicate:true makes a new mesh item. Undoable.<br>`duplicate` (boolean): Freeze into a new mesh item; default false.<br>`deformer` (string): The op, op:&lt;item>:&lt;op>; default the selected one.<br>`mesh` (integer): Accepted, not used yet. | `deformer.freeze` |
 | `deformer.rebind [deformer:string]` | Rebinds a Wrap mesh operation to its Target, as things are now. Undoable.<br>`deformer` (string): The Wrap op, op:&lt;item>:&lt;op>; default the selected one. | `deformer.rebind deformer:op:2:5` |
@@ -64,6 +65,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `hide.invert` | Inverts which elements are hidden. Undoable. | `hide.invert` |
 | `hide.sel` | Hides the selected elements. Undoable. | `hide.sel` |
 | `hide.unsel` | Hides the unselected elements. Undoable. | `hide.unsel` |
+| `item.addDeformer type:rotation\|deform.bend\|deform.vortex\|deform.magnet\|morphDeform [mesh:bool] [category:text]` | Adds a deformer to every selected mesh, with one effector item that moves them all. Undoable.<br>`type` (string, required): rotation, deform.bend, deform.vortex (Twist), deform.magnet or morphDeform.<br>`mesh` (boolean): Accepted and not used.<br>`category` (string): Accepted and not used. | `item.addDeformer deform.bend` |
 | `lock.invert` | Inverts which elements are locked. Undoable. | `lock.invert` |
 | `lock.sel` | Locks the selected elements. Undoable. | `lock.sel` |
 | `lock.unsel` | Locks the unselected elements. Undoable. | `lock.unsel` |
@@ -227,6 +229,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `vert.splitEdge` | Splits the selected points along edges. Undoable. | `vert.splitEdge` |
 | `vert.syncOrder` | Syncs point order to polygon order. Undoable. | `vert.syncOrder` |
 | `vert.weld target:int` | Welds the selected points onto one point index. Undoable.<br>`sources` (array of integers, required): Vertex indices to weld.<br>`target` (integer, required): Vertex index they move to. | `vert.weld target:0` |
+| `weightMap.addDeformer` | Adds a Transform Effector to every selected mesh; a selected weight map limits it. Undoable. | `weightMap.addDeformer` |
 
 ### Action phrases
 

@@ -1154,6 +1154,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
   - `subType` (string): Accepted and not used.
   - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`item.addDeformer`** — Add a deformer step on top of the Mesh Stack of every selected mesh, driven by one new effector item, which is selected afterwards. A selected weight map limits it; selected polygons don't. morphDeform uses the picked morph map and has no effector.
+  - `type` (string, required): rotation, deform.bend, deform.vortex (Twist), deform.magnet or morphDeform.
+  - `mesh` (boolean): Accepted and not used.
+  - `category` (string): Accepted and not used.
+- **`weightMap.addDeformer`** — Add a Transform Effector step on top of the Mesh Stack of every selected mesh, driven by one new effector item, which is selected afterwards. A selected weight map limits it; without one it moves the whole mesh. No arguments.
+- **`deform.lattice.create`** — Add a Lattice step on top of the selected mesh's Mesh Stack, with its effector item and its control points, which are locators under it.
+  - `divX` (integer): Parts along X, 1 to 15; default 2. There is one more control point than parts.
+  - `divY` (integer): Parts along Y, 1 to 15; default 4.
+  - `divZ` (integer): Parts along Z, 1 to 15; default 2.
+  - `autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.
+  - `parent` (string): The item the lattice goes under, by id, or none; default the mesh.
+  - `mesh` (string): Not supported: select the mesh instead.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).

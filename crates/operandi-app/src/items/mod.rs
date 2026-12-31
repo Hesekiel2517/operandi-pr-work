@@ -17,6 +17,7 @@ pub(crate) mod create_utility;
 #[cfg(test)]
 pub(crate) mod create_utility_tests;
 pub(crate) mod deformer_influence_ui;
+pub(crate) mod deformers_tab;
 pub(crate) mod dimensions;
 #[cfg(test)]
 pub(crate) mod dimensions_tests;

@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub mod add_deformer;
 pub mod eval_build;
 pub(crate) mod eval_driver_commands;
 pub mod eval_driver_nodes;

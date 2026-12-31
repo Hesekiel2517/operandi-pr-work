@@ -723,6 +723,11 @@ pub enum Command {
     /// A Rename tab button (`scene_items::rename_tools`): the selected
     /// items and the listed Shader Tree layers, one undo step.
     RenameTool(crate::rename_tools::RenameEdit),
+    /// A Deformers tab button (`meshops::add_deformer`): a deformer on
+    /// every selected mesh, one undo step.
+    AddDeformer(crate::add_deformer::TabDeformer),
+    /// The Deformers tab's Lattice window (`meshops::add_deformer`).
+    AddLattice(crate::add_deformer::LatticeSetup),
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as

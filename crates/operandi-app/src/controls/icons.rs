@@ -788,6 +788,22 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
+    /// Deformers tab: MDD File.
+    DeformerMddFile,
+    /// Deformers tab: Morph.
+    DeformerMorph,
+    /// Deformers tab: Lattice.
+    DeformerLattice,
+    /// Deformers tab: Magnet.
+    DeformerMagnet,
+    /// Deformers tab: Twist.
+    DeformerTwist,
+    /// Deformers tab: Bend.
+    DeformerBend,
+    /// Deformers tab: Rotation.
+    DeformerRotation,
+    /// Deformers tab: Transform.
+    DeformerTransform,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
     /// Teapot Item: the Ellipsoid button's Shift face.
@@ -1678,6 +1694,14 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
+    DeformerMddFile => "deformer-mdd-file",
+    DeformerMorph => "deformer-morph",
+    DeformerLattice => "deformer-lattice",
+    DeformerMagnet => "deformer-magnet",
+    DeformerTwist => "deformer-twist",
+    DeformerBend => "deformer-bend",
+    DeformerRotation => "deformer-rotation",
+    DeformerTransform => "deformer-transform",
     PrimPlane => "prim-plane",
     PrimTeapot => "prim-teapot",
     UvExport => "uv-export",
