@@ -174,7 +174,7 @@ fn linked_meshes() {
     let c = f.import();
     let sources = [id(&c.scene, "First"), id(&c.scene, "Second")];
     assert_eq!(value(&c, "Box", "sources"), json!(sources));
-    assert_eq!(left_out(&c, "Merge Meshes source (group)"), 1);
+    assert_eq!(left_out(&c, "Merge Meshes link to its source group"), 1);
 
     let mut f = on_box("boolean.meshop.item", &[("mode", T("subtract"))]);
     f.item("mesh", "Cutter", 11, &[("boolean.graph", 20, 0)], &[]);
@@ -302,20 +302,19 @@ fn finished_meshes_match_the_measured_ones() {
 }
 
 /// Morph Influences stand between the operations, as in the file's list
-/// (LMO-20); the deformers that can't come in are listed.
+/// (LMO-20), and so do a Bend and a Push.
 #[test]
 fn a_morph_keeps_its_place_between_operations() {
     let order = |name: &str| -> Vec<String> {
         let c = open(name);
         let on = c.scene.items.iter().find_map(|i| i.mesh_stack.as_ref());
         let names = on.unwrap().ops.iter().map(|o| o.name.clone().unwrap());
-        assert_eq!(left_out(&c, "“deform.push” deformers"), 1);
-        assert_eq!(left_out(&c, "“deform.bend” deformers"), 1);
+        assert_eq!(left_out(&c, "deformers"), 0);
         names.collect()
     };
-    let mixed = ["Subdivide", "Bevel", "Morph", "Triangulate"];
+    let mixed = ["Subdivide", "Bend", "Bevel", "Push", "Morph", "Triangulate"];
     assert_eq!(order("a2-mixed.lxo"), mixed);
-    let bottom = ["Morph", "Subdivide", "Bevel", "Triangulate"];
+    let bottom = ["Morph", "Subdivide", "Bend", "Bevel", "Push", "Triangulate"];
     assert_eq!(order("a2-morphbottom.lxo"), bottom);
 }
 
@@ -392,8 +391,12 @@ fn a_changed_text_setting() {
 /// and the sums as they were (LMO-34 to 37).
 #[test]
 fn folders_match_the_measured_points() {
-    let measured: Value =
-        serde_json::from_str(include_str!("fixtures/lxo-mesh-operations/folders.json")).unwrap();
+    points_match(include_str!("fixtures/lxo-mesh-operations/folders.json"));
+}
+
+/// The scenes in `measured` end with its points, mesh by mesh.
+pub(super) fn points_match(measured: &str) {
+    let measured: Value = serde_json::from_str(measured).unwrap();
     let mut wrong = Vec::new();
     for (name, meshes) in measured.as_object().unwrap() {
         let c = open(&format!("{name}.lxo"));

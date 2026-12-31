@@ -773,6 +773,8 @@ mod lxo_legacy;
 mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
+#[path = "lxo_mesh_op_deformers.rs"]
+mod lxo_mesh_op_deformers;
 #[path = "lxo_mesh_op_falloffs.rs"]
 mod lxo_mesh_op_falloffs;
 #[path = "lxo_mesh_op_selections.rs"]

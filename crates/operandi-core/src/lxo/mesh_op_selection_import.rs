@@ -19,6 +19,7 @@ use crate::meshop_conditional_loop::{LoopMethod, LoopRules};
 use crate::meshop_selection::{Blend, SelKind, SelectionSpace};
 use crate::meshop_selection_items::{MAX_GROUP_DEPTH, SelLink, SelectionItem};
 use crate::meshop_types::SelElement;
+use crate::meshops::meshop_coplanar::CoplanarConnect;
 use crate::{Mesh, Scene};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -283,11 +284,9 @@ impl Maker<'_, '_> {
     fn rows(&mut self, rows: &[&RawItem], kind: SelElement) -> Vec<SelLink> {
         // LMO-59: a row that is off is skipped, so losing it changes nothing.
         let on = |i: &&RawItem| self.file.on(i, "enable") != Some(false);
-        let reshapes =
-            |i: &&RawItem| matches!(&*i.kind, "convert.selop.item" | "invert.selop.item");
-        // LMO-73/74: Convert and Invert work on all the rows above them,
+        // LMO-73/74, 107: Convert, Invert and some others work on all the rows above them,
         // which become a group here.
-        let last = rows.iter().rposition(|i| on(i) && reshapes(i));
+        let last = rows.iter().rposition(|i| on(i) && self.reshapes(i, kind));
         let (mut links, rest) = match last {
             Some(at) => (self.reshaped(rows[at], &rows[..at], kind), &rows[at + 1..]),
             None => (vec![], rows),
@@ -295,7 +294,7 @@ impl Maker<'_, '_> {
         for row in rest {
             let enable = self.file.on(row, "enable") != Some(false);
             // Off: Convert and Invert would need their rows in a group.
-            if reshapes(row) {
+            if self.reshapes(row, kind) {
                 continue;
             }
             let first = !links.iter().any(|l: &SelLink| l.enable);
@@ -312,37 +311,122 @@ impl Maker<'_, '_> {
         self.out.held.insert(format!("“{}”", row.kind));
     }
 
-    /// A Convert or Invert row over `above`.
+    /// Whether `row` works out its result from all the rows above it
+    /// together, in a way one row here can't.
+    fn reshapes(&self, row: &RawItem, kind: SelElement) -> bool {
+        match &*row.kind {
+            "convert.selop.item" | "invert.selop.item" => true,
+            "growshrink.selop.item" => self.file.blend(row) != Some(Blend::Override),
+            "boundaryedges.selop.item" => kind == SelElement::Edge,
+            _ => false,
+        }
+    }
+
+    /// The kind the rows above `row` are read in (LMO-74, LMO-103).
+    fn reads(&self, row: &RawItem, kind: SelElement) -> Option<SelElement> {
+        match &*row.kind {
+            "convert.selop.item" => match self.file.text(row, "type")?.as_str() {
+                "vertex" => Some(SelElement::Point),
+                "edge" => Some(SelElement::Edge),
+                "polygon" => Some(SelElement::Polygon),
+                _ => None,
+            },
+            "boundaryedges.selop.item" => Some(SelElement::Polygon),
+            _ => Some(kind),
+        }
+    }
+
+    /// A row over `above` that [`Self::reshapes`]: its own result from
+    /// everything above, then that blended with what was above (LMO-107).
     fn reshaped(&mut self, row: &RawItem, above: &[&RawItem], kind: SelElement) -> Vec<SelLink> {
-        let convert = row.kind == "convert.selop.item";
-        let from = match (convert, self.file.text(row, "type").as_deref()) {
-            (false, _) => Some(kind),
-            (true, Some("vertex")) => Some(SelElement::Point),
-            (true, Some("edge")) => Some(SelElement::Edge),
-            (true, Some("polygon")) => Some(SelElement::Polygon),
-            _ => None,
-        };
-        // Only Override is measured, and a file can't nest without end.
-        let measured = self.file.blend(row) == Some(Blend::Override);
-        let (Some(from), true, true) = (from, measured, self.depth + 1 < MAX_GROUP_DEPTH) else {
+        let on = |i: &&&RawItem| self.file.on(i, "enable") != Some(false);
+        let outline = row.kind == "boundaryedges.selop.item";
+        if outline && above.iter().filter(on).count() == 0 {
+            // With no rows above, the open edges of the mesh (LMO-103).
+            let border = self.add(SelKind::Border {}, Some(row.label()));
+            return vec![self.own(row, SelLink::new(border))];
+        }
+        let from = self.reads(row, kind);
+        let blend = self.file.blend(row);
+        // Polygons above an outline are read as polygons anyway.
+        let plain = |i: &&&RawItem| outline && self.reads(i, kind) == from;
+        let mut others = above.iter().filter(|i| !plain(i));
+        let nested = others.any(|i| on(&i) && self.reshapes(i, kind));
+        // A file can't nest without end, or read the same rows twice at every
+        // level. What Convert does above an outline isn't one rule.
+        let twice = blend != Some(Blend::Override) && from != Some(kind);
+        let fits = self.depth + 1 < MAX_GROUP_DEPTH && !(nested && (twice || outline));
+        let (Some(from), Some(blend), true) = (from, blend, fits) else {
             self.hold(row);
             return vec![];
         };
         self.depth += 1;
         let inner = self.rows(above, from);
+        let plain = if twice {
+            self.rows(above, kind)
+        } else {
+            inner.clone()
+        };
         self.depth -= 1;
         if !inner.iter().any(|l| l.enable) {
             self.hold(row);
             return inner;
         }
-        let mut link = self.group(inner);
-        link.convert = (from != kind).then_some(from);
-        link.blend = Blend::Override;
-        link.invert = self.file.on(row, "invert") == Some(true);
-        if !convert {
-            link.invert = !link.invert;
+        let read = self.group(inner);
+        let made = match &*row.kind {
+            "invert.selop.item" => SelLink {
+                invert: true,
+                ..read.clone()
+            },
+            "growshrink.selop.item" => {
+                let Some(rule) = self.file.rule(row, kind, false) else {
+                    self.hold(row);
+                    return vec![];
+                };
+                let grown = SelLink::new(self.add(rule, None));
+                self.group(vec![read.clone(), over(grown, Blend::Override)])
+            }
+            _ if outline => self.outline(&read),
+            _ => SelLink {
+                convert: (from != kind).then_some(from),
+                ..read.clone()
+            },
+        };
+        let own = self.own(row, made);
+        if blend == Blend::Override {
+            return vec![own];
         }
-        vec![link]
+        let above = if twice { self.group(plain) } else { read };
+        vec![over(above, Blend::Override), own]
+    }
+
+    /// `link` with `row`'s own Invert and Blend.
+    fn own(&self, row: &RawItem, link: SelLink) -> SelLink {
+        let invert = self.file.on(row, "invert") == Some(true);
+        SelLink {
+            invert: link.invert != invert,
+            blend: self.file.blend(row).unwrap_or(Blend::Override),
+            ..link
+        }
+    }
+
+    /// The outline of the polygons `read` picks: their edges that another
+    /// polygon has too, or that are open.
+    fn outline(&mut self, read: &SelLink) -> SelLink {
+        let edges = |link: SelLink| SelLink {
+            convert: Some(SelElement::Polygon),
+            ..link
+        };
+        let mut others = read.clone();
+        others.invert = true;
+        let others = self.group(vec![over(others, Blend::Override)]);
+        let open = SelLink::new(self.add(SelKind::Border {}, None));
+        let beside = self.group(vec![
+            over(edges(others), Blend::Override),
+            over(open, Blend::Add),
+        ]);
+        let theirs = over(edges(read.clone()), Blend::Override);
+        self.group(vec![theirs, over(beside, Blend::Multiply)])
     }
 
     fn group(&mut self, rows: Vec<SelLink>) -> SelLink {
@@ -378,6 +462,12 @@ impl Maker<'_, '_> {
     /// `first`: no row before it counts.
     fn row(&mut self, row: &RawItem, kind: SelElement, first: bool) -> Option<SelLink> {
         let blend = self.file.blend(row)?;
+        if row.kind == "border.selop.item" && kind == SelElement::Polygon {
+            // LMO-102: every polygon with an open edge.
+            let open = self.add(SelKind::Border {}, Some(row.label()));
+            let touching = self.touching(vec![SelLink::new(open)], SelElement::Edge);
+            return Some(self.own(row, touching));
+        }
         let numbered = matches!(
             &*row.kind,
             "index.selop.item" | "selbyrange.selop.item" | "pattern.selop.item"
@@ -400,14 +490,20 @@ impl Maker<'_, '_> {
         if let Some(picks) = edges {
             self.out.numbered.edges.push((item, picks));
         }
+        // LMO-104: Soft is every edge that isn't stored as hard.
+        let soft = row.kind == "hardedge.selop.item" && !self.file.is(row, "type", "hard");
         Some(SelLink {
-            invert: self.file.on(row, "invert") == Some(true),
+            invert: (self.file.on(row, "invert") == Some(true)) != soft,
             blend,
             convert,
             space,
             ..SelLink::new(item)
         })
     }
+}
+
+fn over(link: SelLink, blend: Blend) -> SelLink {
+    SelLink { blend, ..link }
 }
 
 /// A polygon tag of the type PICK names a set of polygons, also on a step
@@ -499,15 +595,18 @@ impl File<'_> {
                 }
             }
             "boundaryedges.selop.item" if !first => SelKind::BoundaryEdges {},
-            // With no selection above it, the open edges of the mesh.
-            "boundaryedges.selop.item" if first && kind == SelElement::Edge => SelKind::Border {},
+            "border.selop.item" => SelKind::Border {},
             "connect.selop.item" => SelKind::Connected {},
-            "coplanar.selop.item"
-                if self.is(row, "connect", "polygon") && self.number(row, "range") == Some(1.) =>
-            {
-                let angle = self.number(row, "angle")?.to_degrees();
-                SelKind::Coplanar { angle }
-            }
+            "coplanar.selop.item" => SelKind::Coplanar {
+                angle: self.number(row, "angle")?.to_degrees(),
+                connect: match self.text(row, "connect")?.as_str() {
+                    "none" => CoplanarConnect::None,
+                    "polygon" => CoplanarConnect::Polygon,
+                    "select" => CoplanarConnect::Select,
+                    _ => return None,
+                },
+                range: self.number(row, "range")?,
+            },
             "growshrink.selop.item" => {
                 let steps = self.number(row, "steps")?;
                 let fits = steps.fract() == 0. && steps.abs() <= f64::from(i32::MAX);
@@ -515,6 +614,9 @@ impl File<'_> {
                 SelKind::GrowShrink { steps }
             }
             "hardedge.selop.item" if self.is(row, "type", "hard") => SelKind::HardEdges {},
+            "hardedge.selop.item" if self.is(row, "type", "soft") && kind == SelElement::Edge => {
+                SelKind::HardEdges {}
+            }
             "loop.selop.item" => SelKind::Loop {},
             "ring.selop.item" => SelKind::Ring {},
             "selop.loopConditional.item" => SelKind::ConditionalLoop(self.loop_rules(row)?),

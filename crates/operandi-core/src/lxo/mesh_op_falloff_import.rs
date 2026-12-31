@@ -26,7 +26,7 @@ use glam::{DMat4, DVec3};
 use std::collections::BTreeMap;
 
 /// Why a falloff can't come in: a value nothing here expects.
-const LOST: &str = "with settings Operandi can't read";
+pub(super) const LOST: &str = "with settings Operandi can't read";
 const AXES: [&str; 3] = ["X", "Y", "Z"];
 /// The keys of the gradient a falloff starts with.
 const START_GRADIENT: [(f64, f64); 2] = [(0., 0.), (1., 1.)];
@@ -70,19 +70,24 @@ impl Source<'_> {
     fn value(&self, item: &RawItem, key: &str) -> Option<Value> {
         Setting::read(&[item], self.extras, key).map(|s| s.value.clone())
     }
-    fn number(&self, item: &RawItem, key: &str, start: f64) -> Option<f64> {
+    pub(super) fn number(&self, item: &RawItem, key: &str, start: f64) -> Option<f64> {
         match self.value(item, key) {
             Some(Value::Number(n)) => Some(n).filter(|n| n.is_finite()),
             Some(Value::Text(_)) => None,
             None => Some(start),
         }
     }
-    fn text(&self, item: &RawItem, key: &str, start: &str) -> Option<String> {
+    pub(super) fn text(&self, item: &RawItem, key: &str, start: &str) -> Option<String> {
         match self.value(item, key) {
             Some(Value::Text(t)) => Some(t),
             Some(Value::Number(_)) => None,
             None => Some(start.to_owned()),
         }
+    }
+
+    /// Whether `item`'s own switch is on.
+    pub(super) fn is_on(&self, item: &RawItem) -> bool {
+        self.number(item, "enable", 1.) != Some(0.)
     }
 
     /// LMO-92 to 94.
@@ -135,9 +140,9 @@ impl Source<'_> {
         }))
     }
 
-    /// Whether `item`'s gradient isn't the one every falloff starts with,
-    /// which changes nothing (LMO-94).
-    fn has_gradient(&self, item: &RawItem) -> bool {
+    /// Whether `item` has a gradient that isn't the one it starts with, which
+    /// changes nothing (LMO-94).
+    pub(super) fn has_gradient(&self, item: &RawItem) -> bool {
         let actions = &self.extras.actions;
         [&actions.edit, &actions.scene, &actions.setup]
             .into_iter()
@@ -231,7 +236,7 @@ impl Source<'_> {
     }
 
     /// Where `item` stands (LMO-90), and whether that isn't its own place.
-    fn place(
+    pub(super) fn place(
         &self,
         scene: &Scene,
         item: &RawItem,
@@ -248,6 +253,17 @@ impl Source<'_> {
             None => Err("a scaled parent skews"),
         }
     }
+}
+
+/// The item that row `modo` places, when `name` is one of the row's own
+/// numbers and it isn't a pivot.
+pub(super) fn core_row(items: &BTreeMap<u32, RawItem>, modo: u32, name: &str) -> Option<u32> {
+    let row = items.get(&modo)?;
+    let core = matches!(&*row.kind, "translation" | "rotation" | "scale")
+        && super::phase1::text(row, "type").is_none_or(|t| t == "core")
+        && super::transform_stack_import::pivot_row(row).is_none();
+    crate::animation::transform_part(name)?;
+    row.link("xfrmCore").filter(|_| core)
 }
 
 fn near(a: DMat4, b: DMat4) -> bool {
@@ -302,11 +318,11 @@ impl Falloffs {
         if !takes_falloff(kind) {
             return Err("on a step without Falloffs here");
         }
-        if !self.0.contains_key(&first.id) {
-            let made = source.make(scene, first, report);
-            self.0.insert(first.id, made);
-        }
-        let made = self.0[&first.id].clone()?;
+        let made = self
+            .0
+            .entry(first.id)
+            .or_insert_with(|| source.make(scene, first, report))
+            .clone()?;
         if made.by_number && !takes_weight_map_falloff(kind) {
             return Err("with a Strength or a weight map on a step that makes a shape");
         }
@@ -339,12 +355,7 @@ impl Falloffs {
             };
             return Some(ChannelKey::new(falloff.item, &channel));
         }
-        let row = items.get(&modo)?;
-        let falloff = made(&row.link("xfrmCore")?)?;
-        let core = matches!(&*row.kind, "translation" | "rotation" | "scale")
-            && super::phase1::text(row, "type").is_none_or(|t| t == "core")
-            && super::transform_stack_import::pivot_row(row).is_none();
-        crate::animation::transform_part(name)?;
-        (core && !falloff.moved).then(|| ChannelKey::new(falloff.item, name))
+        let falloff = made(&core_row(items, modo, name)?)?;
+        (!falloff.moved).then(|| ChannelKey::new(falloff.item, name))
     }
 }

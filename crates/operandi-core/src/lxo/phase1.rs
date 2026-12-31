@@ -55,6 +55,9 @@ pub(super) struct RawItem {
     pub(super) kind: String,
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
+    /// Its own identifier in the file (`UNIQ`), which a Mesh Layer names
+    /// (LMO-09).
+    pub(super) ident: Option<String>,
     pub(super) channels: BTreeMap<String, Value>,
     /// Of an environment and its material: the channels whose value here is
     /// marked as not the one that counts (LEV-31).
@@ -310,6 +313,7 @@ fn read_item(
         let mut s = Reader::new(sub.data, sub.offset);
         match &sub.id {
             b"VNAM" => item.visible_name = Some(s.string(c)?),
+            b"UNIQ" => item.ident = Some(s.string(c)?),
             // AF-13: what follows the two times isn't worked out. Only an
             // actor's and its actions' are used; the others stay counted.
             b"TMRK" if matches!(item.kind.as_str(), "group" | "actionclip") => {

@@ -73,16 +73,13 @@ fn taken(editor: &Editor, mesh: &str) -> Option<Vec<u32>> {
     Some(picked)
 }
 
-/// Every selection type on its own mesh takes what it took there. The ones
-/// that aren't known well enough switch their step off and are listed.
-#[test]
-fn every_type_takes_what_was_measured() {
-    let c = open("b5-all.lxo");
-    let listed = left_out(&c, "mesh operation selections");
+/// Compares what the top step of each mesh takes with `there`. Returns the
+/// meshes whose step is off.
+fn compare(c: Candidate, there: &Value) -> Vec<String> {
     let editor = editor(c);
     let mut wrong = Vec::new();
     let mut off = Vec::new();
-    for (mesh, there) in measured()["taken"].as_object().unwrap() {
+    for (mesh, there) in there.as_object().unwrap() {
         let there: Vec<u32> = serde_json::from_value(there["taken"].clone()).unwrap();
         match taken(&editor, mesh) {
             None => off.push(mesh.as_str().to_owned()),
@@ -92,13 +89,41 @@ fn every_type_takes_what_was_measured() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     off.sort();
+    off
+}
+
+/// Every selection type on its own mesh takes what it took there. The ones
+/// that aren't known well enough switch their step off and are listed.
+#[test]
+fn every_type_takes_what_was_measured() {
+    let c = open("b5-all.lxo");
+    let listed = left_out(&c, "mesh operation selections");
+    let off = compare(c, &measured()["taken"]);
     #[rustfmt::skip]
     let open = [
-        "border", "falloff", "operator-edge", "operator-polygon", "operator-vertex", "stack",
+        "falloff", "operator-edge", "operator-polygon", "operator-vertex", "stack",
         "type-filter",
     ];
     assert_eq!(off, open);
     assert_eq!(listed, open.len());
+}
+
+/// Border, Boundary Edges, Hard Edges and Coplanar, and Blend on the rows
+/// that work on everything above them (LMO-102 to 109).
+#[test]
+fn rows_over_rows_take_what_was_measured() {
+    let off = compare(open("v2-rows.lxo"), &measured()["rows"]);
+    // What Convert makes below an outline isn't one rule (LMO-103).
+    assert_eq!(off, ["boundary-convert-edge", "boundary-convert-vertex"]);
+    let none: [&str; 0] = [];
+    assert_eq!(
+        compare(open("v2-coplanar-arc.lxo"), &measured()["arc"]),
+        none
+    );
+    assert_eq!(
+        compare(open("x-coplanar.lxo"), &measured()["coplanar"]),
+        none
+    );
 }
 
 pub(super) type Outline = Vec<[f64; 3]>;
@@ -262,7 +287,13 @@ fn rows_keep_their_order_and_switches() {
             ("invert", N(1.)),
         ],
     );
-    row(&mut f, "border.selop.item", 33, 2, &[("enable", N(0.))]);
+    row(
+        &mut f,
+        "pmodel.typefilterSelOp",
+        33,
+        2,
+        &[("enable", N(0.))],
+    );
     let c = f.import();
     // LMO-72: the start itself isn't taken.
     let range = SelKind::Range {

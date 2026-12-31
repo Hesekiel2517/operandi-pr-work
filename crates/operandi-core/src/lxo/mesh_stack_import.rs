@@ -12,6 +12,7 @@
 //! selection or falloff that held it back comes in switched off, so it
 //! doesn't change the whole mesh.
 use super::actions::PLACEHOLDER;
+use super::mesh_op_deformer_import::{self, Deformers};
 use super::mesh_op_falloff_import::{self, Falloffs};
 use super::mesh_op_selection_import::{self, File, Selection};
 use super::mesh_op_words::{from_number, from_word};
@@ -20,6 +21,7 @@ use super::phase1::{Extras, RawItem, Value};
 use super::{Control, Report, Result};
 use crate::Scene;
 use crate::animation::ChannelKey;
+use crate::merge_sources::{BASE_MESH, FINISHED, MESH_LAYER_KEY, MeshLayer};
 use crate::mesh_stack::{MeshOp, OpKind};
 use crate::meshop_types::{Field, FieldKind, OpDef, op_def};
 use serde_json::{Map, Value as Json, json};
@@ -43,7 +45,12 @@ const SELECTION: &str = "selops";
 /// The link from a Select by Previous Operation to the step it reads.
 pub(super) const PREVIOUS: &str = "previous.selop.graph";
 const MERGE_MESHES: &str = "pmodel.meshmerge";
+/// The link from a mesh or a group to the Merge Meshes that reads it.
+const MERGE_GRAPH: &str = "pmodel.meshmerge.graph";
+/// The links from an item group to its members, in their order.
+const MEMBERS: &str = "itemGroups";
 const BRIDGE: &str = "edge.bridge.item";
+const SLICE: &str = "poly.knife.item";
 /// Merge Hierarchy is an item tag, not a setting (MMS-60).
 const HIERARCHY_TAG: &str = "mmHY";
 /// `selectionType`'s number is a four-letter code (LMO-08).
@@ -75,7 +82,7 @@ const SOURCES: &[(&str, &str, &str)] = &[
     ("boolean.meshop.item", "boolean.graph", "driver"),
     ("solidDrill.meshop.item", "solidDrill.graph", "driver"),
     ("axisDrill.meshop.item", "axisDrill.graph", "driver"),
-    (MERGE_MESHES, "pmodel.meshmerge.graph", "sources"),
+    (MERGE_MESHES, MERGE_GRAPH, "sources"),
     ("surfaceConstraint.meshop.item", "surfaceConstraint.graph", "surface"),
     ("uvtransform", "uvtransform.graph", "target"),
     ("laceGeom", "laceGeom.graph", "guide"),
@@ -105,9 +112,15 @@ pub(super) struct Steps {
     /// several has an entry.
     ops: BTreeMap<u32, (u64, u64)>,
     falloffs: Falloffs,
+    deformers: Deformers,
 }
 
 impl Steps {
+    /// Every deformer step, by the item that has its row in the list.
+    fn deformed(&self) -> impl Iterator<Item = (&u32, &(u64, u64))> {
+        self.morphs.iter().chain(&self.deformers.steps)
+    }
+
     /// Where a key on Modo item `modo`'s channel `name` goes, when that
     /// item is (part of) an imported step or a falloff on one.
     pub(super) fn channel(
@@ -120,6 +133,7 @@ impl Steps {
         step.map(|(mesh, op)| ChannelKey::new(*mesh, &format!("op{op}.{}", here(name))))
             .or_else(|| morph_influence_import::channel(&self.morphs, modo, name))
             .or_else(|| self.falloffs.channel(items, modo, name))
+            .or_else(|| self.deformers.channel(items, modo, name))
     }
 }
 
@@ -147,6 +161,15 @@ fn deforms(kind: &str) -> bool {
     super::rig_import::handled(kind)
         || kind.starts_with("deform")
         || matches!(kind, "locator" | "locdeform" | "softLag" | "itemInfluence")
+}
+
+/// Whether `item` runs as a step of its mesh's stack.
+fn runs(items: &BTreeMap<u32, RawItem>, item: &RawItem) -> bool {
+    match &*item.kind {
+        "deform.push" | morph_influence_import::KIND => true,
+        "genInfluence" => mesh_op_deformer_import::bends(items, item.id),
+        kind => !deforms(kind),
+    }
 }
 
 /// Whether an item of type `kind` is a deformer nothing here reads yet
@@ -196,7 +219,7 @@ pub(super) fn create(
     let mut found: Vec<(u32, usize, &RawItem)> = Vec::new();
     for item in items.values().filter(|i| !deforms(&i.kind)) {
         if let Some(mesh) = item.link(ON_MESH) {
-            found.push((mesh, list.spot(item).place, item));
+            found.push((mesh, list.turn(item), item));
         }
     }
     found.sort_by(|a, b| (a.0, &a.1, a.2.order).cmp(&(b.0, &b.1, b.2.order)));
@@ -211,7 +234,7 @@ pub(super) fn create(
             continue;
         }
         let step = Step::read(item, items, &incoming);
-        let mut op = step.build(scene, mesh, extras, report);
+        let mut op = step.build(scene, (mesh, items), extras, report);
         let file = File {
             extras,
             made: &steps.ops,
@@ -259,12 +282,16 @@ pub(super) fn create(
             loose.kind
         ));
     }
-    for item in items.values().filter(|i| lost_deformer(&i.kind)) {
+    steps.morphs = morph_influence_import::create(scene, items, report);
+    let source = mesh_op_falloff_import::Source { items, extras };
+    steps.deformers = mesh_op_deformer_import::create(scene, &source, report);
+    let lost_too = |i: &&RawItem| lost_deformer(&i.kind) && !steps.deformers.has(i.id);
+    for item in items.values().filter(lost_too) {
         report.omit(format!("“{}” deformers", item.kind));
     }
-    steps.morphs = morph_influence_import::create(scene, items, report);
     list.report(&steps, extras, report);
     list.merge(scene, &steps);
+    mesh_layers(scene, items, &steps);
     mesh_op_selection_import::settle_numbers(scene, numbered, lost, report);
     steps
 }
@@ -276,6 +303,8 @@ pub(super) fn create(
 struct List<'a> {
     items: &'a BTreeMap<u32, RawItem>,
     spots: BTreeMap<u32, Spot>,
+    /// The meshes with several steps of which one isn't in the list.
+    unordered: BTreeSet<u32>,
 }
 
 /// Where an item stands in the list.
@@ -349,15 +378,46 @@ impl<'a> List<'a> {
             };
             spots.insert(item.id, spot);
         }
-        Self { items, spots }
+        let mut on_mesh: BTreeMap<u32, (usize, bool)> = BTreeMap::new();
+        for item in items.values().filter(|i| runs(items, i)) {
+            let Some(mesh) = item.link(ON_MESH) else {
+                continue;
+            };
+            let (steps, loose) = on_mesh.entry(mesh).or_default();
+            *steps += 1;
+            *loose |= item.link(IN_LIST).is_none();
+        }
+        on_mesh.retain(|_, (steps, loose)| *steps > 1 && *loose);
+        Self {
+            items,
+            spots,
+            unordered: on_mesh.into_keys().collect(),
+        }
+    }
+
+    /// When `item` runs among its mesh's steps. Without the list's order
+    /// the reference takes any (LMO-02b); here it is the order in which the
+    /// steps were put on the mesh.
+    fn turn(&self, item: &RawItem) -> usize {
+        let on = item.links.iter().find(|(graph, ..)| graph == ON_MESH);
+        match on {
+            Some((_, mesh, number)) if self.unordered.contains(mesh) => *number as usize,
+            _ => self.spot(item).place,
+        }
     }
 
     fn spot(&self, item: &RawItem) -> Spot {
         self.spots.get(&item.id).copied().unwrap_or(NOT_LISTED)
     }
 
-    /// Lists the folders, which the Mesh Stack doesn't have.
+    /// Lists what of the list the Mesh Stack doesn't have.
     fn report(&self, steps: &Steps, extras: &Extras, report: &mut Report) {
+        for _ in &self.unordered {
+            report.omit(
+                "the order of a mesh's operations, which this file doesn't hold (they run in \
+                 the order they were made)",
+            );
+        }
         for folder in self.items.values().filter(|i| i.kind == FOLDER) {
             report.omit("Deform Folders (their steps come in without the folder)");
             let keyed = |l: &&super::actions::Layer| {
@@ -377,35 +437,35 @@ impl<'a> List<'a> {
             report.omit("Normalizing Folders (their mesh operations come in without the folder)");
         }
         let mut morphs: BTreeMap<u32, usize> = BTreeMap::new();
-        for at in steps.morphs.keys().filter_map(normalizing) {
+        for at in steps.deformed().map(|(id, _)| id).filter_map(normalizing) {
             *morphs.entry(at).or_default() += 1;
         }
         for _ in morphs.values().filter(|n| **n > 1) {
-            report.omit("Normalizing Folders (their Morph Influences add up instead of averaging)");
+            report.omit("Normalizing Folders (their deformers add up instead of averaging)");
         }
     }
 
-    /// Puts the Morph Influences between the other steps (LMO-20). One whose
+    /// Puts the deformers between the other steps (LMO-20). One whose
     /// place isn't measured stays at the end.
     fn merge(&self, scene: &mut Scene, steps: &Steps) {
         let mut places = BTreeMap::new();
-        for (id, step) in steps.ops.iter().chain(&steps.morphs) {
+        for (id, step) in steps.ops.iter().chain(steps.deformed()) {
             let item = &self.items[id];
             let spot = self.spot(item);
             // A generator has no row: its effector's counts.
-            let morph = steps.morphs.contains_key(id);
-            if item.link(ON_MESH).is_some() && !(morph && spot.unmeasured) {
-                places.insert(*step, spot.place);
+            let deformer = !steps.ops.contains_key(id);
+            if item.link(ON_MESH).is_some() && !(deformer && spot.unmeasured) {
+                places.insert(*step, self.turn(item));
             }
         }
         let place = |step| places.get(&step).copied().unwrap_or(usize::MAX);
-        let meshes: BTreeSet<u64> = steps.morphs.values().map(|(mesh, _)| *mesh).collect();
+        let meshes: BTreeSet<u64> = steps.deformed().map(|(_, (mesh, _))| *mesh).collect();
         for mesh in meshes {
             if let Some(stack) = scene.item_mut(mesh).and_then(|i| i.mesh_stack.as_mut()) {
                 stack.ops.sort_by_key(|op| place((mesh, op.id)));
             }
         }
-        for (id, (mesh, op)) in &steps.morphs {
+        for (id, (mesh, op)) in steps.deformed() {
             if !self.spot(&self.items[id]).deformer_off {
                 continue;
             }
@@ -414,6 +474,36 @@ impl<'a> List<'a> {
             if let Some(step) = step {
                 step.enabled = false;
             }
+        }
+    }
+}
+
+/// Merge Meshes' Mesh Layer names an operation by the file's identifier
+/// (MMS-42): makes it the step that came from it. A name nothing here has
+/// is the finished mesh, as in the reference (MMS-43).
+fn mesh_layers(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, steps: &Steps) {
+    let all = || steps.ops.iter().chain(steps.deformed());
+    let named = |text: &str| {
+        let step = all().find(|(id, _)| items[id].ident.as_deref() == Some(text));
+        step.map_or(MeshLayer::Finished, |(_, &(item, op))| MeshLayer::Step {
+            item,
+            op,
+        })
+    };
+    for (_, &(mesh, op)) in all() {
+        let stack = scene.item_mut(mesh).and_then(|i| i.mesh_stack.as_mut());
+        let step = stack.and_then(|s| s.ops.iter_mut().find(|o| o.id == op));
+        let Some(step) = step.filter(|s| s.kind.type_id() == MERGE_MESHES) else {
+            continue;
+        };
+        let values = step.kind.values();
+        let layer = values[MESH_LAYER_KEY].as_str().unwrap_or(FINISHED);
+        if matches!(layer, FINISHED | BASE_MESH) {
+            continue;
+        }
+        let new = Map::from_iter([(MESH_LAYER_KEY.to_owned(), json!(named(layer).text()))]);
+        if let Ok(kind) = step.kind.with_values(&new) {
+            step.kind = kind;
         }
     }
 }
@@ -484,7 +574,13 @@ impl<'a> Step<'a> {
     }
 
     /// The step on mesh `mesh`, with id 0 until it is on the stack.
-    fn build(&self, scene: &Scene, mesh: u64, extras: &Extras, report: &mut Report) -> MeshOp {
+    fn build(
+        &self,
+        scene: &Scene,
+        on: (u64, &BTreeMap<u32, RawItem>),
+        extras: &Extras,
+        report: &mut Report,
+    ) -> MeshOp {
         let name = Some(self.parts[0].label()).filter(|n| !n.is_empty());
         let read = |key: &str| Setting::read(&self.parts, extras, key);
         let enabled = !self.parts.iter().any(|part| is_off(part, extras));
@@ -492,8 +588,18 @@ impl<'a> Step<'a> {
             Some(def) => {
                 let mut values = Values::new(&*def, self.kind);
                 values.settings(read);
+                if self.kind == SLICE {
+                    values.slice_axis(read("axis"));
+                }
                 values.leftovers(&self.parts, extras);
-                self.sources(&mut values, scene, mesh);
+                self.sources(&mut values, scene, on);
+                let source = mesh_op_falloff_import::Source {
+                    items: on.1,
+                    extras,
+                };
+                if self.parts.iter().any(|part| source.has_gradient(part)) {
+                    values.lost.insert("changed gradient".to_owned());
+                }
                 values.finish(report)
             }
             None => {
@@ -579,7 +685,14 @@ impl<'a> Step<'a> {
 
     /// Fills the settings that name other meshes from the links they are
     /// stored as.
-    fn sources(&self, values: &mut Values<'_>, scene: &Scene, mesh: u64) {
+    fn sources(
+        &self,
+        values: &mut Values<'_>,
+        scene: &Scene,
+        (mesh, items): (u64, &BTreeMap<u32, RawItem>),
+    ) {
+        let hierarchy = self.parts[0].tags.get(HIERARCHY_TAG);
+        let hierarchy = hierarchy.is_some_and(|on| on == "1");
         for (to, graph, from, _) in &self.links {
             let known = SOURCES.iter().find(|(t, g, _)| t == to && g == graph);
             let Some((.., key)) = known else {
@@ -589,15 +702,37 @@ impl<'a> Step<'a> {
                 }
                 continue;
             };
-            let id = oid(from.id);
-            let there = id != mesh && scene.item(id).is_some_and(|i| i.is_mesh());
-            if !(there && values.link(key, id)) {
+            let mut link = |id: u64| {
+                let there = id != mesh && scene.item(id).is_some_and(|i| i.is_mesh());
+                there && values.link(key, id)
+            };
+            if self.kind == MERGE_MESHES && from.kind == "group" {
+                // A group adds its meshes, in its order, while Merge
+                // Hierarchy is on (MMS-11, MMS-20, MMS-22).
+                let members = from.links.iter().filter(|(g, ..)| g == MEMBERS);
+                for (_, member, _) in members.filter(|_| hierarchy) {
+                    link(oid(*member));
+                }
+                let parents = |i: &RawItem| {
+                    let held = |(g, to, _): &(String, u32, u32)| {
+                        g == MEMBERS && items.get(to).is_some_and(|m| m.kind != "mesh")
+                    };
+                    i.links.iter().any(held)
+                };
+                values.lost.insert(
+                    if parents(from) {
+                        "link to its source group (its meshes are linked one by one, without its other items)"
+                    } else {
+                        "link to its source group (its meshes are linked one by one)"
+                    }
+                    .to_owned(),
+                );
+            } else if !link(oid(from.id)) {
                 values.lost.insert(format!("source ({})", from.kind));
             }
         }
         if self.kind == MERGE_MESHES {
-            let on = self.parts[0].tags.get(HIERARCHY_TAG);
-            values.set("hierarchy", json!(on.is_some_and(|t| t == "1")));
+            values.set("hierarchy", json!(hierarchy));
         }
         if self.kind == BRIDGE {
             let polygons = matches!(
@@ -749,6 +884,21 @@ impl<'a> Values<'a> {
         }) = read("level")
         {
             self.set("segments", json!((2. * level).max(1.) as u32));
+        }
+    }
+
+    /// Slice cuts along its Axis; here that is its Vector.
+    fn slice_axis(&mut self, axis: Option<Setting<'a>>) {
+        let Some(Value::Text(word)) = axis.map(|a| a.value) else {
+            return;
+        };
+        if let Some(axis) = ["x", "y", "z"].iter().position(|a| a == word) {
+            for (n, key) in ["vectorX", "vectorY", "vectorZ"].into_iter().enumerate() {
+                self.set(key, json!(f64::from(u8::from(n == axis))));
+            }
+        }
+        if matches!(word.as_str(), "x" | "y" | "z" | "custom") {
+            self.lost.remove("setting “axis”");
         }
     }
 
