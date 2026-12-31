@@ -18,9 +18,9 @@ pub(crate) const FALLOFF_TINT_POINTS: usize = crate::gpu::point_values::MOST;
 /// of any size: the card looks the weights up, so nothing is built again.
 pub(crate) const FALLOFF_LIVE_POINTS: usize = 20_000;
 
-/// Dots and Show Edge's lines are painted one by one every frame, so past
-/// this many points the view says they are off instead.
-pub(crate) const FALLOFF_DOT_POINTS: usize = 20_000;
+/// The most points whose dots and Show Edge lines are painted as shapes,
+/// where there is no graphics card to draw them.
+pub(crate) const FALLOFF_PAINTED_POINTS: usize = 20_000;
 
 /// Points weighed on every core at once from this many.
 const PARALLEL_POINTS: usize = 10_000;
@@ -132,6 +132,7 @@ impl Operandi {
         if points.is_none_or(|n| n > FALLOFF_TINT_POINTS) {
             // Lets go of the mesh it was worked out from.
             memo.take();
+            self.falloff_marks_memo.release(self.viewport_gpu.as_ref());
             return None;
         }
         let stack = self.editor.active_falloff()?;
@@ -208,37 +209,20 @@ impl Operandi {
             && shown.weights.len() == points
     }
 
-    /// What the view leaves out of the falloff's drawing on a big mesh, in
+    /// What the view leaves out of the falloff's drawing on a huge mesh, in
     /// words, so it never just goes missing.
     pub(crate) fn falloff_notes(&self) -> Vec<String> {
-        let Some(points) = self.weighed_points().filter(|&n| n > FALLOFF_DOT_POINTS) else {
-            return Vec::new();
-        };
-        let count = crate::bug_report_capture::thousands;
         let (show_vertex, show_edge) = self.shown_falloff().map_or((false, false), shows);
-        let mut notes = Vec::new();
-        if points > FALLOFF_TINT_POINTS {
-            if show_vertex || show_edge {
-                notes.push(format!(
-                    "Falloff shading is off: this mesh has over {} points. The falloff still works.",
-                    count(FALLOFF_TINT_POINTS)
-                ));
-            }
-            return notes;
+        let left_out = self
+            .weighed_points()
+            .is_some_and(|n| n > FALLOFF_TINT_POINTS);
+        if !left_out || !(show_vertex || show_edge) {
+            return Vec::new();
         }
-        if show_vertex && self.view_is_unfilled() {
-            notes.push(format!(
-                "Falloff dots are off: this mesh has over {} points. A shaded view shows the falloff.",
-                count(FALLOFF_DOT_POINTS)
-            ));
-        }
-        if show_edge {
-            notes.push(format!(
-                "Falloff Show Edge is off: this mesh has over {} points.",
-                count(FALLOFF_DOT_POINTS)
-            ));
-        }
-        notes
+        let most = crate::bug_report_capture::thousands(FALLOFF_TINT_POINTS);
+        vec![format!(
+            "Falloff shading is off: this mesh has over {most} points. The falloff still works."
+        )]
     }
 
     /// Whether the view draws the active mesh as wireframe: no fill to shade.
@@ -297,4 +281,4 @@ fn weigh(
 
 #[cfg(test)]
 #[path = "falloff_weights_tests.rs"]
-mod tests;
+pub(super) mod tests;
