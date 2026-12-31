@@ -281,7 +281,8 @@ impl Operandi {
             camera: format!("{name} (bake)"),
             scene: self.scene_label(),
         };
-        let files = (item.save && texture.is_none()).then(|| bake_paths(&plan, &item, tile));
+        let files = (item.save && texture.is_none())
+            .then(|| bake_paths(&plan, &self.scene_name(), &item, tile));
         let finish = Finish {
             outputs: plan.outputs,
             output_context,
@@ -367,10 +368,10 @@ fn straight_view() -> operandi_cycles::View {
     operandi_cycles::View::perspective(DVec3::ZERO, x, y, -z, HALF_HEIGHT_TAN)
 }
 
-fn bake_paths(plan: &BakePlan, item: &BakeItem, tile: u32) -> BakeFiles {
+fn bake_paths(plan: &BakePlan, scene_name: &str, item: &BakeItem, tile: u32) -> BakeFiles {
     let names: Vec<&str> = plan.outputs.iter().map(|o| o.name.as_str()).collect();
     BakeFiles {
-        paths: bake_files(&plan.scene, item, &names, tile),
+        paths: bake_files(&plan.scene, scene_name, item, &names, tile),
         format: save_format(item.format),
     }
 }

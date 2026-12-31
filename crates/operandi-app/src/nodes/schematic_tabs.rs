@@ -22,7 +22,7 @@
 //! or adds one. Session state, per panel; nothing here is saved or undone.
 
 use super::schematic_instances::Domain;
-use super::schematic_path::{LevelAddress, PRESET, STACK};
+use super::schematic_path::{LevelAddress, MTLX, PRESET, STACK};
 use crate::*;
 use operandi_core::rigging::graph_groups;
 use operandi_core::schematic_pages::{self, PageId};
@@ -224,6 +224,18 @@ impl Tabs {
         lost_active.then(|| self.active_tab().cloned()).flatten()
     }
 
+    /// The layer shown moved from graph `from` to graph `to`: the active tab
+    /// goes with it, unless a tab already shows `to`.
+    pub(crate) fn material_graph_changed(&mut self, from: u64, to: u64) {
+        let [from, to] = [from, to].map(|g| Tab::Material(LevelAddress::of(MTLX, g)));
+        if self.position(&to).is_some() {
+            return;
+        }
+        if let Some(entry) = self.list.get_mut(self.active).filter(|e| e.tab == from) {
+            entry.tab = to;
+        }
+    }
+
     /// Drops the tabs whose page or graph is gone.
     pub(crate) fn retain(&mut self, alive: impl Fn(&Tab) -> bool) {
         let active = self.active_tab().cloned();
@@ -287,6 +299,7 @@ impl Operandi {
     /// Items list pick moves the unpinned stack tab (NG-451), and the tab
     /// for what the panel shows becomes the active one.
     pub(crate) fn schematic_tabs_frame(&mut self) {
+        self.material_follow_layer();
         let (serial, picked) = self.schematics.list_pick;
         let pages = schematic_pages::pages(&self.editor.scene);
         let stacks = self.schematic_stacks();

@@ -86,7 +86,7 @@ extern "C" {
 /* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
  * thread now ends the render with a message; before, it closed the app
  * (patches/render-thread-errors.patch). Pictures are as in v53. */
-#define OC_ABI_VERSION 54
+#define OC_ABI_VERSION 55
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -596,8 +596,8 @@ enum {
 /* One texture layer of an environment (spec §5), blended over what is
  * below it with Cycles' Mix Color `mix` mode at `opacity`. */
 typedef struct OcEnvLayer {
-  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = Light
-   * Probe (mirror-ball) image file. */
+  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = mirror
+   * ball image file, 3 = angular map image file (ABI 55). */
   uint32_t kind;
   float color[3];
   float opacity;
@@ -606,7 +606,7 @@ typedef struct OcEnvLayer {
   const char *image;
   /* Rows of the 3x3 matrix taking a world ray direction into the image's
    * Z-up equirectangular frame (kind 1) or Cycles' mirror-ball frame
-   * (kind 2). */
+   * (kinds 2 and 3). */
   float to_image[9];
 } OcEnvLayer;
 

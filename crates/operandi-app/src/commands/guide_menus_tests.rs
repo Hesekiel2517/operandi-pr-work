@@ -158,6 +158,9 @@ fn pages() -> Vec<(String, String)> {
          entries in order, with the key that runs an entry (if it has one) and \
          the command it runs, which you can also type in the **Command entry** \
          or use in scripts.\n\n\
+         On a Mac, **Preferences** and **Reset Preferences** are in the **Edit** \
+         menu instead of **System**, and **Preferences** is in the **Operandi** \
+         menu too.\n\n\
          Menus are forms: **Edit Forms** in Layout mode changes them, so yours \
          may differ.\n\n",
     );

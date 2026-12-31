@@ -107,6 +107,7 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
             };
             library.position_callbacks(named(EvaluationKind::MeshPositions))?;
             library.mesh_callbacks(mesh_evaluators(&package))?;
+            library.event_callbacks(event_tools(&package))?;
             Ok(callbacks_only(move |request, packet| {
                 match &request.target {
                     Target::Evaluate {
@@ -117,6 +118,10 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
                         kind: EvaluationKind::Mesh,
                         ..
                     } => library.mesh_evaluate(request, packet),
+                    Target::Evaluate {
+                        kind: EvaluationKind::ToolEvent,
+                        ..
+                    } => library.tool_event(request, packet),
                     Target::Evaluate { .. } => Err("A compiled kit has no such callback".into()),
                     _ => echo(request).map(|reply| (reply, packet)),
                 }
@@ -130,27 +135,37 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
 /// tools. A tool that is also a step is one function.
 fn mesh_evaluators(package: &WorkerPackage) -> Vec<(String, Vec<Field>)> {
     let contract = package.contract();
-    let fields = |fields: &mut dyn Iterator<Item = &MeshOpField>| {
-        fields
-            .map(|field| Field {
-                key: field.key.clone(),
-                kind: value_kind(&field.kind),
-            })
-            .collect()
-    };
     let steps = contract
         .meshops
         .iter()
         .filter(|op| op.effect() == Effect::Mesh)
         .map(|op| (op.callback().to_owned(), fields(&mut op.fields().iter())));
-    let tools = contract.tools.iter().map(|tool| {
-        let own = &mut tool.fields.iter().map(|field| &field.field);
-        (tool.evaluate.clone(), fields(own))
-    });
+    let tools = contract.tools.iter().filter(|tool| tool.events.is_none());
+    let tools = tools.map(|tool| (tool.evaluate.clone(), tool_fields(tool)));
     let mut evaluators: Vec<_> = tools.chain(steps).collect();
     evaluators.sort_by(|a, b| a.0.cmp(&b.0));
     evaluators.dedup_by(|a, b| a.0 == b.0);
     evaluators
+}
+
+/// The functions of a compiled kit that hear clicks, with their values.
+fn event_tools(package: &WorkerPackage) -> Vec<(String, Vec<Field>)> {
+    let tools = package.contract().tools.iter();
+    tools
+        .filter_map(|tool| Some((tool.events.clone()?, tool_fields(tool))))
+        .collect()
+}
+
+fn tool_fields(tool: &ToolDecl) -> Vec<Field> {
+    fields(&mut tool.fields.iter().map(|field| &field.field))
+}
+
+fn fields(fields: &mut dyn Iterator<Item = &MeshOpField>) -> Vec<Field> {
+    let own = |field: &MeshOpField| Field {
+        key: field.key.clone(),
+        kind: value_kind(&field.kind),
+    };
+    fields.map(own).collect()
 }
 
 /// How a field of this kind crosses to C (operandi_kit_v4.h, OpNamedValue).

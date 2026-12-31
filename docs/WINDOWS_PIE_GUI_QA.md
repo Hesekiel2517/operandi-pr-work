@@ -11,7 +11,7 @@ the Option key on a Mac. Each line: do this → expect that.
    on the left (W), Right Viewport on the right (E), Lower Viewport at the
    bottom (S); the other slots are layouts, Model at the top and marked.
 2. Ctrl+Space still opens the View pie, unchanged.
-3. Edit > Input Map, search "Pie" → **Pie: Windows** with Alt+Space; no
+3. System > Input Map, search "Pie" → **Pie: Windows** with Alt+Space; no
    clash banner.
 4. Pick another layout from the pie → it switches; the pie marks it.
 

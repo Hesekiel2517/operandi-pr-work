@@ -529,7 +529,7 @@ impl Operandi {
                     self.status = format!("Backdrop picture {width} × {height} px");
                 }
             }
-            Err(error) => self.status = error,
+            Err(error) => self.refuse(&error),
         }
     }
 
@@ -591,6 +591,7 @@ impl Operandi {
     /// BD-60: the picture at `path` as a scene image entry only.
     pub(crate) fn load_image_file(&mut self, path: &std::path::Path) {
         let Some((path, width, height)) = self.read_picture(path) else {
+            self.refuse(&self.status.clone());
             return;
         };
         let name = std::path::Path::new(&path)
@@ -598,10 +599,15 @@ impl Operandi {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if self.run_ok(Command::LoadImage {
-            path,
+            path: path.clone(),
             width,
             height,
         }) {
+            let images = &self.editor.scene.images;
+            let loaded = images
+                .iter()
+                .find(|i| i.path == path && i.sequence.is_none());
+            self.python.answer = loaded.map(crate::materials::image_sequence_ui::image_answer);
             self.status = format!("Loaded image {name} ({width} × {height} px)");
         }
     }
@@ -1134,7 +1140,7 @@ impl Operandi {
                     image.as_deref().map(std::path::Path::new),
                     projection.unwrap_or_default(),
                 ),
-                Err(e) => self.status = format!("{e}. Usage: {}", usage(&first)),
+                Err(e) => self.refuse(&format!("{e}. Usage: {}", usage(&first))),
             }
             return true;
         }
@@ -1145,7 +1151,7 @@ impl Operandi {
             .filter(|i| i.backdrop.is_some())
             .map(|i| i.id)
         else {
-            self.status = "Select a Backdrop first".into();
+            self.refuse("Select a Backdrop first");
             return true;
         };
         match (first.as_str(), args.len()) {
@@ -1165,13 +1171,13 @@ impl Operandi {
                         width,
                         height,
                     }),
-                    (Err(e), _) | (_, Err(e)) => self.status = e,
+                    (Err(e), _) | (_, Err(e)) => self.refuse(&e),
                 }
             }
             // The old backdrop.attr form: one option and its value.
             ("backdrop.edit", 3) if !args[1].contains(':') => match attr_edit(&args[1], &args[2]) {
                 Ok(edit) => self.edit_backdrop(id, edit),
-                Err(e) => self.status = e,
+                Err(e) => self.refuse(&e),
             },
             // The map's named options, each one edit (provisional: one undo
             // step per option).
@@ -1198,7 +1204,7 @@ impl Operandi {
                             match operandi_core::command_names::script_percent(value) {
                                 Ok(p) => (key.as_str(), format!("{p}%")),
                                 Err(e) => {
-                                    self.status = e;
+                                    self.refuse(&e);
                                     return true;
                                 }
                             }
@@ -1208,7 +1214,7 @@ impl Operandi {
                     match attr_edit(name, &value) {
                         Ok(edit) => self.edit_backdrop(id, edit),
                         Err(e) => {
-                            self.status = e;
+                            self.refuse(&e);
                             return true;
                         }
                     }

@@ -279,7 +279,7 @@ fn drag(a: &mut Operandi, key: &ChannelKey, moves: &[f64], end: DragPhase) {
     frames.extend(moves.iter().map(|dx| (*dx, DragPhase::Move)));
     frames.push((0., end));
     for (dx, phase) in frames {
-        let lines = a.channel_value_drag(cell, std::slice::from_ref(key), true, (dx, phase));
+        let lines = a.channel_value_drag(cell, std::slice::from_ref(key), true, (dx, None, phase));
         a.channels_list_run(lines);
     }
 }
@@ -313,6 +313,33 @@ fn dragging_a_value_scrubs_it_as_one_undo_step() {
         (read(&a, &pos) - before).abs() < 1e-12,
         "undo restores the start"
     );
+}
+
+/// PF-12: Ctrl lands a percentage (Scale here) on multiples of 5 %, and the
+/// release keeps what the last move showed; a distance only slows down.
+#[test]
+fn ctrl_snaps_a_dragged_percent_channel() {
+    let (mut a, _ctx, id) = app();
+    let cell = Id::new("snap-test");
+    let mut run = |key: &ChannelKey, points: f64| {
+        let steps = [
+            (0., None, DragPhase::Start),
+            (points * 0.1, Some(points), DragPhase::Move),
+            (0., None, DragPhase::Stop),
+        ];
+        for step in steps {
+            let lines = a.channel_value_drag(cell, std::slice::from_ref(key), true, step);
+            a.channels_list_run(lines);
+        }
+        read(&a, key)
+    };
+    let scale = ChannelKey::new(id, "scl.X");
+    // 100 % and 13 points at 0.5 %: 106.5 %.
+    assert!((run(&scale, 13.) - 1.05).abs() < 1e-9);
+    let pos = ChannelKey::new(id, "pos.X");
+    let start = run(&pos, 0.);
+    let moved = run(&pos, 13.) - start;
+    assert!((moved - 0.013).abs() < 1e-9, "a tenth of 13 cm: {moved}");
 }
 
 /// Astra review 2: a full history, a drag, then Esc: every earlier step

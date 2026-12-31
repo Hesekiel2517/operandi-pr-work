@@ -44,12 +44,16 @@ fn map_field(
         .as_ref()
         .map(|m| operandi_core::uv_maps::free_name(m, &operandi_core::user_defaults::texture_map()))
         .unwrap_or_else(operandi_core::user_defaults::texture_map);
+    let none = mesh
+        .as_ref()
+        .is_some_and(|m| operandi_core::uv_maps::none_selected(m));
     let current = mesh
         .as_ref()
         .map(|m| operandi_core::uv_tools::target_uv_map(m, None));
     let mut options: Vec<(Option<String>, String)> = vec![(
         None,
         match &current {
+            Some(c) if none => c.clone(),
             Some(c) if names.contains(c) => format!("{c} (selected)"),
             _ => format!("{fresh} (new)"),
         },
@@ -896,7 +900,11 @@ pub(crate) fn view_frame(
         DVec4::new(0., 0., 0., camera.distance)
     };
     let _ = r;
-    let matrix = DMat4::from_cols(row(right, k), row(up, k), row(forward, 1.), w).transpose();
+    // 2D Pan/Zoom slides the picture by so much of the half height.
+    let slid = camera.view_shift() * 2.;
+    let across = row(right, k) + w * slid.x;
+    let upward = row(up, k) + w * slid.y;
+    let matrix = DMat4::from_cols(across, upward, row(forward, 1.), w).transpose();
     operandi_core::uv_project::ViewFrame {
         matrix,
         eye: perspective.then_some(eye),

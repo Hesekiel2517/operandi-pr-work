@@ -1247,6 +1247,7 @@ impl Operandi {
             self.muscle_item_properties(ui, item);
         } else {
             self.subdivision_properties(ui, item);
+            self.keep_copies_row(ui, item);
             // CP-27, CP-28: the mesh's own render rows (camera_motion_ui.rs).
             self.mesh_render_rows(ui, item);
         }
@@ -1486,7 +1487,14 @@ impl Operandi {
     pub(crate) fn command_entry(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Command");
-            let response = command_line_field(ui, &mut self.command);
+            let room = vec2(
+                ui.available_width() - self.recorder_strip_width(ui),
+                ui.available_height(),
+            );
+            let response = ui
+                .allocate_ui(room, |ui| command_line_field(ui, &mut self.command))
+                .inner;
+            self.recorder_strip(ui, &response);
             self.text_editors.insert(response.id);
             if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 response.surrender_focus();

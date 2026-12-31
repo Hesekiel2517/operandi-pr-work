@@ -3,6 +3,7 @@ use glam::DVec3;
 use std::sync::Arc;
 
 mod activate;
+pub mod bend_ring_reach;
 mod command;
 #[cfg(test)]
 mod command_cost_probe;
@@ -25,6 +26,7 @@ mod parameters;
 mod point_copy_drag;
 pub mod preset_history;
 mod preview;
+pub(crate) use preview::mark_flat_polygons;
 mod preview_deform;
 mod preview_edges;
 mod preview_extrude;

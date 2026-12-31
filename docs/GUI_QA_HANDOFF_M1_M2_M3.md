@@ -293,7 +293,7 @@ unless it says otherwise; type values in the panel and press Enter.
 | Check | Expected |
 |---|---|
 | PREF-01 Undo | Make a cube, press Cmd+Z: it's gone; Shift+Cmd+Z brings it back. Edit menu shows the chords. In a text field, Cmd+Z undoes the typing, not the scene. |
-| PREF-02 Open | Cmd+, (or Edit > Preferences…) opens Preferences; Close or Esc shuts it. The viewport doesn't react while it's open. |
+| PREF-02 Open | Cmd+, (or System > Preferences…; on a Mac, Operandi > Preferences…) opens Preferences; Close or Esc shuts it. The viewport doesn't react while it's open. |
 | PREF-03 Blender | Choose Blender style: middle-drag orbits, Shift+middle pans, Ctrl+middle zooms; Alt+left no longer orbits. Quit and relaunch: still Blender style. |
 | PREF-04 Maya | Choose Maya style: Alt+left orbits, Alt+middle pans, Alt+right zooms. Operandi (native) puts back Alt+left / Alt+Shift+left / Alt+Ctrl+left. |
 

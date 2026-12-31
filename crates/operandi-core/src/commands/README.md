@@ -19,8 +19,11 @@ that owns the scene is in [`editor/`](../editor/README.md).
   name or number).
 - `command_names.rs`: renames and deprecated names. Every entry point
   resolves through it.
+- `command_region_line.rs`: which lines a command region may run.
 - `command_record.rs`: what each run leaves behind (History and Results
   logs, UIC-224..227).
+- `macro_file.rs`: the macro file format, `%1` arguments and `@` lines
+  (UIC-233, MAC-20, MGP-01..05).
 - `undo_history.rs`, `undo_memory.rs` (+ `undo_memory/scene_data.rs`), `history_policy.rs`,
   `history_settings.rs`, `history_completion.rs`: the undo history, its
   memory budget and the routing rules.

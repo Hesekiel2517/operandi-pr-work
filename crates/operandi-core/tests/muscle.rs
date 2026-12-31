@@ -442,6 +442,7 @@ fn skin_mesh(a: &mut Arm, points: &[DVec3], bound: bool) -> u64 {
                 falloffs: Vec::new(),
                 stash: None,
                 unplugged: false,
+                past_end: false,
             }],
             next_id: 1,
         });

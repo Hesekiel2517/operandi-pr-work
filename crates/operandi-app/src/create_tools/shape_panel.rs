@@ -623,6 +623,35 @@ fn tube(
         get!(Tube, |t| t.radius),
         put!(Tube, |t, v| t.radius = v),
     ))
+    // #1460: greyed until Taper is ticked (UIC-117).
+    .field(
+        tf::check(
+            "tub-taper",
+            "Taper",
+            get!(Tube, |t| t.taper),
+            put!(Tube, |t, b| t.taper = b),
+        )
+        .enabled_if(!t.closed, "A closed tube has no ends to taper between")
+        .tip("Go evenly from Radius at the first point to End Radius at the last"),
+    )
+    .field(
+        plain(
+            "tub_end_radius",
+            "End Radius",
+            Unit::Distance,
+            get!(Tube, |t| t.end_radius),
+            put!(Tube, |t, v| t.end_radius = v),
+        )
+        .enabled_if(
+            t.taper && !t.closed,
+            if t.closed {
+                "A closed tube has no ends to taper between"
+            } else {
+                "Tick Taper to use this"
+            },
+        )
+        .tip("The radius at the last point; 0 closes the tube to a point"),
+    )
     .field(plain(
         "tub_twist",
         "Twist",
@@ -828,7 +857,7 @@ impl ToolFields for ShapeFields {
             ShapeKind::Text => "Type the text, then Drop to keep it as polygons. Drag in the viewport to move it. Dropped text can't be edited as text again yet.",
             // MT6-06: the shape's credit, as the data asks.
             ShapeKind::Teapot => "The Utah Teapot (1987 version, Frank Crow; University of Utah). Set the values here, or drag in the viewport: the arrows move it, the squares set its Size.",
-            ShapeKind::Tube => "Click in the viewport to add a point after the current one; drag a point to move it; middle-click a point to delete it (Shift: and every later one). Tube profiles aren't available yet.",
+            ShapeKind::Tube => "Click in the viewport to add a point after the current one; drag a point to move it; middle-click a point to delete it (Shift: and every later one).",
         });
         f
     }
@@ -964,6 +993,43 @@ mod tests {
         });
         a.run(Command::Drop);
         assert_eq!(counts(&a), (8, 6));
+    }
+
+    /// #1460: Taper turns End Radius on, and a closed tube greys both.
+    #[test]
+    fn tube_end_radius_from_the_panel() {
+        let mut a = app("Tube");
+        a.form_change::<ShapeFields>(|p| {
+            if let ShapeParameters::Tube(t) = p {
+                t.points = vec![DVec3::ZERO, DVec3::Y, DVec3::new(1., 2., 0.)];
+                t.sides = 4;
+                t.segments = 1;
+            }
+        });
+        let greyed = |a: &Operandi, key: &str| {
+            let p = ShapeFields::params(a).unwrap();
+            let mut form = ShapeFields::form(a, &p);
+            form.field_mut(key).unwrap().row.when == crate::form::When::Never
+        };
+        let set = |a: &mut Operandi, taper: bool, closed: bool| {
+            a.form_change::<ShapeFields>(move |p| {
+                if let ShapeParameters::Tube(t) = p {
+                    (t.taper, t.closed) = (taper, closed);
+                }
+            });
+        };
+        assert!(!greyed(&a, "tub-taper") && greyed(&a, "tub_end_radius"));
+        set(&mut a, true, true);
+        assert!(greyed(&a, "tub-taper") && greyed(&a, "tub_end_radius"));
+        set(&mut a, true, false);
+        assert!(!greyed(&a, "tub-taper") && !greyed(&a, "tub_end_radius"));
+        a.sync_form::<ShapeFields>(true);
+        enter(&mut a, "tub_end_radius", "0.05 m");
+        a.run(Command::Drop);
+        let vertices = &a.editor.scene.active().unwrap().mesh.vertices;
+        let radius = |v: usize, point: DVec3| (vertices[v] - point).length();
+        assert!((radius(0, DVec3::ZERO) - 0.2).abs() < 1e-9);
+        assert!((radius(8, DVec3::new(1., 2., 0.)) - 0.05).abs() < 1e-9);
     }
 
     /// #1457: a profile picked in the panel shapes the tube, and its

@@ -27,7 +27,10 @@ Click **+** at the end of a row of tabs.
 2. Drag the row's top edge to resize it.
 
 Double-click that edge to fold the row away. Double-click the line it leaves to
-bring it back.
+bring it back. The side columns fold the same way, at the edge facing the views.
+
+Each layout remembers which of its sides are folded away, and how you left its
+views.
 
 ## Open a panel for a moment
 
@@ -48,7 +51,8 @@ You can change what this menu offers. See [Pie menus](pie-menus.md).
 
 ## Put everything back
 
-Choose **Layout > Reset Layout…**.
+Choose **Layout > Reset Layout…**. Folded sides come back too, and the views
+return to how they started.
 
 ## Keys
 

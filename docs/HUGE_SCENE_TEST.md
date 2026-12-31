@@ -128,8 +128,11 @@ scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
 
 Nightly, on main:
 
-- **Windows box** (3 AM Central): `.github/workflows/huge-scene-nightly.yml`
-  on its self-hosted runner; the report is the run's summary.
+- **Windows box** (4:30 AM Central): `.github/workflows/huge-scene-nightly.yml`
+  on its self-hosted runner; the report is the run's summary. A timer on the
+  box starts it, because GitHub's own timer runs hours late. GitHub's timer
+  is the backup for a night when the box's timer is down: if the test already
+  ran, it ends without using the box.
 - **Mac** (5 AM, after the nightly test run): its own scheduler, with no
   GitHub runner, because a runner on a public repository would let a pull
   request run code on the Mac. `scripts/huge-scene-nightly.sh` waits until

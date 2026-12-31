@@ -1,5 +1,5 @@
-//! The bake item commands, `operandi.bake.item.*`: add, delete, change and
-//! fill the lists of bake items, read them, and ask the app to bake
+//! The bake item commands, `operandi.bake.item.*`: add, duplicate, delete,
+//! change and fill the lists of bake items, read them, and ask the app to bake
 //! (bake items spec v2, sections 2, 3 and 8).
 use super::{BakeFormat, BakeItem, BakeKind, BakeRequest, FIRST_TILE, LAST_TILE};
 use crate::shader_tree::{Node, NodeId, NodeKind, TextureLayer, TextureSource};
@@ -42,6 +42,12 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             step(e, "Delete Bake Item", |s| {
                 s.bake_items.retain(|b| !ids.contains(&b.id));
                 Ok(())
+            })?;
+        }
+        "operandi.bake.item.duplicate" => {
+            let ids = items_arg(&e.scene, a)?.ok_or("Give items (bake item ids or names)")?;
+            step(e, "Duplicate Bake Item", |s| {
+                ids.iter().try_for_each(|&id| duplicate(s, id))
             })?;
         }
         "operandi.bake.item.set" => {
@@ -102,21 +108,45 @@ fn add(e: &mut Editor, a: &Args) -> Result<()> {
             .ok_or_else(|| format!("kind is outputs or textures, not {word}"))?,
     };
     step(e, "Add Bake Item", |s| {
-        if s.next_id >= u64::MAX - 1 {
-            return Err("Scene item/identity budget exhausted".into());
-        }
+        let id = new_id(s)?;
         let taken = s.bake_items.iter().map(|b| b.name.as_str());
         let mut item = BakeItem {
-            id: s.next_id,
+            id,
             name: crate::user_defaults::free_name_among(first_name(kind), taken),
             kind,
             ..BakeItem::default()
         };
         edit(&mut item, a)?;
-        s.next_id += 1;
         s.bake_items.push(item);
         Ok(())
     })
+}
+
+/// An unused id from the scene's counter.
+fn new_id(s: &mut Scene) -> Result<u64> {
+    if s.next_id >= u64::MAX - 1 {
+        return Err("Scene item/identity budget exhausted".into());
+    }
+    let id = s.next_id;
+    s.next_id += 1;
+    Ok(id)
+}
+
+/// Puts a copy of bake item `id`, with all its settings and lists, right
+/// after it.
+fn duplicate(s: &mut Scene, id: u64) -> Result<()> {
+    let at = (s.bake_items.iter().position(|b| b.id == id))
+        .ok_or_else(|| format!("No bake item {id}"))?;
+    let source = &s.bake_items[at];
+    let taken = s.bake_items.iter().map(|b| b.name.as_str());
+    let name = crate::user_defaults::free_name_among(&source.name, taken);
+    let mut copy = BakeItem {
+        name,
+        ..source.clone()
+    };
+    copy.id = new_id(s)?;
+    s.bake_items.insert(at + 1, copy);
+    Ok(())
 }
 
 /// Writes the settings named in `a` into `item`.

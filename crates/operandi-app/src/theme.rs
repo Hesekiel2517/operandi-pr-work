@@ -43,6 +43,11 @@ pub fn cyan() -> Color32 {
 pub fn error() -> Color32 {
     color(ColorId::ErrorText)
 }
+/// The recorder's red ring: a true red that reads on dark and light themes
+/// (Error Text is pale on the dark ones).
+pub fn record() -> Color32 {
+    color(ColorId::TagRed)
+}
 pub fn text() -> Color32 {
     color(ColorId::Text)
 }

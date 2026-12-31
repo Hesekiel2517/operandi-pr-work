@@ -46,6 +46,8 @@ pub(crate) struct PythonConsole {
     pub(crate) kit_job: Option<String>,
     /// What the running script asks the person (script_ask.rs).
     pub(crate) ask: crate::script_ask::ScriptAsk,
+    /// What the line just run made, for the script that ran it.
+    pub(crate) answer: Option<serde_json::Value>,
     /// The last finished script, for tests and the bridge.
     pub(crate) last: Option<Outcome>,
 }
@@ -104,9 +106,13 @@ impl Host for AppHost<'_> {
         if let Some(refused) = operandi_python::check_undo_redo(&self.0.editor, line) {
             refused?;
         }
+        self.0.python.answer = None;
         self.0
             .execute_reporting(operandi_core::Source::Script, line)
             .map(|()| None)
+    }
+    fn answered(&mut self) -> Option<serde_json::Value> {
+        self.0.python.answer.take()
     }
     fn editor(&mut self) -> &mut operandi_core::Editor {
         &mut self.0.editor
@@ -251,7 +257,10 @@ pub(crate) fn register(r: &mut Commands) {
             let folder = a.scripts_folder();
             let _ = std::fs::create_dir_all(&folder);
             if !a.choose(
-                crate::file_chooser::Choose::Script { folder },
+                crate::file_chooser::Choose::Script {
+                    folder,
+                    title: "Run Script",
+                },
                 crate::file_chooser::Purpose::RunScript,
             ) {
                 a.refuse("No file panel is available; use operandi.python.run file:<path>");
@@ -311,6 +320,27 @@ fn source_of(words: &[(String, String)]) -> std::result::Result<Source, String> 
     }
 }
 
+#[cfg(not(test))]
+fn start_script(source: Source) -> std::result::Result<Script, String> {
+    Script::start(source)
+}
+
+/// The app's tests share one process, and so its one Python, with scripts of
+/// other tests running beside them: a start waits for those to end, where the
+/// app itself has only its own script to refuse for.
+#[cfg(test)]
+fn start_script(source: Source) -> std::result::Result<Script, String> {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match Script::start(source.clone()) {
+            Err(e) if e == operandi_python::BUSY && std::time::Instant::now() < give_up => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            started => return started,
+        }
+    }
+}
+
 impl Operandi {
     /// A refusal: the status line and the line's record both say it.
     pub(crate) fn refuse(&mut self, message: &str) {
@@ -343,7 +373,7 @@ impl Operandi {
             source.name.clone()
         };
         let asker = asker(&source);
-        match Script::start(source) {
+        match start_script(source) {
             Ok(script) => {
                 self.python.ask.asker = asker;
                 if !label.contains('\n')

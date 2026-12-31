@@ -128,6 +128,8 @@ mod action_query;
 mod active_task;
 #[path = "actors.rs"]
 mod actors;
+#[path = "add_deformer.rs"]
+mod add_deformer;
 #[path = "add_loop_slide_options.rs"]
 mod add_loop_slide_options;
 #[path = "add_loop_split_options.rs"]
@@ -163,6 +165,10 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
+#[path = "bend_box_step.rs"]
+mod bend_box_step;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -182,6 +188,10 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_close_holes.rs"]
+mod boolean_close_holes;
+#[path = "boolean_hard_cases.rs"]
+mod boolean_hard_cases;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -196,6 +206,8 @@ mod box_haul;
 mod bridge_clean_spec;
 #[path = "bridge_edges.rs"]
 mod bridge_edges;
+#[path = "bridge_falloff.rs"]
+mod bridge_falloff;
 #[path = "bridge_kind.rs"]
 mod bridge_kind;
 #[path = "bridge_parity_spec.rs"]
@@ -248,6 +260,8 @@ mod color_map_edit;
 mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
+#[path = "command_regions.rs"]
+mod command_regions;
 #[path = "command_runtime.rs"]
 mod command_runtime;
 #[path = "cone_bulge.rs"]
@@ -260,6 +274,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "convert_edges_to_polygons.rs"]
+mod convert_edges_to_polygons;
 #[path = "copy_deformed.rs"]
 mod copy_deformed;
 #[path = "copy_pick.rs"]
@@ -274,6 +290,8 @@ mod curve_commands;
 mod curve_convert;
 #[path = "curve_deformer_items.rs"]
 mod curve_deformer_items;
+#[path = "curve_drag_preview.rs"]
+mod curve_drag_preview;
 #[path = "curve_edge_pieces.rs"]
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
@@ -372,8 +390,12 @@ mod edge_bevel_miter_ring;
 mod edge_bevel_normal_map;
 #[path = "edge_bevel_options.rs"]
 mod edge_bevel_options;
+#[path = "edge_bevel_packed_points.rs"]
+mod edge_bevel_packed_points;
 #[path = "edge_bevel_pleat.rs"]
 mod edge_bevel_pleat;
+#[path = "edge_bevel_pushed_corner_uv.rs"]
+mod edge_bevel_pushed_corner_uv;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
 #[path = "edge_bevel_smooth_corner.rs"]
@@ -429,6 +451,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_split.rs"]
 mod edge_split;
+#[path = "edge_weight_falloff.rs"]
+mod edge_weight_falloff;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
@@ -467,6 +491,8 @@ mod eval_drivers;
 mod eval_graph;
 #[path = "eval_probe.rs"]
 mod eval_probe;
+#[path = "every_tool_falloff.rs"]
+mod every_tool_falloff;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
 #[cfg(operandi_specs)]
@@ -626,8 +652,12 @@ mod item_tabs_tier3;
 #[cfg(operandi_specs)]
 #[path = "item_transforms_measured.rs"]
 mod item_transforms_measured;
+#[path = "join_at_center.rs"]
+mod join_at_center;
 #[path = "join_symmetry.rs"]
 mod join_symmetry;
+#[path = "key_sets.rs"]
+mod key_sets;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
 #[path = "kit_command_renderers.rs"]
@@ -650,6 +680,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_live_commands.rs"]
+mod kit_live_commands;
 #[path = "kit_material_nodes.rs"]
 mod kit_material_nodes;
 #[path = "kit_materials.rs"]
@@ -729,6 +761,8 @@ mod lxo_animation;
 mod lxo_big_scenes;
 #[path = "lxo_budget_preflight.rs"]
 mod lxo_budget_preflight;
+#[path = "lxo_environments.rs"]
+mod lxo_environments;
 #[path = "lxo_kept.rs"]
 mod lxo_kept;
 #[path = "lxo_large_counts.rs"]
@@ -739,6 +773,8 @@ mod lxo_legacy;
 mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
+#[path = "lxo_mesh_operations.rs"]
+mod lxo_mesh_operations;
 #[path = "lxo_mesh_preset.rs"]
 mod lxo_mesh_preset;
 #[path = "lxo_old_formats.rs"]
@@ -786,6 +822,8 @@ mod merge_align;
 mod merge_holes;
 #[path = "merge_instance_spec.rs"]
 mod merge_instance_spec;
+#[path = "merge_sources.rs"]
+mod merge_sources;
 #[path = "mesh_cleanup_basic.rs"]
 mod mesh_cleanup_basic;
 #[cfg(operandi_specs)]
@@ -812,6 +850,8 @@ mod mesh_stack_selops;
 mod mesh_stack_stress;
 #[path = "mesh_stack_tools.rs"]
 mod mesh_stack_tools;
+#[path = "mesh_wrap.rs"]
+mod mesh_wrap;
 #[path = "meshblend.rs"]
 mod meshblend;
 #[path = "meshblend_corpus.rs"]
@@ -828,6 +868,8 @@ mod meshop_bevel_options;
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
 mod meshop_bridge;
+#[path = "meshop_bridge_polygons.rs"]
+mod meshop_bridge_polygons;
 #[path = "meshop_cable_geometry.rs"]
 mod meshop_cable_geometry;
 #[path = "meshop_cable_grow.rs"]
@@ -979,6 +1021,8 @@ mod meshop_vertex_maps_batch4;
 mod meshop_weight_ops;
 #[path = "mid_tool_undo.rs"]
 mod mid_tool_undo;
+#[path = "mirror_slice.rs"]
+mod mirror_slice;
 #[path = "mode_availability.rs"]
 mod mode_availability;
 #[path = "morph_carry.rs"]
@@ -1011,6 +1055,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1275,6 +1321,8 @@ mod point_stream;
 mod poly_flip_clean_spec;
 #[path = "poly_haul_clean_spec.rs"]
 mod poly_haul_clean_spec;
+#[path = "poly_haul_falloff.rs"]
+mod poly_haul_falloff;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
@@ -1364,6 +1412,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "propagate_kit.rs"]
+mod propagate_kit;
 #[path = "push_apart.rs"]
 mod push_apart;
 #[cfg(operandi_specs)]
@@ -1373,8 +1423,14 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "rename_tools.rs"]
+mod rename_tools;
 #[path = "render_add_output.rs"]
 mod render_add_output;
+#[path = "render_camera_channel.rs"]
+mod render_camera_channel;
+#[path = "render_channels.rs"]
+mod render_channels;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]
@@ -1385,6 +1441,8 @@ mod render_outputs;
 mod render_outputs_d;
 #[path = "render_passes.rs"]
 mod render_passes;
+#[path = "replica_center.rs"]
+mod replica_center;
 #[path = "replicator.rs"]
 mod replicator;
 #[path = "replicator_any_item.rs"]
@@ -1496,6 +1554,8 @@ mod set_material_existing;
 mod set_position_basic;
 #[path = "set_position_clean_spec.rs"]
 mod set_position_clean_spec;
+#[path = "set_position_rotation.rs"]
+mod set_position_rotation;
 #[cfg(operandi_specs)]
 #[path = "set_tags_clean_spec.rs"]
 mod set_tags_clean_spec;
@@ -1513,6 +1573,8 @@ mod shapes_on_work_plane;
 mod shared_payloads;
 #[path = "shots.rs"]
 mod shots;
+#[path = "shown_step.rs"]
+mod shown_step;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]
@@ -1541,6 +1603,8 @@ mod smooth_shading;
 mod smooth_shift;
 #[path = "smooth_shift_clean_spec.rs"]
 mod smooth_shift_clean_spec;
+#[path = "smoothing_groups.rs"]
+mod smoothing_groups;
 #[path = "solid_sketch_symmetry.rs"]
 mod solid_sketch_symmetry;
 #[path = "solid_sketch_tool.rs"]
@@ -1554,6 +1618,8 @@ mod spikey_clean_spec;
 mod splat_deformers;
 #[path = "splat_items.rs"]
 mod splat_items;
+#[path = "spline_nodes.rs"]
+mod spline_nodes;
 #[path = "stab01_history_policy.rs"]
 mod stab01_history_policy;
 #[path = "stab02_ownership.rs"]
@@ -1709,6 +1775,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1741,6 +1809,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]
@@ -1852,3 +1922,7 @@ fn test_files_are_listed_in_sorted_order() {
         );
     }
 }
+#[path = "world_local_items.rs"]
+mod world_local_items;
+#[path = "world_local_parts.rs"]
+mod world_local_parts;

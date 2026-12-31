@@ -360,7 +360,7 @@ fn uv_view_draws_on_the_graphics_card() {
     let uv = a.uv_views[&view].clone();
     let jobs = ctx.tessellate(out.shapes, 1.);
     let (w, h) = (size.x as u32, size.y as u32);
-    let pixels = render(&state, &jobs, [w, h]);
+    let pixels = render(&state, &jobs, [w, h], 1.);
     let at = |q: DVec2| {
         let p = uv.to_screen(uv.rect, q);
         let i = ((p.y.round() as u32 * w + p.x.round() as u32) * 4) as usize;
@@ -386,10 +386,11 @@ fn uv_view_draws_on_the_graphics_card() {
     assert_ne!(wire, fill);
 }
 
-fn render(
+pub(crate) fn render(
     state: &egui_wgpu::RenderState,
     jobs: &[egui::ClippedPrimitive],
     size: [u32; 2],
+    pixels_per_point: f32,
 ) -> Vec<u8> {
     use egui_wgpu::wgpu;
     let (device, queue) = (&state.device, &state.queue);
@@ -409,7 +410,7 @@ fn render(
     });
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: size,
-        pixels_per_point: 1.,
+        pixels_per_point,
     };
     let mut encoder = device.create_command_encoder(&Default::default());
     let mut renderer = state.renderer.write();

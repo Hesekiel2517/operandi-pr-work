@@ -250,7 +250,7 @@ fn the_card_comes_from_the_manifest() {
     );
     assert!(!card.modes.contains(Mode::Item));
     let row = haul::row(tool).unwrap();
-    assert_eq!(row.pair(Button::Left).get(Axis::Sideways), Some("height"));
+    assert_eq!(row.pair(Button::Left).get(Axis::Sideways), ["height"]);
     assert!(!row.claims(Button::Right));
     let (mut e, _) = cube();
     e.dispatch(Command::Mode(Mode::Item)).unwrap();

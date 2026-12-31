@@ -216,6 +216,13 @@ pub struct Camera {
     /// The fixed work plane, in every view type; the flat views are turned
     /// onto it (turned_view.rs). `None` while the plane is automatic.
     pub work_plane: Option<crate::view::turned_view::PlaneFrame>,
+    /// While an orthographic view draws: how far its depth buffer reaches
+    /// either side of the orbit centre (viewport/depth_span.rs). Infinite
+    /// otherwise: `ortho_slab` alone sets it.
+    pub depth_reach: f64,
+    /// 2D Pan/Zoom: how far a Camera view's picture is enlarged and slid
+    /// (pan_zoom_2d.rs). Not saved.
+    pub pan_zoom: crate::view::pan_zoom_2d::PanZoom2d,
 }
 /// A view's own placement and lens, kept while it looks through an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,6 +258,8 @@ impl Default for Camera {
             own_view: None,
             lock: None,
             work_plane: None,
+            depth_reach: f64::INFINITY,
+            pan_zoom: Default::default(),
         }
     }
 }
@@ -313,15 +322,23 @@ impl Camera {
         };
         self.near_depth * scale
     }
-    /// Orthographic depth: (`offset`, `range`). A point's depth from the
-    /// eye plus `offset` over `range` runs 0..1 across the drawn slab,
-    /// which spans `ORTHO_REACH` (or the distance) either side of the orbit
-    /// centre whatever the zoom. (0, 1) in perspective.
+    /// The slab an orthographic view shows, as (`offset`, `range`): a
+    /// point's depth from the eye plus `offset` over `range` runs 0..1
+    /// across it. It spans `ORTHO_REACH` (or the distance) either side of
+    /// the orbit centre whatever the zoom. (0, 1) in perspective.
+    pub fn ortho_slab(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH))
+    }
+    /// The same for what the graphics card draws: the part of the slab the
+    /// depth buffer covers, no deeper than what is shown needs
+    /// (`depth_reach`), so close surfaces keep their order on small objects.
     pub fn ortho_depth(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH).min(self.depth_reach))
+    }
+    fn slab(&self, reach: f64) -> (f64, f64) {
         if self.view == View::Perspective {
             return (0., 1.);
         }
-        let reach = self.distance.max(ORTHO_REACH);
         (reach - self.distance, 2. * reach)
     }
     /// Flatness of Perspective changed by `ratio` (new lens / old): lens and
@@ -420,7 +437,8 @@ impl Camera {
         (self.target + toward * self.distance, right, up, forward)
     }
     /// Yaw and pitch for an eye looking along `toward` (world), in the Up
-    /// Axis frame: what Camera view and the Preview take from a camera.
+    /// Axis frame.
+    #[cfg(test)]
     pub fn yaw_pitch_of(toward: DVec3) -> (f64, f64) {
         let t = up_frame().transpose() * toward;
         (t.x.atan2(t.z), t.y.clamp(-1.0, 1.0).asin())
@@ -479,9 +497,15 @@ impl Camera {
         self.view.is_flat()
     }
     /// What a navigation drag does in this view. A fixed view keeps its
-    /// direction, so the orbit drag pans it (#2097, VH-01).
+    /// direction, so the orbit drag pans it (#2097, VH-01). With 2D
+    /// Pan/Zoom on, nothing turns the camera: those drags pan the picture.
     pub fn drag_kind(&self, kind: NavigationKind) -> NavigationKind {
         match kind {
+            NavigationKind::Orbit | NavigationKind::Look | NavigationKind::Roll
+                if self.pans_in_2d() =>
+            {
+                NavigationKind::Pan
+            }
             NavigationKind::Orbit if self.is_fixed() => NavigationKind::Pan,
             kind => kind,
         }
@@ -515,6 +539,13 @@ impl Camera {
         self.orbit_by(dx, dy);
         let (moved, ..) = self.basis();
         self.target += eye - moved;
+    }
+    /// `look_around` by an angle, in degrees: right and down.
+    pub fn look_by(&mut self, right: f64, down: f64) {
+        self.look_around(
+            right.to_radians() / ORBIT_SPEED,
+            down.to_radians() / ORBIT_SPEED,
+        );
     }
     /// NAV-02: bank the view about its own viewing axis. A render camera
     /// view has no roll.
@@ -574,8 +605,9 @@ impl Camera {
             perspective: self.view == View::Perspective,
             distance: self.distance,
             near: self.near(),
-            ortho_offset: self.ortho_depth().0,
+            ortho_offset: self.ortho_slab().0,
             lens: self.lens,
+            ahead: self.straight_ahead(r),
             r,
         }
     }
@@ -592,10 +624,11 @@ impl Camera {
             } else {
                 self.distance
             };
+        let ahead = self.straight_ahead(r);
         Some((
             Pos2::new(
-                r.center().x + (d.dot(right) * scale) as f32,
-                r.center().y - (d.dot(up) * scale) as f32,
+                ahead.x + (d.dot(right) * scale) as f32,
+                ahead.y - (d.dot(up) * scale) as f32,
             ),
             z,
         ))
@@ -616,12 +649,12 @@ impl Camera {
     }
     /// Whether depth `z` from the eye is in front of the near clip:
     /// `near` in perspective, the front of the orbit-centre slab in
-    /// orthographic (`ortho_depth`), so zoom never clips there.
+    /// orthographic (`ortho_slab`), so zoom never clips there.
     fn drawn_depth(&self, z: f64) -> bool {
         if self.view == View::Perspective {
             z >= self.near()
         } else {
-            z + self.ortho_depth().0 >= 0.
+            z + self.ortho_slab().0 >= 0.
         }
     }
     /// The world length one screen point covers at world point `p` (at its
@@ -696,8 +729,9 @@ impl Camera {
     }
     pub fn ray(&self, p: Pos2, r: Rect) -> (DVec3, DVec3) {
         let (eye, right, up, forward) = self.basis();
-        let x = (p.x - r.center().x) as f64 / (r.height() as f64 * self.lens);
-        let y = -(p.y - r.center().y) as f64 / (r.height() as f64 * self.lens);
+        let ahead = self.straight_ahead(r);
+        let x = (p.x - ahead.x) as f64 / (r.height() as f64 * self.lens);
+        let y = -(p.y - ahead.y) as f64 / (r.height() as f64 * self.lens);
         if self.view == View::Perspective {
             (eye, (forward + right * x + up * y).normalize())
         } else {
@@ -705,7 +739,7 @@ impl Camera {
             // drawn, even in front of the zoomed-in eye.
             (
                 eye + right * x * self.distance + up * y * self.distance
-                    - forward * self.ortho_depth().0,
+                    - forward * self.ortho_slab().0,
                 forward,
             )
         }
@@ -1084,12 +1118,49 @@ pub struct Projector {
     perspective: bool,
     distance: f64,
     near: f64,
-    /// `Camera::ortho_depth`'s offset (0 in perspective).
+    /// `Camera::ortho_slab`'s offset (0 in perspective).
     ortho_offset: f64,
     lens: f64,
+    /// `Camera::straight_ahead`: the view's centre, but in a zoomed Camera
+    /// view.
+    ahead: Pos2,
     r: Rect,
 }
+/// `Projector::project` for points of an item placed by a matrix, as numbers
+/// a shader works with.
+pub struct PlacedProjector {
+    /// What a point (x, y, z, 1) is dotted with for its distance from the eye
+    /// along the view's right, up and forward.
+    pub rows: [glam::DVec4; 3],
+    /// Pixels a metre covers, at depth 1 in perspective.
+    pub scale: f64,
+    pub perspective: bool,
+    /// The least depth drawn.
+    pub nearest: f64,
+}
 impl Projector {
+    /// This projection for points placed by `matrix`.
+    pub fn placed(&self, matrix: glam::DMat4) -> PlacedProjector {
+        let row = |axis: DVec3| {
+            let turned = matrix.transpose() * axis.extend(0.);
+            turned.truncate().extend(turned.w - axis.dot(self.eye))
+        };
+        let scale = self.r.height() as f64 * self.lens;
+        PlacedProjector {
+            rows: [self.right, self.up, self.forward].map(row),
+            scale: if self.perspective {
+                scale
+            } else {
+                scale / self.distance
+            },
+            perspective: self.perspective,
+            nearest: if self.perspective {
+                self.near
+            } else {
+                -self.ortho_offset
+            },
+        }
+    }
     /// The viewport rectangle this projects into.
     pub fn rect(&self) -> Rect {
         self.r
@@ -1131,8 +1202,8 @@ impl Projector {
             self.r.height() as f64 * self.lens / if self.perspective { z } else { self.distance };
         Some((
             Pos2::new(
-                self.r.center().x + (d.dot(self.right) * scale) as f32,
-                self.r.center().y - (d.dot(self.up) * scale) as f32,
+                self.ahead.x + (d.dot(self.right) * scale) as f32,
+                self.ahead.y - (d.dot(self.up) * scale) as f32,
             ),
             z,
         ))

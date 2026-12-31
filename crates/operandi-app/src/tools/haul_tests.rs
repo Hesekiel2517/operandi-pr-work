@@ -455,7 +455,7 @@ fn every_table_value_is_a_number_field_on_its_tools_panel() {
         );
         for button in [Button::Left, Button::Middle, Button::Right] {
             for axis in [haul::Axis::Sideways, haul::Axis::Up] {
-                if let Some(key) = row.pair(button).get(axis) {
+                for key in row.pair(button).get(axis) {
                     assert!(
                         a.haul_field_exists(*tool, key),
                         "{tool:?} {button:?} {axis:?}: no number field {key}"

@@ -276,7 +276,7 @@ fn files_that_could_not_be_saved_are_said_first() {
         "operandi.bake.item.set pattern:img format:{OpenEXR Multilayer}",
     );
     assert_eq!(problems(&e), []);
-    let files = bake_files(&e.scene, &item(&e), &["A", "B"], 1001);
+    let files = bake_files(&e.scene, "House", &item(&e), &["A", "B"], 1001);
     assert_eq!(files, [folder.join("img.exr")]);
 }
 
@@ -287,11 +287,78 @@ fn a_udim_number_ends_the_file_name() {
         &mut e,
         "operandi.bake.item.set pattern:{wall_<output>_<FFFF>} udim:true",
     );
-    let files = bake_files(&e.scene, &item(&e), &["A", "B"], 1012);
+    let files = bake_files(&e.scene, "House", &item(&e), &["A", "B"], 1012);
     let names: Vec<_> = files.iter().map(|f| f.to_str().unwrap()).collect();
     let frame = animation::frames(e.scene.time.rate, e.scene.time.current).round();
     let expected = ["A", "B"].map(|o| format!("wall_{o}_{frame:04}_1012.png"));
     assert_eq!(names, expected);
+}
+
+#[test]
+fn mesh_names_the_meshes_the_bake_paints() {
+    let (mut e, _) = scene();
+    let name = |e: &Editor| {
+        let files = bake_files(&e.scene, "House", &item(e), &["A"], 1001);
+        files[0].to_str().unwrap().to_owned()
+    };
+    ok(
+        &mut e,
+        "operandi.bake.item.set pattern:{<file>_<mesh>_<map>} uvMap:Bake",
+    );
+    assert_eq!(name(&e), "House_Low_Bake.png");
+    // The first one, and how many others share its picture.
+    let second = square(&mut e, "Low B", "Bake");
+    let third = square(&mut e, "Low C", "Bake");
+    assert_eq!(name(&e), "House_Low+2_Bake.png");
+    // A hidden mesh is left out of the bake, and of its name.
+    e.scene.item_mut(third).unwrap().visible = false;
+    assert_eq!(name(&e), "House_Low+1_Bake.png");
+    ok(
+        &mut e,
+        &format!("operandi.bake.item.link list:targets ids:{second}"),
+    );
+    assert_eq!(name(&e), "House_Low B_Bake.png");
+}
+
+#[test]
+fn a_duplicate_has_everything_but_its_name_and_is_one_undo_step() {
+    let (mut e, _) = scene();
+    ok(
+        &mut e,
+        "operandi.bake.item.set pattern:wall width:64 tangentNormal:true",
+    );
+    ok(&mut e, "operandi.bake.item.link list:targets ids:Low");
+    ok(&mut e, "operandi.bake.item.add kind:textures");
+    let before = e.scene.bake_items.clone();
+    let both = format!("{},{}", before[0].id, before[1].id);
+    ok(
+        &mut e,
+        &format!("operandi.bake.item.duplicate items:{both}"),
+    );
+    let after = e.scene.bake_items.clone();
+    let names: Vec<_> = after.iter().map(|b| b.name.as_str()).collect();
+    let expected = [
+        "Bake Item",
+        "Bake Item (2)",
+        "Texture Bake Item",
+        "Texture Bake Item (2)",
+    ];
+    assert_eq!(names, expected);
+    for (copy, source) in [(1, 0), (3, 1)] {
+        let copy = &after[copy];
+        assert!(before.iter().all(|b| b.id != copy.id));
+        let same = BakeItem {
+            id: copy.id,
+            name: copy.name.clone(),
+            ..before[source].clone()
+        };
+        assert_eq!(*copy, same);
+    }
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.bake_items, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene.bake_items, after);
+    fails(&mut e, "operandi.bake.item.duplicate items:Nothing");
 }
 
 #[test]

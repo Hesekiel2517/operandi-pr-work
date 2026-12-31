@@ -308,6 +308,8 @@ fn action(a: &BoardAction) -> String {
             format!("Layer({}, continuing: {continuing})", node.id)
         }
         BoardAction::Refused(why) => format!("Refused({why:?})"),
+        BoardAction::AddKit(kind, at) => format!("AddKit({kind}, {at:?})"),
+        BoardAction::Browse(screen, page) => format!("Browse({screen:?}, {page:?})"),
         BoardAction::Open(layer) => format!("Open({layer})"),
     }
 }

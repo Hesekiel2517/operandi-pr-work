@@ -270,7 +270,7 @@ layers = [
     { slot = "falloff", kind = "linear", shape = "linear" },
 ]
 actor = { tool = "Push" }
-auto_activate = false  # CS-01: waits for a click
+auto_activate = true  # CS-01, UIC-77: it only needs the selection
 
 # Deform tab, other ----------------------------------------------------------
 
@@ -279,7 +279,7 @@ id = "Push"
 label = "Push"
 group = "deform"
 actor = { tool = "Push" }
-auto_activate = false  # CS-01: waits for a click
+auto_activate = true  # CS-01, UIC-77: it only needs the selection
 
 [[preset]]
 id = "QuickAlign"
@@ -309,7 +309,7 @@ id = "Thicken"
 label = "Thicken"
 group = "polygon"
 actor = { tool = "Thicken", thicken = true, shift = 0.0, scale = 1.0, max_smoothing_angle = 90.1 }
-auto_activate = false  # CS-01: waits for a click
+auto_activate = true  # CS-01, UIC-77: it only needs the selection
 
 [[preset]]
 id = "FlipIt"
@@ -473,7 +473,7 @@ auto_activate = false
 
 [[tool]]
 tool = "Push"
-auto_activate = false
+auto_activate = true
 
 [[tool]]
 tool = "Smooth"
@@ -502,19 +502,19 @@ auto_activate = false
 
 [[tool]]
 tool = "Thicken"
-auto_activate = false
+auto_activate = true
 
 [[tool]]
 tool = "Extrude"
-auto_activate = false
+auto_activate = true
 
 [[tool]]
 tool = "SmoothShift"
-auto_activate = false
+auto_activate = true
 
 [[tool]]
 tool = "EdgeExtend"
-auto_activate = false
+auto_activate = true
 
 # The Bevels (polygon, edge and vertex) start at once, as the spec's table
 # has it (CS-01): picking one (B) shows its handles on the selection
@@ -532,12 +532,12 @@ auto_activate = true
 tool = "VertexBevel"
 auto_activate = true
 
-# Approved deviation (CS-07, CS-Q01 decided 2026-11-16, Jason: consistency
-# over the reference): the reference starts it at once; here it waits for
-# the first click like the other tools.
+# So do the other tools that only need the selection: Edge Chamfer, and Push,
+# Thicken, Extrude, Smooth Shift and Edge Extend above (UIC-77; Jason
+# 2026-12-29: a tool waits only when the click sets a point for it).
 [[tool]]
 tool = "EdgeChamfer"
-auto_activate = false
+auto_activate = true
 
 # These already wait for a click (or Apply) by their own logic: primitives
 # draw from the press, Duplicate tools place on the first click (DS-30/31),

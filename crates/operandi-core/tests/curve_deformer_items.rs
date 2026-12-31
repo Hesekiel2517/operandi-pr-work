@@ -315,3 +315,143 @@ fn commands_set_clear_and_query_the_curve_item() {
     );
     assert!(wrong.contains("Only a Spline Deformer"), "{wrong}");
 }
+
+/// Three points and a straight curve from -0.6, 0.3, 0 to 0.6, 0.3, 0.
+fn constrained() -> (Editor, u64, u64) {
+    let points = Mesh {
+        vertices: vec![
+            DVec3::ZERO,
+            DVec3::new(-1., 0., -0.75),
+            DVec3::new(-1., 0., -1.),
+        ],
+        ..Default::default()
+    };
+    let (mut e, id) = with_base(points);
+    let c = curve_item(
+        &mut e,
+        &[DVec3::new(-0.6, 0.3, 0.), DVec3::new(0.6, 0.3, 0.)],
+    );
+    e.scene.select_item(Some(id));
+    ok(&mut e, &format!("deform.crvConst.create {c}"));
+    (e, id, c)
+}
+
+fn curve_item(e: &mut Editor, curve: &[DVec3]) -> u64 {
+    e.scene.new_mesh().unwrap();
+    let c = e.scene.items.last().unwrap().id;
+    let points = Mesh {
+        vertices: curve.to_vec(),
+        ..Default::default()
+    };
+    let ids: Vec<u32> = (0..curve.len() as u32).collect();
+    let made = curve_commands::make_curve(&points, &ids, false).unwrap().0;
+    e.scene.item_mut(c).unwrap().mesh = made.into();
+    c
+}
+
+fn constraint(e: &mut Editor, id: u64, values: Value) {
+    let op = e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops[0].id;
+    e.dispatch(Command::MeshOpSet {
+        op: OpRef { item: id, op },
+        values: values.as_object().unwrap().clone(),
+    })
+    .unwrap();
+}
+
+fn close(e: &Editor, id: u64, want: [[f64; 3]; 3]) {
+    for (p, w) in shown(e, id).vertices.iter().zip(want) {
+        assert!(p.distance(DVec3::from_array(w)) < 3e-4, "{p} vs {w:?}");
+    }
+}
+
+const FADED: [[f64; 3]; 3] = [[0., 0.2352, 0.], [-0.9891, 0.0082, -0.7295], [-1., 0., -1.]];
+
+/// SPB-60..62, SPB-64: the measured numbers of the Curve Constraint button,
+/// with the falloff off, inverted, and with either item moved.
+#[test]
+fn curve_constraint_pulls_as_measured() {
+    let (mut e, id, c) = constrained();
+    close(&e, id, FADED);
+    constraint(&mut e, id, json!({ "falloff": false }));
+    close(&e, id, [[0., 0.3, 0.], [-0.6, 0.3, 0.], [-1., 0., -1.]]);
+    constraint(&mut e, id, json!({ "falloff": true, "invert": true }));
+    let away = [
+        [0., -0.2352, 0.],
+        [-1.0109, -0.0082, -0.7705],
+        [-1., 0., -1.],
+    ];
+    close(&e, id, away);
+    constraint(&mut e, id, json!({ "invert": false }));
+    // Measured in the world: a mesh twice as small, with points twice as
+    // far out, ends in the same world places.
+    let item = e.scene.item_mut(id).unwrap();
+    item.transform.scale = DVec3::splat(0.5);
+    let mut mesh = item.mesh.open().clone();
+    mesh.vertices.iter_mut().for_each(|p| *p *= 2.);
+    item.mesh = mesh.into();
+    close(&e, id, FADED.map(|p| p.map(|v| v * 2.)));
+    e.scene.item_mut(c).unwrap().transform.translation.y = 5.;
+    assert_eq!(shown(&e, id).vertices[0], DVec3::ZERO, "too far away now");
+}
+
+/// SPB-65: Curve Index picks one; Use All Curves goes one after the other.
+#[test]
+fn curve_constraint_takes_one_curve_or_all() {
+    let (mut e, id, c) = constrained();
+    let line = |y: f64| [DVec3::new(-0.6, y, 0.), DVec3::new(0.6, y, 0.)];
+    let two = Mesh {
+        vertices: [line(0.3), line(-0.4)].concat(),
+        ..Default::default()
+    };
+    let two = curve_commands::make_curve(&two, &[0, 1], false).unwrap().0;
+    let two = curve_commands::make_curve(&two, &[2, 3], false).unwrap().0;
+    e.scene.item_mut(c).unwrap().mesh = two.into();
+    let y = |e: &Editor| shown(e, id).vertices[0].y;
+    let fade = |d: f64| 1. - 3. * d * d + 2. * d * d * d;
+    let first = 0.3 * fade(0.3);
+    assert!((y(&e) - first).abs() < 1e-9);
+    constraint(&mut e, id, json!({ "index": 1 }));
+    assert!((y(&e) + 0.4 * fade(0.4)).abs() < 1e-9);
+    constraint(&mut e, id, json!({ "allCurves": true }));
+    let d = first + 0.4;
+    assert!((y(&e) - (first - d * fade(d))).abs() < 1e-9);
+}
+
+/// A step from before Falloff Threshold loads as it was: no falloff, and
+/// measured in the mesh's own space.
+#[test]
+fn an_older_curve_constraint_keeps_its_result() {
+    let (e, id, _) = constrained();
+    let mut text = serde_json::to_string(&e.scene).unwrap();
+    for new in ["falloff", "invert", "allCurves", "world"] {
+        for value in ["true", "false"] {
+            text = text.replace(&format!("\"{new}\":{value},"), "");
+            text = text.replace(&format!(",\"{new}\":{value}"), "");
+        }
+    }
+    let old = Editor {
+        scene: serde_json::from_str(&text).unwrap(),
+        ..Editor::default()
+    };
+    let values = old.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops[0]
+        .kind
+        .values();
+    for new in ["falloff", "invert", "allCurves", "world"] {
+        assert_eq!(values[new], json!(false), "{new}");
+    }
+    close(&old, id, [[0., 0.3, 0.], [-0.6, 0.3, 0.], [-1., 0., -1.]]);
+}
+
+/// The button's refusals leave the scene alone; one undo step.
+#[test]
+fn the_curve_constraint_button_refuses_and_undoes() {
+    let (mut e, id, c) = constrained();
+    assert_eq!(e.scene.selection.item, Some(id));
+    assert_eq!(e.constraint_curves().unwrap(), [c]);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(id).unwrap().mesh_stack.is_none());
+    for line in ["deform.crvConst.create 99", "deform.crvConst.create x"] {
+        assert!(command_line::run_line(&mut e, line).unwrap().is_err());
+        assert!(e.scene.item(id).unwrap().mesh_stack.is_none());
+    }
+}

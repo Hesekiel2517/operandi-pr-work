@@ -30,8 +30,8 @@ together. A name that several meshes share appears once.
 - To drag a map to another place, the mesh you selected last must have it.
 
 A map you rename is no longer picked; click it to pick it again. Deleting
-a picked map leaves nothing of its kind picked, except that a mesh always
-keeps a current UV map.
+a picked map leaves nothing of its kind picked, except that the first UV
+map left takes over from a deleted one.
 
 ## Common tasks
 
@@ -44,6 +44,11 @@ keeps a current UV map.
 - **Set weights by dragging**: with a weight map selected, press
   **Shift+W** and drag sideways. See
   [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
+- **Paint or erase weights with a brush**: select the weight map, click
+  **Paint**, **Erase** or **Set Value** under **Paint Weights** in the
+  **Setup** toolbox, then click a point or drag over several. With points,
+  edges or polygons selected, the brush changes only those. With nothing
+  selected, it changes any point it touches.
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
@@ -51,16 +56,23 @@ keeps a current UV map.
   with other shading styles.
 - **Pick the UV map to work on**: click it, as in the **UV Maps** panel.
   Double-click it to open the **UV Editor** on it.
+- **Unpick a map**: click its row beside the name, or **Control**-click it
+  (**Cmd**-click on a Mac). For a UV map you can also right-click it and
+  choose **Unpick**, or choose **(none)** in the UV view's map menu. See
+  [With no UV map picked](#with-no-uv-map-picked).
 - **Pick several maps**: **Shift**-click or **Control**-click (**Cmd**-click
   on a Mac) more maps.
 - **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
-  and click **OK**. A weight map can start with a value on every point
-  (**Init Value** and **Value**), and an RGB map with a color on every
-  point (**Init Value** and **Color**).
+  and click **OK**. With **Init Value** on, a weight map starts with a
+  **Value**, a color map with a **Color** and an absolute morph with each
+  point's position. They go on
+  [the selection](#start-a-map-from-the-selection), or on every point with
+  nothing selected.
 - **Change all of a weight map's values**: right-click it and open **Edit
   Values**. See [Edit weight map values](#edit-weight-map-values).
-- **Empty a map**: right-click it and choose **Clear**. Every value goes;
-  the map stays, empty. One **Undo** brings the values back.
+- **Empty a map**: right-click it and choose **Clear**. With points, edges
+  or polygons selected, only their values go; with nothing selected, all of
+  them do. See [Clear part of a map](#clear-part-of-a-map).
 - **Rename a map**: click it, pause, and click it again, or right-click it
   and choose **Rename…**. One **Undo** takes it back.
 - **Delete a map**: right-click it and choose **Delete**. The mesh's
@@ -69,6 +81,45 @@ keeps a current UV map.
   right-click it and choose **Move Up** or **Move Down**. One **Undo**
   takes a move back. The order is saved with the scene and used when you
   export.
+
+### Start a map from the selection
+
+1. Select points, edges or polygons.
+2. Click **New Map…**, choose a weight, color or absolute morph map and
+   leave **Init Value** on.
+3. Click **OK**.
+
+The selected points, or the points of the selected edges or polygons,
+start with the value. The other points have no value at all, which isn't
+the same as 0. Only the current mode's selection counts.
+
+- With nothing selected, and in **Items** mode, every point gets the
+  value. In the point, edge and polygon modes, points that only hidden or
+  locked polygons use are left out.
+- With several meshes selected, a selection on any of them counts for all:
+  a mesh where nothing is selected gets the map without values.
+- Relative morphs and UV maps don't follow the selection.
+
+## Clear part of a map
+
+Select points, edges or polygons, right-click the map and choose **Clear**.
+What you cleared has no value afterwards, which isn't the same as 0. The map
+itself stays, and one **Undo** brings the values back.
+
+- **Weight and morph maps** lose the values of the selected points, or of
+  the selected edges' and polygons' points.
+- **UV maps** lose them corner by corner. Selected polygons lose their own
+  UVs, and their neighbors keep theirs. Selected points lose their UVs on
+  every polygon around them, and selected edges on the polygons that have
+  the edge.
+- **Color maps** work like weight maps, and with polygons or edges selected
+  the neighbors keep the color they had.
+
+Only the current mode's selection counts: points you selected before
+switching to **Polygon** mode don't. In **Item** mode, or with nothing
+selected, the whole map is emptied, except at points where every polygon is
+hidden. With several meshes selected and a selection on only some of them,
+the others keep everything.
 
 ## Tangent basis maps
 
@@ -97,6 +148,10 @@ With points selected, only those points change. With nothing selected,
 every point does. Selected edges and polygons stand for their points.
 Points with no value stay empty, except in **Smooth**. One **Undo** takes
 a command back.
+
+Some settings change nothing, such as a **Cutoff** of 1 when every weight
+is 1 already. The form then stays open and says why under **OK**. Change a
+setting and click **OK** again.
 
 | Command | What it does |
 |---|---|
@@ -164,8 +219,8 @@ map alone.
 A morph map is a second shape for the same mesh: a smile on a face, a
 door half open. A **relative** morph stores how far each point moves from
 the mesh's own shape, so it follows along when you edit the mesh. An
-**absolute** morph stores where each point is, and starts with every
-point where it is now.
+**absolute** morph stores where each point is, and starts with the
+selected points, or every point with nothing selected, where they are now.
 
 ### Shape a morph
 
@@ -228,6 +283,39 @@ open **Set Value…**. Choose a **Component** (**X**, **Y** or **Z**) and a
 components become 0 on points that had no value; in an absolute morph
 they keep the position they had.
 
+### Push a morph outward
+
+With a morph picked, right-click it and open **Morph Push…**. Type a
+**Distance** and click **Apply**: every point of the morph moves out along the
+mesh's surface by that much. A negative distance moves it in. The menu stays
+open, so you can apply it again. With points, edges or polygons selected, only
+those points move.
+
+- **Absolute** replaces the move a point already has instead of adding to it.
+- **Push Existing Directions** pushes a point farther along the move it
+  already has. A point that doesn't have one still goes outward.
+- **Angle Correction** pushes corners and folds farther than flat parts, so a
+  pushed box keeps the same gap to every side.
+
+To push by eye, click **Drag in View** instead: drag right in the view to push the
+morph out, left to pull it in. A second drag goes on from the first, and
+**Distance** in Tool Properties shows how far you are. **Q** ends it.
+
+### Compare a morph with the mesh
+
+A view can show the mesh without the morph and the morphed mesh over it. Open
+**Viewport Properties** (**O**), go to **Active Meshes > Morph Cage** and set
+**Drawing Style** to **Cage**. While a morph is picked, the mesh's own shape
+stays solid, and three switches draw the morphed one over it:
+
+- **Shade** fills it, see-through.
+- **Wireframe** draws its edges.
+- **Vector** draws a line from each moved point's old place to its new one.
+
+Each switch has its own color and opacity. The solid mesh is only a picture:
+clicking, selecting and dragging work on the morphed mesh. A mesh with
+deformers or a Mesh Stack draws as usual.
+
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
 
@@ -275,9 +363,9 @@ A color map stores a color on each point. An **RGB** map holds red, green
 and blue; an **RGBA** map also holds alpha.
 
 1. Click **New Map…**, choose **RGB Map** or **RGBA Map**, name it and
-   click **OK**. The new map is picked. **Init Value** gives every point
-   the **Color** below it, light gray to start with; turn it off for an
-   empty map.
+   click **OK**. The new map is picked. **Init Value** gives the
+   selected points, or every point with nothing selected, the **Color**
+   below it, light gray to start with; turn it off for an empty map.
 2. To see it, choose **Vertex Map** from the 3D viewport's **Display**
    menu. The view shows the map you picked last, color or weight.
    Points with no color are black.
@@ -328,6 +416,19 @@ Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one
 you picked first is shown and changed.
 
+## With no UV map picked
+
+Your UV maps stay on the mesh, and the 3D view keeps showing textures as
+before. The mesh stays this way when you select another one, and when you
+save and reopen the scene.
+
+- The UV view shows an empty grid, and its map button says **(none)**.
+- Commands that change, copy or export UVs, such as **Fit UVs** and
+  **Pack UVs**, ask you to pick a map first.
+- Commands that make UVs still work. **Unwrap** fills **Texture** and
+  leaves it unpicked. **Project** fills **Texture** and picks it, and so
+  does adding a new shape to the mesh.
+
 ## Map order
 
 Maps keep the order a file gave them. A mesh imported from an FBX, LXO
@@ -336,8 +437,8 @@ and exporting to FBX, LXO or LWO keep that order. A mesh with no order of
 its own lists its maps by name; new maps go after the ones already in
 order.
 
-When no UV map is picked, UV tools use **Texture** if the mesh has one,
-otherwise the first UV map in the list. A texture with no UV map set uses
+When a mesh has UV maps and you never picked one, **Texture** is picked if
+the mesh has one, otherwise the first UV map in the list. A texture with no UV map set uses
 the first UV map in the list.
 - **Copy UVs from one map to another**: in the **UV Maps** panel,
   right-click a map and choose **Copy**, then right-click the other map

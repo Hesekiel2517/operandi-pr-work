@@ -361,6 +361,7 @@ fn rubber_peeling_off_its_water_is_no_wall_for_it() {
     let sheets = [ClothSheet {
         cloth: ClothId(CLOTH),
         triangles: triangles.clone(),
+        closed: true,
     }];
     let frame = |torn: bool, holding: f32| {
         let mut f = ClothFrame {

@@ -2,10 +2,10 @@
 //! `[[tool]]`'s `evaluate` and a `[[meshop]]` with `effect = "mesh"`
 //! (operandi_kit_v4.h, "Since 4.1"). The packets both ways are the ones a
 //! Python kit gets ([`operandi_kit_api::mesh_packet`]).
-use super::NativeKit;
+use super::{NativeKit, header};
 use operandi_kit_api::abi::{
-    Buffer, Call, EvaluateMesh, Frame, MAJOR, MESH_EVALUATE_REVISION, MINOR, MeshCall, NamedValue,
-    Plane, Span, Status, TableHeader, TaggedValue, Text, ValuePayload,
+    Buffer, Call, EvaluateMesh, Frame, HearEvent, MESH_EVALUATE_REVISION, MeshCall, NamedValue,
+    Plane, Span, Status, TaggedValue, Text, ValuePayload,
 };
 use operandi_kit_api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_api::identity::ItemId;
@@ -39,6 +39,8 @@ pub struct Field {
 #[derive(Default)]
 pub(super) struct Evaluators {
     functions: BTreeMap<String, (EvaluateMesh, Vec<Field>)>,
+    /// The tools that hear clicks (`super::event`).
+    pub(super) events: BTreeMap<String, (HearEvent, Vec<Field>)>,
     /// The meshes of tools that are on, by their basis: a tool's mesh comes
     /// once and its values many times.
     inputs: BTreeMap<u64, Aligned>,
@@ -59,7 +61,7 @@ impl Evaluators {
     /// Whether the kit was built for the evaluators this Operandi has.
     /// While they are experimental their layout may change, and calling
     /// into a kit built for another one would read the wrong bytes.
-    fn same_revision(&self) -> Result<(), String> {
+    pub(super) fn same_revision(&self) -> Result<(), String> {
         const REBUILD: &str = "Its maker needs to build it again with this Operandi's kit headers.";
         match self.revision {
             MESH_EVALUATE_REVISION => Ok(()),
@@ -74,11 +76,41 @@ impl Evaluators {
             )),
         }
     }
+
+    /// Lets go of the meshes `arguments` name, when that is what it is for.
+    pub(super) fn forgets(&mut self, arguments: &Value) -> bool {
+        let numbers = arguments.get("tool").and_then(|tool| tool.get("forget"));
+        for number in numbers.and_then(Value::as_array).into_iter().flatten() {
+            self.inputs.remove(&number.as_u64().unwrap_or(0));
+        }
+        numbers.is_some()
+    }
+
+    /// Keeps a tool's mesh, unless `bytes` is empty: then it came before.
+    pub(super) fn arrives(&mut self, number: u64, bytes: Vec<u8>) -> Result<(), String> {
+        if !bytes.is_empty() {
+            self.inputs.insert(number, Aligned::from(bytes)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn input(&self, number: u64) -> Result<&[u8], String> {
+        let input = self.inputs.get(&number);
+        Ok(input.ok_or("The tool's mesh never arrived")?.as_ref())
+    }
+
+    /// A number no call had before.
+    pub(super) fn next_call(&mut self) -> Call {
+        self.last_call += 1;
+        Call {
+            value: self.last_call,
+        }
+    }
 }
 
 /// Bytes that start at a multiple of [`ALIGN`], as a kit reads and writes
 /// packets in place.
-struct Aligned {
+pub(super) struct Aligned {
     bytes: Vec<u8>,
     start: usize,
     length: usize,
@@ -101,7 +133,7 @@ impl Aligned {
 
     /// `bytes` where they are when they are aligned, as allocators give
     /// them; a copy otherwise.
-    fn from(bytes: Vec<u8>) -> Result<Self, String> {
+    pub(super) fn from(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.as_ptr().align_offset(ALIGN) == 0 {
             let length = bytes.len();
             return Ok(Self {
@@ -115,7 +147,7 @@ impl Aligned {
         Ok(aligned)
     }
 
-    fn as_ref(&self) -> &[u8] {
+    pub(super) fn as_ref(&self) -> &[u8] {
         &self.bytes[self.start..self.start + self.length]
     }
 
@@ -193,13 +225,13 @@ pub(super) unsafe extern "C" fn explain(call: Call, message: Text) -> Status {
 }
 
 /// A call's values as C sees them, with what their pointers point into.
-struct Values {
+pub(super) struct Values {
     named: Vec<NamedValue>,
     _texts: Vec<String>,
     _items: Vec<Vec<ItemId>>,
 }
 
-fn text_of(text: &str) -> Text {
+pub(super) fn text_of(text: &str) -> Text {
     Text {
         data: text.as_ptr(),
         count: text.len() as u64,
@@ -207,7 +239,7 @@ fn text_of(text: &str) -> Text {
 }
 
 impl Values {
-    fn read(fields: &[Field], values: &Value) -> Result<Self, String> {
+    pub(super) fn read(fields: &[Field], values: &Value) -> Result<Self, String> {
         let mut texts = Vec::new();
         let mut items = Vec::new();
         let mut named = Vec::with_capacity(fields.len());
@@ -311,6 +343,35 @@ fn context(tool: Option<&Value>) -> (u32, Frame, Plane) {
     (flags, frame, plane)
 }
 
+/// The table a call of an evaluator gets, on what the arguments point at.
+/// `tool` has the `context` of a tool's call.
+pub(super) fn mesh_call(
+    call: Call,
+    mesh: &[u8],
+    values: &Values,
+    (tool, seconds): (Option<&Value>, Option<f64>),
+) -> MeshCall {
+    let (mut flags, action_center, symmetry) = context(tool);
+    flags |= if seconds.is_some() { MeshCall::TIME } else { 0 };
+    MeshCall {
+        header: header::<MeshCall>(),
+        call,
+        mesh: Span {
+            data: mesh.as_ptr(),
+            count: mesh.len() as u64,
+        },
+        values: Span {
+            data: values.named.as_ptr(),
+            count: values.named.len() as u64,
+        },
+        flags,
+        reserved: 0,
+        seconds: seconds.unwrap_or(0.0),
+        action_center,
+        symmetry,
+    }
+}
+
 impl NativeKit {
     /// Finds `op_mesh_evaluate_<name>` for each named evaluator, with the
     /// values its table declares.
@@ -354,25 +415,17 @@ impl NativeKit {
             basis: request.basis,
             values: Vec::new(),
         };
-        let tool = arguments.get("tool");
-        if let Some(numbers) = tool.and_then(|tool| tool.get("forget")) {
-            for number in numbers.as_array().into_iter().flatten() {
-                self.meshes.inputs.remove(&number.as_u64().unwrap_or(0));
-            }
+        if self.meshes.forgets(arguments) {
             return Ok((reply, Vec::new()));
         }
-        self.meshes.last_call += 1;
-        let number = self.meshes.last_call;
+        let number = self.meshes.next_call();
+        let tool = arguments.get("tool");
         // A tool's mesh stays for its next values; a step's is used once.
-        let kept = tool.and_then(|tool| tool["input"].as_u64());
         let once;
-        let input = match kept {
-            Some(number) => {
-                if !bytes.is_empty() {
-                    self.meshes.inputs.insert(number, Aligned::from(bytes)?);
-                }
-                let input = self.meshes.inputs.get(&number);
-                input.ok_or("The tool's mesh never arrived")?.as_ref()
+        let input = match tool.and_then(|tool| tool["input"].as_u64()) {
+            Some(kept) => {
+                self.meshes.arrives(kept, bytes)?;
+                self.meshes.input(kept)?
             }
             None => {
                 once = Aligned::from(bytes)?;
@@ -385,31 +438,11 @@ impl NativeKit {
             .get(callback)
             .ok_or("Callback was not declared")?;
         let values = Values::read(fields, &arguments["values"])?;
-        let (mut flags, action_center, symmetry) = context(tool);
-        let seconds = arguments["seconds"].as_f64();
-        flags |= if seconds.is_some() { MeshCall::TIME } else { 0 };
-        let call = MeshCall {
-            header: TableHeader {
-                byte_size: size_of::<MeshCall>() as u32,
-                api_major: MAJOR,
-                api_minor: MINOR,
-            },
-            call: Call { value: number },
-            mesh: Span {
-                data: input.as_ptr(),
-                count: input.len() as u64,
-            },
-            values: Span {
-                data: values.named.as_ptr(),
-                count: values.named.len() as u64,
-            },
-            flags,
-            reserved: 0,
-            seconds: seconds.unwrap_or(0.0),
-            action_center,
-            symmetry,
-        };
-        let made = run(*function, &self.host, &call, callback)?;
+        let around = (tool, arguments["seconds"].as_f64());
+        let call = mesh_call(number, input, &values, around);
+        // SAFETY: the trusted kit exports the published signature. Both
+        // tables and everything they point to live until it returns.
+        let made = run(callback, number, || unsafe { function(&*self.host, &call) })?;
         let packet = match made {
             Some(result) => result.into_bytes(),
             None => mesh_packet::unchanged(input)?,
@@ -418,22 +451,19 @@ impl NativeKit {
     }
 }
 
-/// Calls the kit's function and gives the memory it filled, if it asked for
-/// any.
-fn run(
-    function: EvaluateMesh,
-    host: &operandi_kit_api::abi::HostV4,
-    call: &MeshCall,
+/// Calls the kit's function `name` and gives the memory it filled, if it
+/// asked for any.
+pub(super) fn run(
     name: &str,
+    call: Call,
+    function: impl FnOnce() -> Status,
 ) -> Result<Option<Aligned>, String> {
     *in_flight() = Some(InFlight {
-        call: call.call.value,
+        call: call.value,
         result: None,
         explained: None,
     });
-    // SAFETY: the trusted kit exports the published signature. Both tables
-    // and everything they point to live until it returns.
-    let status = unsafe { function(host, call) };
+    let status = function();
     let flight = in_flight().take().expect("set before the call");
     match status {
         Status::OK => Ok(flight.result),

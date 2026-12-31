@@ -17,7 +17,10 @@ pub(crate) mod influence_dialog_ui;
 mod material_add;
 mod material_arrange;
 pub(crate) mod material_canvas;
+#[cfg(test)]
+mod material_columns_tests;
 mod material_inputs;
+mod material_state;
 mod material_values;
 mod material_wires;
 pub(crate) mod muscle_live_ui;
@@ -29,6 +32,7 @@ pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]
 pub(crate) mod preset_canvas_tests;
+mod preset_notes;
 mod preset_values;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
@@ -115,6 +119,9 @@ mod stack_columns_tests;
 mod stack_elbows;
 #[cfg(test)]
 mod stack_elbows_tests;
+mod stack_end_port;
+#[cfg(test)]
+mod stack_end_port_tests;
 mod stack_feed;
 mod stack_frame_events;
 mod stack_frame_flow;

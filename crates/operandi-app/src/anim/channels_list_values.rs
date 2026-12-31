@@ -34,6 +34,9 @@ pub(crate) enum Flat {
     /// `cancel`: Esc was pressed during the drag.
     Drag {
         dx: f64,
+        /// While Ctrl is held: the same move with no modifier applied,
+        /// which a percentage takes instead, to snap (PF-12).
+        snap: Option<f64>,
         started: bool,
         stopped: bool,
         cancel: bool,
@@ -63,6 +66,13 @@ pub(crate) fn drag_step(scene: &operandi_core::Scene, key: &ChannelKey) -> (f64,
         _ => SCALAR_STEP,
     };
     (shown / k.scale, k.whole)
+}
+
+/// What one percent is in the stored units of `key`, when the panel shows
+/// it as a percentage (PF-12).
+pub(crate) fn one_percent(scene: &operandi_core::Scene, key: &ChannelKey) -> Option<f64> {
+    let k = kind(scene, key);
+    crate::controls::percent_snap::is_percent(k.suffix).then(|| 1. / k.scale)
 }
 
 /// A number as the panel shows it, in the channel's shown units.
@@ -150,6 +160,7 @@ impl Operandi {
             };
             return Flat::Drag {
                 dx: f64::from(hit.drag_delta().x) * rate,
+                snap: m.ctrl.then(|| f64::from(hit.drag_delta().x)),
                 started: hit.drag_started(),
                 stopped: hit.drag_stopped(),
                 cancel: ui.input(|i| i.key_pressed(Key::Escape)),

@@ -302,7 +302,7 @@ fn qa_scene_setup(app: &mut Operandi) {
         .environment_sky(operandi_core::environment::RayKind::Camera)
     {
         app.sky_cache
-            .wait(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .wait(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
     }
     // OPERANDI_QA_CLEAR_SELECTION: nothing selected (with KEEP_SELECTION,
     // so the frame-3 click doesn't pick the cap again).

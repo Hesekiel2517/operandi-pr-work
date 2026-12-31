@@ -69,6 +69,7 @@ fn arm(w: f64, interpolation: u32) -> Arm {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }],
         next_id: 1,
     });
@@ -284,6 +285,7 @@ fn sk52_skinning_fifty_thousand_points_on_sixty_joints() {
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }],
         next_id: 1,
     });

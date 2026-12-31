@@ -123,12 +123,18 @@ fn a_photometric_light_without_a_readable_file_is_a_plain_point() {
 
 #[test]
 fn lights_sharing_a_file_share_one_table_after_the_records() {
-    let (mut scene, light) = photometric(DOWNLIGHT, std::f64::consts::TAU, DVec3::ZERO);
+    // Its own copy: another test loading the same file between two lights
+    // makes the second one read it again, into a table of its own.
+    let path = std::env::temp_dir().join(format!("operandi-ies-shared-{}.ies", std::process::id()));
+    std::fs::copy(DOWNLIGHT, &path).unwrap();
+    let file = path.to_string_lossy();
+    let (mut scene, light) = photometric(&file, std::f64::consts::TAU, DVec3::ZERO);
     scene.add_light(light, Transform::default()).unwrap();
     scene
         .add_light(LightSettings::new(LightKind::Point), Transform::default())
         .unwrap();
     let shown = scene_lights(&scene);
+    std::fs::remove_file(&path).unwrap();
     assert_eq!(shown.len(), 3);
     let table_rows = shown[0].profile.as_ref().unwrap().rows.len();
     assert_eq!(rows_needed(&shown), table_rows);

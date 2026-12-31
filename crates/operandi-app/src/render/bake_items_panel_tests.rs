@@ -357,3 +357,33 @@ fn the_list_marks_each_kind_with_an_icon() {
     let texts = draw(&mut a, &ctx, vec![]);
     assert!(texts.iter().all(|(t, _)| t != "B" && t != "T"), "{texts:?}");
 }
+
+#[test]
+fn right_click_duplicate_adds_a_copy_and_picks_it() {
+    let (mut a, ctx, id) = app("pattern:wall");
+    let at = |shown: &[(String, Pos2)], text: &str| {
+        let found = shown.iter().find(|(s, _)| s == text);
+        found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1
+    };
+    let shown = draw(&mut a, &ctx, vec![]);
+    let row = at(&shown, "Bake Item");
+    draw(&mut a, &ctx, vec![Event::PointerMoved(row)]);
+    for pressed in [true, false] {
+        let button = Event::PointerButton {
+            pos: row,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(&mut a, &ctx, vec![button]);
+    }
+    draw(&mut a, &ctx, vec![]);
+    let shown = draw(&mut a, &ctx, vec![]);
+    click(&mut a, &ctx, at(&shown, "Duplicate"));
+    let [first, copy] = a.editor.scene.bake_items.as_slice() else {
+        panic!("one copy: {}", a.status);
+    };
+    assert_eq!((first.id, copy.name.as_str()), (id, "Bake Item (2)"));
+    assert_eq!(copy.pattern, "wall");
+    assert_eq!(a.bake_items.picked, [copy.id]);
+}

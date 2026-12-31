@@ -77,6 +77,8 @@ const BADGE_TEXT: f32 = 10.;
 const BADGE_CHAR_W: f32 = 0.6;
 /// The badge's number (mockup `.ord`: `color: #1b1c1f`).
 const BADGE_INK: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x1f);
+/// The badge of a step that doesn't run (mockup `.node.off .ord`).
+const BADGE_OFF: Color32 = Color32::from_rgb(0x6d, 0x70, 0x78);
 /// The canvas has no bold face (it uses only egui), so the badge's
 /// number is drawn twice this many points apart, as the mockup's bold.
 const BOLD_SHIFT: f32 = 0.5;
@@ -390,6 +392,12 @@ fn badge_room(b: &CanvasBox) -> f32 {
         let text = badge.text().chars().count() as f32 * BADGE_TEXT * BADGE_CHAR_W;
         (text + 2. * BADGE_PAD).max(BADGE_H) + TITLE_GAP
     })
+}
+
+/// The badge's pill colour on a box looking like `look`, `mark` being the
+/// card's mark colour.
+pub(super) fn badge_fill(look: &super::model::BoxLook, mark: Color32) -> Color32 {
+    if look.badge_off { BADGE_OFF } else { mark }
 }
 
 /// The count badge (mockup `.node .ord`): a pill in the card's mark

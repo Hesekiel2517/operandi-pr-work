@@ -130,7 +130,16 @@ impl Editor {
                 Some(Ok(()))
             }
             Command::Apply => Some(self.apply_armed()),
-            Command::ToolClick { point, plane } => Some(self.first_click(*point, *plane)),
+            Command::ToolClick { point, plane } => {
+                // What the click shows is the tool's first own undo step.
+                let (task, serial) = (self.tweak_session(), self.history.history_serial);
+                let start = self.tweak_before(cmd);
+                let result = self.first_click(*point, *plane);
+                if result.is_ok() {
+                    self.track_tweak(true, start, task, serial, false);
+                }
+                Some(result)
+            }
             // CS-22: nothing was shown, so Drop and Cancel change nothing;
             // the tool's own drop still keeps its values for next time.
             Command::Drop | Command::Cancel => {

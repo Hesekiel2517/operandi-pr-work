@@ -118,8 +118,9 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
   out.uv = vec2<f32>(0.0);
   out.program = p_looks[look + 3u];
   // HT-5/HT-6 tints (gpu_scene.rs `Tint`): flat per cage polygon here.
-  out.tint_w = p_unpack(p_looks[look + 4u]);
-  out.tint_d = p_unpack(p_looks[look + 5u]);
+  let tints = op_point_tint(p_unpack(p_looks[look + 4u]), p_unpack(p_looks[look + 5u]));
+  out.tint_w = tints.w;
+  out.tint_d = tints.d;
   if (out.program != 0u) {
     // The patch's 3 × 3 UV grid (gpu_scene.rs `PatchDraw::uvs`), sampled
     // like the positions: a Catmull-Clark surface's sample is grid point
@@ -1758,6 +1759,18 @@ impl PatchPipelines {
     }
 }
 
+fn patch_pipeline_layout(
+    device: &wgpu::Device,
+    groups: [&wgpu::BindGroupLayout; 3],
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Operandi patches"),
+        bind_group_layouts: &[groups[0], groups[1], groups[2], layout],
+        push_constant_ranges: &[],
+    })
+}
+
 impl PatchPipelines {
     pub fn new(
         device: &wgpu::Device,
@@ -1772,11 +1785,7 @@ impl PatchPipelines {
             label: Some("Operandi patch shader"),
             source: wgpu::ShaderSource::Wgsl(format!("{world_shader}\n{PATCH_SHADER}").into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Operandi patches"),
-            bind_group_layouts: &[groups[0], groups[1], groups[2], &layout],
-            push_constant_ranges: &[],
-        });
+        let pipeline_layout = patch_pipeline_layout(device, groups, &layout);
         let raster = PatchRaster::new(device, &pipeline_layout, &shader, samples);
         let cull_layout = cull_layout(device);
         let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -92,5 +92,6 @@ impl Editor {
         self.change_weight_map(source, "Mirror Weight Map", |mesh, points| {
             mirror_weight_map(mesh, symmetry, source, dest, points)
         })
+        .map(|_| ())
     }
 }

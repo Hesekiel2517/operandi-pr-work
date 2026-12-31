@@ -37,7 +37,7 @@ pub(crate) struct Adapters {
 }
 
 impl Adapters {
-    pub(super) fn has_widget(&self, id: &str) -> bool {
+    pub(crate) fn has_widget(&self, id: &str) -> bool {
         self.surfaces.get(id).is_some_and(|surface| surface.widget)
     }
 }

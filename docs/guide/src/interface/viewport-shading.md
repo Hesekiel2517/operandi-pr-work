@@ -18,10 +18,13 @@ up or down. Scroll over the tab strip to reach tabs below its edge.
 A new view draws the meshes you aren't working on in **Wireframe**. To
 change that, choose a **Shading Style** under **Inactive Meshes** in
 **Viewport Properties**, for example **Lux** to give them the same shading
-as the active mesh. Each viewport keeps its choices in its layout
+as the active mesh. The **Animate** layout starts with every mesh shaded, so a
+picture plane plays without being selected; **Make Inactive Same as Active** in
+**Viewport Properties** turns that off. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
-never opens straight into **Quality**.
+never opens straight into **Quality**. Other settings you
+changed in **Viewport Properties** stay as you left them.
 
 To see the active meshes' polygons flat in one view, press **Numpad =** (on
 keyboards that have it) with the pointer over the view; press it again for
@@ -72,6 +75,10 @@ still see its material and texture.
 Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
 
+The viewport shows every image map in the scene. When they need more graphics
+memory than the card has room for, the viewport shows the largest ones at a
+lower resolution. Your files and final renders keep the full size.
+
 Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fast** screen-space
 reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
 surface anti-aliasing and **Full** wireframe anti-aliasing.
@@ -92,8 +99,10 @@ To put everything back, open **Viewport Properties** (**O**) and choose
 preset. Cycles options stay in your preferences and kit renderer settings
 stay with the scene.
 
-Operandi forgets which settings you changed when it closes. To keep a look,
-save it as a preset or as your **Default for 3D Viewport**.
+The settings you've changed are kept when you close Operandi and open it again.
+What starts fresh is the viewport preset: each viewport opens in **Performance**,
+or in your own **Default for 3D Viewport** if you saved one, so a heavy scene never
+opens straight into a slow view. To use a look in other layouts, save it as a preset.
 
 Every preset starts with
 **Default + Environment** lighting, which leaves out the scene's own lights.

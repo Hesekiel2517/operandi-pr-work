@@ -83,15 +83,21 @@ def list_tests(program):
 def build_rounds(scope):
     """The options of each cargo build that makes the test programs.
 
-    The whole workspace takes two: the libraries and their tests, then the
-    rest. In one, core's test program (8 GB to compile), the app's (8) and
-    the app itself (5) can meet, and GitHub's machine has 16 GB: likely why
-    a build of 15 minutes once took over 45 (2026-12-27). A smaller scope
-    never has core in it (test-scope.py).
+    The whole workspace takes four, so its big programs are never compiled
+    side by side on GitHub's 16 GB machine: core (7 GB), core's own tests
+    (8), core's `tests/` folder, then the app (5) and its tests (8). Core and
+    its own tests together ran out of memory, and the build hung until its 45
+    minutes were up (2026-12-31). Each round reuses what the ones before
+    built. A smaller scope never has core in it (test-scope.py).
     """
     if scope and "--workspace" not in scope:
         return [scope]
-    return [["--workspace", "--lib"], ["--workspace"]]
+    return [
+        ["--workspace", "--lib", "--exclude", "operandi-core"],
+        ["--workspace", "--lib"],
+        ["--workspace", "--test", "*"],
+        ["--workspace"],
+    ]
 
 
 def pack(out, scope):

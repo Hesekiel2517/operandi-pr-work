@@ -176,6 +176,7 @@ app/render -> app/graphics
 app/render -> app/input_devices
 app/render -> app/items
 app/render -> app/materials
+app/render -> app/painting_ui
 app/render -> app/rigging
 app/render -> app/settings
 app/render -> app/view
@@ -370,6 +371,7 @@ core/duplication -> core/primitives
 core/duplication -> core/render
 core/duplication -> core/rigging
 core/duplication -> core/scene_items
+core/duplication -> core/slicing
 core/duplication -> core/tools
 core/duplication -> core/transforms
 core/duplication -> core/uv

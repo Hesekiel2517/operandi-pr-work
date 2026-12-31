@@ -61,8 +61,11 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `cancel_grace_seconds` | 5 | How long a cancelled helper gets to write what it has; at most 60. |
 | `discover` | `false` | The helper lists its renderers itself (see [Listing renderers](#listing-renderers)). Each one it lists becomes its own Renderer entry; this entry's `name`, `label` and `outputs` stand in when the list can't be read. |
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
+| `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
+| `live_command` | | The kit's command that draws the Preview window and 3D views live. Needs `command`. See [Draw live with a command](#draw-live-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
+| `[[renderer.button]]` | | [Buttons](#add-buttons) among the settings, one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
 
 The checks, each naming the field: `[[renderer]]` in an API 1 or 2
@@ -97,6 +100,12 @@ For each frame Operandi runs:
   folder the kit keeps between renders>` and
   `OPERANDI_KIT_RENDERER=<the renderer's name>` (the `name` from the
   manifest, or from the helper's list). Stdin is closed.
+- **Intermediate pictures.** On `list`, `OPERANDI_RENDER_PREVIEWS=1` means
+  the host tells the helper when to send updates. On `render`, 1 requests
+  `partial:` pictures for an interactive still or region. 0 prefers final
+  output only for frame ranges (even a one-frame range), pass batches and
+  MCP renders. This hint is optional. Older hosts leave it unset. Helpers
+  can still honour a user preference and must supply the final picture.
 - **Input.** `<snapshot folder>` holds `scene.json`, `scene.bin` and
   `materials/*.mtlx` ([ORS](ors.md)). Image files are named by absolute
   path, not copied: read them where they are.
@@ -193,6 +202,8 @@ and `OPERANDI_KIT_CACHE` set, and reads one JSON document from stdout:
 | `reason` | | Why it can't run here. |
 | `outputs` | `["combined"]` | As the manifest's `outputs`. Unknown names are left out. |
 | `settings` | `[]` | The renderer's own settings (below). |
+| `buttons` | `[]` | [Buttons](#add-buttons) among them. |
+| `ignores` | the manifest's | As the manifest's `ignores`. |
 
 Each setting has a `key` (what the helper gets back), a `label` (shown
 in Title Case), a `type` (`bool`, `int`, `float` or `string`) and a
@@ -223,6 +234,32 @@ The snapshot sends the chosen renderer's changed values in
 `render.renderer_settings` ([ORS](ors.md#render)), by key. Read each as
 its declared type and ignore keys you don't know.
 
+### Hear when a setting changes
+
+A kit with a Python part that keeps a live picture can listen instead of
+asking again and again:
+
+```python
+def render_rows_changed(event):
+    keys = event["settings"].get("dot_render.dots", [])
+    if "renderer" in event["what"] or keys:
+        print("changed:", event["renderer"], keys)
+
+
+def start(kit):
+    operandi.on("render_settings_changed", render_rows_changed)
+```
+
+| In the event | |
+|---|---|
+| `renderer` | The renderer picked now. |
+| `what` | Any of `"renderer"` (another one was picked), `"settings"` (a kit renderer's own) and `"shared"` (any other row, such as the frame size). |
+| `settings` | The keys that changed, by renderer id. |
+
+Undo and redo tell it too. A drag is told once, when it ends. Read a value
+with `operandi.query("operandi.render.rendererSetting", key="size")`. A
+`scene_loaded` event means another scene, so read them all again.
+
 ### Lay out the settings
 
 Every setting may add these hints. They change how the row looks and which
@@ -236,6 +273,10 @@ values it takes, never how the value travels.
 | `hint` | all | A sentence of help for the row's tooltip. |
 | `section` | all | The foldable section the row sits in. Rows without one come first. |
 | `tab` | all | A tab of its own on the Render item, right after **Settings**. Settings without one stay in **Settings**. |
+| `file` | `string` | `true` puts a **Browse…** button under the row and makes the value [a file's path](#pick-a-file). |
+| `extensions` | `file` | What **Browse…** offers, such as `["ocio"]`. Without it, every file. |
+| `folder` | `file` | `true` picks a folder instead of a file. |
+| `choices_change` | `int`, `string` | `true` lets your kit [change the choices](#choices-that-change) while it runs. |
 | `enabled_by` | all | Greys the row out until another setting allows it: `"use_fog"` while that switch is on, `"!use_fog"` while it is off, or `{"key": "mode", "is": ["path"]}` while it has one of those values. |
 
 ```json
@@ -265,6 +306,146 @@ values it takes, never how the value travels.
 
 The 3D view's Viewport Properties shows the same settings on one page while
 the view draws with your renderer.
+
+### Open your tab from a button
+
+`operandi.render.showItem` selects the Render item and shows it in
+Properties, opening the **Shader Tree** and **Properties** if they are
+closed or behind another panel. Give it one of your tabs to land there.
+Any [button, menu entry or key](forms-and-keys.md) of your kit can run it,
+and so can its Python:
+
+```python
+operandi.run("operandi.render.showItem", tab="Kernel")
+```
+
+- Use the name Properties shows: `Kernel`, or `Dots Preview` when your tab
+  got your renderer's name in front. Capitals don't matter. Without `tab`
+  it only selects the Render item.
+- Your tabs are there only while the scene renders with your renderer.
+  Otherwise the button is greyed out and its tooltip says which tabs there
+  are, and `operandi.run` raises an error with the same words. The command
+  never changes the renderer: to switch as well, run
+  `operandi.render.renderer name:<id>` first.
+- It isn't an undo step. `operandi.shader_selection()["render"]` tells
+  whether the Render item is selected.
+
+### Pick a file
+
+```toml
+[[renderer.setting]]
+key = "config"
+label = "OCIO Config"
+type = "string"
+default = ""
+file = true
+extensions = ["ocio"]
+```
+
+People type the path or click **Browse…**. You get the full path, or `""`
+while there is none. Check that the file is there: it may have been moved.
+
+- A file inside the scene's project is saved relative to it, so a copied
+  project still finds it. Your kit always gets the full path.
+- Operandi doesn't copy the file into the project, because a colour config
+  or a list of textures needs the files beside it.
+- `enabled_by = "config"` on another setting greys that one out until a
+  file is picked.
+
+### Choices that change
+
+Some lists are only known while your kit runs: the views in the colour
+config someone picked, or the devices your renderer finds. Say so in the
+setting, with the choices to show until then:
+
+```toml
+[[renderer.setting]]
+key = "view"
+label = "View"
+type = "string"
+default = ""
+choices = [{ value = "", label = "Config Default" }]
+choices_change = true
+enabled_by = "config"
+```
+
+Your kit's Python part then gives the list, as often as it likes:
+
+```python
+RENDERER = "octo.octo"
+
+
+def name_views():
+    path = operandi.query("operandi.render.rendererSetting",
+                          renderer=RENDERER, key="config")
+    names = views_in(path)  # your own reader
+    operandi.renderer_choices(
+        "view", [{"value": "", "label": "Config Default"}] + names, renderer="octo")
+
+
+def rows_changed(event):
+    if "config" in event["settings"].get(RENDERER, []):
+        name_views()
+
+
+def start(kit):
+    operandi.on("render_settings_changed", rows_changed)
+    operandi.on("scene_loaded", lambda event: name_views())
+    name_views()
+```
+
+- A choice is a plain value, or a value and a label as in `kit.toml`. The
+  list needs the setting's default.
+- **The scene keeps its value**, even one the new list doesn't have. The
+  row then shows it as "Filmic (not in the list)", and your renderer gets
+  `Filmic`. So a scene that opens before your kit has read its config
+  loses nothing. When your renderer can't use the value, say so in a
+  `note`.
+- For the same reason a script may set a value you haven't offered.
+- There is one list for the renderer, not one per scene. Give it again
+  when another scene opens, as above.
+- The list isn't saved. It goes when the kit is turned off.
+- Without a Python part the choices stay as you listed them.
+- Its row has no [key light](../animation/channel-status-lights.md): a key
+  holds the place in the list, which can change. A fixed list can hold keys.
+
+### Add buttons
+
+A button runs one of your commands, or any Operandi command:
+
+```toml
+[[renderer.button]]
+label = "Kernel Defaults"
+command = "octo.defaults tab:Kernel"
+tab = "Kernel"
+hint = "Put this tab's settings back to their defaults"
+```
+
+| Field | | What it does |
+|---|---|---|
+| `label` | required | The text on it. |
+| `command` | required | The line it runs. `{items}` in it becomes the ids of the selected items, with commas between them. |
+| `hint` | | A sentence of help for its tooltip. |
+| `tab`, `section` | | Where it sits, as for a setting. Buttons come under the rows there. |
+| `enabled_by` | | Greys it out, as for a setting. |
+
+A button is also grey while its command can't run. A command that changes
+several settings is one undo step:
+
+```python
+def defaults(tab):
+    line = "operandi.render.rendererSetting"
+    for setting in operandi.query(line, renderer=RENDERER):
+        if setting.get("tab") == tab:
+            operandi.run(line, renderer=RENDERER, key=setting["key"],
+                         value=setting["default"])
+```
+
+A helper lists the same fields as JSON objects in `buttons`. The commands
+still have to be in `kit.toml`.
+
+`examples/kits/dot_render` has a file, a list that follows it and two
+buttons.
 
 ### Show a tint as one colour field
 
@@ -326,7 +507,7 @@ one JSON object per line on the helper's stdin:
 |---|---|---|
 | `scene` | `seq`, `snapshot` | The whole scene: a snapshot folder ([ORS](ors.md)). |
 | `update` | `seq`, `snapshot`, `meshes`, `transforms`, `lights`, `world` | Only what changed. `snapshot` (may be empty) holds the edited meshes, in the order of `meshes`, which names each one's index in the scene's `meshes[]`; their `material` still indexes the scene's materials (the update carries none). `transforms` is `[[index, 12 numbers], ...]` for meshes that only moved (row-major 3×4, as in ORS). `lights` / `world` say the update's lights or world replace the scene's. |
-| `view` | `seq`, `width`, `height`, `eye`, `right`, `up`, `forward`, `orthographic`, `half`, `near`, `far` | The view's camera, looking along `forward` with `up` up. `half` is the tangents of half the horizontal and vertical field of view (perspective) or half the picture's width and height in metres (orthographic). `far` 0 asks the helper to fit it to the scene. |
+| `view` | `seq`, `width`, `height`, `eye`, `right`, `up`, `forward`, `orthographic`, `half`, `near`, `far` | The view's camera, looking along `forward` with `up` up. `half` is the tangents of half the horizontal and vertical field of view (perspective) or half the picture's width and height in metres (orthographic). `far` 0 asks the helper to fit it to the scene. A view zoomed with [2D Pan/Zoom](../interface/pan-zoom-2d.md) also has `shift`, how far the picture is moved right and up, in half widths and half heights of the view. |
 | `pause` / `resume` | | Hold drawing, and carry on (the Preview window's Pause). A renderer that can pause itself should keep its samples. |
 | `quit` | | Leave (end of input does too). |
 
@@ -352,7 +533,7 @@ count (2) and a `u64` slot capacity in bytes. From byte 32, each slot
 has a 64-byte header: `u64` sequence (odd while the helper writes the
 slot), `u32` width, `u32` height, `u64` view `seq`, `u64` scene `seq`,
 `u64` offset of its pixels, `u32` 1 when the renderer says the picture
-is finished. The pixels are `width × height` RGBA bytes (premultiplied,
+is finished, `u32` 1 when the picture has no distances (none follow). The pixels are `width × height` RGBA bytes (premultiplied,
 sRGB-encoded, top row first) followed by as many little-endian `f32`
 distances along the view axis in metres (`f32::MAX` where nothing was
 drawn). Write the slots in turn, set the sequence odd, write, set it
@@ -440,6 +621,7 @@ def draw(job, scene):
 | `outputs` | The output names asked for, `combined` first. |
 | `camera` | The view to render, in [the render snapshot's form](ors.md#camera). It is there even without a camera item. |
 | `settings` | Every setting you declared, by key, changed or not. |
+| `previews` | True when somebody watches: F9, or a region render. False for a **Render Range**, render passes and renders over MCP, where a kit can skip `partial()` and only write the final picture. |
 | `picture(name)` | Where to write that output; `combined` without a name. The [EXR rules](#helper-protocol-2) are a helper's: linear, full size, top row first. |
 | `scene_folder` | The [render snapshot](ors.md) on disk, or `None` with `snapshot = "none"`. |
 | `cancelled` | True once the person cancels or finishes early. Write what you have and call `done()`. |
@@ -456,8 +638,115 @@ def draw(job, scene):
 | `snapshot` | `"ors"` writes the render snapshot for each frame. `"none"` skips that work when you read the scene with `job.scene_snapshot()`. |
 | `[[renderer.setting]]` | One table per setting, with the fields in [Renderer settings](#renderer-settings) and [Lay out the settings](#lay-out-the-settings). A helper's kit may declare them here too. |
 | `timeout_seconds`, `cancel_grace_seconds` | As for a helper. After either, Operandi goes on without your picture and `cancelled` turns true. |
+| `live_command` | Another command, which [draws the Preview window live](#draw-live-with-a-command). |
 | `discover`, `live` | Need a helper. |
 | Where it works | In the Operandi app only: without a window, Render refuses. |
+
+### Draw live with a command
+
+With a second command the Preview window draws with your renderer too,
+instead of Cycles, and your renderer is listed in the 3D view's **Display**
+menu. The picture follows the camera, edits and the renderer's settings.
+
+```toml
+[[python.command]]
+name = "drawLive"
+label = "Draw Live"
+args = ["session"]
+
+[[renderer]]
+name = "dots"
+label = "Dots"
+command = "renderFrame"
+live_command = "drawLive"
+snapshot = "none"
+```
+
+Operandi runs it once for an open Preview and once for each 3D view
+your renderer draws, so several sessions can run at the same time. It starts a thread and returns, as
+`renderFrame` does, and the thread draws until the session ends:
+
+```python
+def drawLive(session):
+    live = operandi.live_session(session)
+    threading.Thread(target=follow, args=(live,), daemon=True).start()
+
+
+def follow(live):
+    try:
+        scene = None
+        while not live.ended:
+            orders = live.orders(wait=0.25)
+            if any(o["cmd"] == "scene" for o in orders):
+                scene = live.scene_snapshot(geometry="all")
+            if orders and scene and live.view and not live.paused:
+                w, h, rgba = draw(scene, live.view, live.settings)
+                live.show(w, h, rgba, finished=True)
+    except Exception as e:
+        live.fail(str(e))
+```
+
+`orders()` gives what Operandi said since the last call. They are the
+[live session](#live-sessions) messages: `scene`, `view`, `pause`, `resume`
+and `quit`, and `update` too if you read render snapshots. Only the newest
+`view` and `scene` matter, so skip the ones that queued up while you drew.
+
+| On `operandi.live_session(folder)` | |
+|---|---|
+| `orders(wait)` | The new messages, as dicts. Waits up to that many seconds for one. |
+| `view`, `scene`, `paused` | The newest `view` message, the number of the newest scene, and whether the person paused the Preview. A 3D view never pauses. |
+| `settings` | Every setting you declared, by key. A change comes with a new `scene`. |
+| `scene_snapshot()` | Takes what [`operandi.scene_snapshot()`](scene-data.md) takes and reads the newest scene, with the Preview's filters applied in the Preview. Needs `snapshot = "none"`. This one works in your thread as well: it waits for Operandi's turn. |
+| `show(width, height, rgba, depth, finished)` | Shows a picture held in memory: 8-bit sRGB, premultiplied, top row first. `depth` is optional: one 32-bit float per pixel, meters along the view, `f32::MAX` where nothing drew. See [below](#in-a-3d-view). |
+| `show_file(name, finished)` | Shows a picture your renderer saved in `folder`: an EXR (linear) or an 8-bit PNG. Follow the rules for a helper's [`partial:`](#helper-protocol-2) files. Add `view` and `scene` numbers if newer ones came while it rendered. |
+| `status(text)`, `note(text)` | What it is doing, and something it can't draw. |
+| `applied(number)` | With `snapshot = "ors"`: you have read that message's `snapshot` folder, so Operandi can delete it. |
+| `ended` | True once the Preview or view closes or starts afresh. Stop your renderer. |
+| `done()`, `fail(why)` | You stopped drawing. The Preview or view shows why. |
+
+- Use a session from one thread of yours.
+- Say `finished=True` on the last picture of a view. The Preview's clock
+  stops, and it stops asking for more.
+- A picture may be smaller than the view asks for. A quarter-size first one
+  makes turning the view feel quick.
+- Turning the kit off ends its sessions.
+
+#### In a 3D view
+
+Operandi draws its grid, selection and handles over your picture. With
+`depth` they hide behind your surfaces. Without it, as with every
+`show_file` picture, they hide behind Operandi's own surfaces, which is
+right wherever both draw the same shapes. That costs Operandi a pass over
+the scene for each picture it shows, so give `depth` if your renderer has it.
+
+Leave the background clear (alpha 0) to show the view's own.
+
+If your renderer can draw one picture at a time, end the older session with
+`fail("Dots draws one view at a time")`. The view says so and offers
+**Restart**.
+
+### Render with no window
+
+`operandi-mcp --kits` ([the MCP bridge's](../scripting/ai-apps.md) program,
+built from Operandi's source) renders with your kit without opening
+Operandi. It needs the kit installed and on, and nothing more from you: it
+starts the kit's Python and runs `command` as F9 does. `live_command` isn't
+used. This renders a saved scene:
+
+```json
+[{"tool": "scene_load", "arguments": {"path": "/scenes/car.opscene"}},
+ {"tool": "render", "arguments": {"path": "/renders/car.png",
+                                  "renderer": "dot_render.dots"}}]
+```
+
+```text
+operandi-mcp --kits --recipe car.json
+```
+
+Panels and tools don't exist there, so keep `start(kit)` free of them, or
+let it carry on when one is refused. `operandi.on` is fine there, but your
+function is never called: read what a frame needs in `command`, not in a
+listener.
 
 ### Bring over settings kept elsewhere
 
@@ -472,7 +761,8 @@ operandi.run("operandi.render.rendererSetting",
 
 The example is
 [`examples/kits/dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render):
-it draws every point of the scene as a dot, with nothing but Python.
+it draws every point of the scene as a dot, live and with F9, with nothing
+but Python.
 
 ## What the user sees
 
@@ -498,12 +788,14 @@ A helper that sends neither shows the picture when the frame ends.
 
 **The Preview** draws with the kit's renderer when it declares
 `live = true`, through a live session (see
-[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)).
+[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)), or a
+[`live_command`](#draw-live-with-a-command).
 Otherwise it keeps using Cycles and says "Preview uses Cycles; MoonRay
 previews come in a later update."
 
 **The 3D view's Display menu** lists every renderer that declares
-`live = true` and whose helper runs on this computer, right under
+`live = true` and whose helper runs on this computer, or that has a
+[`live_command`](#draw-live-with-a-command), right under
 Storm, by its label. Picking it draws that view live with it, with
 Operandi's grid, selection and handles on top (see
 [Other kits' live renderers](../rendering/hydra.md#other-kits-live-renderers)).
@@ -520,10 +812,13 @@ or is turned off. Turn the kit on, or pick another renderer."
 | Command | Does |
 |---|---|
 | `operandi.render.renderer name:<id>` | Sets the renderer (one undo step); `name:?` reads it. Any well-formed id is kept, installed or not. |
-| `operandi.render.renderers` | Lists the Renderer choice as JSON: id, label, kit, available, missing, outputs, settings. |
+| `operandi.render.renderers` | Lists the Renderer choice as JSON: id, label, kit, available, missing, outputs, settings, buttons. |
 | `operandi.render.snapshot path:<folder> [frame:<n>]` | Writes the snapshot the scene's renderer would read, without rendering. Needs a render camera. Works headless and over the MCP bridge. |
 | `operandi.view.hydra on:true renderer:<id>` | Draws the active view live with a `live = true` renderer (`on:false` goes back to the shading style; bare toggles). |
 | `operandi.render.rendererSetting key:<key> value:<value>` | Sets one of the scene renderer's own settings (one undo step), or those of `renderer:<id>`. Without `value` it lists them as JSON (key, label, type, default, value), or with `key` reads that one. |
+| `operandi.render.showItem [tab:<name>]` | Selects the Render item and shows it in Properties, on that tab. See [Open your tab from a button](#open-your-tab-from-a-button). |
+
+| `operandi.render.rendererChoices key:<key> choices:<JSON list>` | Gives a setting with `choices_change` [new choices](#choices-that-change), of the scene's renderer or `renderer:<id>`. It changes nothing in the scene. |
 
 `operandi.render.snapshot` is the kit author's best friend: write
 snapshots of real scenes and develop your reader against them without

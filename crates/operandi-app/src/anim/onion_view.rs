@@ -103,7 +103,10 @@ impl OnionSkins {
         let Some(world) = world.filter(|_| shown) else {
             return;
         };
-        self.refresh(editor, ctx.input(|i| i.pointer.any_down()));
+        // A curve can be dragged in another window, whose buttons this
+        // one doesn't see.
+        let held = editor.curve_preview_held() || ctx.input(|i| i.pointer.any_down());
+        self.refresh(editor, held);
         if let Some(payload) = &self.payload {
             world.kinds.push(KindDraw {
                 kind: onion_gpu::KIND,
@@ -153,6 +156,12 @@ impl Operandi {
         let here = self.editor.onion_view.every_view || self.drawing_view == self.active_view;
         let on = self.display.settings.drawing.onion_skins && here;
         on && !time_runs && !self.playblasting() && !self.advanced_widgets_hidden()
+    }
+
+    /// Whether some actor has onion skins showing in the view being drawn.
+    pub(crate) fn onion_copies_shown(&self) -> bool {
+        let (scene, view) = (&self.editor.scene, self.editor.onion_view);
+        self.onion_skins_shown() && shown_actors(scene, view).next().is_some()
     }
 
     /// The copies that aren't meshes: each looks as its item does now, with

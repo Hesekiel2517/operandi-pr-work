@@ -10,12 +10,12 @@ use std::collections::BTreeMap;
 
 pub(super) type Args = Map<String, Value>;
 
-pub(super) fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
     a.get(name).and_then(Value::as_str)
 }
 
 /// `name:` as an id, when given.
-pub(super) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
+pub(crate) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
@@ -27,7 +27,7 @@ pub(super) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
     }
 }
 
-pub(super) fn is_none(a: &Args, name: &str) -> bool {
+pub(crate) fn is_none(a: &Args, name: &str) -> bool {
     text(a, name).is_some_and(|s| s.eq_ignore_ascii_case("none"))
 }
 
@@ -41,7 +41,7 @@ pub(super) fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
 }
 
 /// `items:1,2`, else the selected items.
-pub(super) fn items(e: &Editor, a: &Args) -> Result<Vec<u64>> {
+pub(crate) fn items(e: &Editor, a: &Args) -> Result<Vec<u64>> {
     let bad = |t: &str| format!("items are item ids, not \"{t}\"");
     match a.get("items") {
         None | Some(Value::Null) => Ok(e.scene.selected_items()),

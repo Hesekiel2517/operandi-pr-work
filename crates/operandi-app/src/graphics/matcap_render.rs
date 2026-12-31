@@ -179,7 +179,7 @@ fn hdri_world(hdri: &Path, rotate: f64, exposure: f64) -> operandi_cycles::Envir
         .cycles_code(),
         invert: false,
         to_image: glam::DMat3::from_rotation_y(-rotate.to_radians()),
-        light_probe: false,
+        reading: Default::default(),
     }];
     layer
 }

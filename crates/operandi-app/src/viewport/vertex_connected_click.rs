@@ -34,10 +34,10 @@ impl Operandi {
             return None;
         };
         // The first press picked it or, with Ctrl, took it out. Not so when
-        // that was undone in between, or when it was picked on a Mesh
-        // Stack's result, which has its own selection.
-        let selection = &self.editor.scene.selection;
-        let selected = selection.vertices_of(item).contains(&vertex);
+        // that was undone in between. On a Mesh Stack's result it is
+        // picked in the selection made there (MSS-30).
+        let picked = self.editor.picked_components(item);
+        let selected = picked.vertices.contains(&vertex);
         if selected == (keys == Keys::Ctrl) {
             return None;
         }
@@ -47,7 +47,7 @@ impl Operandi {
             return Some(input::GestureKind::Blocked);
         }
         if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
-            let total = self.editor.scene.selection.component_count();
+            let total = self.editor.picked_count();
             self.status = format!("Select Connected: {total} selected Vertices");
         }
         Some(input::GestureKind::Blocked)
@@ -58,10 +58,9 @@ impl Operandi {
     /// double-click, so Ctrl+double-clicking an unselected point keeps the
     /// rest (VDC-Q03).
     pub(super) fn forget_idle_vertex_remove(&mut self, mods: Modifiers, before: usize) {
-        let selection = &self.editor.scene.selection;
-        if selection.mode == Mode::Vertex
+        if self.editor.scene.selection.mode == Mode::Vertex
             && Keys::of(mods) == Some(Keys::Ctrl)
-            && selection.component_count() == before
+            && self.editor.picked_count() == before
         {
             self.last_component_press = None;
         }

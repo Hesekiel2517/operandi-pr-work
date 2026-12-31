@@ -28,6 +28,8 @@ fn renderer(dir: &Path, helper: PathBuf) -> KitRenderer {
         label: "Stand-in".into(),
         outputs: vec!["combined".into()],
         command: None,
+        live_command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
@@ -36,6 +38,7 @@ fn renderer(dir: &Path, helper: PathBuf) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -60,6 +63,7 @@ fn view(width: u32) -> LiveView {
         forward: [0., 0., -1.],
         orthographic: false,
         half: [0.5, 0.4],
+        shift: [0., 0.],
         near: 0.1,
         far: 0.,
     }

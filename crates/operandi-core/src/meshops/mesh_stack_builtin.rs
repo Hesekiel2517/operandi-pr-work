@@ -132,12 +132,22 @@ pub struct MirrorOp {
     pub up_y: f64,
     #[serde(rename = "upZ", default = "one")]
     pub up_z: f64,
+    /// Slice at Plane (#1701): cut the polygons along the plane first and
+    /// drop their far part. Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slice: bool,
+    /// Keep Side: 0 Positive (where the plane faces), 1 Negative.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub side: u32,
     #[serde(default)]
     pub replace: bool,
     #[serde(default)]
     pub flip: bool,
     #[serde(flatten)]
     pub effector: EffectorRows,
+}
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 fn one() -> f64 {
     1.
@@ -160,6 +170,8 @@ impl Default for MirrorOp {
             up_x: 0.,
             up_y: 0.,
             up_z: 1.,
+            slice: false,
+            side: 0,
             replace: false,
             flip: false,
             effector: EffectorRows::default(),
@@ -201,6 +213,12 @@ impl MirrorOp {
             center,
             left,
             up,
+            slice: self.slice,
+            side: match self.side {
+                0 => crate::SymmetrizeSide::Positive,
+                1 => crate::SymmetrizeSide::Negative,
+                _ => return Err("Mirror Keep Side must be 0 (Positive) or 1 (Negative)".into()),
+            },
             ..Default::default()
         })
     }
@@ -365,9 +383,15 @@ impl TypedOp for MirrorOp {
             distance: o.dist,
             ..tool.copies
         };
-        let source = faces_usize(ctx.chosen_or_all()?);
+        let mut source = faces_usize(ctx.chosen_or_all()?);
+        let mut sliced = None;
+        if let Some(plane) = tool.slice_plane(DMat4::IDENTITY)? {
+            let s = crate::duplication::mirror_slice::slice_source(ctx.input, &source, plane)?;
+            source = s.source;
+            sliced = Some(s.mesh);
+        }
         let r = crate::duplicate::copy_faces(
-            ctx.input,
+            sliced.as_ref().unwrap_or(ctx.input),
             &source,
             &[tool.transform()?],
             &copies,
@@ -582,6 +606,8 @@ fn mirror_fields() -> Vec<Field> {
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
     let hidden = |key: &'static str| Field::new(key, key, FieldKind::Hidden);
     mirror.extend(["leftX", "leftY", "leftZ", "upX", "upY", "upZ"].map(hidden));
+    mirror.push(check("slice", "Slice at Plane"));
+    mirror.push(choice("side", "Keep Side", &["Positive", "Negative"]));
     mirror.extend(effector_fields());
     mirror
 }
@@ -757,6 +783,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     // The Deform finish tools' ops (mesh_stack_deform.rs).
     table.extend(crate::mesh_stack_deform::entries());
     table.extend(crate::meshop_bend::entries());
+    table.extend(crate::meshops::meshop_bend_box::entries());
     table.extend(crate::meshop_twist::entries());
     table.extend(crate::meshop_transform_effector::entries());
     table.extend(crate::meshop_rotate_effector::entries());
@@ -770,8 +797,10 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
     table.extend(crate::meshop_cage::entries());
+    table.extend(crate::meshop_mesh_wrap::entries());
     table.extend(crate::meshop_lattice::entries());
     table.extend(crate::meshop_spline_deformer::entries());
+    table.extend(crate::meshop_spline_nodes::entries());
     table.extend(crate::meshop_bezier_deformer::entries());
     table.extend(crate::meshop_curve_constraint::entries());
     table.extend(crate::curve_ops::entries());

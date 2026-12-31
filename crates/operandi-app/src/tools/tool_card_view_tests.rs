@@ -44,6 +44,7 @@ fn old_off_handle_drag(tool: Tool) -> bool {
             | Tool::UvRelax
             | Tool::UvPelt
             | Tool::UvBoxTransform
+            | Tool::BendBox // added 2026-12-29
     )
 }
 
@@ -60,6 +61,8 @@ fn old_no_handles(tool: Tool) -> bool {
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
+            // Bend++ draws its own box and handles (bend_box_view.rs).
+            | Tool::BendBox
             | Tool::SymmetryTool
             // Vertex Color: its panel only.
             | Tool::VertexColor

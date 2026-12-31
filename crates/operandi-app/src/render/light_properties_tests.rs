@@ -378,7 +378,9 @@ fn photometry_chosen_loads_the_file() {
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     let l = a.editor.scene.item(id).unwrap();
     let l = l.light.as_ref().unwrap();
-    assert_eq!(l.photometry_file, path.to_string_lossy());
+    // The light keeps the full path (on Windows without the "..").
+    let full = std::path::absolute(&path).unwrap();
+    assert_eq!(l.photometry_file, full.to_string_lossy());
     assert_eq!((l.width, l.height), (0.3, 0.2));
     // LP-PH-05: the viewport shape follows the file (more marks than the
     // no-file star) and is longest straight down.

@@ -142,6 +142,12 @@ pub(crate) fn set_line(scene: &operandi_core::Scene, key: &ChannelKey, value: f6
     } else if key.transform_part().is_some() {
         format!("transform.channel item:{item} name:{c} value:{value}")
     } else {
+        let base = c.split('.').next().unwrap_or("");
+        let ty = operandi_core::channels::find(scene, Target::Item(item), base).map(|c| c.ty);
+        let value = match ty {
+            Some(ChannelType::Distance) => operandi_core::channels::distance_value(value),
+            _ => value.to_string(),
+        };
         format!("item.channel item:{item} name:{c} value:{value}")
     }
 }
@@ -234,7 +240,19 @@ impl Operandi {
                 } else {
                     1.
                 };
-                shown += f64::from(dx) * k.rate * fine;
+                // PF-12: a percentage snaps with Ctrl, at full speed; the
+                // exact travel is kept beside the snapped number.
+                let travel = id.with("percent-travel");
+                let snaps = m.ctrl && crate::controls::percent_snap::is_percent(k.suffix);
+                if snaps {
+                    let exact = ui.data(|d| d.get_temp(travel)).unwrap_or(shown);
+                    let exact = exact + f64::from(dx) * k.rate;
+                    ui.data_mut(|d| d.insert_temp(travel, exact));
+                    shown = crate::controls::percent_snap::snap_ctrl(exact, 1.);
+                } else {
+                    ui.data_mut(|d| d.remove::<f64>(travel));
+                    shown += f64::from(dx) * k.rate * fine;
+                }
                 if let Some(lo) = k.min {
                     shown = shown.max(lo * k.scale);
                 }
@@ -250,6 +268,7 @@ impl Operandi {
             }
         }
         if r.drag_stopped() && scrub {
+            ui.data_mut(|d| d.remove::<f64>(id.with("percent-travel")));
             if LOCK_POINTER {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));

@@ -5,6 +5,7 @@ use glam::{DMat3, DQuat, DVec3};
 use operandi_core::environment::{environment_image_uv, environment_probe_uv};
 use operandi_core::scene::{RotationOrder, Transform};
 use operandi_core::shader_tree::{Projection, ShaderTreeEdit};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::TextureLocator;
 use operandi_core::*;
 
@@ -260,7 +261,7 @@ fn older_files_keep_the_sky_latitude_longitude() {
         let sky = opened
             .environment_sky(operandi_core::environment::RayKind::Camera)
             .unwrap();
-        assert!(!sky.light_probe);
+        assert_eq!(sky.reading, SkyReading::LatLong);
         assert!(sky.to_image.abs_diff_eq(before, 1e-12));
     }
 
@@ -299,7 +300,7 @@ fn light_probe_is_a_mirror_ball_and_reopens() {
         .scene
         .environment_sky(operandi_core::environment::RayKind::Camera)
         .unwrap();
-    assert!(sky.light_probe);
+    assert_eq!(sky.reading, SkyReading::MirrorBall);
     // What the ball's centre showed (+Z) is now seen along +X.
     let seen = environment_probe_uv(sky.to_image, DVec3::X);
     assert!(uv_close(seen, [0.5, 0.5]), "{seen:?}");
