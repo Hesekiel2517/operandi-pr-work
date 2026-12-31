@@ -57,6 +57,8 @@ mod view_grids;
 mod view_item_sets;
 mod view_overlays;
 mod view_pen_draft;
+#[cfg(test)]
+mod view_pen_draft_tests;
 mod view_projected;
 mod view_tool_handles;
 mod view_ui;
