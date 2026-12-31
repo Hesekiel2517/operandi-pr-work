@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// The parts each changed old edge is now in; one with none is gone.
 type Parts = HashMap<(u32, u32), BTreeSet<(u32, u32)>>;
 
-pub(super) fn build(s: &Surface<'_>, seam: &Seam, cut: Cut) -> Result<OffsetCut> {
+pub(super) fn build(s: &Surface<'_>, seam: &Seam, cut: Cut, narrowest: f64) -> Result<OffsetCut> {
     let old = s.mesh;
     closed_up(s, &cut)?;
     let base = old.vertices.len();
@@ -65,6 +65,7 @@ pub(super) fn build(s: &Surface<'_>, seam: &Seam, cut: Cut) -> Result<OffsetCut>
         mesh: cleaned.mesh,
         seam: edges,
         strip: (first_strip..last_strip).collect(),
+        narrowest,
     })
 }
 

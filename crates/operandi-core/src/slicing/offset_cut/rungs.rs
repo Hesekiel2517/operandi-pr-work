@@ -61,6 +61,8 @@ impl End {
 pub(super) struct Rung {
     /// The new seam point it starts at.
     pub(super) seam: usize,
+    /// Which stop of the loop that is.
+    pub(super) stop: usize,
     /// The polygons beside the seam point, before and after it.
     pub(super) before: usize,
     pub(super) after: usize,
@@ -70,49 +72,128 @@ pub(super) struct Rung {
     /// On a line the strip may not cross: the edge of it at the seam.
     pub(super) line: Option<(u32, u32)>,
     /// How far from the seam its end has to be.
-    need: f64,
+    pub(super) need: f64,
 }
 
-/// Parts of the strip would run into each other.
+/// Times the strip is narrowed to the room there is before giving up.
+const NARROWINGS: usize = 6;
+/// Halvings when measuring how much room there is.
+const ROOM_HALVINGS: usize = 12;
+/// The corner of the strip in a wedge may be this share of its width from the
+/// seam.
+const CORNER_ROOM: f64 = 0.8;
+/// How much of the room between two parts of the seam their strips take.
+const SHARE_OF_ROOM: f64 = 0.9;
+/// A strip that has to be narrower than this share of its width somewhere
+/// is refused.
+pub(super) const NARROWEST: f64 = 0.1;
+/// The strip changes width by no more than this for each metre along it.
+const EASE: f64 = 0.5;
+
+/// There is no room for a strip here at all.
 pub(super) struct TooClose;
 
-/// The cross lines of one loop, in order, those that would run into each
-/// other on the inside of a bend already joined.
+/// The cross lines of one loop, in order. Those that would run into each
+/// other on the inside of a bend are joined; where the strip meets another
+/// part of the seam, `widths` (one for each stop) come down to the room
+/// there is.
 pub(super) fn rungs(
     s: &Surface<'_>,
     seam: &Seam,
     way: &Loop,
     width: f64,
+    widths: &mut [f64],
 ) -> Result<std::result::Result<Vec<Rung>, TooClose>> {
-    let mut out = Vec::new();
-    for (k, stop) in way.stops.iter().enumerate() {
-        match stop.at {
-            StopAt::Point { face, corner } => {
-                let fan = fan(s, face, corner);
-                out.extend(at_point(s, way, k, stop, &fan, width)?);
-            }
-            StopAt::Along { side } => {
-                let along = direction(seam, way, k);
-                let pos = seam.points[stop.id].pos;
-                let start = Place { pos, face: side.0 };
-                let out_of_seam = s.normal(side.0).cross(along);
-                let (end, need) = held(s, start, out_of_seam, width, &[side.1])?;
-                out.push(Rung {
-                    seam: stop.id,
-                    before: side.0,
-                    after: side.0,
-                    end: End::inside(end),
-                    tip: 0,
-                    line: None,
-                    need,
-                });
+    for _ in 0..NARROWINGS {
+        let lines = cross_lines(s, seam, way, widths)?;
+        let crowded = match join_crowded(s, seam, way, lines, width) {
+            Ok(rungs) => return Ok(Ok(rungs)),
+            Err(crowded) => crowded,
+        };
+        for k in crowded {
+            widths[k] = SHARE_OF_ROOM * room(s, seam, way, k, widths[k])?;
+            if widths[k] < width * NARROWEST {
+                return Ok(Err(TooClose));
             }
         }
+        ease(seam, way, widths);
+    }
+    Ok(Err(TooClose))
+}
+
+/// The cross lines of one loop with the strip as wide as `widths` says at
+/// each stop.
+fn cross_lines(s: &Surface<'_>, seam: &Seam, way: &Loop, widths: &[f64]) -> Result<Vec<Rung>> {
+    let mut out = Vec::new();
+    for (k, &width) in widths.iter().enumerate() {
+        out.extend(at_stop(s, seam, way, k, width)?);
     }
     for (k, rung) in out.iter_mut().enumerate() {
         rung.tip = k;
     }
-    Ok(join_crowded(s, seam, way, out, width))
+    Ok(out)
+}
+
+/// The cross lines at stop `k` of a loop.
+fn at_stop(s: &Surface<'_>, seam: &Seam, way: &Loop, k: usize, width: f64) -> Result<Vec<Rung>> {
+    let stop = &way.stops[k];
+    let mut out = match stop.at {
+        StopAt::Point { face, corner } => at_point(s, way, k, stop, &fan(s, face, corner), width)?,
+        StopAt::Along { side } => {
+            let along = direction(seam, way, k);
+            let pos = seam.points[stop.id].pos;
+            let start = Place { pos, face: side.0 };
+            let out_of_seam = s.normal(side.0).cross(along);
+            let (end, need) = held(s, start, out_of_seam, width, &[side.1])?;
+            vec![Rung {
+                seam: stop.id,
+                stop: k,
+                before: side.0,
+                after: side.0,
+                end: End::inside(end),
+                tip: 0,
+                line: None,
+                need,
+            }]
+        }
+    };
+    for rung in &mut out {
+        rung.stop = k;
+    }
+    Ok(out)
+}
+
+/// How wide the strip can be at stop `k`, up to `width`, before its edge is
+/// nearer another part of the seam than this one.
+fn room(s: &Surface<'_>, seam: &Seam, way: &Loop, k: usize, width: f64) -> Result<f64> {
+    let (mut fits, mut too_wide) = (0., width);
+    for _ in 0..ROOM_HALVINGS {
+        let middle = (fits + too_wide) / 2.;
+        let clear = (at_stop(s, seam, way, k, middle)?.iter())
+            .all(|r| nearest_seam(s, &r.end, r.need) >= NEARER * r.need);
+        if clear {
+            fits = middle;
+        } else {
+            too_wide = middle;
+        }
+    }
+    Ok(fits)
+}
+
+/// Lets the strip get narrower and wider again gently along the seam.
+pub(super) fn ease(seam: &Seam, way: &Loop, widths: &mut [f64]) {
+    let n = widths.len();
+    let pos = |k: usize| seam.points[way.stops[k % n].id].pos;
+    // Twice round, so a closed loop's end reaches its start.
+    let steps = if way.closed { 2 * n } else { n - 1 };
+    for k in 0..steps {
+        let most = widths[k % n] + EASE * pos(k).distance(pos(k + 1));
+        widths[(k + 1) % n] = widths[(k + 1) % n].min(most);
+    }
+    for k in (0..steps).rev() {
+        let most = widths[(k + 1) % n] + EASE * pos(k).distance(pos(k + 1));
+        widths[k % n] = widths[k % n].min(most);
+    }
 }
 
 /// The way the loop runs at a stop: from the stop before to the one after.
@@ -192,6 +273,7 @@ fn at_point(
     }
     let rung = |before, after, end, need| Rung {
         seam: stop.id,
+        stop: k,
         before,
         after,
         end,
@@ -447,23 +529,24 @@ fn to_segment(p: DVec3, a: DVec3, b: DVec3) -> f64 {
 
 /// On the inside of a bend tighter than the strip is wide, cross lines run
 /// into each other: those give way to the nearest one that has room, so the
-/// strip's edge has one corner there. Where there is no such place, the
-/// strip is too wide.
+/// strip's edge has one corner there. Where there is no such place it gives
+/// the stops the strip is too wide at.
 fn join_crowded(
     s: &Surface<'_>,
     seam: &Seam,
     way: &Loop,
     mut rungs: Vec<Rung>,
     width: f64,
-) -> std::result::Result<Vec<Rung>, TooClose> {
+) -> std::result::Result<Vec<Rung>, Vec<usize>> {
     let n = rungs.len();
     let crowded: Vec<bool> = rungs
         .iter()
         .map(|r| nearest_seam(s, &r.end, r.need) < NEARER * r.need)
         .collect();
     let Some(first) = crowded.iter().position(|c| !c) else {
-        return Err(TooClose);
+        return Err((0..way.stops.len()).collect());
     };
+    let mut stuck: Vec<usize> = Vec::new();
     // The two ends of the strip's edge must all but meet for the cross
     // lines between them to go.
     let meet = 1.5 * seam.spacing.min(width).max(width / 2.);
@@ -480,8 +563,22 @@ fn join_crowded(
         let (first, last) = (rungs[from % n], rungs[k % n]);
         let (a, b) = (first.end, last.end);
         let wraps = k >= n && from < n;
-        if (wraps && !way.closed) || a.pos.distance(b.pos) > meet {
-            return Err(TooClose);
+        if wraps && !way.closed {
+            stuck.extend((from + 1..k).map(|j| rungs[j % n].stop));
+            continue;
+        }
+        if a.pos.distance(b.pos) > meet
+            && let Some(at) = corner_between(s, seam, way, &first, &last)
+        {
+            for j in from + 1..k {
+                rungs[j % n].end = End::inside(at);
+                rungs[j % n].tip = first.tip + n;
+            }
+            continue;
+        }
+        if a.pos.distance(b.pos) > meet {
+            stuck.extend((from + 1..k).map(|j| rungs[j % n].stop));
+            continue;
         }
         for j in from + 1..k {
             // On this side of a line the strip may not cross.
@@ -491,11 +588,69 @@ fn join_crowded(
                 (last.tip, b.pos, b.before)
             };
             let Some(face) = face.filter(|_| !rungs[j % n].end.on_line()) else {
-                return Err(TooClose);
+                stuck.push(rungs[j % n].stop);
+                continue;
             };
             rungs[j % n].end = End::inside(Place { pos, face });
             rungs[j % n].tip = tip;
         }
     }
-    Ok(rungs)
+    if stuck.is_empty() {
+        uncross(seam, &mut rungs, way.closed, width);
+        return Ok(rungs);
+    }
+    stuck.sort_unstable();
+    stuck.dedup();
+    Err(stuck)
+}
+
+/// Two cross lines a hair apart on a sharp corner cross just before their
+/// ends: those share one end.
+fn uncross(seam: &Seam, rungs: &mut [Rung], closed: bool, width: f64) {
+    let n = rungs.len();
+    for k in 0..if closed { n } else { n - 1 } {
+        let (a, b) = (rungs[k], rungs[(k + 1) % n]);
+        if a.tip == b.tip || a.end.on_line() || b.end.on_line() {
+            continue;
+        }
+        let along = seam.points[b.seam].pos - seam.points[a.seam].pos;
+        let ends = b.end.pos - a.end.pos;
+        if ends.dot(along) < 0. && ends.length() < width / 2. {
+            for rung in rungs.iter_mut().filter(|r| r.tip == b.tip) {
+                (rung.end, rung.tip) = (a.end, a.tip);
+            }
+        }
+    }
+}
+
+/// The corner the strip's edge has between two cross lines, where the lines
+/// beside the seam that run on from their ends meet: the point of a wedge
+/// the strip fills. `None` where that isn't as far from the seam as they are.
+fn corner_between(
+    s: &Surface<'_>,
+    seam: &Seam,
+    way: &Loop,
+    first: &Rung,
+    last: &Rung,
+) -> Option<Place> {
+    let n = way.stops.len();
+    let at = |k: usize| seam.points[way.stops[k % n].id].pos;
+    let face = first.end.after?;
+    let (from, to) = (first.end.pos, last.end.pos);
+    let up = s.normal(face);
+    // The way on from the first, and the way back from the last.
+    let on = at(first.stop + 1) - at(first.stop);
+    let back = at(last.stop + n - 1) - at(last.stop);
+    let turn = up.dot(on.cross(back));
+    let far = up.dot((to - from).cross(back)) / turn;
+    let near = up.dot((to - from).cross(on)) / turn;
+    if !(far.is_finite() && far >= 0. && near >= 0.) {
+        return None;
+    }
+    let length = far * on.length();
+    let start = Place { pos: from, face };
+    let (end, _, ended) = s.trace(start, on, length, &[]);
+    let need = first.need.min(last.need);
+    let clear = nearest_seam(s, &End::inside(end), need) >= CORNER_ROOM * need;
+    (ended == Ended::Reached && clear).then_some(end)
 }

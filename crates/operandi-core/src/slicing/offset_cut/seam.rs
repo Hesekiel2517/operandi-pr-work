@@ -15,6 +15,9 @@ const TURN_DEGREES: f64 = 20.;
 /// A run bending less than this in all is straight and needs no points
 /// between its ends.
 const STRAIGHT: f64 = 1e-3;
+/// A seam bending more than this at a point all but turns back on itself.
+const SPIKE_DEGREES: f64 = 170.;
+const SPIKE: &str = "The seam has a needle-sharp point where the two shapes barely touch, so a strip can't go round it. Move the shapes so they overlap more or less, or select only part of the seam";
 /// An even point this near one of the seam's own (as a share of the edge)
 /// is that point.
 const ON_POINT: f64 = 1e-6;
@@ -153,6 +156,7 @@ impl Seam {
     pub(super) fn new(s: &Surface<'_>, edges: &[(u32, u32)], o: &SeamOptions) -> Result<Self> {
         let neighbours = neighbours(edges);
         let halves = half_edges(s, edges)?;
+        no_spikes(s, edges)?;
         let fixed = fixed_points(s, &neighbours);
         let mut points = Vec::new();
         let mut ids: HashMap<u32, usize> = HashMap::new();
@@ -234,6 +238,23 @@ pub(super) fn half_edges(
         }
     }
     Ok(halves)
+}
+
+/// Shapes that barely touch leave a seam with a needle-sharp point, where
+/// neither a strip nor a bevel has anywhere to go.
+pub(super) fn no_spikes(s: &Surface<'_>, edges: &[(u32, u32)]) -> Result<()> {
+    let back = SPIKE_DEGREES.to_radians().cos();
+    let spike = neighbours(edges).iter().any(|(&p, next)| {
+        let [a, b] = next[..] else {
+            return false;
+        };
+        let (from, to) = (s.point(p) - s.point(a), s.point(b) - s.point(p));
+        from.normalize_or_zero().dot(to.normalize_or_zero()) < back
+    });
+    if spike {
+        return Err(SPIKE.into());
+    }
+    Ok(())
 }
 
 /// The seam points that keep their place: where it ends, branches, bends
