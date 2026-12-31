@@ -28,6 +28,7 @@ lettering, Edge Bevel usually does well without it.
 | **Sides** | **Both Sides** puts a strip on each side of the seam. **One Side** puts it only on the side that goes round the outside of the cut. |
 | **Flip** | With **One Side**, puts the strip on the other side of the seam. |
 | **Even Points** | Spaces the seam's points evenly where it curves. Corners stay where they are. It works with **Both Sides**. |
+| **Rows** | How many rows of polygons run across the strip, 1 to 32, evenly spaced. With more than one, keep the bevel inside the row beside the seam. |
 
 ## What it does with the mesh
 
@@ -54,6 +55,21 @@ Offset Cut leaves the mesh as it was and says why when:
   somewhere. Use a smaller **Width**.
 - the two shapes barely touch, so the seam has a needle-sharp point. Move the
   shapes so they overlap more or less, or select only part of the seam.
+
+## In the Mesh Stack
+
+Offset Cut can also be a step in the [Mesh Stack](../panels/mesh-stack-tool-steps.md),
+above a **Boolean** step. The strip is then cut again whenever the shapes
+change, so it follows when you move the cutter.
+
+1. Add a **Boolean** step and pick its cutter.
+2. Add **Offset Cut** and set its **Width**. Leave its **Selection** empty and
+   it takes the Boolean's seam.
+3. To round the seam too, add **Edge Bevel**, and in its **Selection** add
+   **Select by Boolean Seam**.
+
+If the strip has to be narrower somewhere, or there is no seam to follow, the
+step's row says so.
 
 ## Related
 

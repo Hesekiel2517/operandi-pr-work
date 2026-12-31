@@ -3,7 +3,7 @@
 //! refusal; flat parts stay flat; everything the mesh carried follows; and
 //! the seam it leaves takes a bevel.
 use crate::offset_cut_shapes::{NAMES, ball, boolean, cube, cylinder, seam, shape};
-use glam::{DVec2, DVec3};
+use glam::{DQuat, DVec2, DVec3};
 use operandi_core::offset_cut::{OffsetCut, OffsetCutSettings, OffsetCutSides, offset_cut};
 use operandi_core::*;
 use std::collections::BTreeSet;
@@ -131,6 +131,73 @@ fn the_seam_takes_a_bevel() {
     }
     let plain = shape("ball at corner");
     assert!(broken(&bevelled(&plain, &seam(&plain), 0.03)) > 0);
+}
+
+fn in_rows(m: &Mesh, width: f64, rows: u32) -> Result<OffsetCut> {
+    let settings = OffsetCutSettings {
+        rows,
+        ..settings(width)
+    };
+    offset_cut(m, &seam(m), &settings)
+}
+
+/// Rows splits the strip across without changing its outline, on every
+/// shape one row fits.
+#[test]
+fn rows_split_the_strip_on_every_shape() {
+    for name in NAMES {
+        let m = shape(name);
+        for width in [0.01, 0.03, 0.06] {
+            let at = format!("{name} at {width}");
+            let Ok(one) = cut(&m, width) else {
+                continue;
+            };
+            let out = in_rows(&m, width, 3).unwrap_or_else(|e| panic!("{at}: {e}"));
+            sound(&at, &m, &out);
+            assert_eq!(out.seam.len(), one.seam.len(), "{at}");
+            assert!(out.strip.len() > 2 * one.strip.len(), "{at}");
+            assert!(
+                (volume(&out.mesh) - volume(&m)).abs() < 0.002 * volume(&m),
+                "{at}"
+            );
+            let bevel = bevelled(&out.mesh, &out.seam, out.narrowest / 6.);
+            assert_eq!((broken(&bevel), borders(&bevel)), (0, 0), "{at}");
+        }
+    }
+}
+
+/// Three rows round a hole: three even rings on the flat face, exactly flat;
+/// on a ball the rows lie on the ball's own polygons.
+#[test]
+fn rows_are_even_and_stay_on_the_surface() {
+    let m = shape("hole");
+    let out = in_rows(&m, 0.03, 3).unwrap();
+    assert_eq!(out.strip.len(), 3 * 4 * 48);
+    let rings: BTreeSet<i64> = (out.strip.iter())
+        .flat_map(|&f| &out.mesh.faces[f as usize].vertices)
+        .map(|&v| out.mesh.vertices[v as usize])
+        .filter(|p| p.z == 0.5)
+        .map(|p| (p.truncate().length() * 200.).round() as i64)
+        .collect();
+    assert_eq!(rings, [50, 52, 54, 56].into());
+    let nearly = |p: &&DVec3| p.z.abs() > 0.4999 && p.z.abs() != 0.5;
+    assert_eq!(out.mesh.vertices.iter().filter(nearly).count(), 0);
+
+    let round = shape("ball minus box");
+    let out = in_rows(&round, 0.06, 4).unwrap();
+    let wall = |p: DVec3| {
+        let q = DQuat::from_rotation_z(-0.2) * p;
+        q.x.abs().max(q.y.abs()) < 0.2 + 1e-9
+    };
+    for &v in out
+        .strip
+        .iter()
+        .flat_map(|&f| &out.mesh.faces[f as usize].vertices)
+    {
+        let p = out.mesh.vertices[v as usize];
+        // The ball's polygons dip under its radius by less than this.
+        assert!(wall(p) || (0.596..0.6 + 1e-9).contains(&p.length()), "{p}");
+    }
 }
 
 /// Along a sharp edge that meets the seam the strip is as wide as anywhere

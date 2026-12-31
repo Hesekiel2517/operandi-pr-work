@@ -88,6 +88,7 @@ pub(crate) mod meshop_magnet;
 pub mod meshop_mdd;
 pub mod meshop_mesh_wrap;
 pub mod meshop_morph_influence;
+pub mod meshop_offset_cut;
 pub(crate) mod meshop_part_tag;
 pub(crate) mod meshop_pen_slice;
 pub mod meshop_point_cache;

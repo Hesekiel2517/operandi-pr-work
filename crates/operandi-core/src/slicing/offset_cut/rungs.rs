@@ -2,7 +2,7 @@
 //! the strip's outer edge, square to the seam and as long as the strip is
 //! wide.
 use super::seam::{Fan, Loop, Seam, Stop, StopAt, fan};
-use super::surface::{LOST, Place, Side, Stop as Ended, Surface};
+use super::surface::{LOST, Place, Side, Stop as Ended, Surface, on_segment};
 use crate::Result;
 use glam::{DQuat, DVec3};
 use std::collections::HashSet;
@@ -72,6 +72,9 @@ pub(super) struct Rung {
     pub(super) tip: usize,
     /// On a line the strip may not cross: the edge of it at the seam.
     pub(super) line: Option<(u32, u32)>,
+    /// That line's sides left and right of it, and how far along it the
+    /// strip goes.
+    follows: Option<(Option<Side>, Option<Side>, f64)>,
     /// How far from the seam its end has to be.
     pub(super) need: f64,
 }
@@ -154,6 +157,7 @@ fn at_stop(s: &Surface<'_>, seam: &Seam, way: &Loop, k: usize, width: f64) -> Re
                 end: End::inside(end),
                 tip: 0,
                 line: None,
+                follows: None,
                 need,
             }]
         }
@@ -280,6 +284,7 @@ fn at_point(
         end,
         tip: 0,
         line: None,
+        follows: None,
         need,
     };
     if lines.is_empty() && fan.next.is_some_and(|next| turns_round(s, first, next)) {
@@ -319,6 +324,7 @@ fn at_point(
         );
         out.push(Rung {
             line: before.or(after).map(|side| s.key(side)),
+            follows: Some((before, after, length)),
             ..rung(sides.0, sides.1, end, need.min(width))
         });
     }
@@ -402,7 +408,7 @@ fn between(s: &Surface<'_>, fan: &Fan, angle: f64, length: f64) -> Result<Betwee
 fn along_line(s: &Surface<'_>, left: Option<Side>, right: Option<Side>, length: f64) -> (End, f64) {
     let mut want = length;
     loop {
-        match walk_line(s, left, right, want) {
+        match walk_line(s, left, right, want, OFF_END) {
             Ok(end) => return (end, want),
             // Ended at this length: hold back from it.
             Err(whole) => want = HOLD * whole,
@@ -415,6 +421,7 @@ fn walk_line(
     mut left: Option<Side>,
     mut right: Option<Side>,
     length: f64,
+    off_end: f64,
 ) -> std::result::Result<End, f64> {
     let mut gone = 0.;
     let mut passed = HashSet::new();
@@ -431,7 +438,7 @@ fn walk_line(
         };
         let (a, b) = (s.point(from), s.point(to));
         let edge = a.distance(b);
-        let off = OFF_END * edge.min(length);
+        let off = off_end * edge.min(length);
         if gone + edge - off >= length {
             // The first point is the seam's own, with nothing to keep off.
             let least = if gone > 0. { off } else { 0. };
@@ -451,6 +458,31 @@ fn walk_line(
             return Err(gone);
         };
         (left, right) = next;
+    }
+}
+
+impl Rung {
+    /// The place `share` of the way out along the cross line, as the
+    /// polygons before and after it have it.
+    pub(super) fn part_way(&self, s: &Surface<'_>, start: DVec3, share: f64) -> (Place, Place) {
+        if let Some((left, right, length)) = self.follows.filter(|_| self.end.on_line())
+            && let Ok(end) = walk_line(s, left, right, length * share, 0.)
+        {
+            let on = |face: Option<usize>, other| Place {
+                pos: end.pos,
+                face: face.unwrap_or(other),
+            };
+            return (on(end.before, self.before), on(end.after, self.after));
+        }
+        let near = [
+            self.end.before,
+            self.end.after,
+            Some(self.before),
+            Some(self.after),
+        ];
+        let reach = start.distance(self.end.pos);
+        let at = s.nearest(near, start.lerp(self.end.pos, share), reach);
+        (at, at)
     }
 }
 
@@ -509,7 +541,7 @@ fn nearest_seam(s: &Surface<'_>, end: &End, reach: f64) -> f64 {
         for i in 0..s.len(face) {
             let side = (face, i);
             let (a, b) = s.ends(side);
-            let off = to_segment(end.pos, s.point(a), s.point(b));
+            let off = on_segment(end.pos, s.point(a), s.point(b)).distance(end.pos);
             if off >= reach {
                 continue;
             }
@@ -523,12 +555,6 @@ fn nearest_seam(s: &Surface<'_>, end: &End, reach: f64) -> f64 {
         }
     }
     nearest
-}
-
-fn to_segment(p: DVec3, a: DVec3, b: DVec3) -> f64 {
-    let d = b - a;
-    let t = (p - a).dot(d) / d.length_squared().max(f64::MIN_POSITIVE);
-    p.distance(a + d * t.clamp(0., 1.))
 }
 
 /// On the inside of a bend tighter than the strip is wide, cross lines run

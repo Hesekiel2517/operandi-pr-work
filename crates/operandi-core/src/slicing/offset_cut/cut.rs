@@ -76,6 +76,16 @@ struct Crossed {
     pos: DVec3,
 }
 
+/// What the strip is to look like.
+#[derive(Clone, Copy)]
+pub(super) struct Shape {
+    pub(super) width: f64,
+    /// How many polygons it is across.
+    pub(super) rows: u32,
+    /// Move the ends of old edges to the strip's corners.
+    pub(super) join: bool,
+}
+
 /// Why a cut could not be made.
 pub(super) enum Trouble<At> {
     /// Parts of the strip run into each other at these places.
@@ -105,13 +115,12 @@ struct Cutter<'a, 'm> {
 }
 
 /// Cut out the strip whose cross lines are `loops` (each with whether it is
-/// closed). `join` moves the ends of old edges to the strip's corners.
+/// closed).
 pub(super) fn cut(
     s: &Surface<'_>,
     seam: &Seam,
     loops: &[(Vec<Rung>, bool)],
-    width: f64,
-    join: bool,
+    shape: Shape,
 ) -> std::result::Result<Cut, Trouble<StopOf>> {
     let mut c = Cutter {
         s,
@@ -126,11 +135,12 @@ pub(super) fn cut(
         let id = p.old.unwrap_or_else(|| c.add(p.pos));
         c.seam_ids.push(id);
     }
-    let reach = join.then(|| MOVE * width.max(seam.spacing));
-    c.cut(loops, reach).map_err(|trouble| match trouble {
-        Trouble::TooClose(ids) => Trouble::TooClose(c.stops_at(&ids)),
-        Trouble::Other(why) => Trouble::Other(why),
-    })
+    let reach = (shape.join).then(|| MOVE * shape.width.max(seam.spacing));
+    c.cut(loops, reach, shape.rows)
+        .map_err(|trouble| match trouble {
+            Trouble::TooClose(ids) => Trouble::TooClose(c.stops_at(&ids)),
+            Trouble::Other(why) => Trouble::Other(why),
+        })
 }
 
 /// What is left of one polygon, and which of its sides are still there
@@ -155,7 +165,7 @@ impl Cutter<'_, '_> {
 
     /// Cut along every loop; `reach` is how far old edges' ends may move to
     /// the strip's corners, if they do.
-    fn cut(&mut self, loops: &[(Vec<Rung>, bool)], reach: Option<f64>) -> Outcome<Cut> {
+    fn cut(&mut self, loops: &[(Vec<Rung>, bool)], reach: Option<f64>, rows: u32) -> Outcome<Cut> {
         for (way, (rungs, closed)) in loops.iter().enumerate() {
             self.follow(way, rungs, *closed)?;
         }
@@ -165,7 +175,7 @@ impl Cutter<'_, '_> {
         if let Some(reach) = reach {
             merged = self.join_ends(&mut kept, reach);
         }
-        let strip = self.strip(&merged);
+        let strip = self.strip(&merged, rows);
         let mut out: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
         for (face, whole) in kept {
             let pieces = whole.pieces;
@@ -634,55 +644,93 @@ impl Cutter<'_, '_> {
         true
     }
 
-    /// The strip's polygons, one between each two cross lines.
-    fn strip(&self, merged: &HashMap<u32, u32>) -> Vec<Piece> {
-        let mut out = Vec::with_capacity(self.gaps.len());
-        for gap in &self.gaps {
+    /// The strip's polygons: `rows` of them between each two cross lines.
+    fn strip(&mut self, merged: &HashMap<u32, u32>, rows: u32) -> Vec<Piece> {
+        let gaps = std::mem::take(&mut self.gaps);
+        let mut lines: HashMap<(u32, u32), Vec<Across>> = HashMap::new();
+        for gap in &gaps {
+            for (rung, tip) in [(&gap.from, gap.tips.0), (&gap.to, gap.tips.1)] {
+                let key = (self.seam_ids[rung.seam], tip);
+                lines
+                    .entry(key)
+                    .or_insert_with(|| self.across(gap.way, rung, key, rows));
+            }
+        }
+        let mut out = Vec::with_capacity(gaps.len() * rows as usize);
+        for gap in &gaps {
             let (from, to) = (&gap.from, &gap.to);
             let (a, b) = (self.seam_ids[from.seam], self.seam_ids[to.seam]);
-            let corner = |id, pos, face, along| Corner {
-                id,
-                from: Place { pos, face },
-                along,
-            };
+            let (near, far) = (&lines[&(a, gap.tips.0)], &lines[&(b, gap.tips.1)]);
             // With a strip on one side only, the polygon on the other side
             // still has this edge.
             let own = a < self.base && b < self.base;
             let seam = own.then(|| edge_key(a, b));
-            let mut corners = vec![
-                corner(a, self.pos(a), from.after, seam),
-                corner(b, self.pos(b), to.before, to.line),
-                corner(
-                    gap.tips.1,
-                    to.end.pos,
-                    to.end.before.unwrap_or(to.before),
-                    None,
-                ),
-            ];
-            for x in gap
-                .crossed
-                .iter()
-                .rev()
-                .filter(|x| !merged.contains_key(&x.id))
-            {
-                corners.push(corner(x.id, x.pos, x.before, None));
-            }
-            corners.push(corner(
-                gap.tips.0,
-                from.end.pos,
-                from.end.after.unwrap_or(from.after),
-                from.line,
-            ));
-            without_repeats(&mut corners);
-            if corners.len() > 2 {
-                out.push(Piece {
-                    face: from.after,
-                    corners,
-                });
+            for row in 0..rows as usize {
+                let last = row + 1 == rows as usize;
+                let corner = |at: &Across, from: Place, along| Corner {
+                    id: at.id,
+                    from,
+                    along,
+                };
+                let (a, b) = (&near[row], &far[row]);
+                let (a_out, b_out) = (&near[row + 1], &far[row + 1]);
+                let mut corners = vec![
+                    corner(a, a.after, seam.filter(|_| row == 0)),
+                    corner(b, b.before, to.line),
+                    corner(b_out, b_out.before, None),
+                ];
+                let crossed = gap.crossed.iter().rev().filter(|_| last);
+                for x in crossed.filter(|x| !merged.contains_key(&x.id)) {
+                    corners.push(Corner {
+                        id: x.id,
+                        from: Place {
+                            pos: x.pos,
+                            face: x.before,
+                        },
+                        along: None,
+                    });
+                }
+                corners.push(corner(a_out, a_out.after, from.line));
+                without_repeats(&mut corners);
+                if corners.len() > 2 {
+                    let face = a.after.face;
+                    out.push(Piece { face, corners });
+                }
             }
         }
+        self.gaps = gaps;
         out
     }
+
+    /// Where the rows meet a cross line, from the seam to the strip's edge.
+    fn across(&mut self, way: usize, r: &Rung, ends: (u32, u32), rows: u32) -> Vec<Across> {
+        let start = self.pos(ends.0);
+        let place = |pos, face| Place { pos, face };
+        let mut out = vec![Across {
+            id: ends.0,
+            before: place(start, r.before),
+            after: place(start, r.after),
+        }];
+        for row in 1..rows {
+            let (before, after) = r.part_way(self.s, start, f64::from(row) / f64::from(rows));
+            let id = self.add(before.pos);
+            self.tips.push((id, (way, r.stop)));
+            out.push(Across { id, before, after });
+        }
+        out.push(Across {
+            id: ends.1,
+            before: place(r.end.pos, r.end.before.unwrap_or(r.before)),
+            after: place(r.end.pos, r.end.after.unwrap_or(r.after)),
+        });
+        out
+    }
+}
+
+/// A place on a cross line, as the polygons before and after it have it.
+struct Across {
+    id: u32,
+    before: Place,
+    after: Place,
 }
 
 /// Drops corners that repeat the one after them.

@@ -966,6 +966,8 @@ mod meshop_lace;
 mod meshop_loop_ring;
 #[path = "meshop_loop_slice.rs"]
 mod meshop_loop_slice;
+#[path = "meshop_offset_cut.rs"]
+mod meshop_offset_cut;
 #[path = "meshop_option_order.rs"]
 mod meshop_option_order;
 #[path = "meshop_part_tag.rs"]

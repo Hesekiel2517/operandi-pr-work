@@ -21,6 +21,8 @@ const OFF_POINT: f64 = 1e-6;
 const SIDE_SLACK: f64 = 1e-7;
 /// Two UV values nearer than this are the same (no UV seam between them).
 const SAME_UV: f64 = 1e-9;
+/// A point this share of the search's reach off the surface is on it.
+const ON_SURFACE: f64 = 1e-9;
 /// Polygons one line may cross before it counts as lost.
 const MAX_CROSSED: usize = 4000;
 
@@ -56,6 +58,18 @@ impl Flat {
     }
     pub(super) fn flat(&self, p: DVec3) -> DVec2 {
         DVec2::new((p - self.origin).dot(self.u), (p - self.origin).dot(self.v))
+    }
+    /// Whether a point laid flat with it is inside the polygon.
+    fn has(&self, q: DVec2) -> bool {
+        let n = self.corners.len();
+        let mut inside = false;
+        for i in 0..n {
+            let (a, b) = (self.corners[i], self.corners[(i + 1) % n]);
+            if (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+        inside
     }
     fn direction(&self, d: DVec3) -> DVec2 {
         DVec2::new(d.dot(self.u), d.dot(self.v))
@@ -324,6 +338,61 @@ impl<'m> Surface<'m> {
         Err(LOST.into())
     }
 
+    /// The place on the surface nearest `p`, looking from the polygons
+    /// `near` no further than `reach` and not across a kept line. On a flat
+    /// face that is `p` itself.
+    pub(super) fn nearest(&self, near: [Option<usize>; 4], p: DVec3, reach: f64) -> Place {
+        let mut todo: Vec<usize> = near.into_iter().flatten().collect();
+        let mut best = Place {
+            pos: p,
+            face: todo.first().copied().unwrap_or(0),
+        };
+        let mut off = f64::MAX;
+        let mut seen: HashSet<usize> = HashSet::new();
+        while let Some(face) = todo.pop() {
+            if !seen.insert(face) {
+                continue;
+            }
+            let Some(flat) = self.flat(face) else {
+                continue;
+            };
+            let foot = if flat.has(flat.flat(p)) {
+                let corner = self.point(self.mesh.faces[face].vertices[0]);
+                p - flat.normal * (p - corner).dot(flat.normal)
+            } else {
+                self.nearest_side(face, p)
+            };
+            // The first of two as near, so rounding doesn't decide.
+            if foot.distance(p) < off - ON_SURFACE * reach {
+                off = foot.distance(p);
+                best = Place { pos: foot, face };
+            }
+            for i in 0..self.len(face) {
+                let (a, b) = self.ends((face, i));
+                if !self.is_kept((face, i))
+                    && on_segment(p, self.point(a), self.point(b)).distance(p) < reach
+                    && let Some(mate) = self.mate((face, i))
+                {
+                    todo.push(mate.0);
+                }
+            }
+        }
+        if off <= ON_SURFACE * reach {
+            best.pos = p;
+        }
+        best
+    }
+
+    fn nearest_side(&self, face: usize, p: DVec3) -> DVec3 {
+        (0..self.len(face))
+            .map(|i| {
+                let (a, b) = self.ends((face, i));
+                on_segment(p, self.point(a), self.point(b))
+            })
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap_or(p)
+    }
+
     /// Whether the straight line between two places of one polygon stays in
     /// it (always, unless the polygon has an inside corner).
     fn sees(&self, a: Place, b: Place) -> bool {
@@ -345,6 +414,13 @@ impl<'m> Surface<'m> {
             (SIDE_SLACK..1. - SIDE_SLACK).contains(&away) && (0. ..=1.).contains(&share)
         })
     }
+}
+
+/// The point of segment a-b nearest `p`.
+pub(super) fn on_segment(p: DVec3, a: DVec3, b: DVec3) -> DVec3 {
+    let d = b - a;
+    let t = (p - a).dot(d) / d.length_squared().max(f64::MIN_POSITIVE);
+    a + d * t.clamp(0., 1.)
 }
 
 pub(super) const LOST: &str = "The surface beside the seam could not be followed";

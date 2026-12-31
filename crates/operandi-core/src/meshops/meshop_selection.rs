@@ -296,6 +296,10 @@ pub enum SelKind {
     /// Edges marked hard (the vertex normal tools' Hard Edges).
     #[serde(rename = "operandi.hardEdges.selop")]
     HardEdges {},
+    /// The seam of the latest Boolean below (its Intersecting Edges), or of
+    /// the Offset Cut after it.
+    #[serde(rename = "operandi.booleanSeam.selop")]
+    BooleanSeam {},
     /// Points whose value in weight map `map` is `min` to `max` (a point
     /// with no value counts as 0).
     #[serde(rename = "operandi.vmapValue.selop")]
@@ -575,6 +579,7 @@ impl SelKind {
             ),
             ("Select Coplanar Polygons", SelKind::coplanar(1.)),
             ("Select by Hard Edges", SelKind::HardEdges {}),
+            ("Select by Boolean Seam", SelKind::BooleanSeam {}),
             (
                 "Select Vertex Map Value",
                 SelKind::VertexMapValue {
@@ -629,6 +634,7 @@ impl SelKind {
             Self::PolygonTag { .. } => "Select by Polygon Tag",
             Self::Coplanar { .. } => "Select Coplanar Polygons",
             Self::HardEdges {} => "Select by Hard Edges",
+            Self::BooleanSeam {} => "Select by Boolean Seam",
             Self::VertexMapValue { .. } => "Select Vertex Map Value",
             Self::Falloff { .. } => "Select by Falloff",
             Self::ConditionalLoop(_) => "Select Conditional Loop",
@@ -1058,7 +1064,8 @@ impl SelOp {
             | SelKind::UvSeam { .. }
             | SelKind::Connected { .. }
             | SelKind::Coplanar { .. }
-            | SelKind::HardEdges { .. } => self.shape_picks(el, below),
+            | SelKind::HardEdges { .. }
+            | SelKind::BooleanSeam { .. } => self.shape_picks(el, below),
             SelKind::PolygonTag { .. }
             | SelKind::VertexMapValue { .. }
             | SelKind::Falloff { .. }
@@ -1556,6 +1563,13 @@ impl SelOp {
             SelKind::HardEdges {} => {
                 let hard = crate::vertex_normals::hard_edges(mesh);
                 let picked: Vec<bool> = el.edges.iter().map(|e| hard.contains(e)).collect();
+                out = el.of_edges(&picked);
+            }
+            SelKind::BooleanSeam {} => {
+                let seam = crate::slicing::boolean_seam::boolean_seam(mesh);
+                let picked: Vec<bool> = (el.edges.iter())
+                    .map(|e| seam.is_some_and(|seam| seam.contains(e)))
+                    .collect();
                 out = el.of_edges(&picked);
             }
             _ => {}

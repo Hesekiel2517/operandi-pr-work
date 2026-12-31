@@ -574,6 +574,7 @@ fn rule_kind_rows(
         | SelKind::PolygonTag { .. }
         | SelKind::Coplanar { .. }
         | SelKind::HardEdges { .. }
+        | SelKind::BooleanSeam { .. }
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
@@ -940,6 +941,9 @@ fn other_rule_rows(
             connect,
             range,
         } => coplanar_rows(ui, angle, connect, range),
+        SelKind::BooleanSeam {} => {
+            rows::note(ui, "The edges where the last Boolean's shapes cross.");
+        }
         SelKind::HardEdges {} => {
             rows::note(ui, "Edges marked hard by the vertex normal tools.");
         }
@@ -1076,6 +1080,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "edge.bevel.item" => "edge-bevel",
         "edge.chamfer.item" => "edge-chamfer",
         "edge.extrude.item" => "edge-extrude",
+        "edge.offsetCut.item" => "edge-offset-cut",
         "edge.relax.item" => "edge-relax",
         "pmodel.edge.subdivide" => "edge-add-point",
         "pmodel.splitEdges.item" => "edge",

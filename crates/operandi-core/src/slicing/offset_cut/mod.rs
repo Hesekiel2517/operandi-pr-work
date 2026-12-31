@@ -16,7 +16,7 @@ mod surface;
 
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
-use cut::Trouble;
+use cut::{Shape, Trouble};
 use rungs::TooClose;
 pub use seam::OffsetCutSides;
 use seam::{Seam, SeamOptions};
@@ -26,6 +26,8 @@ use surface::Surface;
 pub(crate) const NAME: &str = "Offset Cut";
 /// The narrowest strip, in metres.
 pub const MIN_WIDTH: f64 = 1e-6;
+/// The most rows of polygons across the strip.
+pub const MAX_ROWS: u32 = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -38,6 +40,8 @@ pub struct OffsetCutSettings {
     pub flip: bool,
     /// Space the seam's points evenly where it curves. Both Sides only.
     pub even_points: bool,
+    /// How many polygons the strip is across, from the seam to its edge.
+    pub rows: u32,
 }
 
 impl Default for OffsetCutSettings {
@@ -47,6 +51,7 @@ impl Default for OffsetCutSettings {
             sides: OffsetCutSides::Both,
             flip: false,
             even_points: true,
+            rows: 1,
         }
     }
 }
@@ -130,7 +135,7 @@ fn with_points(
         .map(|way| vec![width; way.stops.len()])
         .collect();
     for _ in 0..TRIES {
-        let close = match attempt(surface, &seam, width, &mut widths) {
+        let close = match attempt(surface, &seam, settings, &mut widths) {
             Ok(out) => return Ok(out),
             Err(Trouble::TooClose(close)) => close,
             Err(Trouble::Other(why)) => return Err(format!("{why}. Try a smaller Width")),
@@ -156,9 +161,11 @@ fn with_points(
 fn attempt(
     surface: &Surface<'_>,
     seam: &Seam,
-    width: f64,
+    settings: &OffsetCutSettings,
     widths: &mut [Vec<f64>],
 ) -> std::result::Result<OffsetCut, Trouble<cut::StopOf>> {
+    let width = settings.width;
+    let rows = settings.rows.clamp(1, MAX_ROWS);
     let mut loops = Vec::with_capacity(seam.loops.len());
     for (way, widths) in seam.loops.iter().zip(widths.iter_mut()) {
         let rungs = rungs::rungs(surface, seam, way, width, widths)?;
@@ -171,7 +178,7 @@ fn attempt(
     // cleanest polygons; where it doesn't work out, the strip gets corners
     // where they are.
     let cut = |join| {
-        let cut = cut::cut(surface, seam, &loops, width, join)?;
+        let cut = cut::cut(surface, seam, &loops, Shape { width, rows, join })?;
         carry::build(surface, seam, cut, narrowest).map_err(Trouble::Other)
     };
     cut(true).or_else(|_| cut(false))
