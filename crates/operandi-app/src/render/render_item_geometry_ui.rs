@@ -4,6 +4,7 @@
 //! UIC-113).
 use crate::form::Unit;
 use crate::form::rows::{choice_d, number_d, section};
+use crate::render::render_rows::RenderRows;
 use crate::*;
 use operandi_core::render_settings::{
     DICING_RATE_RANGE, MAX_SUBDIVISIONS, OFFSCREEN_DICING_SCALE_RANGE, RenderSettings,
@@ -17,12 +18,13 @@ const RENDER_CAMERA: &str = "Render Camera";
 pub(crate) fn geometry_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     cameras: &[(u64, String)],
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
     section(ui, "Geometry", false, |ui| {
+        defaults.channel("dicingRate");
         note(number_d(
             ui,
             "Dicing Rate",
@@ -33,6 +35,7 @@ pub(crate) fn geometry_section(
             "Displaced surfaces are cut into pieces about this many pixels across \
              before they move. Lower shows finer detail and uses more memory",
         ));
+        defaults.channel("offscreenDicingScale");
         note(number_d(
             ui,
             "Offscreen Dicing Scale",
@@ -44,6 +47,7 @@ pub(crate) fn geometry_section(
              to save memory. 1 dices them like the rest; higher can blur them in \
              reflections and shadows",
         ));
+        defaults.channel("maxSubdivisions");
         note(number_d(
             ui,
             "Max Subdivision Level",

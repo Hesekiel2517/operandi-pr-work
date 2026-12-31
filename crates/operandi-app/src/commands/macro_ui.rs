@@ -35,6 +35,8 @@ pub(crate) struct Macros {
     /// that runs now is (macro_run.rs).
     pub(crate) run: Option<Box<crate::macro_run::Run>>,
     pub(crate) nested: usize,
+    /// The tool to turn on again after the macro (MGP-81).
+    pub(crate) tool_after: Option<String>,
     /// A frame's time for a macro's lines; a test of that makes it shorter.
     pub(crate) budget: std::time::Duration,
     /// The Macros folder as last read.
@@ -52,6 +54,7 @@ impl Default for Macros {
             recorder: Recorder::default(),
             run: None,
             nested: 0,
+            tool_after: None,
             budget: crate::macro_run::BUDGET,
             stored: Vec::new(),
             dialog: None,
@@ -79,10 +82,13 @@ const LINES: &[&str] = &[
     "macro.run",
     "macro.runFile",
     "script.mapKey",
+    "operandi.macro.addFromHistory",
     "operandi.macro.delete",
     "operandi.macro.describe",
+    "operandi.macro.duplicate",
     "operandi.macro.open",
     "operandi.macro.rename",
+    "operandi.macro.save",
     "operandi.macro.setLine",
 ];
 
@@ -146,7 +152,7 @@ const NOTHING_RECORDED: &str = "Nothing is recorded yet; click Record and do som
 impl Operandi {
     fn macro_command(&mut self, name: &str, rest: &str) -> Said {
         match name {
-            "macro.record" => Ok(self.macro_record()),
+            "macro.record" => self.macro_record(rest),
             "macro.recordUICommands" => self.macro_ui_lines(rest),
             "macro.replayRecorded" => self.macro_replay(rest),
             "macro.saveRecorded" => {
@@ -155,6 +161,7 @@ impl Operandi {
             }
             "macro.storeRecorded" => {
                 let a = bound(name, rest, &["name", "desc"])?;
+                self.macro_end_recording();
                 let lines = self.macro_recorded()?;
                 self.macro_keep(Ask::Store, a, &lines)
             }
@@ -187,15 +194,45 @@ impl Operandi {
 
     // --------------------------------------------------------- recorder
 
-    fn macro_record(&mut self) -> String {
-        let recorder = &mut self.macros.recorder;
-        if !recorder.on {
-            recorder.start(&self.editor);
-            return "Recording a macro".into();
+    /// `macro.record` with state: true or false, or on and off in turn
+    /// without it (MGP-51).
+    fn macro_record(&mut self, rest: &str) -> Said {
+        let a = bound("macro.record", rest, &["state"])?;
+        let on = self.macros.recorder.on;
+        let wanted = match a[0].as_deref() {
+            None => !on,
+            Some("?") => return Ok(u8::from(on).to_string()),
+            Some(state) => operandi_core::command_args::boolean("state", state)?,
+        };
+        Ok(match (on, wanted) {
+            (false, true) => {
+                self.macros.recorder.start(&self.editor);
+                "Recording a macro".into()
+            }
+            (true, false) => self.macro_stop_recording(),
+            (true, true) => "Already recording; it goes on".into(),
+            (false, false) => "Nothing is being recorded".into(),
+        })
+    }
+
+    /// Saving, storing or replaying ends the recording first (MGP-51).
+    fn macro_end_recording(&mut self) {
+        if self.macros.recorder.on {
+            self.macro_stop_recording();
         }
-        recorder.stop(&self.editor);
+    }
+
+    fn macro_stop_recording(&mut self) -> String {
+        // MGP-55: a tool that stays on gets its last line all the same, so
+        // that a replay ends as it should.
+        let open = self
+            .history_tool()
+            .map(|tool| format!("tool.set {tool} off"));
+        let recorder = &mut self.macros.recorder;
+        recorder.stop(open, &self.editor);
         let count = recorder.lines(&self.editor).len();
         let lines = if count == 1 { "line" } else { "lines" };
+        let recorder = &self.macros.recorder;
         let missing = recorder.missing(&self.editor);
         match missing.as_slice() {
             [] => format!("Recorded {count} {lines}"),
@@ -216,9 +253,14 @@ impl Operandi {
         if given == "?" {
             return Ok(self.macros.recorder.ui_lines.id().into());
         }
-        let mode = UiLines::ALL.into_iter().find(|m| m.id() == given);
-        self.macros.recorder.ui_lines = mode.ok_or("Use automatic, always or never")?;
-        Ok(format!("Interface commands are recorded: {given}"))
+        // MGP-84: `auto`, or the choice's number.
+        let named = |(i, m): &(usize, UiLines)| {
+            m.id() == given || i.to_string() == given || (*i == 0 && given == "auto")
+        };
+        let mode = UiLines::ALL.into_iter().enumerate().find(named);
+        let (_, mode) = mode.ok_or("Use automatic, always or never")?;
+        self.macros.recorder.ui_lines = mode;
+        Ok(format!("Interface commands are recorded: {}", mode.id()))
     }
 
     fn macro_recorded(&self) -> std::result::Result<Vec<String>, String> {
@@ -236,6 +278,7 @@ impl Operandi {
             .ok()
             .filter(|n| (1..=most).contains(n))
             .ok_or_else(|| format!("count: must be a whole number from 1 to {most}"))?;
+        self.macro_end_recording();
         let lines = self.macro_recorded()?;
         let text = macro_file::write_recorded("", lines.iter().map(String::as_str));
         self.macro_play("Recorded", macro_file::parse(&text)?, count);
@@ -243,6 +286,7 @@ impl Operandi {
     }
 
     fn macro_save(&mut self, path: Option<&str>) -> Said {
+        self.macro_end_recording();
         let lines = self.macro_recorded()?;
         let Some(path) = path.map(str::trim).filter(|p| !p.is_empty()) else {
             return self.macro_choose_file("macro.saveRecorded", true);
@@ -347,11 +391,13 @@ impl Operandi {
             "operandi.macro.rename" => "to",
             "operandi.macro.describe" => "desc",
             "operandi.macro.setLine" => "line",
+            "operandi.macro.duplicate" => "to",
+            "operandi.macro.save" => "filename",
             _ => "",
         };
         let names = ["name", second, "text"];
         let takes = match command {
-            "operandi.macro.delete" => 1,
+            "operandi.macro.delete" | "operandi.macro.addFromHistory" => 1,
             "operandi.macro.setLine" => 3,
             _ => 2,
         };
@@ -359,6 +405,9 @@ impl Operandi {
         let name = a[0].as_deref().ok_or("Give name: (a stored macro)")?;
         let path = self.macro_stored(name)?;
         let value = a.get(1).cloned().flatten();
+        if command == "operandi.macro.save" && value.is_none() {
+            return self.macro_choose_file(&format!("{command} name:{}", word(name)), true);
+        }
         let value = || value.ok_or_else(|| format!("Give {second}:"));
         let said = match command {
             "operandi.macro.rename" => self.macro_rename(&path, name, &value()?)?,
@@ -370,6 +419,29 @@ impl Operandi {
             "operandi.macro.setLine" => {
                 set_line(&path, &value()?, a[2].as_deref().unwrap_or_default())?;
                 format!("Changed the macro {name}")
+            }
+            "operandi.macro.duplicate" => {
+                let folder = self.environment.paths().macros();
+                let to = match a[1].clone() {
+                    Some(to) => to,
+                    None => free_name(&folder, name),
+                };
+                macro_file::check_name(&to)?;
+                if self.macro_stored(&to).is_ok() {
+                    return Err(format!("There already is a macro called {to}"));
+                }
+                copy(&path, &macro_store::path_for(&folder, &to))?;
+                format!("Duplicated the macro {name} as {to}")
+            }
+            "operandi.macro.save" => {
+                let to = crate::settings::input_map_files::expand_home(value()?.trim());
+                copy(&path, &to)?;
+                format!("Saved {}", to.display())
+            }
+            "operandi.macro.addFromHistory" => {
+                let lines = self.macro_history_lines()?;
+                add_lines(&path, &lines)?;
+                format!("Lines added to the macro {name}: {}", lines.len())
             }
             _ => {
                 std::fs::remove_file(&path).map_err(|e| format!("Couldn't delete {name}: {e}"))?;
@@ -402,6 +474,7 @@ impl Operandi {
             a[0].as_deref().ok_or("Give asFile: (true or false)")?,
         )?;
         let form = self.workbench_id(a[1].as_deref());
+        self.macro_end_recording();
         self.macro_recorded()?;
         let (said, name, shown) = match (as_file, &a[2], &a[3]) {
             (true, None, _) => {
@@ -538,6 +611,31 @@ impl Operandi {
             _ => self.macros.dialog = Some((ask, form)),
         }
     }
+}
+
+/// `name` with the first number that isn't taken: `Flip 2`.
+fn free_name(folder: &Path, name: &str) -> String {
+    let names = (2..).map(|n: usize| format!("{name} {n}"));
+    { names }
+        .find(|name| macro_store::find(folder, name).is_none())
+        .unwrap_or_default()
+}
+
+/// Copies a macro's file as it is, comments included.
+fn copy(from: &Path, to: &Path) -> std::result::Result<(), String> {
+    let text = std::fs::read_to_string(from).map_err(|e| e.to_string())?;
+    macro_store::write(to, &text)
+}
+
+/// Adds commands that ran to the end of the macro at `path`.
+fn add_lines(path: &Path, lines: &[String]) -> std::result::Result<(), String> {
+    let mut text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let added = macro_file::write_recorded("", lines.iter().map(String::as_str));
+    text.push_str(added.split_once('\n').map_or("", |(_, lines)| lines));
+    macro_store::write(path, &text)
 }
 
 /// Changes command `number` (from 1) of the macro at `path` in place, so

@@ -609,7 +609,8 @@ following the render subdivision; `null` is a point or corner without a
 value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
-matrix, cheap enough for a bridge that sends moves on every tick. It always
+matrix, where links, constraints and expressions put them, cheap enough for
+a bridge that sends moves on every tick. It always
 reads the current document and ignores the full-snapshot arguments `time`,
 `geometry`, `matrices` and `lxo`.
 `time:<seconds>` (Python `time=`) reads the scene
@@ -840,7 +841,9 @@ changes (once the pointer is let go), so the panel applies itself.
   command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
-  lists it by its label, and the slot docks, tabs, tears off and saves
+  lists it by its label, a viewport zone offers it on its strip and in
+  its panel menu (`operandi.layout.zone zone:lower show:{Kit View
+  <kit>.<id>}`; `window_layout/zone_kit_views.rs`), and the slot docks, tabs, tears off and saves
   with the layout (kind `Kit View <kit>.<id>`; with the kit off it says
   so and keeps its place). It shows `image` (a file in the kit's
   folders, loaded again whenever it changes) with zoom about the pointer

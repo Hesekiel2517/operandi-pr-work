@@ -38,6 +38,9 @@ pub struct KitMaterialKind {
     /// A node kind's output port type (#1412, `nodes/kit_links.rs`):
     /// its layers are Folders that don't shade.
     pub output: Option<String>,
+    /// The folders the kit's own `[[menu]]` entry for it sits in; Add
+    /// Layer sorts node kinds by them (`kit_material_menu`).
+    pub menu_folders: Vec<String>,
 }
 
 impl KitMaterialKind {
@@ -51,7 +54,20 @@ impl KitMaterialKind {
             color: decl.color,
             fields: decl.fields.clone(),
             output: decl.output.clone(),
+            menu_folders: Vec::new(),
         }
+    }
+
+    /// Every kind of the kit `id` with manifest `m`.
+    pub fn of_kit(id: &str, m: &crate::kit_manifest::KitManifest) -> Vec<Self> {
+        m.materials
+            .iter()
+            .map(|d| {
+                let mut kind = Self::new(id, &m.kit.name, d);
+                kind.menu_folders = super::kit_material_menu::menu_folders(m, &kind.id);
+                kind
+            })
+            .collect()
     }
 
     /// Every value at its default (checked when the kit was loaded).
@@ -98,12 +114,7 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> Vec<KitMaterialKind> {
     kits.iter()
         .filter(|k| state.is_on(k))
         .filter_map(|k| Some((k.id(), k.manifest.as_ref().ok()?)))
-        .flat_map(|(id, m)| {
-            m.materials
-                .iter()
-                .map(|d| KitMaterialKind::new(&id, &m.kit.name, d))
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|(id, m)| KitMaterialKind::of_kit(&id, m))
         .collect()
 }
 
@@ -262,6 +273,18 @@ impl ShaderTree {
 
     pub fn kit_layers_snapshot(&self) -> Value {
         snapshot(self)
+    }
+
+    /// The kit to show beside kit layer `id`'s name: the kit's name, or its
+    /// id when it isn't turned on. `None` on Operandi's own layers and when
+    /// the layer's name says it already ("Octane Noise").
+    pub fn kit_name_of(&self, id: NodeId) -> Option<String> {
+        let node = self.get(id)?;
+        let data = node.extras.kit.as_deref()?;
+        let kinds = KINDS.read().unwrap_or_else(|e| e.into_inner());
+        let kind = kinds.iter().find(|k| k.kit == data.kit);
+        let kit = kind.map_or(&data.kit, |k| &k.kit_name);
+        (!crate::shader_tree::names_kit(&node.name, kit)).then(|| kit.clone())
     }
 
     /// Kit layer `id`'s loaded kind (#1412: the board asks the tree, so

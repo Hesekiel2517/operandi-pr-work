@@ -5,6 +5,14 @@ The **Settings** tab of the Render item sets how clean the final picture is and 
 
 Click **Render** at the top of the Shader Tree, then click **Settings** in the Properties panel.
 
+## Key, copy and reset a setting
+
+Each setting is a [channel](../animation/channel-status-lights.md), here and on the Render item's other tabs. Click the light next to it to set a key on this frame. Right-click it for **Copy**, **Paste**, **Add Key**, **Remove Key** and **Reset**, which puts back a new scene's value. **Cmd+C** and **Cmd+V** (Ctrl on Windows and Linux) with the pointer over the rows copy and paste the channels whose labels you clicked.
+
+- **Paste** goes onto a setting of the same kind: a depth onto another depth, not onto a switch.
+- **Maximum Quality**, the depths and other whole numbers jump at each key. **Noise Threshold** and other decimal numbers ease between keys.
+- **Renderer** and **Dicing Camera** can't hold keys, because they aren't numbers. A [render pass](render-passes.md) can change them.
+
 ## Parts of the tab
 
 ### Sampling

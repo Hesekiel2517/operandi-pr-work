@@ -14,6 +14,7 @@ use operandi_core::command_record::quote_text;
 use operandi_core::kit_render::{
     self, KitRenderer, RendererButton, RendererSetting, SettingKind, SettingSection, SettingValue,
 };
+use operandi_core::kits::renderer_channels;
 use operandi_core::render_settings::RenderSettings;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -201,6 +202,7 @@ fn title_case(label: &str) -> String {
 /// UIC-58/59. A hint can only group three consecutive, named float
 /// fields. Keep scalar rows for incomplete groups and out-of-range scenes.
 fn renderer_color_row(
+    app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
     renderer: &str,
@@ -229,6 +231,10 @@ fn renderer_color_row(
     let can_reset = rgb != defaults;
     let field = ui
         .push_id((renderer, &red.key), |ui| {
+            if channels.iter().all(|c| renderer_channels::keyable(c)) {
+                let names = channels.map(|c| renderer_channels::channel(renderer, c));
+                app.render_row(&names.each_ref().map(String::as_str));
+            }
             crate::form::rows::status(can_reset);
             crate::form::rows::row(ui, &title_case(&hint.label), |ui| {
                 let options = crate::colour_field::Options::ui().with_default(defaults, can_reset);
@@ -286,11 +292,11 @@ pub(super) fn rows(
                 let why = renderer.greyed_out(s, setting);
                 // Greyed in place, never hidden (UIC-92, UIC-117).
                 let colour = ui.gated_ui(why.as_deref(), |ui| {
-                    if let Some(r) = renderer_color_row(ui, s, &renderer.id, left) {
+                    if let Some(r) = renderer_color_row(app, ui, s, &renderer.id, left) {
                         note(r);
                         return true;
                     }
-                    note(setting_row(ui, s, renderer, setting));
+                    note(setting_row(app, ui, s, renderer, setting));
                     // On the row right under its field (UIC-116).
                     if setting.file && browse_button(ui, setting).clicked() {
                         *pressed = Some(Pressed::Browse(setting.key.clone()));
@@ -346,6 +352,7 @@ fn kit_button(
 /// status light against the renderer's default (UIC-112) and a tooltip
 /// naming the renderer's key (UIC-119).
 fn setting_row(
+    app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
     renderer: &KitRenderer,
@@ -365,6 +372,9 @@ fn setting_row(
     // Its own id: labels may repeat between sections.
     let response = ui
         .push_id((&renderer.id, &setting.key), |ui| {
+            if renderer_channels::keyable(setting) {
+                app.render_row(&[&renderer_channels::channel(&renderer.id, setting)]);
+            }
             if !setting.choices.is_empty() {
                 let mut options: Vec<(SettingValue, &str)> = setting
                     .choices

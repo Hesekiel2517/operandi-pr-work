@@ -1361,7 +1361,7 @@ fn scene(
     }
     scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
     resolve_replicators(&mut scene, &items, &mut report);
-    scene.render_camera = super::import_extras::render_camera(&items, &scene);
+    scene.render_camera = super::render_camera_import::base(&items, &extras);
     // Rig pieces, then keys and the scene's time (they key piece channels
     // too), then what needs the setup pose (spec lxo-import-anim-rig).
     super::user_channels::create(&mut scene, &items, &mut report);
