@@ -131,3 +131,82 @@ fn uic160_new_pie_and_slot_lines_come_from_the_command_history() {
     frames(&mut a, &ctx, 2);
     assert!(a.form_editor.rects.contains_key("my.pie@3"));
 }
+
+/// Holds > Script: the file window's answer becomes the slot's line, with
+/// the script's name as its label unless the user gave one.
+#[test]
+fn uic309_a_script_slot_runs_the_file_chosen_for_it() {
+    fn first(request: file_chooser::Choose) -> Option<PathBuf> {
+        assert!(matches!(request, file_chooser::Choose::Script { .. }));
+        Some("/my scripts/Tidy {up}.py".into())
+    }
+    fn second(_: file_chooser::Choose) -> Option<PathBuf> {
+        Some("/my scripts/other.py".into())
+    }
+    fn cancel(_: file_chooser::Choose) -> Option<PathBuf> {
+        None
+    }
+    let (mut a, ctx) = app();
+    let slot = |a: &Operandi| a.forms.get(pie_menu::VIEW).unwrap().controls[2].clone();
+    let before = slot(&a);
+    a.chooser = Some(cancel);
+    a.execute("operandi.form.chooseScript index:2 form:pie.view");
+    assert_eq!(slot(&a), before, "cancelled");
+    // An empty slot takes the script's name.
+    a.execute("operandi.form.slot index:2 form:pie.view");
+    a.chooser = Some(first);
+    a.execute("operandi.form.chooseScript index:2 form:pie.view");
+    assert_eq!(
+        slot(&a).command.as_deref(),
+        Some("operandi.python.run file:{/my scripts/Tidy {up}.py}"),
+        "{}",
+        a.status
+    );
+    assert_eq!(slot(&a).label, "Tidy {up}");
+    // Another script renames it; the user's own label stays.
+    a.chooser = Some(second);
+    a.execute("operandi.form.chooseScript index:2 form:pie.view");
+    assert_eq!(slot(&a).label, "other");
+    a.execute(
+        "operandi.form.slot index:2 line:{operandi.python.run file:/a.py} label:Mine form:pie.view",
+    );
+    a.execute("operandi.form.chooseScript index:2 form:pie.view");
+    assert_eq!(slot(&a).label, "Mine");
+    let kept = slot(&a);
+    // Not on a slot the pie hasn't got, nor on a form that isn't a pie.
+    for line in [
+        "operandi.form.chooseScript index:8 form:pie.view",
+        "operandi.form.chooseScript index:0 form:menu.system",
+    ] {
+        a.execute(line);
+        assert_eq!(slot(&a), kept, "{line}");
+    }
+    // The Inspector has a Script row for it.
+    a.execute("operandi.form.select form:pie.view");
+    a.form_editor.selected = Some((pie_menu::VIEW.to_owned(), Some(2)));
+    frames(&mut a, &ctx, 3);
+    assert!(a.form_editor.rects.contains_key("Choose Script"));
+}
+
+/// Holds > Macro: a stored macro by its name, with the script's label rule.
+#[test]
+fn uic309_a_macro_slot_runs_the_stored_macro_chosen_for_it() {
+    let (mut a, ctx) = app();
+    let folder = a.environment.paths().macros();
+    let text = format!("{}\nGrid.Hide\n", operandi_core::macro_file::HEADER);
+    macro_store::write(&macro_store::path_for(&folder, "My Road"), &text).unwrap();
+    let slot = |a: &Operandi| a.forms.get(pie_menu::VIEW).unwrap().controls[2].clone();
+    a.execute("operandi.form.slot index:2 form:pie.view");
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "My Road");
+    assert_eq!(slot(&a).command.as_deref(), Some("@{My Road}"));
+    assert_eq!(slot(&a).label, "My Road", "{}", a.status);
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "Other");
+    assert_eq!(slot(&a).label, "Other");
+    a.execute("operandi.form.slot index:2 line:{@{Other}} label:Mine form:pie.view");
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "My Road");
+    assert_eq!(slot(&a).label, "Mine");
+    a.execute("operandi.form.select form:pie.view");
+    a.form_editor.selected = Some((pie_menu::VIEW.to_owned(), Some(2)));
+    frames(&mut a, &ctx, 3);
+    assert!(a.form_editor.rects.contains_key("Choose Macro"));
+}

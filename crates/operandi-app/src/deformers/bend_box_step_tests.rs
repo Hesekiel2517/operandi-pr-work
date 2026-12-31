@@ -71,6 +71,23 @@ fn the_handles_sit_on_a_moved_and_sized_mesh() {
 }
 
 #[test]
+fn ctrl_steps_a_ring_of_the_step_by_five_percent() {
+    let ctx = Context::default();
+    let mut a = picked(&ctx);
+    let mut b = bend(&a);
+    b.options.add_ring(0.32).unwrap();
+    assert!(a.set_bend(b.home, b.options));
+    // On a sized mesh too: the steps are the box's, not the scene's.
+    let item = op(&a).item;
+    a.editor.scene.item_mut(item).unwrap().transform.scale *= 0.5;
+    let b = bend(&a);
+    let length = screen(&a, b.ring_middle(2)) - screen(&a, b.ring_middle(0));
+    super::bend_box_tests::ctrl_drag_middle(&mut a, 1, length * 0.24);
+    let slid = bend(&a).options.rings.list[1].at;
+    assert!((slid - 0.55).abs() < 1e-9, "{slid}");
+}
+
+#[test]
 fn off_the_handles_the_steps_own_drags_work() {
     let ctx = Context::default();
     let mut a = picked(&ctx);

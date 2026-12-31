@@ -1040,7 +1040,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
         ],
         ),
-    script("symmetry.set", Tools, "Sets symmetry: axis off|x|y|z and offset.")
+    script("symmetry.set", Tools, "Sets symmetry: axis off|x|y|z, offset and join_at_center.")
         .operandi()
         .undo()
         .headless(
@@ -1055,6 +1055,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "offset",
                 "number",
                 "Symmetry plane offset along the axis, metres; default 0.",
+            ),
+            jopt(
+                "join_at_center",
+                "boolean",
+                "Dragged points stop at the symmetry plane, and mirrored pairs that meet there join on release; left out, it stays as it was.",
             ),
         ],
         ),

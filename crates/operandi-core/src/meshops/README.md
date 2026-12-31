@@ -23,6 +23,8 @@ each and look alike, so it is easier than it looks.
 - `mesh_stack_builtin.rs`, `mesh_stack_tools.rs`, `mesh_stack_deform.rs`,
   `mesh_stack_items.rs`: groups of built-in ops (direct tools as ops,
   Deform tools, Boolean and Merge Meshes).
+- `add_deformer.rs`: the Deformers tab's buttons, a deformer on every
+  selected mesh with one effector between them.
 - `morph_run.rs`: a run of Morph Influences added up in one go, with the
   meshes between them made only when read.
 - `stack_end.rs`: the step the stack ends at (`operandi.meshStack.end`);

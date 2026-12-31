@@ -338,6 +338,17 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-python/src/operandi.py", "def history("),
     },
     Sight {
+        state: "Macro recorder, on or off",
+        read: "enabled()",
+        hear: &[],
+        change: "macro.record",
+        gap: "No event. The recorded lines can't be read; macro.saveRecorded writes them to a file.",
+        anchor: (
+            "crates/operandi-app/src/commands/macro_recorder.rs",
+            "pub(crate) struct Recorder",
+        ),
+    },
+    Sight {
         state: "Scene file",
         read: "scene_file()",
         hear: &["scene_loaded", "scene_saved"],

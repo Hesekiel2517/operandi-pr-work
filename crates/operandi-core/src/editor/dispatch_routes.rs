@@ -5,6 +5,23 @@ use super::falloff_commands::is_falloff_edit;
 use super::*;
 
 impl Editor {
+    /// The Deformers tab's commands (`meshops::add_deformer`); `None` when
+    /// `cmd` isn't one.
+    fn route_deformer(&mut self, cmd: &Command) -> Option<Result<()>> {
+        Some(match cmd {
+            Command::AddDeformer(deformer) => self.add_tab_deformer(*deformer),
+            Command::AddLattice(setup) => self.add_lattice(*setup),
+            Command::AddSplineNodes(setup) => self.add_spline_nodes(*setup, false),
+            Command::AddBezierNodes(setup) => self.add_spline_nodes(*setup, true),
+            Command::SetNodeTangent { item, outgoing, to } => {
+                self.set_node_tangent(*item, *outgoing, *to)
+            }
+            Command::AddCurveConstraint(curve) => self.add_curve_constraint(*curve),
+            Command::AddMeshWrap(cage) => self.add_mesh_wrap(*cage),
+            _ => return None,
+        })
+    }
+
     /// Edits that run the same whatever tool is open: their own preflight
     /// refuses a Pen draft, a live stage or a session instead of confirming,
     /// dropping or consuming it, so they come before every other route.
@@ -102,6 +119,15 @@ impl Editor {
         }
         if let Command::RenameMaterial { old, new } = &cmd {
             return self.rename_material(old, new).map(|()| None);
+        }
+        if let Command::RenameTool(edit) = &cmd {
+            return self.rename_tool(edit).map(|()| None);
+        }
+        if let Command::CommandRegion(edit) = &cmd {
+            return self.edit_command_regions(edit).map(|()| None);
+        }
+        if let Some(done) = self.route_deformer(&cmd) {
+            return done.map(|()| None);
         }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
@@ -316,9 +342,6 @@ impl Editor {
             return self.dispatch_mode(*mode).map(|()| None);
         }
         if let Command::SetPolygonTagKind(kind) = cmd {
-            if let Some(reason) = kind.unavailable_reason() {
-                return Err(format!("{}: {reason}", kind.label()));
-            }
             self.polygon_tag_kind = kind;
             self.scene.set_tag_kind(kind);
             self.revision = self.revision.wrapping_add(1);

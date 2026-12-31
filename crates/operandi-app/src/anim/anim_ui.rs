@@ -326,6 +326,35 @@ impl AnimUi {
 }
 
 impl Operandi {
+    /// Cmd+V over a panel's channel rows (#133). The Render item and shader
+    /// layers aren't items, so the command's default (the selected items)
+    /// would miss them: their panel names its own channels, the selected
+    /// ones or else the copied names.
+    pub(crate) fn channel_paste_line(&self, ctx: &egui::Context) -> String {
+        let line = "operandi.channel.paste";
+        let under = crate::form::rows::channel_under_pointer(ctx)
+            .and_then(|c| ChannelKey::parse(&c).ok())
+            .filter(|k| k.layer_id().is_some());
+        let Some(under) = under else {
+            return line.into();
+        };
+        let anim = &self.editor.anim;
+        let selected = anim.selected_channels.iter();
+        let mut onto: Vec<String> = selected
+            .filter(|k| k.item == under.item)
+            .map(ChannelKey::text)
+            .collect();
+        if onto.is_empty() {
+            let copied = anim.channel_clipboard.iter();
+            onto = copied
+                .map(|(name, _)| ChannelKey::new(under.item, name).text())
+                .collect();
+        }
+        format!("{line} channels:{}", onto.join(","))
+    }
+}
+
+impl Operandi {
     fn open_anim_dialog(&mut self, kind: &str) {
         use form::{Row, Unit, When};
         let s = &self.editor.scene;
@@ -813,6 +842,7 @@ impl Operandi {
         size: Option<[u32; 2]>,
     ) -> std::result::Result<(), String> {
         let scene = &self.editor.scene;
+        let by_render = camera == Some(PlayblastCamera::Render);
         let camera = match camera {
             None => None,
             Some(PlayblastCamera::Render) => Some(
@@ -826,6 +856,8 @@ impl Operandi {
             let before = self.camera.clone();
             self.look_through(id)?;
             job.restore_camera = Some(before);
+            // The render camera's keys cut to other cameras as it records.
+            self.camera.through_render = by_render;
         }
         let scene = &self.editor.scene;
         // The camera the view looks through now, if any: its render frame
@@ -1155,6 +1187,7 @@ impl Operandi {
         Some(RowLight {
             status: status.flatten(),
             row: crate::form::rows::AnimRow {
+                light: status.flatten(),
                 selected: keys
                     .iter()
                     .any(|k| self.editor.anim.selected_channels.contains(k)),
@@ -1224,6 +1257,12 @@ impl RowLight {
             self.status
                 .unwrap_or_else(|| ChannelStatus::from_non_default(non_default)),
         );
+        self.give();
+    }
+
+    /// Makes the next row keyable. A static channel's None or Constant is
+    /// left to the row, for rows that know their own default (`*_d`).
+    pub(crate) fn give(&self) {
         crate::form::rows::anim_channel(self.row.clone());
     }
 }

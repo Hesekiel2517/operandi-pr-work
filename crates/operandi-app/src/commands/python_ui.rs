@@ -257,7 +257,10 @@ pub(crate) fn register(r: &mut Commands) {
             let folder = a.scripts_folder();
             let _ = std::fs::create_dir_all(&folder);
             if !a.choose(
-                crate::file_chooser::Choose::Script { folder },
+                crate::file_chooser::Choose::Script {
+                    folder,
+                    title: "Run Script",
+                },
                 crate::file_chooser::Purpose::RunScript,
             ) {
                 a.refuse("No file panel is available; use operandi.python.run file:<path>");

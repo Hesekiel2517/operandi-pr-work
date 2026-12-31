@@ -9,6 +9,7 @@ mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
 pub(crate) mod center_hover;
+mod command_region_view;
 mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
@@ -29,6 +30,7 @@ pub(crate) mod kit_event_tool;
 mod kit_falloff_view;
 pub(crate) mod kit_tool;
 mod lasso_select;
+pub(crate) mod morph_cage;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
 pub(crate) mod orbit_items;
@@ -139,6 +141,7 @@ mod select_through_tests;
 mod selection_highlight_tests;
 #[cfg(test)]
 mod sketch_extrude_stroke_tests;
+pub(crate) mod spline_nodes_view;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;

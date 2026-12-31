@@ -10,7 +10,7 @@
   (temporal reprojection), nothing was taken from Tambora.
 - Only camera moves reuse light: any other change gets a new `light_epoch` (`render/cycles_view.rs`).
 - Cycles hands over its Depth pass through its own output driver, so Cycles itself is unpatched. The C
-  interface changed: ABI 55, rerun `scripts/build-cycles.sh`. Final renders don't use any of this.
+  interface changed: ABI 56, rerun `scripts/build-cycles.sh`. Final renders don't use any of this.
 - Tests: `graphics/reuse_light_tests.rs` (no ghosts, finished picture untouched, edits forget old
   light), `cycles_view_reuses_light_across_camera_moves_only`, `cycles_view_hands_over_light_with_its_distances`,
   `live_pictures_know_their_distances_and_samples`. Timing: `cycles_view_time_to_a_clean_picture`

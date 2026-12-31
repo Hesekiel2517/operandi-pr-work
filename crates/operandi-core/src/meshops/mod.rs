@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub mod add_deformer;
 pub mod eval_build;
 pub(crate) mod eval_driver_commands;
 pub mod eval_driver_nodes;
@@ -83,6 +84,7 @@ pub(crate) mod meshop_loop_ring;
 pub(crate) mod meshop_loop_slice;
 pub(crate) mod meshop_magnet;
 pub mod meshop_mdd;
+pub mod meshop_mesh_wrap;
 pub mod meshop_morph_influence;
 pub(crate) mod meshop_part_tag;
 pub(crate) mod meshop_pen_slice;
@@ -97,6 +99,7 @@ pub mod meshop_python_history;
 pub mod meshop_python_log;
 pub mod meshop_python_particles;
 pub(crate) mod meshop_radial_sweep;
+pub(crate) mod meshop_recent;
 pub(crate) mod meshop_remap_weight;
 pub mod meshop_rename;
 pub(crate) mod meshop_rotate_effector;
@@ -114,6 +117,7 @@ pub(crate) mod meshop_set_vertex_normals;
 pub(crate) mod meshop_set_weight;
 pub(crate) mod meshop_smooth_weight;
 pub(crate) mod meshop_spline_deformer;
+pub mod meshop_spline_nodes;
 pub mod meshop_stash;
 pub(crate) mod meshop_strand_ground;
 pub mod meshop_strand_grow;
@@ -136,6 +140,7 @@ pub(crate) mod meshop_weight_common;
 pub mod meshop_weight_map_falloff;
 pub mod meshop_wrap;
 pub(crate) mod morph_run;
+pub mod node_tangents;
 pub(crate) mod primitive_ops;
 pub mod procedural;
 pub mod reference_files;

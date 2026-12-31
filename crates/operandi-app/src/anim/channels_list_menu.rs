@@ -6,10 +6,10 @@
 //!
 //! Every entry runs the same command lines scripts and the MCP bridge do
 //! (UIC-160): copy/paste, `operandi.channel.lock`, `operandi.key.*`,
-//! `operandi.channelSet.add`, `operandi.channel.selectItems`...
+//! `operandi.channelSet.add`, `operandi.keySet.add`, `operandi.channel.selectItems`...
 //!
 //! Provisional (docs/SPECIFICATION_QUESTIONS.md "Channels list panel"):
-//! Key Set (Operandi has none), Move/Assign Setup values (CHL-90) and the
+//! Move/Assign Setup values (CHL-90) and the
 //! assembly Assign Channel entries (CHL-92) are left out; Bake runs the
 //! current range without the range dialog (CHL-87).
 use crate::unavailable::Gate;
@@ -28,6 +28,7 @@ pub(crate) enum Entry {
     ChannelLinks,
     Groups,
     AddToChannelSet,
+    AddToKeySet,
     AddToPassGroup,
     LockToggle,
     AddKey,
@@ -51,7 +52,11 @@ pub(crate) enum Entry {
 pub(crate) const SECTIONS: [&[Entry]; 9] = [
     &[Entry::Cut, Entry::Copy, Entry::Paste],
     &[Entry::GraphEditor, Entry::ChannelLinks, Entry::Groups],
-    &[Entry::AddToChannelSet, Entry::AddToPassGroup],
+    &[
+        Entry::AddToChannelSet,
+        Entry::AddToKeySet,
+        Entry::AddToPassGroup,
+    ],
     &[Entry::LockToggle],
     &[Entry::AddKey, Entry::RemoveKey],
     &[
@@ -90,6 +95,7 @@ impl Entry {
             Entry::ChannelLinks => "Channel Links",
             Entry::Groups => "Groups",
             Entry::AddToChannelSet => "Add to Current Channel Set",
+            Entry::AddToKeySet => "Add to Current Key Set",
             Entry::AddToPassGroup => "Add to Current Pass Group",
             Entry::LockToggle => "Lock",
             Entry::AddKey => "Add Key",
@@ -158,6 +164,10 @@ impl Operandi {
             Entry::AddToChannelSet if s.current_channel_set().is_none() => {
                 "No current channel set (make one in the Channels panel)"
             }
+            // KYS-05: it never makes one.
+            Entry::AddToKeySet if s.current_key_set().is_none() => {
+                operandi_core::anim::key_sets::NO_CURRENT
+            }
             Entry::AddToPassGroup if s.current_pass_group().is_none() => "No current pass group",
             Entry::AddKey if !(keyable && animating) => "These channels can't be keyed",
             // CHL-63: Remove Key is unavailable with no key at this time.
@@ -213,6 +223,7 @@ impl Operandi {
             Entry::Groups => vec!["operandi.panel.popover panel:groups".into()],
             Entry::ChannelLinks => return Action::ChannelLinks,
             Entry::AddToChannelSet => vec![format!("operandi.channelSet.add channels:{list}")],
+            Entry::AddToKeySet => vec![format!("operandi.keySet.add channels:{list}")],
             Entry::AddToPassGroup => {
                 vec![format!("operandi.passGroup.addChannels channels:{list}")]
             }

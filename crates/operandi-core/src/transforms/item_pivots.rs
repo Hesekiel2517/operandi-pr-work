@@ -25,6 +25,11 @@
 //! component mode. (It was refused before items could hold a lean,
 //! ACR-Q32.)
 //!
+//! The World button (`CenterMode::LastItem`, WLT-10..24) turns every item
+//! about one centre, the last selected item's. Its Scale changes only each
+//! item's own Scale channels and spreads the items about that centre, so it
+//! never leans one.
+//!
 //! The default Action Center ((none): no centre rule, World axes, no
 //! placed centre) keeps writing the values straight into the channels, as
 //! Item mode always has (IT-07, MAM-Q10; ACR-Q31).
@@ -51,6 +56,10 @@ pub enum ItemEdit {
     /// Every other Action Center: the item is moved, turned and scaled
     /// about its frame in the world, and its channels follow.
     About,
+    /// The World button: `About` for Move and Rotate; Scale goes into the
+    /// item's own Scale channels, and its place spreads along the frame's
+    /// axes (WLT-15, WLT-24).
+    AboutScaleOwn,
 }
 
 /// One item an Item-mode transform moves.
@@ -88,6 +97,20 @@ pub fn item_frame(
         },
         (None, CenterMode::Element(p) | CenterMode::Screen(p)) => p.point(),
         (None, CenterMode::Pivot) => scene.item_pivot(id)?,
+        // Center and Pivot modes aren't measured: as Origin, like before.
+        (None, CenterMode::LastItem)
+            if edited_frame.is_some() && context.axis != AxisOrientation::Local =>
+        {
+            scene.workplane_origin()
+        }
+        (None, CenterMode::LastItem)
+            if edited_frame.is_none() && context.axis == AxisOrientation::Local =>
+        {
+            scene.item_pivot(id)?
+        }
+        (None, CenterMode::LastItem) if edited_frame.is_none() => {
+            scene.item_pivot(primary_item(scene)?)?
+        }
         (None, _) => match edited_frame {
             Some(frame) => frame.w_axis.truncate(),
             None => scene.item_pivot(id)?,
@@ -199,7 +222,11 @@ impl crate::Editor {
             return None;
         }
         let targets = &self.live_pivots()?.ok()?.item_targets;
-        if targets.is_empty() || targets.iter().any(|t| t.edit == ItemEdit::About) {
+        if targets.is_empty()
+            || targets
+                .iter()
+                .any(|t| matches!(t.edit, ItemEdit::About | ItemEdit::AboutScaleOwn))
+        {
             return None;
         }
         let primary = primary_item(&live.base).ok()?;
@@ -280,7 +307,12 @@ fn item_edit(
 ) -> ItemEdit {
     let tilted_move =
         scene.workplane_axes().is_some() && tool.is_none_or(|tool| tool == Tool::Move);
-    if context != ActionContext::default()
+    if context.center == CenterMode::LastItem
+        && context.axis != AxisOrientation::Local
+        && scene.selection.mode == Mode::Item
+    {
+        ItemEdit::AboutScaleOwn
+    } else if context != ActionContext::default()
         || placed.is_some()
         || scene.workplane_upright()
         || tilted_move
@@ -357,10 +389,47 @@ pub(crate) fn transform_items(
                 next
             }
             ItemEdit::About => about(base, id, target.frame, (translate, angles, factors))?,
+            ItemEdit::AboutScaleOwn => {
+                let mut next = about(base, id, target.frame, (translate, angles, DVec3::ONE))?;
+                next.translation += spread(base, id, target.frame, angles, factors)?;
+                next.scale *= factors;
+                next
+            }
         };
         scene.item_mut(id).ok_or("Missing item")?.transform = next;
     }
     Ok(())
+}
+
+/// How much farther item `id`'s place goes, in its parent's space, when the
+/// distance from `frame`'s centre is multiplied by `factors` along the
+/// frame's axes before the turn (WLT-24).
+fn spread(
+    base: &Scene,
+    id: u64,
+    frame: ActionFrame,
+    angles: DVec3,
+    factors: DVec3,
+) -> Result<DVec3> {
+    if factors == DVec3::ONE {
+        return Ok(DVec3::ZERO);
+    }
+    let away = frame.basis.transpose() * (base.item_pivot(id)? - frame.center);
+    let more = frame.basis * euler(angles) * (away * (factors - DVec3::ONE));
+    Ok(match base.item(id).and_then(|item| item.parent) {
+        Some(parent) => base.world_to_local(parent)?.transform_vector3(more),
+        None => more,
+    })
+}
+
+/// A tool's three angles in degrees as one turn.
+fn euler(angles: DVec3) -> DMat3 {
+    DMat3::from_quat(DQuat::from_euler(
+        glam::EulerRot::XYZ,
+        angles.x.to_radians(),
+        angles.y.to_radians(),
+        angles.z.to_radians(),
+    ))
 }
 
 /// Item `id`'s channels in `base` after the world edit `values` about
@@ -379,12 +448,7 @@ fn about(
         Some(parent) => base.world_matrix(parent)?,
         None => DMat4::IDENTITY,
     };
-    let turn = DMat3::from_quat(DQuat::from_euler(
-        glam::EulerRot::XYZ,
-        angles.x.to_radians(),
-        angles.y.to_radians(),
-        angles.z.to_radians(),
-    ));
+    let turn = euler(angles);
     let b = frame.basis;
     // The edit's linear part in the world.
     let edit = b * turn * DMat3::from_diagonal(factors) * b.transpose();
@@ -547,11 +611,11 @@ pub(crate) fn transform_frames(
         let basis = target.frame.basis;
         let parent = parent_world(base, id)?;
         let delta = match target.edit {
-            ItemEdit::About => basis * movement,
+            ItemEdit::About | ItemEdit::AboutScaleOwn => basis * movement,
             ItemEdit::Channels => parent.transform_vector3(movement),
             ItemEdit::ChannelsWorldMove => movement,
         };
-        let axes = if target.edit == ItemEdit::About {
+        let axes = if matches!(target.edit, ItemEdit::About | ItemEdit::AboutScaleOwn) {
             basis
         } else {
             own_axes(parent)

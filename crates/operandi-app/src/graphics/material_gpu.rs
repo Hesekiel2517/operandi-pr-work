@@ -155,9 +155,9 @@ pub struct MaterialGpu {
     /// Empty slots read this.
     blank: wgpu::TextureView,
     /// Uploaded images by `ImageData::key`.
-    textures: HashMap<u64, wgpu::TextureView>,
+    textures: HashMap<TextureKey, wgpu::TextureView>,
     /// The image key in each slot.
-    slots: Vec<u64>,
+    slots: Vec<TextureKey>,
     /// How many slots the scene group has now ([`room_for`]).
     pub room: usize,
     /// Compiled fill pipelines by generated source, most recent last.
@@ -182,16 +182,93 @@ pub struct MaterialGpu {
     pub uploads: u64,
     /// Painted images (`GpuMaterials::painted`): their texture and every
     /// mip level's pixels, kept so a stroke rewrites only what it changed.
-    painted: HashMap<u64, Painted>,
+    painted: HashMap<TextureKey, Painted>,
     /// Changed rectangles written into painted textures so far.
     pub patches: u64,
 }
+
+/// A picture's texture: its key (`ImageData::key`), and whether it gives
+/// the pixels as plain numbers rather than decoded to linear colour. A
+/// picture read both ways has both textures.
+type TextureKey = (u64, bool);
 
 /// A painted image on the card, with its mip levels' pixels (level 0
 /// first) as uploaded. Painting builds only make them.
 struct Painted {
     texture: wgpu::Texture,
     levels: Vec<(u32, u32, Vec<u8>)>,
+}
+
+impl Painted {
+    /// `MaterialGpu::patch` for this texture; `plain`: it gives the pixels
+    /// as plain numbers, so its mip levels average them as they are.
+    fn patch(
+        &mut self,
+        queue: &wgpu::Queue,
+        plain: bool,
+        rect: (u32, u32, u32, u32),
+        rgba: &[u8],
+    ) -> bool {
+        let (x0, y0, x1, y1) = rect;
+        let (w, h) = (self.levels[0].0, self.levels[0].1);
+        let (rw, rh) = (x1.saturating_sub(x0) + 1, y1.saturating_sub(y0) + 1);
+        if x1 >= w || y1 >= h || x0 > x1 || y0 > y1 || rgba.len() != (rw * rh * 4) as usize {
+            return false;
+        }
+        let write = |level: u32, (x, y): (u32, u32), (rw, rh): (u32, u32), bytes: &[u8]| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * rw),
+                    rows_per_image: Some(rh),
+                },
+                wgpu::Extent3d {
+                    width: rw,
+                    height: rh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        };
+        {
+            let level0 = &mut self.levels[0].2;
+            for row in 0..rh {
+                let to = (((y0 + row) * w + x0) * 4) as usize;
+                let from = (row * rw * 4) as usize;
+                level0[to..to + (rw * 4) as usize]
+                    .copy_from_slice(&rgba[from..from + (rw * 4) as usize]);
+            }
+        }
+        write(0, (x0, y0), (rw, rh), rgba);
+        // Each level below: the pixels over the changed ones, averaged
+        // again from the level above (as `mip_chain` makes them).
+        let (mut a, mut b) = ((x0, y0), (x1, y1));
+        for k in 1..self.levels.len() {
+            let (above, rest) = self.levels.split_at_mut(k);
+            let (aw, ah, above) = (&above[k - 1].0, &above[k - 1].1, &above[k - 1].2);
+            let (nw, nh, next) = (&rest[0].0, &rest[0].1, &mut rest[0].2);
+            a = (a.0 / 2, a.1 / 2);
+            b = ((b.0 / 2).min(nw - 1), (b.1 / 2).min(nh - 1));
+            let (rw, rh) = (b.0 - a.0 + 1, b.1 - a.1 + 1);
+            let mut bytes = Vec::with_capacity((rw * rh * 4) as usize);
+            for y in a.1..=b.1 {
+                for x in a.0..=b.0 {
+                    let px = mip_pixel(above, *aw, *ah, x, y, plain);
+                    let o = ((y * nw + x) * 4) as usize;
+                    next[o..o + 4].copy_from_slice(&px);
+                    bytes.extend_from_slice(&px);
+                }
+            }
+            write(k as u32, a, (rw, rh), &bytes);
+        }
+        true
+    }
 }
 
 // The sampler the other shading styles used before Advanced exposed a choice.
@@ -283,75 +360,21 @@ impl MaterialGpu {
         rect: (u32, u32, u32, u32),
         rgba: &[u8],
     ) -> bool {
-        let Some(p) = self.painted.get_mut(&key) else {
-            return false;
-        };
-        let (x0, y0, x1, y1) = rect;
-        let (w, h) = (p.levels[0].0, p.levels[0].1);
-        let (rw, rh) = (x1.saturating_sub(x0) + 1, y1.saturating_sub(y0) + 1);
-        if x1 >= w || y1 >= h || x0 > x1 || y0 > y1 || rgba.len() != (rw * rh * 4) as usize {
-            return false;
-        }
-        let write = |level: u32, (x, y): (u32, u32), (rw, rh): (u32, u32), bytes: &[u8]| {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &p.texture,
-                    mip_level: level,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * rw),
-                    rows_per_image: Some(rh),
-                },
-                wgpu::Extent3d {
-                    width: rw,
-                    height: rh,
-                    depth_or_array_layers: 1,
-                },
-            );
-        };
-        {
-            let level0 = &mut p.levels[0].2;
-            for row in 0..rh {
-                let to = (((y0 + row) * w + x0) * 4) as usize;
-                let from = (row * rw * 4) as usize;
-                level0[to..to + (rw * 4) as usize]
-                    .copy_from_slice(&rgba[from..from + (rw * 4) as usize]);
+        let mut written = false;
+        for plain in [false, true] {
+            if let Some(p) = self.painted.get_mut(&(key, plain)) {
+                written |= p.patch(queue, plain, rect, rgba);
             }
         }
-        write(0, (x0, y0), (rw, rh), rgba);
-        // Each level below: the pixels over the changed ones, averaged
-        // again from the level above (as `mip_chain` makes them).
-        let (mut a, mut b) = ((x0, y0), (x1, y1));
-        for k in 1..p.levels.len() {
-            let (above, rest) = p.levels.split_at_mut(k);
-            let (aw, ah, above) = (&above[k - 1].0, &above[k - 1].1, &above[k - 1].2);
-            let (nw, nh, next) = (&rest[0].0, &rest[0].1, &mut rest[0].2);
-            a = (a.0 / 2, a.1 / 2);
-            b = ((b.0 / 2).min(nw - 1), (b.1 / 2).min(nh - 1));
-            let (rw, rh) = (b.0 - a.0 + 1, b.1 - a.1 + 1);
-            let mut bytes = Vec::with_capacity((rw * rh * 4) as usize);
-            for y in a.1..=b.1 {
-                for x in a.0..=b.0 {
-                    let px = mip_pixel(above, *aw, *ah, x, y);
-                    let o = ((y * nw + x) * 4) as usize;
-                    next[o..o + 4].copy_from_slice(&px);
-                    bytes.extend_from_slice(&px);
-                }
-            }
-            write(k as u32, a, (rw, rh), &bytes);
-        }
-        self.patches += 1;
-        true
+        self.patches += u64::from(written);
+        written
     }
 
     /// Painted picture `key`'s top level as the card was sent it (tests).
     #[cfg(test)]
     pub fn painted_pixels(&self, key: u64) -> Option<&[u8]> {
-        self.painted.get(&key).map(|p| p.levels[0].2.as_slice())
+        let p = (self.painted.get(&(key, false))).or_else(|| self.painted.get(&(key, true)))?;
+        Some(p.levels[0].2.as_slice())
     }
 
     /// The fill pipeline for the current materials, if they need their own.
@@ -613,18 +636,21 @@ impl MaterialGpu {
         );
         // Textures: upload new reads, free what nothing reads. Painted
         // images keep their levels' pixels for `patch`.
-        for image in &m.images {
-            if !self.textures.contains_key(&image.key) {
+        for (image, &plain) in m.images.iter().zip(&m.plain) {
+            let at = (image.key, plain);
+            if !self.textures.contains_key(&at) {
                 self.uploads += 1;
                 let painted = m.painted.iter().any(|&(_, k)| k == image.key);
-                let (view, kept) = upload_keeping(device, queue, image, painted);
-                self.textures.insert(image.key, view);
+                let (view, kept) = upload_keeping(device, queue, image, plain, painted);
+                self.textures.insert(at, view);
                 if let Some(kept) = kept {
-                    self.painted.insert(image.key, kept);
+                    self.painted.insert(at, kept);
                 }
             }
         }
-        self.slots = m.images.iter().map(|i| i.key).collect();
+        self.slots = (m.images.iter().zip(&m.plain))
+            .map(|(i, &plain)| (i.key, plain))
+            .collect();
         let used = &self.slots;
         self.textures.retain(|k, _| used.contains(k));
         self.painted.retain(|k, _| used.contains(k));
@@ -765,18 +791,19 @@ pub(crate) fn upload(
     queue: &wgpu::Queue,
     image: &ImageData,
 ) -> wgpu::TextureView {
-    upload_keeping(device, queue, image, false).0
+    upload_keeping(device, queue, image, false, false).0
 }
 
-/// `upload`, also giving back the texture and its levels' pixels when
+/// `upload`, as plain numbers when `plain`, also giving back the texture and its levels' pixels when
 /// `keep` (painted images).
 fn upload_keeping(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     image: &ImageData,
+    plain: bool,
     keep: bool,
 ) -> (wgpu::TextureView, Option<Painted>) {
-    let levels = mip_chain(image.width, image.height, &image.rgba);
+    let levels = mip_chain(image.width, image.height, &image.rgba, plain);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Operandi image layer"),
         size: wgpu::Extent3d {
@@ -787,7 +814,11 @@ fn upload_keeping(
         mip_level_count: levels.len() as u32 + 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format: if plain {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        },
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -846,8 +877,8 @@ fn mip_tables() -> &'static (Vec<f32>, Vec<u8>) {
 const MIP_STEPS: usize = 4096;
 
 /// Pixel (x, y) of the level below `above` (`w` x `h`): its 2 x 2 block
-/// averaged in linear light.
-fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
+/// averaged in linear light, or as they are when `plain`.
+fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32, plain: bool) -> [u8; 4] {
     let (decode, encode) = mip_tables();
     let mut sum = [0f32; 4];
     let mut count = 0.;
@@ -855,13 +886,22 @@ fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
         let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
         let i = ((sy * w + sx) * 4) as usize;
         for c in 0..3 {
-            sum[c] += decode[above[i + c] as usize];
+            let v = above[i + c];
+            sum[c] += if plain {
+                f32::from(v)
+            } else {
+                decode[v as usize]
+            };
         }
         sum[3] += f32::from(above[i + 3]);
         count += 1.;
     }
     let mut out = [0u8; 4];
     for c in 0..3 {
+        if plain {
+            out[c] = (sum[c] / count).round() as u8;
+            continue;
+        }
         let l = (sum[c] / count).clamp(0., 1.);
         out[c] = encode[(l * (MIP_STEPS - 1) as f32).round() as usize];
     }
@@ -870,8 +910,8 @@ fn mip_pixel(above: &[u8], w: u32, h: u32, x: u32, y: u32) -> [u8; 4] {
 }
 
 /// The mip levels below `rgba` (sRGB-encoded RGBA), each half the size
-/// (at least 1), averaged in linear light.
-pub fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
+/// (at least 1), averaged in linear light, or as they are when `plain`.
+pub fn mip_chain(width: u32, height: u32, rgba: &[u8], plain: bool) -> Vec<(u32, u32, Vec<u8>)> {
     let mut out: Vec<(u32, u32, Vec<u8>)> = Vec::new();
     let (mut w, mut h) = (width, height);
     while w > 1 || h > 1 {
@@ -881,7 +921,7 @@ pub fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>
         for y in 0..nh {
             for x in 0..nw {
                 let o = ((y * nw + x) * 4) as usize;
-                next[o..o + 4].copy_from_slice(&mip_pixel(above, w, h, x, y));
+                next[o..o + 4].copy_from_slice(&mip_pixel(above, w, h, x, y, plain));
             }
         }
         out.push((nw, nh, next));
@@ -915,7 +955,7 @@ mod tests {
                 [v, v, v, 255]
             })
             .collect();
-        let chain = super::mip_chain(4, 4, &rgba);
+        let chain = super::mip_chain(4, 4, &rgba, false);
         assert_eq!(
             chain.iter().map(|(w, h, _)| (*w, *h)).collect::<Vec<_>>(),
             vec![(2, 2), (1, 1)]
@@ -923,5 +963,8 @@ mod tests {
         let half = eframe::egui::ecolor::gamma_u8_from_linear_f32(0.5);
         assert!(chain[1].2[0].abs_diff(half) <= 1, "{}", chain[1].2[0]);
         assert_eq!(chain[1].2[3], 255);
+        // As plain numbers they average to the half way number.
+        let plain = super::mip_chain(4, 4, &rgba, true);
+        assert_eq!(plain[1].2, [128, 128, 128, 255]);
     }
 }

@@ -175,6 +175,7 @@ impl TreeHooks<usize> for Hooks<'_> {
             self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
+                self.app.morph_push_menu(ui);
             }
         }
         if kind == MapKind::Uv && self.app.current_uv_name().as_ref() == Some(&name) {

@@ -771,8 +771,10 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
     table.extend(crate::meshop_cage::entries());
+    table.extend(crate::meshop_mesh_wrap::entries());
     table.extend(crate::meshop_lattice::entries());
     table.extend(crate::meshop_spline_deformer::entries());
+    table.extend(crate::meshop_spline_nodes::entries());
     table.extend(crate::meshop_bezier_deformer::entries());
     table.extend(crate::meshop_curve_constraint::entries());
     table.extend(crate::curve_ops::entries());

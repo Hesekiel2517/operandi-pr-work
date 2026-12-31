@@ -433,7 +433,8 @@ impl Camera {
         (self.target + toward * self.distance, right, up, forward)
     }
     /// Yaw and pitch for an eye looking along `toward` (world), in the Up
-    /// Axis frame: what Camera view and the Preview take from a camera.
+    /// Axis frame.
+    #[cfg(test)]
     pub fn yaw_pitch_of(toward: DVec3) -> (f64, f64) {
         let t = up_frame().transpose() * toward;
         (t.x.atan2(t.z), t.y.clamp(-1.0, 1.0).asin())
@@ -528,6 +529,13 @@ impl Camera {
         self.orbit_by(dx, dy);
         let (moved, ..) = self.basis();
         self.target += eye - moved;
+    }
+    /// `look_around` by an angle, in degrees: right and down.
+    pub fn look_by(&mut self, right: f64, down: f64) {
+        self.look_around(
+            right.to_radians() / ORBIT_SPEED,
+            down.to_radians() / ORBIT_SPEED,
+        );
     }
     /// NAV-02: bank the view about its own viewing axis. A render camera
     /// view has no roll.

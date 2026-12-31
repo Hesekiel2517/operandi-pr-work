@@ -132,7 +132,7 @@ to see the number. **Enter** or **Tab** accepts it, **Esc** puts the old
 value back, and a click elsewhere accepts it too.
 
 Space is only the default key. To use another, change **Mini Properties**
-in **Edit > Input Map…**; Space is then free for any
+in **System > Input Map…**; Space is then free for any
 other action, such as **Select Next Mode**, which drops the tool or changes
 the selection mode. Holding Space still opens the Dynamic Toolbox. The first
 time Space opens Mini Properties, a note offers to set those keys for you (see

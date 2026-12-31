@@ -161,6 +161,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.morph.apply Smile 0.5"),
+    script("morph.push", Modeling, "Morph Push: moves the picked morph's points along the mesh's normals (MCG-01).")
+        .headless(
+            "Add distance times each point's base normal to the picked morph, on every active mesh that has it. Selected points, or the points of selected edges or polygons, only; every point when nothing is selected. The base mesh stays. One undo step.",
+            &[
+                jopt("distance", "number", "Meters outward (default 0); negative pushes inward."),
+                jopt("absolute", "boolean", "Replace the stored move instead of adding to it (default false)."),
+                jopt("pushExisting", "boolean", "Push along the move a point already has, where it has one (default false)."),
+                jopt("angleCorrection", "boolean", "Push a point farther where polygons meet at an angle: 1.73 times at a box corner (default false)."),
+            ],
+        )
+        .args(&[
+            opt("distance", FLOAT, N, Some("0")),
+            opt("absolute", BOOL, N, Some("false")),
+            opt("pushExisting", BOOL, N, Some("false")),
+            opt("angleCorrection", BOOL, N, Some("false")),
+        ])
+        .undo()
+        .example("morph.push 0.1"),
     script("operandi.morph.mirror", Modeling, "Mirror a morph map across the symmetry plane (MRF-34).")
         .headless(
             "Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.",

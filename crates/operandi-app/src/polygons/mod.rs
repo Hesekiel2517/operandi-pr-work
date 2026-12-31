@@ -52,6 +52,7 @@ pub(crate) mod smooth_shift_escape_tests;
 pub(crate) mod smooth_shift_panel;
 #[cfg(test)]
 pub(crate) mod smooth_shift_picking_freshness_tests;
+pub(crate) mod smoothing_group_ui;
 pub(crate) mod spike_panel;
 #[cfg(test)]
 pub(crate) mod subdivide_tab_tests;

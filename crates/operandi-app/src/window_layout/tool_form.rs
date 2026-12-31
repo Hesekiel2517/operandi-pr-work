@@ -1176,15 +1176,17 @@ impl Operandi {
     /// the active tool's panel. Read-only rows are left out. The Command
     /// History compares two of these to record changed values (CMD-14).
     pub(crate) fn tool_form_values<T: ToolFields>(&self) -> Option<Vec<(String, String)>> {
-        let p = T::params(self)?;
-        let form = T::form(self, &p);
-        Some(
-            form.fields()
-                .iter()
-                .filter(|f| !matches!(f.bind, Bind::Value(_) | Bind::Draft { .. }))
-                .map(|f| (f.row.key.clone(), script_value(f, &p)))
-                .collect(),
-        )
+        T::params(self).map(|p| self.tool_form_values_of::<T>(&p))
+    }
+
+    /// The panel's values if the tool had the parameters `p`.
+    pub(crate) fn tool_form_values_of<T: ToolFields>(&self, p: &T::P) -> Vec<(String, String)> {
+        T::form(self, p)
+            .fields()
+            .iter()
+            .filter(|f| !matches!(f.bind, Bind::Value(_) | Bind::Draft { .. }))
+            .map(|f| (f.row.key.clone(), script_value(f, p)))
+            .collect()
     }
 
     /// `tool.attr <tool> <attr> <value|?>` for any data-driven panel

@@ -41,6 +41,7 @@ pub use operandi_core::render_outputs::CryptomatteType;
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Context, Expr, GraphStack, Input, Principled, SeeThroughKind};
 use operandi_core::shader_tree::{AlphaType, NodeKind, ShaderChannels};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::Tiling;
 pub use outputs::{
     AA_OFF_NOTE, CryptoLayers, LPE_EMITTERS, LPE_LIGHTS, LPE_WORLD, OutputContext, UNSHADOWED_STEP,
@@ -2026,8 +2027,7 @@ pub struct PhysicalSky {
 pub enum EnvironmentTextureSource {
     /// One colour everywhere.
     Constant([f32; 3]),
-    /// An image file: latitude-longitude (Spherical, ENV §5), or a Light
-    /// Probe's mirror ball (`EnvironmentTexture::light_probe`).
+    /// An image file, read as `EnvironmentTexture::reading` says.
     Image(String),
 }
 
@@ -2043,9 +2043,8 @@ pub struct EnvironmentTexture {
     /// toward +Z): the locator's rotation undone (the item has none,
     /// ENVIRONMENT-PLACEMENT §2).
     pub to_image: glam::DMat3,
-    /// An image read as a Light Probe (mirror ball,
-    /// `operandi_core::environment::environment_probe_uv`).
-    pub light_probe: bool,
+    /// What an image file is (`Scene::sky_placement`).
+    pub reading: SkyReading,
 }
 
 impl EnvironmentLayer {
@@ -2083,7 +2082,6 @@ impl EnvironmentLayer {
             material.kind = operandi_core::environment::EnvironmentType::Constant;
             material.zenith = [0.0; 3];
         }
-        let rotation = |id: u64| scene.locator_to_image(id);
         let item_inverse = glam::DMat3::IDENTITY;
         let mut layers = Vec::new();
         // Bottom first; only enabled Environment Color layers render.
@@ -2111,20 +2109,14 @@ impl EnvironmentLayer {
                 },
                 _ => continue,
             };
-            let locator = t.locator.map_or(glam::DMat3::IDENTITY, rotation);
-            let light_probe = matches!(source, EnvironmentTextureSource::Image(_))
-                && t.locator
-                    .and_then(|l| scene.texture_locator(l))
-                    .is_some_and(|l| {
-                        l.projection == operandi_core::shader_tree::Projection::LightProbe
-                    });
+            let placement = scene.sky_placement(t.locator);
             layers.push(EnvironmentTexture {
                 source,
                 opacity: node.layer.opacity as f32,
                 mix: operandi_core::environment::environment_mix(node.layer.blend).cycles_code(),
                 invert: node.layer.invert,
-                to_image: locator * item_inverse,
-                light_probe,
+                to_image: placement.to_image * item_inverse,
+                reading: placement.reading,
             });
         }
         // ENV §4: Physically-based Daylight follows its Sun Light. Without
@@ -2207,7 +2199,7 @@ pub(crate) fn image_frame_to_cycles() -> glam::DMat3 {
     )
 }
 
-/// A Light Probe's image frame (the ball seen from +Z, +Y up, +X right,
+/// A mirror ball's or angular map's image frame (the ball seen from +Z, +Y up, +X right,
 /// `environment_probe_uv`) in Cycles' mirror-ball one (the ball seen from
 /// -Y, u from +X, v from +Z up): Cycles (x, y, z) = Operandi (x, -z, y).
 #[cfg_attr(not(feature = "cycles"), allow(dead_code))]
@@ -2217,6 +2209,17 @@ pub(crate) fn probe_frame_to_cycles() -> glam::DMat3 {
         glam::DVec3::new(0.0, 0.0, 1.0),
         glam::DVec3::new(0.0, -1.0, 0.0),
     )
+}
+
+/// Direction `dir` on an angular map, as the direction Cycles' mirror ball
+/// reads the same pixel for: the sum the C bridge builds from nodes.
+#[cfg(test)]
+pub(crate) fn angular_to_mirror_ball(dir: DVec3) -> DVec3 {
+    let aside = dir.x.hypot(dir.z);
+    let radius = aside.atan2(-dir.y) / std::f64::consts::PI;
+    let ask = 2.0 * radius.asin();
+    let stretch = if aside == 0.0 { 0.0 } else { ask.sin() / aside };
+    DVec3::new(dir.x * stretch, -ask.cos(), dir.z * stretch)
 }
 
 /// Whether Cycles importance-samples the world (HDRI stage 5): when any
@@ -4552,8 +4555,8 @@ mod abi {
     /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
     /// v54: an error thrown on Cycles' render thread ends the render with a
     /// message instead of closing the app; OC_TEST_THROW_* commands.
-    /// v55: OcControl.on_live hands over distances and samples.
-    pub const OC_ABI_VERSION: u32 = 55;
+    /// v56: OcControl.on_live hands over distances and samples.
+    pub const OC_ABI_VERSION: u32 = 56;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4603,6 +4606,7 @@ mod abi {
 
 #[cfg(feature = "cycles")]
 mod ffi {
+    use super::SkyReading;
     pub(crate) mod live;
 
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
@@ -5768,16 +5772,17 @@ mod ffi {
         let mut path_at = env_paths.iter();
         let to_cycles = super::image_frame_to_cycles();
         let probe_to_cycles = super::probe_frame_to_cycles();
+        let lat_long = |t: &super::EnvironmentTexture| t.reading == SkyReading::LatLong;
         s.world
             .iter()
             .map(|l| {
                 l.layers
                     .iter()
                     .map(|t| {
-                        let m = if t.light_probe {
-                            probe_to_cycles
-                        } else {
+                        let m = if lat_long(t) {
                             to_cycles
+                        } else {
+                            probe_to_cycles
                         } * t.to_image;
                         let rows = [m.row(0), m.row(1), m.row(2)];
                         let mut to_image = [0.0f32; 9];
@@ -5791,7 +5796,11 @@ mod ffi {
                                 (0, *c, std::ptr::null())
                             }
                             super::EnvironmentTextureSource::Image(_) => (
-                                if t.light_probe { 2 } else { 1 },
+                                match t.reading {
+                                    SkyReading::LatLong => 1,
+                                    SkyReading::MirrorBall => 2,
+                                    SkyReading::AngularMap => 3,
+                                },
                                 [0.0; 3],
                                 path_at.next().map_or(std::ptr::null(), |p| p.as_ptr()),
                             ),

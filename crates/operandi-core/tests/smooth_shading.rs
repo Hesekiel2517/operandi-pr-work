@@ -148,7 +148,7 @@ fn smoothing_groups_crease_and_force() {
     assert!(!close(at(5, 6), at(6, 6)));
     // Inside a band they blend as before.
     assert!(close(at(4, 5), at(5, 5)));
-    // Untagged caps share nothing with tagged sides (provisional, SS-Q07).
+    // Untagged caps share nothing with tagged sides (SMG-50).
     let flat = mesh.normal(24).normalize();
     assert!(normals[24].iter().all(|&n| close(n, flat)));
     // "AB" shares with both neighbours.

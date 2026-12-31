@@ -33,7 +33,27 @@ view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
-Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo. An open tool is dropped when you switch.
+Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo.
+
+### With a tool on
+
+Clicking a mode's button finishes what the tool has made and keeps the tool
+on. Its handles go, and nothing changes until you use it again: the next click
+in the view brings the handles back, and the next drag starts a new result on
+what the new mode has selected.
+
+- In **Edges**, **Vertices** or **Polygons** with nothing selected, most
+  tools work on the whole mesh.
+- In **Items**, **Move**, **Rotate** and **Scale** change the whole item,
+  **Bevel** works on every polygon and **Edge Bevel** on every edge.
+- **Cube** and **Pen** start a second shape in the same mesh.
+- **Smooth** works once more on the kept result at the next click.
+
+**Undo** takes back the new result first, then the mode change, then the
+earlier result.
+
+A tool that can't work in the new mode is dropped. The mode keys always drop
+the tool.
 
 ### Pick meshes from the keyboard
 
@@ -43,7 +63,7 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 ### Space for the selection modes
 
 To switch modes with the space bar, put **Select Next Mode** on **Space** in
-**Edit > Input Map…** and give **Mini Properties** another key. Then:
+**System > Input Map…** and give **Mini Properties** another key. Then:
 
 - **With a tool on**, a tap of **Space** drops the tool. The selection and
   the selection mode stay as they are.
@@ -67,7 +87,7 @@ bottom of the view offers to set the keys for you:
   **Ctrl+Shift+Space** instead.
 - **Keep Mini Properties** leaves the keys as they are.
 
-The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
+The note goes by itself after a few seconds and doesn't come back. Change the keys later in **System > Input Map…**.
 
 If you had set **Space Bar** to **Drop Tool and Change Mode** in
 **Preferences**, Operandi moves your keys the same way the first time it

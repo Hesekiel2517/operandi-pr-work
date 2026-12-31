@@ -1545,7 +1545,9 @@ TMB-32, TMB-43..45.
   "Auto-hide tool tabs" switch or hide delay; `operandi.toolbox.pinTabs`
   stays for old scripts and changes nothing.
 - **TMB-28** The Transform row, Mesh Cleanup and New Mesh show only in
-  Open; their keys work in every mode.
+  Open; their keys work in every mode. The Setup tabs add a
+  **Compensation** checkbox under them, so it's in view on every Setup
+  tab (#938, the maintainer's OK 2026-12-30).
 - **TMB-29 / TMB-30** In Compact the tool bar is its icon column only and
   the view gets the room; only the views beside the bar take or give
   width, the other panels keep theirs and stay resizable. In Compact and

@@ -16,6 +16,7 @@ use crate::Operandi;
 use crate::pass_list_ui::{CsvPreview, PassView};
 use crate::unavailable::Gate;
 use eframe::egui::{self, RichText, Ui};
+use operandi_core::render_camera_channel;
 use operandi_core::render_passes::{self, ChannelAddr, PassBatch, PassGroup, PassRequest};
 use operandi_core::shots::shot_activate;
 use std::path::PathBuf;
@@ -443,8 +444,11 @@ impl Operandi {
             }
         }
         drop(tree);
+        let nothing_picked = owners.is_empty();
+        let render = Target::Layer(operandi_core::render_channels::RENDER_LAYER);
+        owners.push(("Render".into(), render));
         owners.push(("Scene".into(), Target::Scene));
-        if owners.len() == 1 {
+        if nothing_picked {
             ui.weak("Select items (or shader layers) to list their channels");
         }
         for (name, target) in owners {
@@ -756,6 +760,57 @@ impl Operandi {
         });
     }
 
+    /// A pass's render camera: a menu of the scene's cameras by name.
+    /// Returns a picked camera, or `Some(None)` to inherit the base.
+    fn camera_cell(
+        &self,
+        ui: &mut Ui,
+        (pid, row): (u64, &Row),
+        value: &str,
+        held: bool,
+    ) -> Option<Option<u64>> {
+        let cameras = self.camera_items();
+        let current: Option<u64> = value.parse().ok();
+        let name = cameras.iter().find(|(id, _)| Some(*id) == current);
+        let mut text = RichText::new(name.map_or("(missing)", |(_, n)| n.as_str()));
+        if !held {
+            text = text.weak().italics();
+        }
+        let differs = row.base.as_deref().is_some_and(|b| b != value);
+        let mut button = egui::Button::new(text).frame(false);
+        if self.passes_ui.highlight && differs {
+            button = button
+                .fill(crate::theme::orange().gamma_multiply(0.5))
+                .frame(true);
+        }
+        let mut picked = None;
+        let tip = if held {
+            "The camera this pass renders through. Click to pick another"
+        } else {
+            "Inherited from the base (this pass stores no camera). Click to pick one"
+        };
+        ui.push_id(("pass-camera", pid), |ui| {
+            let menu = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                for (id, name) in &cameras {
+                    if (ui.selectable_label(held && Some(*id) == current, name)).clicked() {
+                        picked = Some(Some(*id));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let inherit = egui::Button::new("Clear (Inherit Base)");
+                let gate =
+                    crate::unavailable::unless(held, "This pass stores nothing here already");
+                if ui.gated(gate, inherit).clicked() {
+                    picked = Some(None);
+                    ui.close();
+                }
+            });
+            menu.0.on_hover_text(tip);
+        });
+        picked
+    }
+
     fn value_cell(
         &mut self,
         ui: &mut Ui,
@@ -806,6 +861,14 @@ impl Operandi {
             ui.weak("—");
             return;
         };
+        if row.addr == render_camera_channel::addr() {
+            match self.camera_cell(ui, (pid, row), &value, held) {
+                Some(Some(id)) => lines.push(set(pid, &id.to_string())),
+                Some(None) => lines.push(clear(pid)),
+                None => {}
+            }
+            return;
+        }
         let mut text = RichText::new(&value);
         if !held {
             text = text.weak().italics();

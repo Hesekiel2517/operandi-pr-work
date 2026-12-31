@@ -672,6 +672,11 @@ impl Operandi {
             ui.ctx().request_repaint();
             return true;
         }
+        // CTL-10: a command region takes the press before any tool.
+        if !self.text_editor_focused(ui.ctx()) && self.command_region_press(pos, r, modifiers) {
+            ui.ctx().request_repaint();
+            return true;
+        }
         // ACS-30: in a rig's Guide context, a press on a guide
         // drags it (no tool active; Alt stays navigation).
         if input::navigation(modifiers).is_none()

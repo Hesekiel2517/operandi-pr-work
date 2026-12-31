@@ -774,8 +774,7 @@ fn deform_tab_icons_are_distinct() {
     let mut seen = std::collections::BTreeMap::new();
     for c in &controls {
         let line = c.command.clone().unwrap();
-        // Bend++ wears Bend's icon until the icon studio makes its own.
-        if line.contains("Relax Mesh") || line.contains("Bend++") {
+        if line.contains("Relax Mesh") {
             continue;
         }
         let icon = c

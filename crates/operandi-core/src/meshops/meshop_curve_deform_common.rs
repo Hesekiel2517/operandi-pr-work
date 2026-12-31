@@ -13,6 +13,7 @@ use crate::meshop_curve_common::{kind_of, points_of};
 use crate::meshop_types::{OpContext, OpNote};
 use crate::{CurveKind, Mesh};
 use glam::{DQuat, DVec3};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 /// A sampled curve: points, length so far at each, and each span's
@@ -129,29 +130,31 @@ pub(crate) struct Followed {
     pub fixed: BTreeSet<u32>,
 }
 
-/// The curve a curve deformer step follows: with `curve_item` 0, curve
-/// `index` (of the kinds `keep` allows) of the step's own input, whose
-/// curve points stay put; otherwise curve `index` of that item's shown
-/// mesh, in this mesh's space. `None` passes the mesh through: no such
-/// curves, a curve with no length, or a Curve Item that is gone or isn't
-/// a mesh (with a note on the step's row, SAFE-08). An index past the
-/// last curve is an error, as it always was.
-pub(crate) fn followed(
-    ctx: &OpContext,
+/// The mesh whose curves a curve deformer step reads, those curves (of the
+/// kinds `keep` allows) and the points the step must leave where they are.
+pub(crate) struct Source<'a> {
+    pub mesh: Cow<'a, Mesh>,
+    pub curves: Vec<usize>,
+    pub fixed: BTreeSet<u32>,
+}
+
+/// With `curve_item` 0, the step's own input, whose curve points stay put;
+/// otherwise that item's shown mesh, in this mesh's space. `None` when it
+/// has no such curves or the Curve Item is gone or isn't a mesh (with a
+/// note on the step's row, SAFE-08).
+pub(crate) fn source<'a>(
+    ctx: &'a OpContext,
     curve_item: u64,
-    index: u32,
     keep: impl Fn(CurveKind) -> bool,
     what: &str,
-) -> crate::Result<Option<Followed>> {
+) -> Option<Source<'a>> {
     if curve_item == 0 {
         let curves = curves_of(ctx.input, keep);
-        let Some(f) = pick(&curves, index, what)? else {
-            return Ok(None);
-        };
-        return Ok(CurvePath::of(ctx.input, f).map(|path| Followed {
-            path,
+        return (!curves.is_empty()).then(|| Source {
+            mesh: Cow::Borrowed(ctx.input),
+            curves,
             fixed: curve_points(ctx.input),
-        }));
+        });
     }
     let note = |text: String| {
         ctx.note(OpNote {
@@ -159,7 +162,7 @@ pub(crate) fn followed(
             text,
             problem: true,
         });
-        Ok(None)
+        None
     };
     let Some(link) = ctx.links.iter().find(|l| l.item == curve_item) else {
         return note(format!("{what}: the Curve Item is gone"));
@@ -173,11 +176,29 @@ pub(crate) fn followed(
     if curves.is_empty() {
         return note(format!("{what}: {} has no such curves", source.name));
     }
-    let Some(f) = pick(&curves, index, what)? else {
+    Some(Source {
+        mesh: Cow::Owned(mesh),
+        curves,
+        fixed: BTreeSet::new(),
+    })
+}
+
+/// The curve a curve deformer step follows: curve `index` of its [`source`].
+/// `None` passes the mesh through: no source, or a curve with no length. An
+/// index past the last curve is an error, as it always was.
+pub(crate) fn followed(
+    ctx: &OpContext,
+    curve_item: u64,
+    index: u32,
+    keep: impl Fn(CurveKind) -> bool,
+    what: &str,
+) -> crate::Result<Option<Followed>> {
+    let Some(source) = source(ctx, curve_item, keep, what) else {
         return Ok(None);
     };
-    Ok(CurvePath::of(&mesh, f).map(|path| Followed {
-        path,
-        fixed: BTreeSet::new(),
-    }))
+    let Some(f) = pick(&source.curves, index, what)? else {
+        return Ok(None);
+    };
+    let fixed = source.fixed;
+    Ok(CurvePath::of(&source.mesh, f).map(|path| Followed { path, fixed }))
 }

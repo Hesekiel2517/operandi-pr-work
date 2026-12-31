@@ -56,6 +56,9 @@ pub(crate) mod fixed_grid_overlay_tests;
 pub(crate) mod fixed_view_tests;
 #[cfg(test)]
 pub(crate) mod frame_selection_tests;
+pub(crate) mod game_navigation;
+#[cfg(test)]
+pub(crate) mod game_navigation_tests;
 #[cfg(test)]
 pub(crate) mod gizmo_grab_tests;
 pub(crate) mod handle_ids;
@@ -65,6 +68,7 @@ pub(crate) mod handle_tips_tests;
 pub(crate) mod haul_view;
 #[cfg(test)]
 mod item_move_parent_scale_tests;
+pub(crate) mod morph_cage_look;
 pub(crate) mod orbit_selected;
 pub(crate) mod orbit_throw;
 #[cfg(test)]

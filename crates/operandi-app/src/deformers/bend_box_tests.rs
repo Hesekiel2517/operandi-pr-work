@@ -1,6 +1,6 @@
 //! Bend++ in the app: its button, its handles and its rows.
 use super::deform_tab_tests::{click, deform_tab, drag, screen};
-use crate::viewport::bend_box_view::BoxPart;
+use crate::viewport::bend_box_view::{BoxDrag, BoxPart};
 use crate::*;
 use operandi_core::BendBoxOptions;
 
@@ -203,6 +203,36 @@ fn a_double_click_on_the_curve_adds_a_ring_that_slides_and_turns() {
     let o = options(&a);
     assert!(o.rings.list[2].twist.abs() > 5., "{:?}", o.rings);
     assert_eq!((o.rings.list[1], o.direction), (ring, 0.));
+}
+
+/// Drags ring `ring`'s red square with Ctrl held.
+pub(super) fn ctrl_drag_middle(a: &mut Operandi, ring: usize, by: Vec2) {
+    let base = a.shown_bend().unwrap();
+    let start = screen(a, base.ring_middle(ring));
+    let r = a.viewport_rect;
+    let part = BoxPart::Middle(ring);
+    a.bend_box_drag(&BoxDrag { base, part }, start, start + by, r, true);
+}
+
+/// Jason, 2026-12-30: Ctrl on a red square steps by 5 %, as the Position
+/// row does.
+#[test]
+fn ctrl_steps_the_red_squares_by_five_percent() {
+    let ctx = Context::default();
+    let mut a = started(&ctx);
+    let at = middle(&a, 0) + (middle(&a, 1) - middle(&a, 0)) * 0.32;
+    double_click(&mut a, &ctx, at);
+    let length = middle(&a, 2) - middle(&a, 0);
+    ctrl_drag_middle(&mut a, 1, length * 0.24);
+    let slid = options(&a).rings.list[1].at;
+    assert!((slid - 0.55).abs() < 1e-9, "{slid}");
+    // An end moves by 5 % of the box as it was; the ring keeps its share.
+    let area = options(&a).area;
+    ctrl_drag_middle(&mut a, 2, length * -0.22);
+    let o = options(&a);
+    assert!((o.area.length() / area.length() - 0.8).abs() < 1e-9);
+    assert!(o.area.end(false).distance(area.end(false)) < 1e-9);
+    assert_eq!(o.rings.list[1].at, slid);
 }
 
 /// Jason, 2026-12-30: a middle ring turned half round makes an S-curve.

@@ -948,6 +948,7 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
         ],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 /// An op type's icon in the Add browser: its direct tool's icon from the
@@ -1015,7 +1016,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
-        // The tool's icon, itself a stand-in until the studio one is made.
+        // Bend's, until Bend++ has a violet Mesh Stack picture.
         "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
@@ -1029,8 +1030,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
-        "deform.cage.item" => "cage-deformer",
-        "deform.spline.item" => "curve",
+        "deform.cage.item" | "deform.meshWrap.item" => "cage-deformer",
+        "deform.spline.item" | "deform.splineNodes.item" | "deform.bezierNodes.item" => "curve",
         "deform.bezier.item" => "bezier-curve",
         "deform.curveConstraint.item" => "curve-extrude",
         "uv.create.item" | "uvtransform" => "uv-project",
@@ -2213,8 +2214,8 @@ impl Operandi {
                 Vec::new()
             };
         // Font rows list the computer's fonts (#161); read only when asked.
-        let font_names: Vec<String> = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
-            operandi_core::typeop_fonts::font_names()
+        let font_names = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
+            step_font_names(def.id())
         } else {
             Vec::new()
         };
@@ -2309,9 +2310,16 @@ impl Operandi {
             meshes.extend(result.as_ref().map(|e| &*e.mesh));
             crate::items::deformer_influence_ui::section(ui, &meshes, values, changes);
         }
-        if def_id == operandi_core::meshop_cage::CAGE_ID
-            && let Some(e) =
-                crate::cage_ui::section(ui, &self.editor.scene, values, item.id, op_id, changes)
+        if let Some(bind) = crate::cage_ui::binder(def_id)
+            && let Some(e) = crate::cage_ui::section(
+                ui,
+                &self.editor.scene,
+                values,
+                item.id,
+                op_id,
+                bind,
+                changes,
+            )
         {
             self.status = e;
         }
@@ -2672,17 +2680,13 @@ fn linked_field_row(
             }
             r | b
         }
-        // #161: the fonts the computer has, filtered
-        // as you type (UIC-42); empty = the default.
+        // #161, #2408: the fonts the computer has, filtered as you type
+        // (UIC-42).
         FieldKind::Font => {
             let mut name = value.as_str().unwrap_or_default().to_string();
             let d = default.as_str().unwrap_or_default().to_string();
             let current = name.clone();
-            let mut options: Vec<(String, &str)> = vec![(String::new(), "(default)")];
-            options.extend(font_names.iter().map(|n| (n.clone(), n.as_str())));
-            if !current.is_empty() && !font_names.contains(&current) {
-                options.push((current.clone(), current.as_str()));
-            }
+            let options = font_options(font_names, &current, &d);
             let r = rows::choice_d(ui, label, &mut name, &d, &options, tip);
             if r.changed() {
                 changes.insert(key.into(), name.into());
@@ -2713,6 +2717,32 @@ fn linked_field_row(
         FieldKind::Hidden => ui.label(""),
         _ => ui.label(""),
     }
+}
+
+/// The fonts step type `id` can draw: Rich Text ships faces of its own.
+fn step_font_names(id: &str) -> Vec<String> {
+    if id == operandi_core::typeop_op::RICH_TEXT_ID {
+        operandi_core::typeop_fonts::font_names()
+    } else {
+        operandi_core::text::font_names()
+    }
+}
+
+/// A Font row's list: "(default)" where the step's default is no name at
+/// all, then `names`, then `current` when this computer hasn't got it.
+fn font_options<'a>(
+    names: &'a [String],
+    current: &'a str,
+    default: &str,
+) -> Vec<(String, &'a str)> {
+    let unnamed =
+        (default.is_empty() || current.is_empty()).then_some((String::new(), "(default)"));
+    let missing = !current.is_empty() && !names.iter().any(|n| n == current);
+    unnamed
+        .into_iter()
+        .chain(names.iter().map(|n| (n.clone(), n.as_str())))
+        .chain(missing.then(|| (current.to_owned(), current)))
+        .collect()
 }
 
 /// Keys along a path (Curve Sweep's Scale and Twist): the row says how many
@@ -2925,5 +2955,38 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod font_row_tests {
+    use super::*;
+
+    /// #2408: the Text step lists the Text tool's fonts, and only fonts it
+    /// can draw (Rich Text's own faces aren't among them).
+    #[test]
+    fn the_text_step_lists_the_text_tools_fonts() {
+        use operandi_core::text::DEFAULT_FONT;
+        let names = step_font_names("prim.text.item");
+        assert_eq!(names, operandi_core::text::font_names());
+        assert!(names.iter().any(|n| n == DEFAULT_FONT));
+        let rich = step_font_names(operandi_core::typeop_op::RICH_TEXT_ID);
+        assert!(rich.len() > names.len());
+    }
+
+    #[test]
+    fn a_font_row_offers_default_only_when_no_name_is_the_default() {
+        let names = vec!["A".to_owned(), "B".to_owned()];
+        let shown = |current, default| -> Vec<&str> {
+            font_options(&names, current, default)
+                .iter()
+                .map(|(_, n)| *n)
+                .collect()
+        };
+        assert_eq!(shown("", ""), ["(default)", "A", "B"]);
+        assert_eq!(shown("A", "A"), ["A", "B"]);
+        assert_eq!(shown("", "A"), ["(default)", "A", "B"]);
+        // A font from another computer stays on the step.
+        assert_eq!(shown("C", "A"), ["A", "B", "C"]);
     }
 }

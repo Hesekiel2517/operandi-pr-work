@@ -75,6 +75,19 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Shift+A** (**Frame Selection**). The folders and groups above it open
   and the list scrolls to it; the 3D view stays where it is.
 - **Reorder**: drag a layer up or down.
+- **Mask a texture or a material with a texture**: drag a texture onto the
+  middle of another texture or a **Material**. It moves inside that layer
+  as its layer mask: white shows the layer, black hides it, grays blend. A
+  colored picture counts by its brightness. The **Effect** column shows
+  **Layer Mask** while it is there. The triangle beside the masked layer
+  shows or hides the mask. A layer holds one mask: drag the old one out or
+  delete it before you drop another. To stop masking, drag
+  the mask out; it gets its old **Effect** back. Deleting a layer deletes
+  its mask too. A texture with the **Layer Mask** effect directly below a
+  layer masks it the same way.
+- **Layer whole materials**: put a **Material** in a **Group** and add a
+  texture with the **Group Mask** effect to the group. Where the mask is
+  black, the layers below the group show.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
 - **Delete a material**: right-click its layer or group and choose
@@ -96,11 +109,21 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   Double-click the layer to see its graph in the
   [Schematic](../rigging/schematic.md#levels-and-the-bar-at-the-top). Delete
   the layer without changing its graph and the graph goes too.
+- **Add a kit's material**: with a renderer kit turned on, **Add Layer ▾**
+  has a sub-menu with the kit's name. Its materials come first and its
+  nodes are under **Nodes**. The layer goes where any new layer goes:
+  inside the selected Material Group, or beside the selected layer. A kit
+  with many entries has a **Filter** field; type part of a name to list
+  every match. A kit's layer shows the kit's name in brackets, unless its own
+  name already says it.
+  See [Kit materials](../kits/materials.md).
 - **Give a layer its own copy of a graph**: **Node Material** layers can
   share one graph (duplicating a layer does that), and a change to the graph
-  then shows on all of them. To split one off, run
-  `operandi.nodeMaterial.makeUnique layer:<id>` in the command line. The
-  layer looks the same and keeps its own values, and from then on you can
+  then shows on all of them. To split one off, select it,
+  open its graph in the
+  [Schematic](../rigging/schematic.md#layers-that-share-a-graph) and click
+  **Make Unique**, or run `operandi.nodeMaterial.makeUnique layer:<id>` in
+  the command line. The layer looks the same and keeps its own values, and from then on you can
   change its graph alone. If a locked **Library** material uses the graph,
   the graph can't be changed until you split your layer off or choose
   **Unlock Preset**.
@@ -197,8 +220,7 @@ renders read the picture:
   maps.
 
 The setting belongs to the picture, so every Image Map showing it changes
-together. It changes renders (Cycles); the 3D view draws the picture as
-before. Scripts use `item.channel layer:<id> name:colorspace value:raw`
+together. Renders (Cycles) and the 3D view both follow it. Scripts use `item.channel layer:<id> name:colorspace value:raw`
 (`default`, `srgb`, `linear` or `raw`; `?` reads it).
 
 ## In the 3D view

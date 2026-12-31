@@ -159,7 +159,7 @@ Each layer:
 | `sky` | `sky` only: `toward_sun` (unit), `sun_size` (radians, 0 no disc), `ground_albedo`, `aerosol`. |
 | `visibility` | Seen by `[camera, diffuse, reflection, refraction]` rays. |
 | `opacity` | The layer blends over black by this. |
-| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong` or `mirror_ball`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
+| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong`, `mirror_ball` or `angular_map`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
 
 The colour at height `s` (the sine of the elevation, −1 straight down
 to 1 straight up), before textures:
@@ -223,11 +223,20 @@ Curves (hair, strands) aren't in version 1 yet.
 |---|---|
 | `id` | `m0`, `m1`, ...: unique in the snapshot. |
 | `name` | The material's name. |
+| `light_links` | Optional Shader light linking. `mode` is `include` or `exclude`. The `items` array holds item IDs to match against each light's `id`. |
 | `materialx` | `materials/<id>.mtlx`, or `null` for the studio clay (untouched polygons). |
 | `openpbr` | A flat OpenPBR form: parameter name to a value. |
 | `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, or bump): the MaterialX document has the whole material. |
 | `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay. A part MaterialX has no node for is a picture Operandi baked (Occlusion, Gabor Noise, Stitch Holes) or one flat value, which `network_notes` names. |
 | `network_notes` | Optional. What `network` leaves out, as text; when `network` is absent, why. |
+
+The Shader Tree has already resolved masks and inheritance for each
+surface. A light can illuminate the surface when **both** the light's
+`links` permit the mesh item and the material's `light_links` permit the
+light. An absent rule places no restriction. An empty include group allows
+no lights and an empty exclude group allows all lights. The material rule
+selects receivers only. Keep shadow casting independent of this rule.
+Older kits may ignore the optional field.
 
 A renderer may use any of the three forms. The MaterialX document is the one
 Operandi itself keeps for the material: it uses Operandi's own

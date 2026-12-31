@@ -40,6 +40,8 @@ here; the timeline, graph editor and channel panel live in the app's
   (OS-xx): an actor's settings and the times that get a copy. The copies'
   shapes are in `duplication/onion_shapes.rs`; the app draws them
   (`anim/onion_view.rs` there).
+- `key_sets.rs`: key sets (KYS-xx), groups whose Key button keys every
+  member channel.
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.

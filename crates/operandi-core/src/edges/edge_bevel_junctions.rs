@@ -24,6 +24,7 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_bevel_corner_surface::CornerSurface;
+use crate::edges::edge_bevel_folds::{NewPoints, close_folds};
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
 use crate::edges::edge_chamfer_profile;
 use crate::topology::edge_key;
@@ -36,10 +37,12 @@ pub(super) type Comb = Vec<(u32, f64)>;
 
 /// How a new point was made, for its UVs.
 #[derive(Clone)]
-enum Def {
+pub(super) enum Def {
     /// `t` of the way from `v` to `s` along an edge.
     Edge { v: u32, s: u32, t: f64 },
-    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`).
+    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`). A point
+    /// pushed off the unselected edge `v`–`b` is a corner of the polygon
+    /// across that edge too: `across` is how that one sees it.
     Inside {
         face: usize,
         v: u32,
@@ -47,6 +50,7 @@ enum Def {
         b: u32,
         ta: f64,
         tb: f64,
+        across: Option<Seen>,
     },
     /// Off the unselected edge `v`–`s` that splits a flat surface, seen from
     /// both polygons on it, the one the point lies in first: `v` +
@@ -64,7 +68,7 @@ enum Def {
 /// A point in the frame of polygon `face`'s two edges at a corner, the one
 /// toward `a` and a split edge ([`Def::OffSplit`]).
 #[derive(Clone, Copy)]
-struct Seen {
+pub(super) struct Seen {
     face: usize,
     a: u32,
     ta: f64,
@@ -178,6 +182,7 @@ fn value_in<T: CornerValue>(
             b,
             ta,
             tb,
+            across,
         }) => {
             if f != face {
                 // A point placed inside one polygon that lands on one of
@@ -190,16 +195,14 @@ fn value_in<T: CornerValue>(
                 } else if ta.abs() < ON {
                     mix(get(face, v), get(face, b), tb)
                 } else {
-                    None
+                    in_corner(get, v, b, across.filter(|x| x.face == face)?)
                 };
             }
             let (o, pa, pb) = (get(f, v)?, get(f, a)?, get(f, b)?);
             Some(o + (pa - o) * ta + (pb - o) * tb)
         }
         Some(&Def::OffSplit { v, s, seen }) => {
-            let Seen { a, ta, tb, .. } = seen.into_iter().find(|x| x.face == face)?;
-            let (o, pa, ps) = (get(face, v)?, get(face, a)?, get(face, s)?);
-            Some(o + (pa - o) * ta + (ps - o) * tb)
+            in_corner(get, v, s, seen.into_iter().find(|x| x.face == face)?)
         }
         Some(&Def::Row { first, last, t }) => mix(
             value_in(get, defs, face, first),
@@ -210,6 +213,14 @@ fn value_in<T: CornerValue>(
             Some(sum + value_in(get, defs, face, id)? * w)
         }),
     }
+}
+
+/// The value of a point seen from a polygon's corner at `v`, whose edge
+/// there toward `s` isn't selected.
+fn in_corner<T: CornerValue>(get: Lookup<T>, v: u32, s: u32, seen: Seen) -> Option<T> {
+    let Seen { face, a, ta, tb } = seen;
+    let (o, pa, ps) = (get(face, v)?, get(face, a)?, get(face, s)?);
+    Some(o + (pa - o) * ta + (ps - o) * tb)
 }
 
 /// UV of a point on a new strip or end polygon: its value in a source
@@ -865,7 +876,7 @@ fn ray_room(mesh: &Mesh, face: usize, v: u32, offset: DVec3, normal: DVec3) -> f
 /// (its two points passed each other), the edge drops out and its
 /// neighbours' lines meet instead, until none does. `None` when nothing ran
 /// backwards; else the edges left and the points between them.
-fn close_run(
+pub(super) fn close_run(
     lines: &[(DVec3, DVec3)],
     raw: &[DVec3],
     normal: DVec3,
@@ -967,25 +978,26 @@ fn collapse_rounds(
             }
             for (id, at) in placed {
                 out.vertices[id as usize] = at;
-                if let Some(Def::Inside {
-                    v, a, b, ta, tb, ..
-                }) = defs.get_mut(&id)
-                {
-                    let (x, ea, eb) = (at - p(*v), p(*a) - p(*v), p(*b) - p(*v));
-                    let (aa, ab, bb) = (ea.dot(ea), ea.dot(eb), eb.dot(eb));
-                    let det = aa * bb - ab * ab;
-                    if det.abs() > 1e-12 * aa * bb {
-                        *ta = (x.dot(ea) * bb - x.dot(eb) * ab) / det;
-                        *tb = (x.dot(eb) * aa - x.dot(ea) * ab) / det;
-                    }
-                }
+                move_def(defs, id, at, mesh);
             }
         }
     }
     closed
 }
 
-fn newell(mesh: &Mesh, face: usize) -> DVec3 {
+/// Says in `defs` that corner point `id` now lies at `at`.
+pub(super) fn move_def(defs: &mut BTreeMap<u32, Def>, id: u32, at: DVec3, mesh: &Mesh) {
+    let p = |v: u32| mesh.vertices[v as usize];
+    if let Some(Def::Inside {
+        v, a, b, ta, tb, ..
+    }) = defs.get_mut(&id)
+        && let Some(shares) = in_frame(p(*a) - p(*v), p(*b) - p(*v), at - p(*v))
+    {
+        (*ta, *tb) = shares;
+    }
+}
+
+pub(super) fn newell(mesh: &Mesh, face: usize) -> DVec3 {
     crate::geometry::polygon_maths::cross_sum_indexed(&mesh.vertices, &mesh.faces[face].vertices)
         .normalize_or_zero()
 }
@@ -1400,13 +1412,19 @@ fn general_with(
         Vec::new()
     } else {
         let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-        collapse_rounds(
+        let closed = collapse_rounds(
             mesh,
             &is_sel,
             &build.inside,
             &mut build.out,
             &mut build.defs,
-        )
+        );
+        let points = NewPoints {
+            mesh,
+            inside: &build.inside,
+            on_edge: &build.on_edge,
+        };
+        close_folds(points, &is_sel, &mut build.out, &mut build.defs, closed)
     };
     sweep_coves(&facts, &mut build)?;
     arch_outlines(&facts, &mut build)?;
@@ -1867,28 +1885,35 @@ impl<'a> Strips<'a> {
         // The point in a polygon's frame (for UVs): v + ta·(o − v) + tb·(s − v),
         // in f1's, or f2's where (v, s) runs in line with f1's edge (the
         // tester's rounded hole), else along that edge alone.
-        let frame = |face: usize, o: u32| {
-            let (ta, tb) = in_frame(p(o) - p(v), p(s) - p(v), x)?;
-            Some(Def::Inside {
-                face,
-                v,
-                a: o,
-                b: s,
-                ta,
-                tb,
-            })
+        let frame = |face: usize, a: u32| {
+            let (ta, tb) = in_frame(p(a) - p(v), p(s) - p(v), x)?;
+            Some(Seen { face, a, ta, tb })
         };
-        let def = frame(f1, o1).or_else(|| frame(f2, o2)).unwrap_or_else(|| {
-            let ea = p(o1) - p(v);
-            Def::Inside {
-                face: f1,
-                v,
-                a: o1,
-                b: s,
-                ta: x.dot(ea) / ea.length_squared().max(1e-300),
+        let along = |face: usize, a: u32| {
+            let ea = p(a) - p(v);
+            let ta = x.dot(ea) / ea.length_squared().max(1e-300);
+            Seen {
+                face,
+                a,
+                ta,
                 tb: 0.,
             }
-        });
+        };
+        let (home, across) = match (frame(f1, o1), frame(f2, o2)) {
+            (Some(one), two) => (one, two.unwrap_or_else(|| along(f2, o2))),
+            (None, Some(two)) => (two, along(f1, o1)),
+            (None, None) => (along(f1, o1), along(f2, o2)),
+        };
+        let Seen { face, a, ta, tb } = home;
+        let def = Def::Inside {
+            face,
+            v,
+            a,
+            b: s,
+            ta,
+            tb,
+            across: Some(across),
+        };
         Some((q, def))
     }
     /// How the point `x` away from `v` is made where unselected (v, s) splits
@@ -2226,6 +2251,7 @@ fn mitre_points(facts: &Strips, build: &mut Build) -> Result<()> {
                         b: s2,
                         ta: (x.dot(ea) * b2 - x.dot(eb) * ab) / det,
                         tb: (x.dot(eb) * aa - x.dot(ea) * ab) / det,
+                        across: None,
                     },
                 );
                 for &s in &between {
@@ -2558,6 +2584,7 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
             b: c.next,
             ta: sa / la,
             tb: sb / lb,
+            across: None,
         },
     );
     inside.insert((c.face, v), id);
@@ -2717,6 +2744,7 @@ impl Cove {
             b,
             ta,
             tb,
+            across: None,
         })
     }
 }

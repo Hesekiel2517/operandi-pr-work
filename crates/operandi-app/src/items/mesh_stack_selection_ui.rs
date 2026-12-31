@@ -131,6 +131,7 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
         roots: vec!["New".into(), "Existing".into()],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 

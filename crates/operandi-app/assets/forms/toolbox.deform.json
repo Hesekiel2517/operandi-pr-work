@@ -117,7 +117,7 @@
           {
             "command": "Bend++",
             "label": "Bend++",
-            "icon": "bend",
+            "icon": "bend-plus-plus",
             "look": "flat"
           },
           {
