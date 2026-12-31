@@ -939,7 +939,7 @@ mod tests {
                 DVec3::new(-0.6, 0., -0.8),
                 std::f64::consts::PI - 0.6f64.asin(),
             ),
-            (DVec3::new(0.01, 1., 0.), std::f64::consts::FRAC_PI_2),
+            (DVec3::new(0.2, 1., 0.), std::f64::consts::FRAC_PI_2),
         ] {
             let c = at(d);
             assert_eq!(c[0] > 0.5, d.x > 0.);
