@@ -110,9 +110,6 @@ pub fn plan(items: &BTreeMap<u32, RawItem>, extras: &Extras) -> Plan {
             // LXA-170: it has no effect; nothing to report.
             continue;
         };
-        if super::mesh_op_deformer_import::bends(items, influence.id) {
-            continue;
-        }
         if text(influence, "type").is_some_and(|t| t != "mapWeight") {
             *plan
                 .left_out

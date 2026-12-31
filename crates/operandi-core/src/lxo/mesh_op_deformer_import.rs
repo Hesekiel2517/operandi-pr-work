@@ -40,6 +40,18 @@ pub(super) fn bends(items: &BTreeMap<u32, RawItem>, influence: u32) -> bool {
         .any(|i| i.kind == BEND && i.link(ON) == Some(influence))
 }
 
+/// Takes the influences that are a bend's, not a joint's, out of `items`.
+pub(super) fn take_bends(items: &mut BTreeMap<u32, RawItem>) -> Vec<(u32, RawItem)> {
+    let bends = items.values().filter(|i| i.kind == BEND);
+    let influences: Vec<u32> = bends.filter_map(|i| i.link(ON)).collect();
+    let bent = |id: &u32| items.get(id).is_some_and(|i| i.kind == "genInfluence");
+    let influences: Vec<u32> = influences.into_iter().filter(bent).collect();
+    influences
+        .into_iter()
+        .filter_map(|id| items.remove_entry(&id))
+        .collect()
+}
+
 /// The deformer steps made.
 #[derive(Default)]
 pub(super) struct Deformers {

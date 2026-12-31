@@ -554,23 +554,41 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
     }
     let gaps = layers.iter().filter(|l| l.gaps).filter_map(|l| l.item);
     extras.gaps = gaps.collect();
+    note_skipped(
+        &mut report,
+        extras.not_utf8,
+        (skipped_types, &skipped_chunks, &skipped_records),
+    );
+    Ok((layers, items, extras, report))
+}
+
+/// Lists what was read but not used: polygons, chunks and records, by name.
+fn note_skipped(
+    report: &mut Report,
+    not_utf8: usize,
+    (skipped_types, skipped_chunks, skipped_records): (
+        usize,
+        &BTreeMap<String, usize>,
+        &BTreeMap<String, usize>,
+    ),
+) {
     if report.producer.is_empty() {
         report.producer = "Unknown producer".into();
     }
-    for (id, n) in &skipped_chunks {
+    for (id, n) in skipped_chunks {
         report
             .omissions
             .insert(format!("{id} chunks (not modelling)"), *n);
     }
-    for (id, n) in &skipped_records {
+    for (id, n) in skipped_records {
         report
             .omissions
             .insert(format!("{id} records not imported"), *n);
     }
-    if extras.not_utf8 > 0 {
+    if not_utf8 > 0 {
         report.notes.push(format!(
             "{} text records weren't UTF-8 and were read as Windows-1252",
-            extras.not_utf8
+            not_utf8
         ));
     }
     if skipped_types > 0 {
@@ -579,7 +597,6 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             skipped_types,
         );
     }
-    Ok((layers, items, extras, report))
 }
 
 fn geometry(
@@ -1297,18 +1314,21 @@ fn report_meshes(scene: &Scene, report: &mut Report) {
 
 fn scene(
     layers: Vec<Layer>,
-    items: BTreeMap<u32, RawItem>,
+    mut items: BTreeMap<u32, RawItem>,
     extras: Extras,
     mut report: Report,
     c: &mut Control<'_>,
     preset: bool,
 ) -> Result<Candidate> {
     let (mut by_item, loose) = split_layers(layers, &items, &mut report, preset)?;
+    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
+    // A bend's influence isn't a joint's.
+    let bends = super::mesh_op_deformer_import::take_bends(&mut items);
+    let rig_plan = super::rig_import::plan(&items, &extras);
+    items.extend(bends);
     let stacks = transform_stacks(&items);
     super::import_extras::report_skipped(&items, &mut report);
     let mut scene = Scene::default();
-    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
-    let rig_plan = super::rig_import::plan(&items, &extras);
     let imported: Vec<u32> = items
         .iter()
         .filter(|(_, i)| scene_kind(&i.kind))
