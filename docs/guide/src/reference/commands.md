@@ -254,8 +254,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Automatic Retopology` | Opens Automatic Retopology (bare mesh.retopo). Needs the window. | `Automatic Retopology` |
 | `Axis Drill` | Opens Axis Drill (bare poly.drill). Needs the window. | `Axis Drill` |
 | `Boolean` | Opens Boolean (bare poly.boolean). Needs the window. | `Boolean` |
-| `Capsule New Unit` | Adds a 1 m capsule as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Capsule New Unit` |
-| `Capsule Unit` | Adds a 1 m capsule to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Capsule Unit` |
+| `Capsule New Unit` | Adds a 1 m capsule as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Capsule New Unit` |
+| `Capsule Unit` | Adds a 1 m capsule to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Capsule Unit` |
 | `Catmull-Clark Level Down` | Lowers the selected mesh's Catmull-Clark Level by one. 0 switches Subdivision off too. Undoable. | `Catmull-Clark Level Down` |
 | `Catmull-Clark Level Up` | Raises the selected mesh's Catmull-Clark Level by one. Undoable. | `Catmull-Clark Level Up` |
 | `Center All` | Centres the selection on all axes. Undoable. | `Center All` |
@@ -263,13 +263,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Center Y` | Centres the selection on Y. Undoable. | `Center Y` |
 | `Center Z` | Centres the selection on Z. Undoable. | `Center Z` |
 | `Collapse Selection` | Replaces the selected polygons with triangles around one new point at the middle of their outline. Undoable. | `Collapse Selection` |
-| `Cone New Unit` | Adds a 1 m cone as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cone New Unit` |
-| `Cone Unit` | Adds a 1 m cone to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cone Unit` |
+| `Cone New Unit` | Adds a 1 m cone as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Cone New Unit` |
+| `Cone Unit` | Adds a 1 m cone to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Cone Unit` |
 | `Convert to Hard Edges [removeGroups:bool=false]` | Every edge where shading splits joins the HardEdges set; removeGroups deletes the smoothing groups after. Undoable. | `convert to hard edges` |
-| `Cube New Unit` | Adds a 1 m cube as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cube New Unit` |
-| `Cube Unit` | Adds a 1 m cube to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cube Unit` |
-| `Cylinder New Unit` | Adds a 1 m cylinder as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cylinder New Unit` |
-| `Cylinder Unit` | Adds a 1 m cylinder to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cylinder Unit` |
+| `Cube New Unit` | Adds a 1 m cube as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Cube New Unit` |
+| `Cube Unit` | Adds a 1 m cube to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Cube Unit` |
+| `Cylinder New Unit` | Adds a 1 m cylinder as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Cylinder New Unit` |
+| `Cylinder Unit` | Adds a 1 m cylinder to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Cylinder Unit` |
 | `Detriangulate` | Opens Detriangulate. Needs the window. | `Detriangulate` |
 | `Edge Collapse` | Collapses the selected edges. Undoable. | `Edge Collapse` |
 | `Edge Remove` | Removes the selected edges. Undoable. | `Edge Remove` |
@@ -328,8 +328,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Smoothing Group Manager...` | Opens the Smoothing Group Manager palette: a button per group, and selecting by group. Needs the window. | `Smoothing Group Manager...` |
 | `Soften Vertex Normals [mode:vertices\|edges\|polygons\|all=all] [connected:bool=false]` | Takes edges out of the HardEdges set and rebuilds the normal map: mode vertices, edges, polygons, or all. Undoable. | `soften vertex normals mode:all` |
 | `Solid Drill` | Opens Solid Drill (bare poly.solidDrill). Needs the window. | `Solid Drill` |
-| `Sphere New Unit` | Adds a 1 m sphere as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Sphere New Unit` |
-| `Sphere Unit` | Adds a 1 m sphere to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Sphere Unit` |
+| `Sphere New Unit` | Adds a 1 m sphere as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Sphere New Unit` |
+| `Sphere Unit` | Adds a 1 m sphere to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Sphere Unit` |
 | `Spin Polygon Vertex Indices [offset:int=1]` | Turns the stored point order of each selected polygon by offset (negative the other way); shape unchanged, corner data follows. Undoable. | `spin polygon vertex indices offset:1` |
 | `Spin Quad` | Spins the shared edge of two polygons. Undoable. | `Spin Quad` |
 | `Split` | Connects selected vertex pairs with edges. Undoable. | `Split` |
@@ -348,8 +348,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Toggle Symmetry` | Turns Symmetry off, or back on with the last axis (X the first time). Needs the window. | `Toggle Symmetry` |
 | `Toggle UV Tear Off` | Toggles the shared Tear Off setting for UV transforms. Needs the window. | `Toggle UV Tear Off` |
 | `Toggle Vertex Normal Maps [mode:auto\|on\|off=auto]` | Auto removes the selected meshes' normal maps if they have any, else recreates one; on recreates; off removes. Undoable. | `toggle vertex normal maps` |
-| `Torus New Unit` | Adds a 1 m torus as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Torus New Unit` |
-| `Torus Unit` | Adds a 1 m torus to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Torus Unit` |
+| `Torus New Unit` | Adds a 1 m torus as a new mesh item at the work plane's center, no drag (the Main tab's Shift-click). Undoable. | `Torus New Unit` |
+| `Torus Unit` | Adds a 1 m torus to the active mesh at its origin, no drag (the Main tab's Ctrl-click). Undoable. | `Torus Unit` |
 | `Transfer Normals [world:bool=true]` | Copies normals from the background mesh onto the active mesh at the nearest surface point. Undoable. | `transfer normals` |
 | `Triple` | Triangulates the selected polygons. Undoable. | `Triple` |
 | `Triple Fan` | Splits the selected polygons into triangles fanned from the selected vertex. Undoable. | `Triple Fan` |
@@ -568,12 +568,12 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.tool.nextDrag` | Keeps what the open Move, Rotate, Scale or Transform tool did so far; the next values start again from there, as a second drag does. Undoable. | `operandi.tool.nextDrag` |
 | `operandi.tool.query` | Reads the open tool as JSON: its name, values, falloffs, Action Center and Symmetry; null with no tool. Query: use `operandi.query`. | `operandi.tool.query` |
 | `operandi.toolbox.addTab form:text [set:text]` | Shows form: (a form of your own, such as a Dynamic Toolbox) as a toolbox tab of tool set set: (default the current set), after its built-in tabs, and opens it. A form that is already a tab moves to that set. Needs the window. | `operandi.toolbox.addTab form:toolbox.dynamic set:Model` |
-| `operandi.toolbox.buttons mode:compact\|collapsed style:icons\|both\|text` | Sets how the tool bar's buttons look in mode: compact or collapsed, for this layout: style: icons (the icon alone, the name in the tooltip), both (icon and name) or text (the name alone). Compact shows icons and Collapsed both until changed; Open keeps each form's own look. The Form Editor shows the same choice. Needs the window. | `operandi.toolbox.buttons compact both` |
+| `operandi.toolbox.buttons mode:compact\|collapsed style:icons\|both\|text\|rows` | Sets how the tool bar's buttons look in mode: compact or collapsed, for this layout: style: icons (the icon alone, the name in the tooltip), both (icon and name) or text (the name alone), each with one tool to a row, or, in Collapsed only, rows (the same rows as Open). Compact shows icons and Collapsed both until changed; Open keeps each form's own look. The Form Editor shows the same choice. Needs the window. | `operandi.toolbox.buttons compact both` |
 | `operandi.toolbox.mode [mode:open\|compact\|collapsed]` | Shows the tool bar in mode: open (icon and name per button, group labels, the Transform row; Tool Properties below), compact (one column of icons; Tool Properties as a popover while a tool is active) or collapsed (only the tab strip; a tab opens its tools beside it); bare steps to the next mode, from collapsed back to open. The active tool and the shown tab stay; each layout remembers its mode. Needs the window. | `operandi.toolbox.mode compact` |
 | `operandi.toolbox.pinTabs [on:bool]` | Kept so older scripts still run: the tool tabs always show inside the tool bar now, so this changes nothing whatever on: says. Needs the window. | `operandi.toolbox.pinTabs on:true` |
 | `operandi.toolbox.removeTab form:text` | Takes form: off the toolbox tabs; the form itself stays. Needs the window. | `operandi.toolbox.removeTab form:toolbox.dynamic` |
 | `operandi.toolbox.set set:model\|uv\|brush\|setup\|animation\|workbench\|game\|paint` | Shows a toolbox set (Model, UV, Brush, Setup, Animation, Workbench or Game) without switching layouts or changing the views; paint is the old name of Brush. Needs the window. | `operandi.toolbox.set uv` |
-| `operandi.toolbox.tab tab:create\|select\|deform\|duplicate\|polygon\|edge\|vertex\|edit\|topology\|curve\|sculpt\|uv\|setup\|constraints\|weighting\|rig\|baking\|animation\|workbench` | Opens a toolbox tab, switching to the first toolbox set that has it: create, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it. Needs the window. | `operandi.toolbox.tab uv` |
+| `operandi.toolbox.tab tab:create\|select\|deform\|duplicate\|polygon\|edge\|vertex\|edit\|topology\|curve\|sculpt\|uv\|setup\|constraints\|weighting\|rig\|baking\|animation\|workbench` | Opens a toolbox tab, switching to the first toolbox set that has it: main, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it. Needs the window. | `operandi.toolbox.tab uv` |
 | `operandi.toolbox.tabOrder set:text order:text` | Sets the visible tab order for an Operandi tool set across layouts. Give the tab names in order, separated by commas, default to reset, or ? to read the order. Query: use `operandi.query`. Needs the window. | `operandi.toolbox.tabOrder set:Model order:default` |
 | `operandi.topology.tool [tool:text]` | Starts a Topology tab tool with Constrain to Background on (and snapping, for the drawing tools). Needs the window. | `operandi.topology.tool` |
 | `script.mapKey hash:text` | Map Script to Key: opens the Input Map's Add Key form for the stored macro hash:. Needs the window. | `script.mapKey hash:{Bevel all}` |

@@ -1112,7 +1112,7 @@ type icons and names; the selected rows darker with names in accent.
   Change (the maintainer, 2026-11-23): dragging a tab sideways **within its
   own tab row** reorders it at any time, outside UI build mode. Dragging a
   tab **out** of its row (to dock or float it) still needs UI build mode,
-  like every other panel move. Tool tabs (Create, Select…) reorder within their own
+  like every other panel move. Tool tabs (Main, Select…) reorder within their own
   vertical strip under TMB-41.
   Change (the maintainer, 2026-11-29; may be revisited): tabs can leave
   their panel **outside UI build mode**. Dragging a tab out of its tab row
@@ -1406,6 +1406,10 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   switches through Render/Preview are centred in the window between them,
   coming no further left than the toolbox column's edge (nor onto the
   set buttons), then overflow as UIC-323 says.
+  Update (the maintainer, 2026-12-31): the set buttons don't fold away
+  with the tool bar. In Compact and Collapsed (TMB-01) their segment stays
+  as wide as Open's shipped column, so all of them show and the selection
+  switches don't move.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
@@ -1470,7 +1474,7 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
 Added 2026-11-28, the maintainer's OK (Sylvain's proposal). The full rule
 set is TMB-01..45 in the build spec; rules bind as each build step lands.
 Steps 1 and 2: TMB-01..11, TMB-13, TMB-15, TMB-21..26, TMB-28..30,
-TMB-32, TMB-43..45.
+TMB-32, TMB-43..46.
 - **TMB-01** The tool bar has modes: **Open** (default; icon and name per
   button, group labels, Tool Properties below), **Compact** (one column
   of icons, Tool Properties as a popover) and **Collapsed** (the tabs
@@ -1483,7 +1487,14 @@ TMB-32, TMB-43..45.
   it could dock at a side of a panel). Layouts saved with the tabs as a
   panel of their own (the old top row, or a docked or floating strip)
   open with them inside the Toolbox. Updates UIC-197 (the set buttons
-  stay in the tool set bar).
+  stay in the tool set bar). Each name has 5 points of room at both ends,
+  less only when the strip is too short for that (the maintainer,
+  2026-12-31).
+- **TMB-46** A tool button's key sits in its bottom-right corner, long or
+  short (B, Ctrl+E), left of the triangle when a list is behind it
+  (UIC-25). A key that would cover the name shows only in the tooltip. A
+  short command row has its key in line with its name (the maintainer,
+  2026-12-31).
 - **TMB-03 / TMB-04** Compact keeps Open's order and grouping (groups split
   by a gap instead of a label), never two buttons on a row. Its buttons
   are icons by default, one icon wide; a button without an icon shows its
@@ -1511,7 +1522,11 @@ TMB-32, TMB-43..45.
   icon wide, still one per row); with names the pop-out is as wide as
   the longest tool name in the set's tabs needs, as Compact's column
   with names (was a quarter narrower than the bar in Open; Sylvain,
-  2026-12-02, the maintainer's OK 2026-12-02); it shows no keys on its buttons
+  2026-12-02, the maintainer's OK 2026-12-02). A row of centered words
+  that all have an icon lists each with its icon, like the tools. Same as Open, a choice in
+  the Form Editor for Collapsed only, shows Open's rows side by side, as
+  wide as Open's tools, with centered words that have an icon (Main's
+  Cut, Copy, Paste, Measure) as icons (the maintainer, 2026-12-31). It shows no keys on its buttons
   (they stay in the tooltips). The pop-out is centred on the hovered tab
   but stays inside the view, below its header row, is only as tall as its
   tools (taller than the view, it scrolls) and opens in place without a
