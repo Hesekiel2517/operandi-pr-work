@@ -233,6 +233,36 @@ fn try_it_opens_the_panel_and_the_window_stays() {
 }
 
 #[test]
+fn try_it_puts_the_keyboard_in_the_properties_search() {
+    let tried = |ready: &dyn Fn(&mut Operandi)| {
+        let mut t = Test::launched(&seen_all(""));
+        ready(&mut t.a);
+        let tip = |t: &Tip| t.try_it == Some(TryIt::PropertiesSearch);
+        t.a.tips.open.as_mut().unwrap().at = Tip::all().iter().position(tip).unwrap();
+        t.frame(vec![]);
+        t.click("try");
+        assert!(t.showing().is_some());
+        t.frame(vec![]);
+        t.frame(vec![Event::Text("smooth".into())]);
+        t.a
+    };
+    let a = tried(&|_| {});
+    assert_eq!(a.property_pages.search.text, "smooth");
+    // The Shader Tree is up with no layer picked: the item's show instead.
+    let a = tried(&|a| {
+        a.bring_to_front(PanelKind::ShaderTree);
+        assert!(a.property_tabs().is_empty());
+    });
+    assert_eq!(a.property_pages.search.text, "smooth");
+    // Nothing has properties.
+    let a = tried(&|a| {
+        a.editor.scene.selection.item = None;
+        assert!(a.property_tabs().is_empty());
+    });
+    assert_eq!(a.preferences_ui.search.text, "smooth");
+}
+
+#[test]
 fn star_us_opens_the_project_page_and_the_window_stays() {
     let mut t = Test::launched(&seen_all(""));
     t.click("star");
