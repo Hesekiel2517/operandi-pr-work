@@ -146,7 +146,7 @@ impl SkyCache {
             .name("environment image".into())
             .spawn(move || {
                 let (file, reading) = key_parts(&owned);
-                let _ = tx.send(decode_as(std::path::Path::new(file), reading));
+                let _ = tx.send(decode(std::path::Path::new(file), reading));
             });
         if started.is_ok() {
             self.loading.insert(path.to_owned(), rx);
@@ -221,14 +221,9 @@ impl SkyCache {
 /// Read `path` as linear RGBA floats, shrink it, and build the blurred
 /// copy and the irradiance harmonics. PNG, JPEG and TIFF are sRGB-encoded
 /// and are linearised, as Cycles reads them; HDR and EXR are already
-/// linear.
-pub fn decode(path: &std::path::Path) -> Result<SkyPicture, String> {
-    decode_as(path, SkyReading::LatLong)
-}
-
-/// `decode`, reading the file as `reading` and unwrapping a mirror ball or
-/// an angular map to latitude-longitude first.
-pub fn decode_as(path: &std::path::Path, reading: SkyReading) -> Result<SkyPicture, String> {
+/// linear. A mirror ball or an angular map (`reading`) is unwrapped to
+/// latitude-longitude first.
+pub fn decode(path: &std::path::Path, reading: SkyReading) -> Result<SkyPicture, String> {
     let name = path.display();
     let picture = image::ImageReader::open(path)
         .map_err(|e| format!("Can't open {name}: {e}"))?
@@ -1007,7 +1002,7 @@ mod tests {
         image::RgbImage::from_pixel(MAX_WIDTH + 8, 4, image::Rgb([128, 128, 128]))
             .save(&path)
             .unwrap();
-        let p = decode(&path).unwrap();
+        let p = decode(&path, SkyReading::LatLong).unwrap();
         assert_eq!(p.width, MAX_WIDTH);
         let first = half::f16::from_bits(p.texels[0]).to_f32();
         assert!((first - 0.2158).abs() < 0.01, "{first}");
