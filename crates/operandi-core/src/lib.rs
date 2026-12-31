@@ -108,7 +108,7 @@ pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
-    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop,
+    axis_slice, boolean, dicer, drill, multi_slice, offset_cut, path_slice, point_loop,
     primitive_slice_handles, slice, slice_solid,
 };
 #[allow(unused_imports)]

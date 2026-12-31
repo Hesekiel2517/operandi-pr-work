@@ -1155,17 +1155,32 @@ fn outlines(tris: &[[u32; 3]], pos: &[DVec3], original: impl Fn(&[u32]) -> bool)
 /// Blend weights of `p` over polygon `face`'s corners: barycentric in the
 /// polygon's triangle that holds it (nearest when it is just outside).
 pub(crate) fn corner_blend(mesh: &Mesh, face: usize, p: DVec3) -> CornerBlend {
+    corner_blend_in(mesh, face, &blend_triangles(mesh, face), p)
+}
+
+/// The triangles (as corner numbers) [`corner_blend`] looks through, for a
+/// caller that asks about many places in one polygon.
+pub(crate) fn blend_triangles(mesh: &Mesh, face: usize) -> Vec<[usize; 3]> {
     let v = &mesh.faces[face].vertices;
+    if v.len() == 3 {
+        return vec![[0, 1, 2]];
+    }
     let points: Vec<DVec3> = v.iter().map(|&i| mesh.vertices[i as usize]).collect();
-    let triangles = if v.len() == 3 {
-        vec![[0, 1, 2]]
-    } else {
-        crate::polygon_triple::triangulate_polygon(&points, |_, _| false)
-            .unwrap_or_else(|_| (1..v.len() - 1).map(|i| [0, i, i + 1]).collect())
-    };
+    crate::polygon_triple::triangulate_polygon(&points, |_, _| false)
+        .unwrap_or_else(|_| (1..v.len() - 1).map(|i| [0, i, i + 1]).collect())
+}
+
+/// [`corner_blend`] with the polygon's [`blend_triangles`].
+pub(crate) fn corner_blend_in(
+    mesh: &Mesh,
+    face: usize,
+    triangles: &[[usize; 3]],
+    p: DVec3,
+) -> CornerBlend {
+    let v = &mesh.faces[face].vertices;
     let mut best: Option<(f64, [usize; 3], DVec3)> = None;
-    for t in triangles {
-        let [a, b, c] = t.map(|i| points[i]);
+    for &t in triangles {
+        let [a, b, c] = t.map(|i| mesh.vertices[v[i] as usize]);
         let n = (b - a).cross(c - a);
         let area = n.length_squared();
         if area == 0. {
@@ -1887,12 +1902,13 @@ fn rebuild_result(
     let mut faces = split_notched(faces, g, &vertices, kinds);
     boolean_targets::put_back(&mut faces, g);
     let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
-    let cuts = Cuts::of(&faces, g);
+    let cutter = g.drivers.iter().flat_map(|d| &d.faces).copied().collect();
+    let cuts = Cuts::of(&faces, &g.combined, &cutter);
     let copies: Vec<(u32, PointOrigin<'_>)> = (copies.iter())
         .map(|&(new, old)| (new, PointOrigin::Copy(old)))
         .collect();
     let mut mesh = rebuilt_blending(&g.combined, vertices, faces, copies.as_slice(), what)?;
-    cuts.fill(&mut mesh, g);
+    cuts.fill(&mut mesh, &g.combined);
     let seam = boolean_seam::crossing_edges(&mesh, &sources, &g.combined);
     boolean_seam::set_boolean_seam(&mut mesh, seam);
     set_kinds(&mut mesh, &sources, g, kinds);

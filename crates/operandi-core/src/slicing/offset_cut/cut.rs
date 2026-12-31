@@ -1,0 +1,702 @@
+//! Cutting the polygons along the strip's outer edge. Each edge line is
+//! followed polygon by polygon with the part to keep on its left; what is
+//! left of a polygon is then read off round its sides, so no angle or
+//! rounding decides which piece is which. Lines that come out in the wrong
+//! order have run into each other.
+use super::rungs::{Rung, TooClose};
+use super::seam::Seam;
+use super::surface::{Crossing, Place, Side, Surface};
+use crate::Result;
+use crate::geometry::polygon_maths::signed_area;
+use crate::topology::edge_key;
+use glam::{DVec2, DVec3};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// On a curved surface an old edge's end moves along the strip no further
+/// than this share of the strip's width (or of the seam's spacing); past
+/// that the strip gets a corner there.
+const MOVE: f64 = 0.75;
+/// Two polygons this near to flat (cosine) are one plane.
+const FLAT: f64 = 1. - 1e-12;
+/// A polygon with less area than this share of its square size has folded.
+const NO_AREA: f64 = 1e-9;
+/// Lines nearer than this share of a polygon's size touch.
+const TOUCHING: f64 = 1e-9;
+
+/// One corner of a new polygon: its point, and the old polygon and place
+/// its UVs and other corner values come from.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Corner {
+    pub(super) id: u32,
+    pub(super) from: Place,
+    /// The old edge the side from here to the next corner lies on.
+    pub(super) along: Option<(u32, u32)>,
+}
+
+/// A new polygon, with the old one it takes its material and tags from.
+pub(super) struct Piece {
+    pub(super) face: usize,
+    pub(super) corners: Vec<Corner>,
+}
+
+/// What a cut leaves: which old polygons went or changed, and the polygons
+/// that take their place.
+pub(super) struct Cut {
+    /// New points, numbered on from the mesh's own.
+    pub(super) points: Vec<DVec3>,
+    /// What is left of each cut polygon.
+    pub(super) kept: BTreeMap<usize, Vec<Piece>>,
+    /// Polygons that lay wholly under the strip.
+    pub(super) gone: BTreeSet<usize>,
+    pub(super) strip: Vec<Piece>,
+}
+
+/// A place on a polygon's outline: which side, and how far along it.
+type OnRing = (usize, f64);
+
+/// The strip's edge passing through one polygon.
+struct Pass {
+    corners: Vec<Corner>,
+    enter: Option<OnRing>,
+    exit: Option<OnRing>,
+}
+
+/// The stretch of the strip between two cross lines: the points where its
+/// edge crosses old edges, in order, with the polygon it is in before each.
+struct Gap {
+    from: Rung,
+    to: Rung,
+    tips: (u32, u32),
+    crossed: Vec<Crossed>,
+}
+struct Crossed {
+    id: u32,
+    before: usize,
+    after: usize,
+    pos: DVec3,
+}
+
+/// Why a cut could not be made.
+pub(super) enum Trouble {
+    TooClose,
+    Other(String),
+}
+impl From<TooClose> for Trouble {
+    fn from(_: TooClose) -> Self {
+        Self::TooClose
+    }
+}
+impl From<String> for Trouble {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
+pub(super) type Outcome<T> = std::result::Result<T, Trouble>;
+
+struct Cutter<'a, 'm> {
+    s: &'a Surface<'m>,
+    base: u32,
+    points: Vec<DVec3>,
+    seam_ids: Vec<u32>,
+    passes: BTreeMap<usize, Vec<Pass>>,
+    gaps: Vec<Gap>,
+}
+
+/// Cut out the strip whose cross lines are `loops` (each with whether it is
+/// closed). `join` moves the ends of old edges to the strip's corners.
+pub(super) fn cut(
+    s: &Surface<'_>,
+    seam: &Seam,
+    loops: &[(Vec<Rung>, bool)],
+    width: f64,
+    join: bool,
+) -> Outcome<Cut> {
+    let mut c = Cutter {
+        s,
+        base: s.mesh.vertices.len() as u32,
+        points: Vec::new(),
+        seam_ids: Vec::new(),
+        passes: BTreeMap::new(),
+        gaps: Vec::new(),
+    };
+    for p in &seam.points {
+        let id = p.old.unwrap_or_else(|| c.add(p.pos));
+        c.seam_ids.push(id);
+    }
+    for (rungs, closed) in loops {
+        c.follow(rungs, *closed)?;
+    }
+    let mut kept = c.leftovers()?;
+    let gone = c.under_strip(loops, &kept)?;
+    let mut merged = HashMap::new();
+    if join {
+        let reach = MOVE * width.max(seam.spacing);
+        merged = c.join_ends(&mut kept, reach);
+    }
+    let strip = c.strip(&merged);
+    let mut out: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
+    for (face, whole) in kept {
+        let pieces = whole.pieces;
+        out.insert(
+            face,
+            pieces.into_iter().filter(|p| p.corners.len() > 2).collect(),
+        );
+    }
+    if out.values().flatten().chain(&strip).any(|p| folded(s, p)) {
+        return Err(Trouble::TooClose);
+    }
+    Ok(Cut {
+        points: c.points,
+        kept: out,
+        gone,
+        strip,
+    })
+}
+
+/// What is left of one polygon, and which of its sides are still there
+/// whole.
+struct Left {
+    pieces: Vec<Piece>,
+    whole: Vec<bool>,
+    crossed: Vec<bool>,
+}
+
+impl Cutter<'_, '_> {
+    fn add(&mut self, p: DVec3) -> u32 {
+        self.points.push(p);
+        self.base + self.points.len() as u32 - 1
+    }
+    fn pos(&self, id: u32) -> DVec3 {
+        match id.checked_sub(self.base) {
+            Some(new) => self.points[new as usize],
+            None => self.s.point(id),
+        }
+    }
+
+    /// Follow the strip's edge along one loop.
+    fn follow(&mut self, rungs: &[Rung], closed: bool) -> Result<()> {
+        let mut ids: HashMap<usize, u32> = HashMap::new();
+        let mut tip = Vec::with_capacity(rungs.len());
+        for r in rungs {
+            let id = match ids.get(&r.tip) {
+                Some(&id) => id,
+                None => self.add(r.end.pos),
+            };
+            ids.insert(r.tip, id);
+            tip.push(id);
+        }
+        let n = rungs.len();
+        // The part before the first way out of a polygon joins the end of a
+        // closed loop.
+        let mut opening: Option<(usize, Pass)> = None;
+        let mut pass: Option<(usize, Pass)> = None;
+        let start = Pass {
+            corners: Vec::new(),
+            enter: None,
+            exit: None,
+        };
+        if !rungs[0].end.on_line()
+            && let Some(face) = rungs[0].end.before
+        {
+            pass = Some((face, start));
+        }
+        for k in 0..n {
+            let r = &rungs[k];
+            self.pass_tip(r, tip[k], &mut pass, &mut opening);
+            if k + 1 == n && !closed {
+                break;
+            }
+            let next = (k + 1) % n;
+            let to = &rungs[next];
+            let crossed = self.cross(r, to, tip[k] == tip[next], &mut pass, &mut opening)?;
+            self.gaps.push(Gap {
+                from: *r,
+                to: *to,
+                tips: (tip[k], tip[next]),
+                crossed,
+            });
+        }
+        // Closing up: the last pass runs into the first tip.
+        match (pass, opening) {
+            (Some((face, mut last)), Some((_, first))) => {
+                last.corners.extend(first.corners);
+                last.exit = first.exit;
+                self.passes.entry(face).or_default().push(last);
+            }
+            (Some((face, last)), None) if last.enter.is_some() => {
+                // Ends on the line the first tip is on.
+                let mut last = last;
+                let r = &rungs[0];
+                if let Some((side, share)) = r.end.on_before {
+                    last.corners
+                        .push(self.tip_corner(tip[0], r.end.pos, face, Some(side)));
+                    last.exit = Some((side.1, share));
+                }
+                self.passes.entry(face).or_default().push(last);
+            }
+            (Some((face, last)), None) if !last.corners.is_empty() => {
+                // The whole loop lies inside one polygon.
+                self.passes.entry(face).or_default().push(last);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn tip_corner(&self, id: u32, pos: DVec3, face: usize, on: Option<Side>) -> Corner {
+        Corner {
+            id,
+            from: Place { pos, face },
+            along: on.map(|side| self.s.key(side)),
+        }
+    }
+
+    /// The strip's edge reaches a corner of the strip.
+    fn pass_tip(
+        &mut self,
+        r: &Rung,
+        id: u32,
+        pass: &mut Option<(usize, Pass)>,
+        opening: &mut Option<(usize, Pass)>,
+    ) {
+        let end = &r.end;
+        if !end.on_line() {
+            if let Some((face, pass)) = pass {
+                let corner = self.tip_corner(id, end.pos, *face, None);
+                if pass.corners.last().map(|c| c.id) != Some(id) {
+                    pass.corners.push(corner);
+                }
+            }
+            return;
+        }
+        if let (Some((face, mut before)), Some((side, share))) = (pass.take(), end.on_before) {
+            before
+                .corners
+                .push(self.tip_corner(id, end.pos, face, Some(side)));
+            before.exit = Some((side.1, share));
+            self.finish(face, before, opening);
+        }
+        if let Some((side, share)) = end.on_after {
+            *pass = Some((
+                side.0,
+                Pass {
+                    corners: vec![self.tip_corner(id, end.pos, side.0, None)],
+                    enter: Some((side.1, share)),
+                    exit: None,
+                },
+            ));
+        }
+    }
+
+    fn finish(&mut self, face: usize, pass: Pass, opening: &mut Option<(usize, Pass)>) {
+        if pass.enter.is_none() {
+            *opening = Some((face, pass));
+        } else {
+            self.passes.entry(face).or_default().push(pass);
+        }
+    }
+
+    /// The strip's edge from one corner of the strip to the next.
+    fn cross(
+        &mut self,
+        from: &Rung,
+        to: &Rung,
+        same: bool,
+        pass: &mut Option<(usize, Pass)>,
+        opening: &mut Option<(usize, Pass)>,
+    ) -> Result<Vec<Crossed>> {
+        let (Some(a), Some(b)) = (from.end.after, to.end.before) else {
+            return Err("The strip's edge has a gap at the mesh's border".into());
+        };
+        if same {
+            return Ok(Vec::new());
+        }
+        let (a, b) = (
+            Place {
+                pos: from.end.pos,
+                face: a,
+            },
+            Place {
+                pos: to.end.pos,
+                face: b,
+            },
+        );
+        let line = self
+            .s
+            .line(a, b, from.end.on_after.map(|(side, _)| side.1))?;
+        let mut crossed = Vec::with_capacity(line.len());
+        for Crossing { side, share, pos } in line {
+            let mate = self
+                .s
+                .mate(side)
+                .ok_or("Missing polygon beside the strip")?;
+            let id = self.add(pos);
+            let corner = |face, along| Corner {
+                id,
+                from: Place { pos, face },
+                along,
+            };
+            if let Some((face, mut before)) = pass.take() {
+                before.corners.push(corner(face, Some(self.s.key(side))));
+                before.exit = Some((side.1, share));
+                self.finish(face, before, opening);
+            }
+            *pass = Some((
+                mate.0,
+                Pass {
+                    corners: vec![corner(mate.0, None)],
+                    enter: Some((mate.1, 1. - share)),
+                    exit: None,
+                },
+            ));
+            crossed.push(Crossed {
+                id,
+                before: side.0,
+                after: mate.0,
+                pos,
+            });
+        }
+        Ok(crossed)
+    }
+
+    /// What is left of every polygon the strip's edge passes through.
+    fn leftovers(&mut self) -> Outcome<BTreeMap<usize, Left>> {
+        let passes = std::mem::take(&mut self.passes);
+        passes
+            .into_iter()
+            .map(|(face, passes)| Ok((face, self.leftover(face, passes)?)))
+            .collect()
+    }
+
+    fn leftover(&self, face: usize, mut passes: Vec<Pass>) -> Outcome<Left> {
+        let n = self.s.len(face);
+        let mut left = Left {
+            pieces: Vec::new(),
+            whole: vec![false; n],
+            crossed: vec![false; n],
+        };
+        // A loop wholly inside: only what it surrounds is left.
+        if passes.iter().any(|p| p.enter.is_none() || p.exit.is_none()) {
+            if passes.len() > 1 {
+                return Err(Trouble::TooClose);
+            }
+            let corners = passes.remove(0).corners;
+            left.pieces.push(Piece { face, corners });
+            return Ok(left);
+        }
+        // Ways in and out in order round the polygon.
+        let mut order: Vec<(OnRing, usize, bool)> = Vec::new();
+        for (k, p) in passes.iter().enumerate() {
+            order.extend(p.enter.map(|at| (at, k, true)));
+            order.extend(p.exit.map(|at| (at, k, false)));
+        }
+        order.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
+        let m = order.len();
+        for k in 0..m {
+            let (at, _, entering) = order[k];
+            left.crossed[at.0] = true;
+            // They take turns, or two edges have crossed.
+            let next = order[(k + 1) % m];
+            if next.2 == entering || next.0 == at {
+                return Err(Trouble::TooClose);
+            }
+        }
+        let place: HashMap<(usize, bool), usize> = (order
+            .iter()
+            .enumerate()
+            .map(|(i, &(_, k, enter))| ((k, enter), i)))
+        .collect();
+        let mut used = vec![false; passes.len()];
+        for first in 0..passes.len() {
+            let mut corners = Vec::new();
+            let mut k = first;
+            while !used[k] {
+                used[k] = true;
+                corners.append(&mut passes[k].corners);
+                let i = place[&(k, false)];
+                let (out, _, _) = order[i];
+                let (back, next, _) = order[(i + 1) % m];
+                self.along_ring(face, out, back, &mut corners, &mut left.whole)?;
+                k = next;
+            }
+            if !corners.is_empty() {
+                left.pieces.push(Piece { face, corners });
+            }
+        }
+        Ok(left)
+    }
+
+    /// The polygon's own corners from where the strip's edge goes out to
+    /// where it comes back in.
+    fn along_ring(
+        &self,
+        face: usize,
+        out: OnRing,
+        back: OnRing,
+        corners: &mut Vec<Corner>,
+        whole: &mut [bool],
+    ) -> Outcome<()> {
+        let n = self.s.len(face);
+        let mut side = out.0;
+        if side == back.0 && out.1 < back.1 {
+            return Ok(());
+        }
+        loop {
+            side = (side + 1) % n;
+            // Coming upon the seam from the part to keep: the strip on the
+            // other side of this polygon is in the way.
+            if self.s.is_seam((face, side)) {
+                return Err(Trouble::TooClose);
+            }
+            let id = self.s.ends((face, side)).0;
+            corners.push(Corner {
+                id,
+                from: Place {
+                    pos: self.s.point(id),
+                    face,
+                },
+                along: Some(self.s.key((face, side))),
+            });
+            if side == back.0 {
+                return Ok(());
+            }
+            whole[side] = true;
+        }
+    }
+
+    /// The polygons wholly under the strip: spread out from the seam and
+    /// from the parts cut off.
+    fn under_strip(
+        &self,
+        loops: &[(Vec<Rung>, bool)],
+        kept: &BTreeMap<usize, Left>,
+    ) -> Outcome<BTreeSet<usize>> {
+        let s = self.s;
+        let mut gone = BTreeSet::new();
+        let mut todo: Vec<usize> = Vec::new();
+        let mut reach = |f: usize, side: Side, todo: &mut Vec<usize>| match kept.get(&f) {
+            // It must have lost this side too.
+            Some(left) if left.whole[side.1] || left.crossed[side.1] => Err(Trouble::TooClose),
+            Some(_) => Ok(()),
+            None => {
+                if gone.insert(f) {
+                    todo.push(f);
+                }
+                Ok(())
+            }
+        };
+        for r in loops.iter().flat_map(|l| &l.0) {
+            for f in [r.before, r.after] {
+                if !kept.contains_key(&f) {
+                    reach(f, (f, 0), &mut todo)?;
+                }
+            }
+        }
+        for (&f, left) in kept {
+            for i in (0..s.len(f)).filter(|&i| !left.whole[i] && !left.crossed[i]) {
+                if !s.is_seam((f, i))
+                    && let Some(mate) = s.mate((f, i))
+                {
+                    reach(mate.0, mate, &mut todo)?;
+                }
+            }
+        }
+        while let Some(f) = todo.pop() {
+            for i in 0..s.len(f) {
+                if !s.is_seam((f, i))
+                    && let Some(mate) = s.mate((f, i))
+                {
+                    reach(mate.0, mate, &mut todo)?;
+                }
+            }
+        }
+        Ok(gone)
+    }
+
+    /// Move the end of each cut edge to the strip's nearest corner, where
+    /// that leaves the polygons beside it sound. Gives the corners taken.
+    fn join_ends(&self, kept: &mut BTreeMap<usize, Left>, reach: f64) -> HashMap<u32, u32> {
+        let mut merged = HashMap::new();
+        for gap in &self.gaps {
+            let n = gap.crossed.len();
+            let (a, b) = (gap.from.end.pos, gap.to.end.pos);
+            let near_a = |x: &Crossed| x.pos.distance(a) <= x.pos.distance(b);
+            let split = gap.crossed.iter().take_while(|x| near_a(x)).count();
+            // From each end inwards, so no corner is passed over.
+            let first = (0..split).map(|k| (k, true));
+            let last = (split..n).rev().map(|k| (k, false));
+            let mut open = [true, true];
+            for (k, to_first) in first.chain(last) {
+                if !open[usize::from(to_first)] {
+                    continue;
+                }
+                let x = &gap.crossed[k];
+                let (id, pos, face) = if to_first {
+                    (gap.tips.0, a, gap.from.end.after)
+                } else {
+                    (gap.tips.1, b, gap.to.end.before)
+                };
+                let flat = self.s.normal(x.before).dot(self.s.normal(x.after)) >= FLAT;
+                let from = Place {
+                    pos,
+                    face: face.unwrap_or(x.before),
+                };
+                let near = flat || x.pos.distance(pos) <= reach;
+                if near && self.replace(kept, x, id, from) {
+                    merged.insert(x.id, id);
+                } else {
+                    open[usize::from(to_first)] = false;
+                }
+            }
+        }
+        merged
+    }
+
+    /// Put point `id` in place of a crossing in both polygons beside it, if
+    /// neither folds.
+    fn replace(&self, kept: &mut BTreeMap<usize, Left>, x: &Crossed, id: u32, from: Place) -> bool {
+        let mut changed = Vec::new();
+        for face in [x.before, x.after] {
+            let Some(left) = kept.get(&face) else {
+                return false;
+            };
+            let found = (left.pieces.iter().enumerate())
+                .find_map(|(p, piece)| Some((p, piece.corners.iter().position(|c| c.id == x.id)?)));
+            let Some((p, k)) = found else {
+                continue;
+            };
+            let mut corners = left.pieces[p].corners.clone();
+            corners[k].id = id;
+            corners[k].from = from;
+            without_repeats(&mut corners);
+            let piece = Piece { face, corners };
+            if piece.corners.len() > 2 && (repeats(&piece) || folded(self.s, &piece)) {
+                return false;
+            }
+            changed.push((face, p, piece));
+        }
+        for (face, p, piece) in changed {
+            if let Some(left) = kept.get_mut(&face) {
+                left.pieces[p] = piece;
+            }
+        }
+        true
+    }
+
+    /// The strip's polygons, one between each two cross lines.
+    fn strip(&self, merged: &HashMap<u32, u32>) -> Vec<Piece> {
+        let mut out = Vec::with_capacity(self.gaps.len());
+        for gap in &self.gaps {
+            let (from, to) = (&gap.from, &gap.to);
+            let (a, b) = (self.seam_ids[from.seam], self.seam_ids[to.seam]);
+            let corner = |id, pos, face, along| Corner {
+                id,
+                from: Place { pos, face },
+                along,
+            };
+            // With a strip on one side only, the polygon on the other side
+            // still has this edge.
+            let own = a < self.base && b < self.base;
+            let seam = own.then(|| edge_key(a, b));
+            let mut corners = vec![
+                corner(a, self.pos(a), from.after, seam),
+                corner(b, self.pos(b), to.before, to.line),
+                corner(
+                    gap.tips.1,
+                    to.end.pos,
+                    to.end.before.unwrap_or(to.before),
+                    None,
+                ),
+            ];
+            for x in gap
+                .crossed
+                .iter()
+                .rev()
+                .filter(|x| !merged.contains_key(&x.id))
+            {
+                corners.push(corner(x.id, x.pos, x.before, None));
+            }
+            corners.push(corner(
+                gap.tips.0,
+                from.end.pos,
+                from.end.after.unwrap_or(from.after),
+                from.line,
+            ));
+            without_repeats(&mut corners);
+            if corners.len() > 2 {
+                out.push(Piece {
+                    face: from.after,
+                    corners,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// Drops corners that repeat the one after them.
+fn without_repeats(corners: &mut Vec<Corner>) {
+    let n = corners.len();
+    let keep: Vec<bool> = (0..n)
+        .map(|k| corners[k].id != corners[(k + 1) % n].id)
+        .collect();
+    let mut k = 0;
+    corners.retain(|_| {
+        k += 1;
+        keep[k - 1]
+    });
+}
+
+fn repeats(piece: &Piece) -> bool {
+    let mut ids: Vec<u32> = piece.corners.iter().map(|c| c.id).collect();
+    ids.sort_unstable();
+    ids.windows(2).any(|w| w[0] == w[1])
+}
+
+/// Whether a polygon turned over, lost its area or crosses itself, seen
+/// square on to the old polygon it is part of.
+fn folded(s: &Surface<'_>, piece: &Piece) -> bool {
+    let Some(flat) = s.flat(piece.face) else {
+        return true;
+    };
+    let ring: Vec<DVec2> = (piece.corners.iter())
+        .map(|c| flat.flat(c.from.pos))
+        .collect();
+    let n = ring.len();
+    let size: f64 = (0..n).map(|i| ring[i].distance(ring[(i + 1) % n])).sum();
+    if signed_area(&ring) <= NO_AREA * size * size {
+        return true;
+    }
+    // Only sides that are new can cross.
+    (0..n).any(|i| {
+        let own = |c: &Corner| s.mesh.faces[piece.face].vertices.contains(&c.id);
+        if own(&piece.corners[i]) && own(&piece.corners[(i + 1) % n]) {
+            return false;
+        }
+        (0..n).any(|j| {
+            let apart = (j + n - i) % n;
+            apart > 1 && apart < n - 1 && {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                let (c, d) = (ring[j], ring[(j + 1) % n]);
+                crosses([a, b, c, d], size)
+            }
+        })
+    })
+}
+
+/// Whether line a-b crosses line c-d. Touching within rounding isn't
+/// crossing: `size` is that of the polygon they are in.
+fn crosses([a, b, c, d]: [DVec2; 4], size: f64) -> bool {
+    let side = |p: DVec2, q: DVec2, r: DVec2| {
+        let off = (q - p).perp_dot(r - p);
+        if off.abs() <= TOUCHING * size * p.distance(q) {
+            0.
+        } else {
+            off
+        }
+    };
+    let (u, v) = (side(a, b, c), side(a, b, d));
+    let (w, x) = (side(c, d, a), side(c, d, b));
+    u * v < 0. && w * x < 0.
+}

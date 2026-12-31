@@ -295,6 +295,24 @@ impl Editor {
         Ok(())
     }
 
+    /// Offset Cut: along the selected edges, or the mesh's Boolean seam with
+    /// none selected. The seam's edges are selected after, ready to bevel.
+    pub(super) fn preview_offset_cut(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
+        let item = scene.active().ok_or("Select a mesh for Offset Cut")?;
+        let edges = crate::offset_cut::seam_of(&item.mesh, &scene.selection.edges)?;
+        // Width is a world length on the item's own units, as Inset's.
+        let scale = crate::scene::uniform_scale(scene.world_matrix(item.id)?);
+        let settings = crate::offset_cut::OffsetCutSettings {
+            width: p.offset_cut.width / scale,
+            ..p.offset_cut
+        };
+        let output = crate::offset_cut::offset_cut(&item.mesh, &edges, &settings)?;
+        scene.active_mut().unwrap().mesh = output.mesh.into();
+        scene.selection.vertices = crate::topology::edge_points(&output.seam).into();
+        scene.selection.edges = output.seam.into();
+        Ok(())
+    }
+
     /// Edge Bevel and Edge Chamfer.
     pub(super) fn preview_edge_bevel(
         &self,

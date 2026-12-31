@@ -1084,6 +1084,10 @@ mod normal_bake_probe;
 mod numeric_session_guard;
 #[path = "obj_normals.rs"]
 mod obj_normals;
+#[path = "offset_cut.rs"]
+mod offset_cut;
+#[path = "offset_cut_shapes.rs"]
+mod offset_cut_shapes;
 #[cfg(operandi_specs)]
 #[path = "offset_flatten_clean_spec.rs"]
 mod offset_flatten_clean_spec;

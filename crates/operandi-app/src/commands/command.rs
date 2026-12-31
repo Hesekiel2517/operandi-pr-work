@@ -63,7 +63,7 @@ pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
 /// `tool.set` ids, named as in the name map (command_names.rs, which also
 /// turns the old Operandi ids into these). The second field is the
 /// command-line name the id starts.
-pub(crate) const IDS: [(&str, &str); 75] = [
+pub(crate) const IDS: [(&str, &str); 76] = [
     ("prim.cube", "cube"),
     ("prim.sphere", "sphere"),
     ("prim.cylinder", "cylinder"),
@@ -87,6 +87,8 @@ pub(crate) const IDS: [(&str, &str); 75] = [
     // Tool audit Tier 1. Operandi's own IDs: the gap list doesn't name them.
     ("poly.inset", "inset"),
     ("poly.shift", "shift"),
+    // Offset Cut (GitHub #928, our own tool).
+    ("edge.offsetCut", "offset cut"),
     // Taz' Smart Inset kit (beyond Modo): Operandi's own ID.
     ("poly.smartInset", "smart inset"),
     // M2 Edge tools.

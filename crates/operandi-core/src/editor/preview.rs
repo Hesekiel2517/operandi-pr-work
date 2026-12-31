@@ -208,6 +208,7 @@ impl Editor {
             Tool::Bend => self.preview_bend(&mut scene, &p)?,
             Tool::BendBox => self.preview_bend_box(&mut scene, &p)?,
             Tool::EdgeRelax => self.preview_edge_relax(&mut scene, &p)?,
+            Tool::OffsetCut => self.preview_offset_cut(&mut scene, &p)?,
             Tool::Chamfer => self.preview_chamfer(&mut scene, &p)?,
             Tool::Inset | Tool::Shift => self.preview_inset_or_shift(&mut scene, live, &p)?,
             Tool::SmartInset => self.preview_smart_inset(&mut scene, &p)?,
