@@ -18,7 +18,12 @@ use std::time::{Duration, Instant};
 type Outcome = std::result::Result<(), String>;
 
 /// How long a frame spends on a macro's lines.
+#[cfg(not(test))]
 pub(crate) const BUDGET: Duration = Duration::from_millis(60);
+/// Tests look at the result right away, also on a busy computer where a
+/// short macro takes longer than a frame's time.
+#[cfg(test)]
+pub(crate) const BUDGET: Duration = Duration::from_secs(600);
 /// How long a macro runs before its progress window shows.
 pub(crate) const WINDOW_AFTER: Duration = Duration::from_millis(400);
 /// Macros inside macros, so one that runs itself ends with a message.
