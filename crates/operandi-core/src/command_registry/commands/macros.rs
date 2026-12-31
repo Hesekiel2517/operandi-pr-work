@@ -9,7 +9,8 @@ const DESC: Arg = opt("desc", TEXT, N, None);
 
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- macros
-    script("macro.record", Tools, "Starts recording a macro; again stops. Starting empties the last recording. While it records, every line you run joins the recording, and Undo takes undone lines out again.")
+    script("macro.record", Tools, "Starts recording a macro; again stops. state:true only starts, state:false only stops. Starting empties the last recording. While it records, every line you run joins the recording, and Undo takes undone lines out again.")
+        .args(&[opt("state", BOOL, N, None)])
         .ui(),
     script("macro.replayRecorded", Tools, "Runs the recorded macro, count: times over, as one undo step. A line that fails, or Escape, undoes all of it.")
         .args(&[opt("count", INT, N, Some("1"))])
@@ -64,6 +65,21 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[NAME, arg("line", INT, N), opt("text", TEXT, N, None)])
         .example("operandi.macro.setLine name:{Bevel all} line:2 text:{poly.flip}")
+        .side_effect(),
+    script("operandi.macro.duplicate", Tools, "Copies the stored macro name: as to: (without it, the next free name).")
+        .operandi()
+        .args(&[NAME, opt("to", TEXT, N, None)])
+        .example("operandi.macro.duplicate name:{Bevel all} to:{Bevel some}")
+        .side_effect(),
+    script("operandi.macro.save", Tools, "Saves a copy of the stored macro name: as the file filename: (bare, it asks for one).")
+        .operandi()
+        .args(&[NAME, opt("filename", ArgType::Path, N, None)])
+        .example("operandi.macro.save name:{Bevel all} filename:{~/Bevel all.lxm}")
+        .side_effect(),
+    script("operandi.macro.addFromHistory", Tools, "Adds the lines selected in the Command History's History tab to the end of the stored macro name:.")
+        .operandi()
+        .args(&[NAME])
+        .example("operandi.macro.addFromHistory name:{Bevel all}")
         .side_effect(),
     script("operandi.macro.delete", Tools, "Deletes the stored macro name: and its file.")
         .operandi()

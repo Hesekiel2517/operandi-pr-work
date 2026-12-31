@@ -257,10 +257,12 @@ impl Operandi {
         };
         out.extend(s.animation.driven_actions_of(&out));
         if self.graph.locked.is_none() {
-            // Select Drivers shows them with nothing else selected.
+            // Select Drivers shows them with nothing else selected; so do
+            // the picked channels of the Render item and shader layers,
+            // which aren't items either.
             for k in &self.editor.anim.selected_channels {
                 let action = s.animation.actors.find_action(k.item);
-                if action.is_some() && !out.contains(&k.item) {
+                if (action.is_some() || k.layer_id().is_some()) && !out.contains(&k.item) {
                     out.push(k.item);
                 }
             }
@@ -269,7 +271,7 @@ impl Operandi {
     }
 
     /// The channel list's rows: item, channel names (GE-10/11).
-    fn graph_list(&self) -> Vec<(u64, Vec<String>)> {
+    pub(crate) fn graph_list(&self) -> Vec<(u64, Vec<String>)> {
         let s = &self.editor.scene;
         self.graph_items()
             .into_iter()

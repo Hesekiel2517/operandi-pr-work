@@ -1417,6 +1417,10 @@ mod reference_item;
 mod rename_tools;
 #[path = "render_add_output.rs"]
 mod render_add_output;
+#[path = "render_camera_channel.rs"]
+mod render_camera_channel;
+#[path = "render_channels.rs"]
+mod render_channels;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]

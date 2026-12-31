@@ -15,7 +15,8 @@
 //! yet).
 use crate::form::Unit;
 use crate::form::rows::{choice_d, linked_edit_mode, linked_number_d, number_d};
-use crate::render::frame_size_link;
+use crate::render::frame_size_link::{self, FrameLink};
+use crate::render::render_rows::RenderRows;
 use crate::render::renderer_settings_ui;
 use crate::unavailable::Gate;
 use crate::*;
@@ -71,7 +72,12 @@ impl Operandi {
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
         let mut s = self.editor.scene.render.clone();
-        let defaults = RenderSettings::new_scene();
+        // The rows below borrow the app, so the link is put back after them.
+        let mut link = FrameLink {
+            mode: (self.link_modes.get(frame_size_link::KEY).copied()).unwrap_or_default(),
+            last: self.shading.frame_link,
+        };
+        let defaults = RenderRows::new(self);
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
             if r.changed() {
@@ -143,9 +149,12 @@ impl Operandi {
                 let rows = (&renderer, &sections[..]);
                 renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
             } else {
-                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
+                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut link, &mut note);
             }
         });
+        self.link_modes
+            .insert(frame_size_link::KEY.into(), link.mode);
+        self.shading.frame_link = link.last;
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
@@ -183,7 +192,7 @@ impl Operandi {
     }
 
     /// The scene's camera items (id, name), in item order.
-    fn camera_items(&self) -> Vec<(u64, String)> {
+    pub(crate) fn camera_items(&self) -> Vec<(u64, String)> {
         (self.editor.scene.items.iter())
             .filter(|i| i.camera.is_some())
             .map(|i| (i.id, i.name.clone()))
@@ -193,25 +202,38 @@ impl Operandi {
     /// The Frame tab (RI-F01, RI-F03). Returns a newly picked render
     /// camera.
     fn frame_tab(
-        &mut self,
+        &self,
         ui: &mut Ui,
         s: &mut RenderSettings,
-        defaults: &RenderSettings,
+        defaults: &RenderRows<'_>,
+        link: &mut FrameLink,
         note: &mut impl FnMut(Response),
     ) -> Option<u64> {
+        let scene = &self.editor.scene;
         let cameras = self.camera_items();
         let mut picked = None;
         crate::form::rows::section(ui, "Camera", false, |ui| {
             ui.gated_ui(
                 crate::unavailable::unless(!cameras.is_empty(), "The scene has no camera"),
                 |ui| {
-                    let current = self.editor.scene.render_camera();
+                    let current = scene.render_camera();
                     let mut chosen = current;
                     let options: Vec<(Option<u64>, &str)> = cameras
                         .iter()
                         .map(|(id, name)| (Some(*id), name.as_str()))
                         .collect();
+                    // A shot's camera is over the channel: no keys here.
+                    let in_shot = (scene.shots.active.as_ref()).is_some_and(|a| a.camera.is_some());
                     crate::form::rows::status(false);
+                    if !in_shot {
+                        let key = operandi_core::render_camera_channel::key();
+                        self.anim_row_keys(&[key], false);
+                    }
+                    let shot_tip = if in_shot {
+                        ". The entered shot sets it: a pick here lasts until you leave the shot"
+                    } else {
+                        ""
+                    };
                     let r = crate::option_row::choice(
                         ui,
                         "render-item-camera",
@@ -219,10 +241,10 @@ impl Operandi {
                         &mut chosen,
                         &options,
                     );
-                    r.response.on_hover_text(
+                    r.response.on_hover_text(format!(
                         "The camera F9 renders through, and the Preview's (Render Camera). \
-                         Same as Set as Render Camera in the item list",
-                    );
+                         Same as Set as Render Camera in the item list{shot_tip}",
+                    ));
                     if r.inner && chosen != current {
                         picked = chosen;
                     }
@@ -230,7 +252,6 @@ impl Operandi {
             );
         });
         crate::form::rows::section(ui, "Frame Options", false, |ui| {
-            let scene = &self.editor.scene;
             let override_on = scene
                 .render_camera()
                 .and_then(|id| scene.item(id))
@@ -241,43 +262,44 @@ impl Operandi {
             } else {
                 ""
             };
-            self.frame_size_rows(ui, s, defaults, tip, note);
+            frame_size_rows(ui, s, defaults, tip, link, note);
             crate::render::render_item_cycles_ui::transparent_background_row(ui, s, defaults, note);
         });
         picked
     }
+}
 
-    /// Frame Width and Height with their link button (UIC-56, #1479).
-    /// `more` ends both tooltips.
-    fn frame_size_rows(
-        &mut self,
-        ui: &mut Ui,
-        s: &mut RenderSettings,
-        defaults: &RenderSettings,
-        more: &str,
-        note: &mut impl FnMut(Response),
-    ) {
-        let before = s.frame;
-        let mode = self.link_modes.entry(frame_size_link::KEY.into());
-        let mode = mode.or_default();
-        let sides = [("Frame Width", "Width"), ("Frame Height", "Height")];
-        for (side, (label, what)) in sides.into_iter().enumerate() {
-            note(linked_number_d(
-                ui,
-                label,
-                &mut s.frame[side],
-                defaults.frame[side],
-                Unit::Suffix(" px"),
-                1..=MAX_FRAME,
-                &format!("{what} of the rendered picture in pixels.{more}"),
-                (side == 0).then_some(&mut *mode),
-            ));
-        }
-        if let Some(side) = (0..2).find(|&k| s.frame[k] != before[k]) {
-            let mode = linked_edit_mode(ui, *mode);
-            let last = &mut self.shading.frame_link;
-            s.frame = frame_size_link::linked(last, mode, before, side, s.frame[side]);
-        }
+/// Frame Width and Height with their link button (UIC-56, #1479).
+/// `more` ends both tooltips.
+fn frame_size_rows(
+    ui: &mut Ui,
+    s: &mut RenderSettings,
+    defaults: &RenderRows<'_>,
+    more: &str,
+    link: &mut FrameLink,
+    note: &mut impl FnMut(Response),
+) {
+    let before = s.frame;
+    let sides = [
+        ("frameWidth", "Frame Width", "Width"),
+        ("frameHeight", "Frame Height", "Height"),
+    ];
+    for (side, (channel, label, what)) in sides.into_iter().enumerate() {
+        defaults.channel(channel);
+        note(linked_number_d(
+            ui,
+            label,
+            &mut s.frame[side],
+            defaults.frame[side],
+            Unit::Suffix(" px"),
+            1..=MAX_FRAME,
+            &format!("{what} of the rendered picture in pixels.{more}"),
+            (side == 0).then_some(&mut link.mode),
+        ));
+    }
+    if let Some(side) = (0..2).find(|&k| s.frame[k] != before[k]) {
+        let mode = linked_edit_mode(ui, link.mode);
+        s.frame = frame_size_link::linked(&mut link.last, mode, before, side, s.frame[side]);
     }
 }
 
@@ -345,7 +367,7 @@ pub(crate) fn samples_unused(s: &RenderSettings) -> Option<String> {
 fn settings_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     cameras: &[(u64, String)],
     cycles_only: Option<&str>,
     samples_unused: Option<&str>,
@@ -355,6 +377,7 @@ fn settings_tab(
         // Older scenes and scripts may hold more than the panel's range.
         let most = PANEL_MAX_SAMPLES.max(s.samples);
         ui.gated_ui(samples_unused, |ui| {
+            defaults.channel("samples");
             note(number_d(
                 ui,
                 "Maximum Quality",
@@ -367,6 +390,7 @@ fn settings_tab(
         });
         ui.gated_ui(cycles_only, |ui| {
             let mut percent = s.adaptive_threshold * 100.;
+            defaults.channel("noiseThreshold");
             let r = number_d(
                 ui,
                 "Noise Threshold",
@@ -394,12 +418,13 @@ fn settings_tab(
 fn filter_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let before = s.pixel_filter;
     let options: Vec<(PixelFilter, &str)> =
         PixelFilter::ALL.iter().map(|&f| (f, f.label())).collect();
+    defaults.channel("pixelFilter");
     note(choice_d(
         ui,
         "Antialiasing Filter",
@@ -412,6 +437,7 @@ fn filter_rows(
     if s.pixel_filter != before {
         s.filter_width = s.pixel_filter.default_width();
     }
+    defaults.channel("filterWidth");
     note(number_d(
         ui,
         "Filter Width",
@@ -427,11 +453,12 @@ fn filter_rows(
 fn cycles_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     cameras: &[(u64, String)],
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Ray Depth", false, |ui| {
+        defaults.channel("diffuseDepth");
         note(number_d(
             ui,
             "Diffuse Depth",
@@ -441,6 +468,7 @@ fn cycles_rows(
             0..=MAX_DEPTH,
             "Most times light bounces off matte surfaces. 0 is direct light only",
         ));
+        defaults.channel("reflectionDepth");
         note(number_d(
             ui,
             "Reflection Depth",
@@ -450,6 +478,7 @@ fn cycles_rows(
             0..=MAX_DEPTH,
             "Most mirror and glossy bounces",
         ));
+        defaults.channel("refractionDepth");
         note(number_d(
             ui,
             "Refraction Depth",
@@ -467,6 +496,7 @@ fn cycles_rows(
     // RI-12: the rows the spec keeps under More start folded; renamed
     // Advanced Sampling (Cycles placement spec J3, Jason 2026-12-20).
     crate::form::rows::section(ui, "Advanced Sampling", true, |ui| {
+        defaults.channel("maxRadiance");
         note(number_d(
             ui,
             "Maximum Radiance",
@@ -486,11 +516,12 @@ fn cycles_rows(
 fn preview_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Preview", false, |ui| {
         let mut percent = s.preview_convergence * 100.;
+        defaults.channel("previewConvergence");
         let r = number_d(
             ui,
             "Convergence Target",
@@ -505,6 +536,7 @@ fn preview_tab(
             s.preview_convergence = (percent / 100.).clamp(0., 1.);
         }
         note(r);
+        defaults.channel("previewTimeLimit");
         note(number_d(
             ui,
             "Max Render Time",

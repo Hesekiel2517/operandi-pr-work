@@ -17,6 +17,13 @@ pub(crate) struct LinkedEdit {
     made: [u32; 2],
 }
 
+/// The frame size's link while its rows are drawn: the picked mode and the
+/// last linked edit.
+pub(crate) struct FrameLink {
+    pub(crate) mode: LinkMode,
+    pub(crate) last: Option<LinkedEdit>,
+}
+
 /// The frame size once `side` (0 width, 1 height) of `size` goes to `value`.
 /// Scaled together, the size stops where its longer side reaches
 /// [`MAX_FRAME`]: going on would lose the proportion.

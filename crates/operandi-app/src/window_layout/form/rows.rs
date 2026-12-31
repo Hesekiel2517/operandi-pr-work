@@ -42,9 +42,9 @@ struct Scope {
     id: Id,
     last: f32,
     measured: f32,
-    /// A channel row was drawn in it this frame (#133: Cmd+C/V over it
-    /// copy and paste channels).
-    channels: bool,
+    /// The first channel of the first channel row drawn in it this frame
+    /// (#133: Cmd+C/V over it copy and paste channels).
+    channels: Option<String>,
 }
 
 #[derive(Default)]
@@ -95,8 +95,8 @@ struct State {
     /// #133: a drag over the labels that selects the rows it spans.
     sweep: Option<Sweep>,
     /// #133: the pass in which the pointer was last over a scope with
-    /// channel rows.
-    over_channels_pass: Option<u64>,
+    /// channel rows, and the first channel of those rows.
+    over_channels: Option<(u64, String)>,
     /// Panel presets: while `Some`, every keyable row drawn adds its
     /// channels here (`capture_channels`).
     capture: Option<Vec<String>>,
@@ -127,6 +127,9 @@ pub(crate) struct AnimRow {
     pub channels: Vec<String>,
     /// Its label is selected for `S` (UIC-119).
     pub selected: bool,
+    /// Its light while keyed, driven or driving; `None` for a static
+    /// channel, whose light the row works out from its default.
+    pub light: Option<ChannelStatus>,
     /// Its haul cell at the row's left edge (UIC-326), when its channels
     /// are numbers.
     pub haul: Option<crate::anim::properties_haul::RowHaul>,
@@ -208,8 +211,18 @@ fn request(line: String) {
 /// #133: whether the pointer was over a panel scope showing channel rows
 /// this frame or the last (so Cmd+C / Cmd+V there copy and paste channels).
 pub(crate) fn pointer_over_channels(ctx: &egui::Context) -> bool {
+    channel_under_pointer(ctx).is_some()
+}
+
+/// #133: the first channel of the panel scope the pointer is over: whose
+/// channels that panel shows.
+pub(crate) fn channel_under_pointer(ctx: &egui::Context) -> Option<String> {
     let now = ctx.cumulative_pass_nr();
-    STATE.with(|s| s.borrow().over_channels_pass.is_some_and(|p| p + 1 >= now))
+    STATE.with(|s| {
+        let s = s.borrow();
+        let (pass, first) = s.over_channels.as_ref()?;
+        (pass + 1 >= now).then(|| first.clone())
+    })
 }
 
 /// #133: the rows from the Shift-click anchor to `to`, in the order last
@@ -250,7 +263,7 @@ fn note_channel_row(ui: &Ui, first: &str, selected: bool) {
             s.selected_rows.insert(first.to_owned());
         }
         if let Some(scope) = s.scopes.last_mut() {
-            scope.channels = true;
+            scope.channels.get_or_insert_with(|| first.to_owned());
         }
     });
 }
@@ -365,6 +378,8 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
         ui.id().with(("anim-light", circle.y as i32)),
         Sense::click(),
     );
+    #[cfg(test)]
+    crate::ui_inventory::row_rect(&format!("light {first}"), light.rect);
     if light.clicked() {
         request(format!("operandi.key.toggle channels:{list}"));
     }
@@ -603,7 +618,7 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
             id: key,
             last,
             measured: 0.,
-            channels: false,
+            channels: None,
         })
     });
     let shown = ui.scope(|ui| {
@@ -622,11 +637,11 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
     let measured = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let scope = s.scopes.pop();
-        if hovered && scope.as_ref().is_some_and(|f| f.channels) {
-            s.over_channels_pass = Some(pass);
+        if hovered && let Some(first) = scope.as_ref().and_then(|f| f.channels.clone()) {
+            s.over_channels = Some((pass, first.clone()));
             // A nested scope's channels count for the one around it.
             if let Some(outer) = s.scopes.last_mut() {
-                outer.channels = true;
+                outer.channels.get_or_insert(first);
             }
         }
         scope.map_or(0., |f| f.measured)
@@ -677,6 +692,12 @@ fn take_status() -> Option<ChannelStatus> {
         if s.plain > 0 {
             s.status = None;
             return None;
+        }
+        // The `*_d` rows set a light by their default after the channel
+        // was given: a keyed or driven channel's own light wins.
+        if let Some(light) = s.anim.as_ref().and_then(|a| a.light) {
+            s.status = None;
+            return Some(light);
         }
         let mixed = crate::value_display::is_mixed();
         s.status.take().map(|status| {

@@ -406,6 +406,8 @@ def start(kit):
   when another scene opens, as above.
 - The list isn't saved. It goes when the kit is turned off.
 - Without a Python part the choices stay as you listed them.
+- Its row has no [key light](../animation/channel-status-lights.md): a key
+  holds the place in the list, which can change. A fixed list can hold keys.
 
 ### Add buttons
 
