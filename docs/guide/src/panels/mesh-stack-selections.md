@@ -123,6 +123,12 @@ Drawing**: **Drawing Style** (Shade, Wireframe or Hide; the Hide button
 is the same setting) and **Opacity** (14% to start). Its colour is
 **Ghosted Mesh** under **Preferences > Display > Colors**.
 
+The usual ways to select work here too: clicks, painting, lassos (with
+**Within Selection** as well), double-clicks, **Grow**, **Loop** and the
+other Select commands, and selection sets the result still has.
+**Shift+A** frames what you picked. The **Statistics** panel is the
+exception: it counts and selects on the Base Mesh.
+
 The selection remembers the row it was made on. Select another row and
 it's hidden until you go back. If a change at or below that row adds or
 removes elements, the selection is cleared and the status line says

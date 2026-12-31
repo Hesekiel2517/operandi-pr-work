@@ -82,6 +82,14 @@ impl Operandi {
             "Find mirror partners through the mesh's connectivity, so slightly moved points \
              still match",
         );
+        let why = unless(current.axis.is_some(), "Set Axis first");
+        ui.gated_ui(why, |ui| {
+            rows::check(ui, "Join at Center", &mut next.join_at_center).on_hover_text(
+                "Points you drag stop at the mirror, and mirrored pairs that meet there become \
+                 one point when you let go. Works with Move, Rotate, Scale, Transform and \
+                 Element Move",
+            );
+        });
         if next != current {
             self.run(Command::Symmetry(next));
         }

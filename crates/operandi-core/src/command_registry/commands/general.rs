@@ -121,7 +121,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.falloff.weights"),
     script("operandi.symmetry.query", Tools, "Reads the Symmetry setting as JSON.")
         .on_editor(
-            "Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre) and topology.",
+            "Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre), topology and join_at_center (dragged pairs join at the plane).",
             &[],
             crate::state_query::run,
         )

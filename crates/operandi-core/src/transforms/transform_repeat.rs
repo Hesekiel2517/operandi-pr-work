@@ -84,6 +84,17 @@ impl TransformStep {
         frame == live.action_frame && self.placed_centre == live.placed_centre
     }
 
+    /// JC-29b: the drag joined points at the center, so a plain drag goes on
+    /// from the joined points instead of taking them apart again.
+    fn joined_points(&self) -> bool {
+        self.after.items.iter().any(|now| {
+            self.base.item(now.id).is_some_and(|start| {
+                !Shared::same(start.mesh.shared(), now.mesh.shared())
+                    && start.mesh.vertices.len() != now.mesh.vertices.len()
+            })
+        })
+    }
+
     fn resume(&self, live: &Live) -> Live {
         let mut next = live.clone();
         next.base = self.base.clone();
@@ -261,6 +272,7 @@ impl Editor {
                     && step.params.uv.is_none()
                     && step.base.selection.mode != Mode::Item
                     && step.left_handle_at(live)
+                    && !step.joined_points()
                     && step.takes(part)
             })
     }

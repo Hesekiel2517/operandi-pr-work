@@ -384,8 +384,12 @@ mod edge_bevel_miter_ring;
 mod edge_bevel_normal_map;
 #[path = "edge_bevel_options.rs"]
 mod edge_bevel_options;
+#[path = "edge_bevel_packed_points.rs"]
+mod edge_bevel_packed_points;
 #[path = "edge_bevel_pleat.rs"]
 mod edge_bevel_pleat;
+#[path = "edge_bevel_pushed_corner_uv.rs"]
+mod edge_bevel_pushed_corner_uv;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
 #[path = "edge_bevel_smooth_corner.rs"]
@@ -642,6 +646,8 @@ mod item_tabs_tier3;
 #[cfg(operandi_specs)]
 #[path = "item_transforms_measured.rs"]
 mod item_transforms_measured;
+#[path = "join_at_center.rs"]
+mod join_at_center;
 #[path = "join_symmetry.rs"]
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
@@ -1411,6 +1417,8 @@ mod render_outputs;
 mod render_outputs_d;
 #[path = "render_passes.rs"]
 mod render_passes;
+#[path = "replica_center.rs"]
+mod replica_center;
 #[path = "replicator.rs"]
 mod replicator;
 #[path = "replicator_any_item.rs"]

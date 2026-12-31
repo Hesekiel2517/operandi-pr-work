@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "menu.edit.preferences",
+  "label": "Edit: Preferences (Mac)",
+  "style": "menu",
+  "showWhen": "operandi.menuBar.is system",
+  "slot": { "form": "menu.edit", "at": "tail", "sort": 0 },
+  "controls": [
+    { "divider": "" },
+    { "command": "Preferences", "label": "Preferences…", "shortcut": "Preferences" },
+    { "command": "Reset Preferences", "label": "Reset Preferences…" }
+  ]
+}

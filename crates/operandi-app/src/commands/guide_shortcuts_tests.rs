@@ -45,8 +45,8 @@ fn page() -> String {
          OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_shortcuts -->\n\
          # Keyboard shortcuts\n\n\
          These are the keys Operandi starts with. You can change any of them in \
-         the **Input Map** (**Edit > Input Map…**, or **Input Map…** under \
-         **Input** in **Edit > Preferences…**); the list there also shows \
+         the **Input Map** (**System > Input Map…**, or **Input Map…** under \
+         **Input** in **Preferences**); the list there also shows \
          every action without a key.\n\n\
          - **Ctrl** is the **Cmd** key on a Mac, as everywhere in this guide.\n\
          - **Control** is the Control key on every system, a Mac's too.\n\

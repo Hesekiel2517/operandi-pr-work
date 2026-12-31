@@ -23,6 +23,8 @@ drag), mesh instances and Replicators.
   and render expansion path.
 - `replica_carry.rs`: where an Instancer's own transform puts its copies,
   and what carries the kept ones along while it is dragged in the view.
+- `replica_center.rs`: an Instancer's Keep Copies in Place, for when
+  their mesh's center moves (off: the copies move against it).
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
   removal before placement; `array_generator.rs`: the Array Generator's
   grid, circle and line.

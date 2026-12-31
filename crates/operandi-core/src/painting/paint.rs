@@ -855,15 +855,7 @@ impl Editor {
         // Mask directly above the selected layer. Indices count the
         // children as they are, the new layer included (`move_to`).
         let drop = match kind {
-            TextureKind::Mask => {
-                let sel = tree.get(selected.expect("checked")).expect("checked");
-                let parent = sel.parent;
-                let index = tree
-                    .children(parent)
-                    .position(|n| n.id == sel.id)
-                    .unwrap_or(0);
-                Some(Drop { parent, index })
-            }
+            TextureKind::Mask => tree.place_above(selected.expect("checked")),
             TextureKind::Color | TextureKind::Displacement => {
                 candidate.group_of(selected).map(|g| Drop {
                     parent: Some(g),
@@ -993,15 +985,8 @@ impl Editor {
         candidate.paint.buffers.insert(image, Arc::new(flat));
         let id = candidate.shader_tree.add(NewLayer::ImageMap, Some(top.0))?;
         // Directly above the top flattened layer, in its group.
-        let parent = candidate.shader_tree.get(top.0).expect("checked").parent;
-        let index = candidate
-            .shader_tree
-            .children(parent)
-            .position(|n| n.id == top.0)
-            .unwrap_or(0);
-        candidate
-            .shader_tree
-            .move_to(&[id], Drop { parent, index })?;
+        let above = candidate.shader_tree.place_above(top.0).expect("checked");
+        candidate.shader_tree.move_to(&[id], above)?;
         let name = candidate
             .images
             .iter()

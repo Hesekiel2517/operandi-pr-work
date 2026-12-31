@@ -50,6 +50,8 @@ impl Editor {
         result?;
         // Constrain to Background acts after the tool's own change.
         self.constrain_preview()?;
+        // JC-11: then nothing crosses the symmetry plane.
+        self.stop_at_center()?;
         self.slip_preview_uvs();
         Ok(())
     }
@@ -115,7 +117,7 @@ impl Editor {
     }
     /// One live tool preview on the primary mesh.
     pub(crate) fn preview_one(&mut self, mut p: Parameters, apply: bool) -> Result<()> {
-        let inferred = self.inferred_mode();
+        let inferred = self.tool_mode();
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         let mut scene = live.base.clone();
         // An inferred start: the tool and every layer see its own mode.
@@ -366,7 +368,7 @@ impl Editor {
 /// tools and exports treat it as ordinary again), unless it repeats a
 /// point, which always needs it. Only point moves are excused: repeated
 /// points and non-finite coordinates are still refused by `validate`.
-pub(super) fn mark_flat_polygons(mesh: &mut crate::Mesh, moved: &[u32]) {
+pub(crate) fn mark_flat_polygons(mesh: &mut crate::Mesh, moved: &[u32]) {
     let changes = flat_mark_changes(mesh, moved);
     for (f, flat) in changes {
         if flat {

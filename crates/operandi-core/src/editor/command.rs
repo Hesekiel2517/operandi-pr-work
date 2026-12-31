@@ -773,6 +773,9 @@ pub enum Command {
         ray: Option<crate::drop_action::Ray>,
     },
     Mode(Mode),
+    /// A click on a mode's button: like `Mode`, but an open tool finishes its
+    /// result and stays on (mode_button.rs).
+    ModeButton(Mode),
     /// Polygon tag selection mode (note 04): Polygon mode where a click
     /// selects whole tagged regions of `Editor::polygon_tag_kind`.
     /// `convert` (Alt+click) grows the current selection to its regions.

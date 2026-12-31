@@ -1014,6 +1014,8 @@ pub(crate) fn effect_cell_text(
 ) -> (String, bool) {
     match node.kind {
         NodeKind::Material(_) | NodeKind::Group(_) => ("(all)".into(), false),
+        // A nested mask masks whatever its effect (NMK-32).
+        NodeKind::Texture(_) if tree.is_nested_mask(node.id) => (tree.effect_label(node), false),
         NodeKind::Texture(_) | NodeKind::Shader(_) | NodeKind::RenderOutput(_) => {
             (tree.effect_label(node), true)
         }

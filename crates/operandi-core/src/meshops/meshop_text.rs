@@ -88,7 +88,12 @@ impl TypedOp for TextOp {
         }
         let p = TextParameters {
             text: self.text.clone(),
-            font: self.font.clone(),
+            // A Font field's empty name means the default font.
+            font: if self.font.is_empty() {
+                crate::text::DEFAULT_FONT.into()
+            } else {
+                self.font.clone()
+            },
             size: self.size,
             tracking: self.kerning,
             position: DVec3::new(self.pos_x, self.pos_y, self.pos_z),
@@ -120,7 +125,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             false,
             vec![
                 Field::new("text", "Text", FieldKind::Text),
-                Field::new("font", "Font", FieldKind::Text),
+                Field::new("font", "Font", FieldKind::Font),
                 distance("size", "Size"),
                 distance("kerning", "Tracking"),
                 distance("posX", "Position X"),

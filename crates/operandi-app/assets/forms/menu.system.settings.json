@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "menu.system.settings",
+  "label": "System: Input Map",
+  "style": "menu",
+  "slot": { "form": "menu.system", "at": "tail", "sort": 0 },
+  "controls": [
+    { "divider": "" },
+    { "command": "operandi.inputMap", "label": "Input Map…" }
+  ]
+}

@@ -172,7 +172,7 @@ impl Operandi {
             }
             self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
-            let before = self.editor.scene.selection.component_count();
+            let before = self.editor.picked_count();
             let hit = self.select_at(pos, r, modifiers);
             self.select_press_hit = hit;
             self.forget_idle_vertex_remove(modifiers, before);

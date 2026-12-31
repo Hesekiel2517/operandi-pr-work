@@ -230,6 +230,7 @@ fn symmetry(e: &Editor) -> Value {
         "offset": s.offset,
         "work_plane": s.work_plane,
         "topology": s.topology,
+        "join_at_center": s.join_at_center,
     })
 }
 
