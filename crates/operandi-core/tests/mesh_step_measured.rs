@@ -3,7 +3,7 @@
 //! mesh, step and settings, compared by where the points and polygons are.
 use crate::mesh_stack_tools::{add, cube, ok, only, with_base};
 use glam::{DVec2, DVec3};
-use operandi_core::{Face, Mesh, persistence, scene_features};
+use operandi_core::{BridgeParameters, Face, Mesh, bridge_geometry, persistence, scene_features};
 use serde_json::json;
 
 /// Positions agree to this many steps per unit (the scenes store floats).
@@ -245,6 +245,30 @@ fn bridge_columns_without_a_direction_run_straight() {
             assert!(near, "mode {mode}: no point at {p:?}");
         }
     }
+}
+
+/// Two squares in one plane, one segment: the sides between them would have
+/// no width, and Bridge refuses as before (BMO-Q04).
+#[test]
+fn a_flat_bridge_in_one_plane_is_still_refused() {
+    let points = [
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [1., 1., 0.],
+        [0., 1., 0.],
+        [0., 3., 0.],
+        [1., 3., 0.],
+        [1., 4., 0.],
+        [0., 4., 0.],
+    ];
+    let m = mesh(&points, &[&[0, 1, 2, 3], &[4, 5, 6, 7]]);
+    let flat = BridgeParameters::default();
+    assert!(bridge_geometry(&m, &[0, 1], flat).is_err());
+    let curved = BridgeParameters {
+        segments: 3,
+        ..flat
+    };
+    assert!(bridge_geometry(&m, &[0, 1], curved).is_ok());
 }
 
 fn bridged() -> Mesh {

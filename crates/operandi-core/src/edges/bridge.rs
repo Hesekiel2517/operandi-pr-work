@@ -456,6 +456,10 @@ const NO_DIRECTION: f64 = 1e-10;
 /// angle between them) face the same way or opposite ways.
 const SAME_FACING: f64 = 1e-9;
 
+fn at_an_angle(a: &Section, b: &Section) -> bool {
+    a.normal.cross(b.normal).length() > SAME_FACING
+}
+
 /// [`derivatives`], but a column with no tangent at either end or at both
 /// runs straight (BZT-01, BZT-02).
 fn curved(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
@@ -483,7 +487,7 @@ fn column_tangents(
         // tangent; arc out of the first along its normal and into the
         // second instead. Sections at an angle run straight there (BZT-01).
         BridgeMode::Curve
-            if a.normal.cross(b.normal).length() <= SAME_FACING
+            if !at_an_angle(a, b)
                 && d.dot(a.normal).abs() <= 1e-9 * d.length()
                 && d.dot(b.normal).abs() <= 1e-9 * d.length() =>
         {
@@ -661,6 +665,7 @@ pub(crate) fn bridge_geometry_weighted(
     out.faces.clear();
     let mut donors = Vec::new();
     let mut ownership = Vec::new();
+    let mut may_be_flat = Vec::new();
     let mut remap = vec![None; source.faces.len()];
     for (fi, f) in source.faces.iter().enumerate() {
         if removed.contains(&fi) {
@@ -674,6 +679,7 @@ pub(crate) fn bridge_geometry_weighted(
     for plan in &plans {
         let grid = span_grid(source, &mut out, &sections, plan, &p, weights)?;
         let donor = sections[plan.a].donor;
+        let angled = at_an_angle(&sections[plan.a], &sections[plan.b]);
         for corners in span_corners(&grid, true) {
             // Rings on an outline (weight 0) leave nothing between them.
             if corners.len() < 3 {
@@ -685,6 +691,9 @@ pub(crate) fn bridge_geometry_weighted(
                 f.vertices.reverse();
             }
             f.uv = None;
+            if angled {
+                may_be_flat.push(out.faces.len());
+            }
             out.faces.push(f);
             donors.push(None);
             ownership.push(donor);
@@ -694,7 +703,7 @@ pub(crate) fn bridge_geometry_weighted(
     let kind = bridged_kind(source, selected.iter().map(|&f| f as usize));
     let first_new = donors.iter().flatten().count();
     set_new_kind(&mut out, first_new, kind);
-    mark_flat_as_a_line(&mut out, first_new);
+    mark_flat_as_a_line(&mut out, &may_be_flat);
     out.validate()?;
     Ok(BridgeResult {
         mesh: out,
@@ -707,10 +716,11 @@ pub(crate) fn bridge_geometry_weighted(
 }
 
 /// Two straight columns on one line have polygons without any width between
-/// them, which the reference keeps (`b6-3-curve-both`): mark those, from
-/// index `first_new` on, as meant.
-fn mark_flat_as_a_line(out: &mut Mesh, first_new: usize) {
-    for f in first_new..out.faces.len() {
+/// them, which the reference keeps between sections at an angle
+/// (`b6-3-curve-both`): mark those among `faces` as meant. Between sections
+/// in one plane it isn't measured (BMO-Q04) and stays refused.
+fn mark_flat_as_a_line(out: &mut Mesh, faces: &[usize]) {
+    for &f in faces {
         if out.normal(f) == DVec3::ZERO {
             out.attributes.degenerate_faces.insert(f as u32);
         }

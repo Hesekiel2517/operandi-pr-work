@@ -17,3 +17,5 @@ Rules: BRIDGE-OPERATION-POLYGONS.md (BMO-01..20).
 - **BMO-Q04 (open).** Curve between two sections in one plane, such as two holes
   in a wall. Operandi arcs out of the plane there (`edges/bridge.rs`); the
   rule above says straight, but it was measured on sections at an angle.
+  With one segment the sides of two aligned polygons there have no width, and
+  Bridge still refuses them; between sections at an angle it keeps them.
