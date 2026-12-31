@@ -25,6 +25,7 @@ edges.
   cut, so the drawn surface stays closed.
 - `boolean_uvs.rs`: UVs on the walls when the cutter has none.
 - `drill.rs`: Solid Drill and Axis Drill.
+- `drill_split.rs`: splits one polygon along cut lines, holes included.
 - `box_cut.rs`, `section_fill.rs`: a box cut out of a render's triangles and
   its filled cut face, for section cuts. Works on open meshes and never
   edits one; `operandi-cycles/src/section_cut.rs` uses it.
