@@ -714,7 +714,7 @@ pub(crate) fn transformed_copy(src: &Mesh, m: DMat4, flip: bool) -> Mesh {
         }
         // The same bad edges, now running the other way (#3109).
         if !src.attributes.extrude_edge_uses.is_empty() {
-            out.attributes.extrude_edge_uses = crate::interchange::edge_exceptions(&out);
+            out.attributes.extrude_edge_uses = (*out.exceptional_edge_uses()).clone();
         }
     }
     out
