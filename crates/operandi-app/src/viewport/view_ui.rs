@@ -692,7 +692,10 @@ impl Operandi {
         crate::gpu_scene::set_show_locked(self.show_locked);
         // HT-5/HT-6: the geometry carries the tints some view shows
         // (it is shared by every view); each view's look picks its own.
-        crate::gpu_scene::set_tints(self.view_tints());
+        let mut tints = self.view_tints();
+        let scene = items.display_scene;
+        tints.looked_up = (self.resident_cache).weights_looked_up(scene.active(), scene, &tints);
+        crate::gpu_scene::set_tints(tints);
         crate::gpu_scene::set_falloff(self.falloff_tint());
         // Which items draw as boxes, which Instancer copies draw by
         // instancing, and what the card keeps (view_item_sets.rs).
@@ -834,6 +837,8 @@ impl Operandi {
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),
             falloff: self.falloff_tint().map(|f| f.item),
+            // What is drawn decides that (`Resident::weights_looked_up`).
+            looked_up: None,
         }
     }
 }
