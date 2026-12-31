@@ -98,8 +98,19 @@ pub fn item_frame(
         (None, CenterMode::Element(p) | CenterMode::Screen(p)) => p.point(),
         (None, CenterMode::Pivot) => scene.item_pivot(id)?,
         // Center and Pivot modes aren't measured: as Origin, like before.
-        (None, CenterMode::LastItem) if edited_frame.is_some() => scene.workplane_origin(),
-        (None, CenterMode::LastItem) => scene.item_pivot(primary_item(scene)?)?,
+        (None, CenterMode::LastItem)
+            if edited_frame.is_some() && context.axis != AxisOrientation::Local =>
+        {
+            scene.workplane_origin()
+        }
+        (None, CenterMode::LastItem)
+            if edited_frame.is_none() && context.axis == AxisOrientation::Local =>
+        {
+            scene.item_pivot(id)?
+        }
+        (None, CenterMode::LastItem) if edited_frame.is_none() => {
+            scene.item_pivot(primary_item(scene)?)?
+        }
         (None, _) => match edited_frame {
             Some(frame) => frame.w_axis.truncate(),
             None => scene.item_pivot(id)?,
@@ -296,7 +307,10 @@ fn item_edit(
 ) -> ItemEdit {
     let tilted_move =
         scene.workplane_axes().is_some() && tool.is_none_or(|tool| tool == Tool::Move);
-    if context.center == CenterMode::LastItem && scene.selection.mode == Mode::Item {
+    if context.center == CenterMode::LastItem
+        && context.axis != AxisOrientation::Local
+        && scene.selection.mode == Mode::Item
+    {
         ItemEdit::AboutScaleOwn
     } else if context != ActionContext::default()
         || placed.is_some()

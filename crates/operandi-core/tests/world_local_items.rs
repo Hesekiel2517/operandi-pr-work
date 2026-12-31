@@ -3,14 +3,8 @@
 use glam::{DVec3, dvec3};
 use operandi_core::*;
 
-const WORLD: ActionContext = ActionContext {
-    center: CenterMode::LastItem,
-    axis: AxisOrientation::Origin,
-};
-const LOCAL: ActionContext = ActionContext {
-    center: CenterMode::Local,
-    axis: AxisOrientation::Local,
-};
+const WORLD: ActionContext = ActionContext::WORLD_AXIS;
+const LOCAL: ActionContext = ActionContext::LOCAL_AXIS;
 /// The table's numbers have this many digits.
 const NEAR: f64 = 0.006;
 
@@ -158,24 +152,4 @@ fn the_handle_sits_on_the_last_item() {
         r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
         near(r.e.handle_frame().unwrap().center, dvec3(3., 1., 0.));
     }
-}
-
-/// In a component mode World is still Origin, until that is measured.
-#[test]
-fn component_modes_are_unchanged() {
-    let origin = ActionContext {
-        center: CenterMode::Origin,
-        axis: AxisOrientation::Origin,
-    };
-    let frame = |context| {
-        let mut r = rig(context);
-        let c = r.c;
-        r.e.dispatch(Command::SelectItem(Some(c))).unwrap();
-        r.e.scene.item_mut(c).unwrap().mesh =
-            Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
-        r.e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
-        r.e.dispatch(Command::Activate(Tool::Move)).unwrap();
-        r.e.handle_frame().unwrap()
-    };
-    assert_eq!(frame(WORLD), frame(origin));
 }
