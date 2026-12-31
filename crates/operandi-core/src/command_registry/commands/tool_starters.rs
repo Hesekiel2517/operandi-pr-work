@@ -150,6 +150,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set edge.bevel on").tool(),
     action("Edge Chamfer", Tools, "Starts Edge Chamfer.")
         .modo("tool.set edge.chamfer on").tool(),
+    action("Offset Cut", Tools, "Starts Offset Cut: a strip of even polygons along the selected seam, or the Boolean's with nothing selected, so it bevels cleanly.")
+        .operandi().tool(),
     action("Edge Relax", Tools, "Starts Edge Relax.")
         .modo("tool.set edge.relax on").tool(),
     action("Create", Tools, "Starts the Create vertex tool.")

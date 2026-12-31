@@ -687,6 +687,32 @@ fn polygon_slice_split_cap_and_gap() {
     );
 }
 
+/// Split gives each corner its own copy, whatever order the polygons use
+/// the corners in: with a slanted cut the moved corners stay on their edge.
+#[test]
+fn split_keeps_each_corner_on_its_edge() {
+    for turn in 0..4 {
+        let mut cube = cube();
+        cube.faces[2].vertices.rotate_left(turn);
+        cube.faces[3].vertices.rotate_left((turn + 1) % 4);
+        let reach = cube.vertices.iter().map(|v| v.x).fold(0., f64::max);
+        let mut e = editor(cube, Mode::Polygon);
+        e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
+        let mut p = params(&e);
+        let slice = &mut p.slice.polygon_slice;
+        slice.cuts = vec![PlaneCut {
+            start: DVec3::new(-3., -0.2, 0.),
+            end: DVec3::new(3., 0.3, 0.),
+            up: DVec3::Z,
+        }];
+        (slice.infinite, slice.split, slice.gap) = (true, true, 0.1);
+        preview(&mut e, p);
+        let on_edge = |v: &DVec3| [v.x, v.z].iter().all(|n| (n.abs() - reach).abs() < 1e-9);
+        assert_eq!(mesh(&e).vertices.len(), 16);
+        assert!(mesh(&e).vertices.iter().all(on_edge), "{turn}");
+    }
+}
+
 #[test]
 fn fast_slice_waits_for_the_release() {
     let mut e = editor(grid(2), Mode::Polygon);

@@ -873,26 +873,7 @@ impl Operandi {
         };
         match persistence::load_for_bridge(&path) {
             Ok((scene, changed)) => {
-                self.editor = Editor {
-                    bevel_states: self.editor.bevel_states.clone(),
-                    bevel_state: self.editor.bevel_state.clone(),
-                    bevel_profile: self.editor.bevel_profile.clone(),
-                    scene: scene.clone(),
-                    ..Default::default()
-                };
-                self.keep_tool_memory();
-                // A new editor starts with no simulation cache: read the
-                // file's `<scene>.opsim` again, as opening it does.
-                self.editor.physics_load_cache(&path);
-                self.editor.restore_tool_curves();
-                self.saved = scene;
-                self.clear_fields();
-                self.name = self
-                    .editor
-                    .scene
-                    .active()
-                    .map(|i| i.name.clone())
-                    .unwrap_or_default();
+                self.replace_active_scene(path, scene);
                 self.status = status.into();
                 self.mcp_opened_reply(message, &changed)
             }
@@ -1341,6 +1322,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::VertexNormalTools => "vertex_normal_tools",
         PanelKind::SmoothingGroups => "smoothing_groups",
         PanelKind::Statistics => "statistics",
+        PanelKind::Tips => "tips",
         PanelKind::RenderPasses => "render_passes",
         PanelKind::BakeItems => "bake_items",
         PanelKind::Shots => "shots",

@@ -168,6 +168,7 @@
         - [Edge Extrude](edge/edge-extrude.md)
         - [Extend](edge/extend.md)
         - [Edge Relax](edge/edge-relax.md)
+        - [Offset Cut](edge/offset-cut.md)
         - [Add Loop and Add Point](edge/add-loop.md)
         - [Edge Weight](edge/edge-weight.md)
         - [Grow Quads and Fill Quads](edge/quads.md)

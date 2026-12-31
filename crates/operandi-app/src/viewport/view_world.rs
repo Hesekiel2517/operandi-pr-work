@@ -99,7 +99,13 @@ pub(super) struct WorldFrame<'a> {
 /// (kits/kit_item_draw.rs), so the view doesn't depend on the kits area.
 pub(crate) trait KitItemDrawings {
     /// Add `item`'s depth-tested drawing, if it has one, to `draw`.
-    fn add_to_world(&mut self, draw: &mut crate::gpu::WorldDraw, item: KitItemView<'_>);
+    /// Answers when the view should draw again by itself (a changed ray
+    /// marched surface sharpens).
+    fn add_to_world(
+        &mut self,
+        draw: &mut crate::gpu::WorldDraw,
+        item: KitItemView<'_>,
+    ) -> Option<std::time::Duration>;
 }
 
 /// One kit item as this frame's view sees it.
@@ -111,6 +117,10 @@ pub(crate) struct KitItemView<'a> {
     pub live: bool,
     pub camera: &'a Camera,
     pub rect: Rect,
+    /// Kit Surfaces at Half Resolution While Moving is on.
+    pub half_while_moving: bool,
+    /// The view is being moved.
+    pub navigating: bool,
 }
 
 /// What one frame's walks over the items share.
@@ -1661,8 +1671,12 @@ impl WorldFrame<'_> {
                 live: pass.live,
                 camera: self.camera,
                 rect: self.r,
+                half_while_moving: self.viewport_preferences.kit_half_res_moving,
+                navigating: self.navigation.is_some(),
             };
-            self.kit_draws.add_to_world(draw, view);
+            if let Some(again) = self.kit_draws.add_to_world(draw, view) {
+                self.ctx.request_repaint_after(again);
+            }
         }
     }
 }

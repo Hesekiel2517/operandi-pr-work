@@ -15,7 +15,7 @@ pub(crate) struct ToolInfo {
     pub names: &'static [&'static str],
 }
 
-pub(crate) const TOOLS: [ToolInfo; 66] = [
+pub(crate) const TOOLS: [ToolInfo; 67] = [
     ToolInfo {
         tool: Tool::Box,
         icon: icons::Icon::Cube,
@@ -195,6 +195,13 @@ pub(crate) const TOOLS: [ToolInfo; 66] = [
         tooltip: "Change the radius of a bevel: select its edges and one on either side, drag Offset",
         command_id: "edge.relax",
         names: &["edge relax"],
+    },
+    ToolInfo {
+        tool: Tool::OffsetCut,
+        icon: icons::Icon::EdgeOffsetCut,
+        tooltip: "Cut a strip of even polygons along a seam so it bevels cleanly; nothing selected uses the Boolean's seam",
+        command_id: "edge.offsetCut",
+        names: &["offset cut"],
     },
     ToolInfo {
         tool: Tool::VertexCreate,

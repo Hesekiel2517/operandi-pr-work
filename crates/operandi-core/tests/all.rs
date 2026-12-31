@@ -159,6 +159,8 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bad_edges.rs"]
+mod bad_edges;
 #[path = "bake_items.rs"]
 mod bake_items;
 #[path = "bake_textures.rs"]
@@ -192,6 +194,8 @@ mod big_scene_save;
 mod boolean_close_holes;
 #[path = "boolean_hard_cases.rs"]
 mod boolean_hard_cases;
+#[path = "boolean_seam.rs"]
+mod boolean_seam;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -442,6 +446,8 @@ mod edge_relax_chains;
 mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
+#[path = "edge_slide_corners.rs"]
+mod edge_slide_corners;
 #[path = "edge_slide_duplicate.rs"]
 mod edge_slide_duplicate;
 #[cfg(operandi_specs)]
@@ -773,6 +779,14 @@ mod lxo_legacy;
 mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
+#[path = "lxo_mesh_op_deformers.rs"]
+mod lxo_mesh_op_deformers;
+#[path = "lxo_mesh_op_falloffs.rs"]
+mod lxo_mesh_op_falloffs;
+#[path = "lxo_mesh_op_selections.rs"]
+mod lxo_mesh_op_selections;
+#[path = "lxo_mesh_op_sources.rs"]
+mod lxo_mesh_op_sources;
 #[path = "lxo_mesh_operations.rs"]
 mod lxo_mesh_operations;
 #[path = "lxo_mesh_preset.rs"]
@@ -852,6 +866,8 @@ mod mesh_stack_selops;
 mod mesh_stack_stress;
 #[path = "mesh_stack_tools.rs"]
 mod mesh_stack_tools;
+#[path = "mesh_step_measured.rs"]
+mod mesh_step_measured;
 #[path = "mesh_wrap.rs"]
 mod mesh_wrap;
 #[path = "meshblend.rs"]
@@ -942,6 +958,8 @@ mod meshop_falloff_stack;
 mod meshop_falloff_weight_map;
 #[path = "meshop_freeze.rs"]
 mod meshop_freeze;
+#[path = "meshop_freeze_curves.rs"]
+mod meshop_freeze_curves;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
@@ -958,6 +976,8 @@ mod meshop_lace;
 mod meshop_loop_ring;
 #[path = "meshop_loop_slice.rs"]
 mod meshop_loop_slice;
+#[path = "meshop_offset_cut.rs"]
+mod meshop_offset_cut;
 #[path = "meshop_option_order.rs"]
 mod meshop_option_order;
 #[path = "meshop_part_tag.rs"]
@@ -1090,6 +1110,10 @@ mod normal_bake_probe;
 mod numeric_session_guard;
 #[path = "obj_normals.rs"]
 mod obj_normals;
+#[path = "offset_cut.rs"]
+mod offset_cut;
+#[path = "offset_cut_shapes.rs"]
+mod offset_cut_shapes;
 #[cfg(operandi_specs)]
 #[path = "offset_flatten_clean_spec.rs"]
 mod offset_flatten_clean_spec;
@@ -1754,6 +1778,8 @@ mod twist_bevel_options;
 mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
+#[path = "unbevel.rs"]
+mod unbevel;
 #[path = "undo_fold.rs"]
 mod undo_fold;
 #[path = "undo_marks.rs"]

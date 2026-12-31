@@ -17,6 +17,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack::{OpKind, OpStatus, op_defs};
 use operandi_core::mesh_stack_editor::{OpRef, OpRow};
+use operandi_core::meshop_coplanar::{self, CoplanarConnect};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
 
@@ -573,6 +574,7 @@ fn rule_kind_rows(
         | SelKind::PolygonTag { .. }
         | SelKind::Coplanar { .. }
         | SelKind::HardEdges { .. }
+        | SelKind::BooleanSeam { .. }
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
@@ -934,17 +936,13 @@ fn other_rule_rows(
             );
             rows::text_d(ui, "Name", name, "Default", "The tag's name, as typed");
         }
-        SelKind::Coplanar { angle } => {
-            rows::number_d(
-                ui,
-                "Angle",
-                angle,
-                1.,
-                Unit::Angle,
-                0.0..=180.0,
-                "How far a neighbor may turn from the polygon it grows from",
-            );
-            rows::note(ui, "Grows the selection below across flat neighbors.");
+        SelKind::Coplanar {
+            angle,
+            connect,
+            range,
+        } => coplanar_rows(ui, angle, connect, range),
+        SelKind::BooleanSeam {} => {
+            rows::note(ui, "The edges where the last Boolean's shapes cross.");
         }
         SelKind::HardEdges {} => {
             rows::note(ui, "Edges marked hard by the vertex normal tools.");
@@ -967,6 +965,41 @@ fn other_rule_rows(
         SelKind::ConditionalLoop(rules) => conditional_loop_rows(ui, rules),
         _ => {}
     }
+}
+
+/// Select Coplanar Polygons' rows.
+fn coplanar_rows(ui: &mut Ui, angle: &mut f64, connect: &mut CoplanarConnect, range: &mut f64) {
+    use crate::form::{Unit, rows};
+    rows::number_d(
+        ui,
+        "Angle",
+        angle,
+        1.,
+        Unit::Angle,
+        0.0..=180.0,
+        "How far a neighbor may turn from the polygon it grows from",
+    );
+    rows::choice_d(
+        ui,
+        "Connect",
+        connect,
+        &CoplanarConnect::Edges,
+        &CoplanarConnect::ALL,
+        "Edges: neighbors across edges. None: anywhere. Polygon: the same piece. Select: \
+         joined through picked polygons",
+    );
+    let unused = (!connect.uses_range()).then_some("Only for None and Polygon");
+    ui.gated_ui(unused, |ui| {
+        rows::number_d(
+            ui,
+            "Range",
+            range,
+            meshop_coplanar::RANGE,
+            Unit::Distance,
+            0.0..=f64::MAX,
+            "How far from the plane of the selection below a loose polygon may be",
+        );
+    });
 }
 
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
@@ -1047,6 +1080,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "edge.bevel.item" => "edge-bevel",
         "edge.chamfer.item" => "edge-chamfer",
         "edge.extrude.item" => "edge-extrude",
+        "edge.offsetCut.item" => "edge-offset-cut",
         "edge.relax.item" => "edge-relax",
         "pmodel.edge.subdivide" => "edge-add-point",
         "pmodel.splitEdges.item" => "edge",
@@ -2103,8 +2137,8 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let values = kind.values();
-        let defaults = def.starting_values();
+        let values = def.shown(kind.values());
+        let defaults = def.shown(def.starting_values());
         let lists = self.field_lists(item, &*def, &values);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
@@ -2196,7 +2230,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        field_numbers(def.fields(), &kind.values())
+        field_numbers(def.fields(), &def.shown(kind.values()))
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2219,7 +2253,7 @@ impl Operandi {
         let (changes, dragged) = strip_rows(
             ui,
             def.fields(),
-            (&kind.values(), &def.defaults()),
+            (&def.shown(kind.values()), &def.shown(def.defaults())),
             |key, values| def.field_unavailable(key, values),
             keys,
             width,

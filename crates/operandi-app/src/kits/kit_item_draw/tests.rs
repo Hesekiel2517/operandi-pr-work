@@ -508,7 +508,14 @@ fn item_drawing_speed_probe() {
     );
     assert!(bytes <= ITEM_BUDGET_BYTES);
     assert!(bytes as u64 * ITEMS <= KIT_BUDGET_BYTES as u64);
-    let drawing = Drawing { list, bytes, id: 1 };
+    let drawing = Drawing {
+        list,
+        bytes,
+        id: 1,
+        surfaces: Vec::new(),
+        came: std::time::Instant::now(),
+        changed: false,
+    };
     let mut cache = view::StrokeCache::default();
     let start = std::time::Instant::now();
     let mut vertices = 0;
@@ -528,6 +535,7 @@ fn item_drawing_speed_probe() {
 use glam::DMat4;
 
 mod mesh_tests;
+mod surface_tests;
 
 /// A ring in the kit's own orange and a label in its role's colour.
 fn orange_ring(arguments: &Value) -> Vec<DrawPrimitive> {

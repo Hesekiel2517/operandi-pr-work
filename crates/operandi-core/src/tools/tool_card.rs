@@ -648,6 +648,13 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::None, At::None, Ax::EdgeSide)
             .drag_anywhere()
             .multi_mesh(),
+        // No handle: drag anywhere for Width. Its strip lies on the surface,
+        // so there is no one direction to put an arrow along.
+        Tool::OffsetCut => c(tool, F::Edge, Modes::EDGE)
+            .takes(Takes::Edges)
+            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .drag_anywhere()
+            .multi_mesh(),
 
         // ---- Vertex tools.
         // Placed points get mirror points, welded on the seam (class F).

@@ -227,6 +227,42 @@ pub struct ItemKindDecl {
     /// the frame changes. Without it, scrubbing never calls the kit.
     #[serde(default)]
     pub draw_time: bool,
+    /// Other items the drawing is made from (`"children"`: every item
+    /// below it; `"links"`: the items its `item` and `items` fields name). Their values,
+    /// placement and mesh revisions come in the draw arguments, and the
+    /// host asks again when one changes, undo included.
+    #[serde(default)]
+    pub draw_inputs: Vec<DrawInput>,
+}
+
+/// One kind of item a drawing reads (`[[item]] draw_inputs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrawInput {
+    /// Every item below the drawn one, however deep.
+    Children,
+    /// The items its `item` and `items` fields name.
+    Links,
+}
+
+#[cfg(test)]
+mod draw_input_tests {
+    use super::*;
+
+    #[test]
+    fn draw_inputs_read_as_words_and_refuse_others() {
+        let decl: ItemKindDecl = toml::from_str(
+            "name = \"tree\"\nlabel = \"Tree\"\ndraw = \"draw\"\ndraw_inputs = [\"children\", \"links\"]",
+        )
+        .unwrap();
+        assert_eq!(decl.draw_inputs, [DrawInput::Children, DrawInput::Links]);
+        assert!(
+            toml::from_str::<ItemKindDecl>(
+                "name = \"t\"\nlabel = \"T\"\ndraw_inputs = [\"parents\"]"
+            )
+            .is_err()
+        );
+    }
 }
 
 fn default_item_version() -> u32 {
@@ -935,6 +971,10 @@ pub struct RendererDecl {
     /// ([`crate::kit_render::IGNORABLE_ROWS`]); they grey out.
     #[serde(default)]
     pub ignores: Vec<String>,
+    /// Cycles' own rows it uses too ([`crate::kit_render::USABLE_ROWS`]);
+    /// they stay live.
+    #[serde(default)]
+    pub uses: Vec<String>,
     /// The helper program per platform, as for `[importer.helper]`.
     #[serde(default)]
     pub helper: BTreeMap<String, String>,
@@ -1082,12 +1122,16 @@ impl RendererDecl {
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
             ));
         }
-        let known = crate::kit_render::IGNORABLE_ROWS;
-        if let Some(row) = self.ignores.iter().find(|r| !known.contains(&r.as_str())) {
-            return Err(format!(
-                "{who}: ignores can't hold \"{row}\"; it takes {}",
-                known.join(", ")
-            ));
+        for (field, rows, known) in [
+            ("ignores", &self.ignores, crate::kit_render::IGNORABLE_ROWS),
+            ("uses", &self.uses, crate::kit_render::USABLE_ROWS),
+        ] {
+            if let Some(row) = rows.iter().find(|r| !known.contains(&r.as_str())) {
+                return Err(format!(
+                    "{who}: {field} can't hold \"{row}\"; it takes {}",
+                    known.join(", ")
+                ));
+            }
         }
         self.check_settings(&who)?;
         self.check_program(&who)
@@ -1334,7 +1378,11 @@ impl KitManifest {
         if !self.items.is_empty() && self.kit.api_version < 3 {
             return Err("[[item]] needs api_version = 3".into());
         }
-        if let Some(item) = self.items.iter().find(|i| i.draw.is_some() || i.draw_time) {
+        if let Some(item) = self
+            .items
+            .iter()
+            .find(|i| i.draw.is_some() || i.draw_time || !i.draw_inputs.is_empty())
+        {
             return Err(format!(
                 "Item kind {}: draw needs an API 4 kit (api_version = 4) with a [runtime] worker",
                 item.name
