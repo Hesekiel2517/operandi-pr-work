@@ -76,11 +76,15 @@ pub struct Rig {
     /// (UsdSkel, §7).
     #[serde(skip)]
     pub skin_bases: BTreeMap<u64, crate::MeshSlot>,
-    /// On a copy being evaluated or evaluated: what each modifier's
-    /// [`OUT`] holds, by piece. Never saved.
+    /// On a copy being evaluated or evaluated: what each modifier's own
+    /// outputs hold. Never saved.
     #[serde(skip)]
-    pub outputs: BTreeMap<u64, f64>,
+    pub outputs: ModifierOutputs,
 }
+
+/// What modifiers' own outputs hold, by piece: (output, value), without
+/// the outputs that give none.
+pub type ModifierOutputs = BTreeMap<u64, Vec<(&'static str, f64)>>;
 
 /// A user channel's value type (RG-53).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +287,11 @@ impl Rig {
     pub fn piece(&self, id: u64) -> Option<&Piece> {
         self.pieces.iter().find(|p| p.id == id)
     }
+    /// What piece `id`'s own output `name` holds on an evaluated copy.
+    pub fn output(&self, id: u64, name: &str) -> Option<f64> {
+        let outputs = self.outputs.get(&id)?;
+        outputs.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+    }
     pub fn piece_mut(&mut self, id: u64) -> Option<&mut Piece> {
         self.pieces.iter_mut().find(|p| p.id == id)
     }
@@ -341,6 +350,7 @@ pub const KINDS: &[&str] = &[
     "dynamicParent",
     "link",
     "mod.expression",
+    super::formula_node::MULTI,
     "mod.blend",
     "mod.math",
     "mod.mathMulti",
@@ -376,14 +386,29 @@ pub const MOD: &str = "mod.";
 /// and links read, so nodes chain without an item's channel in between.
 pub const OUT: &str = "out";
 
+/// The outputs a modifier kind has: [`OUT`], or an Expression Multi's
+/// four; none for other pieces.
+pub fn modifier_outputs(kind: &str) -> &'static [&'static str] {
+    match kind {
+        super::formula_node::MULTI => super::formula_node::MULTI_OUTPUTS,
+        k if modifier(k).is_some() => &[OUT],
+        _ => &[],
+    }
+}
+
+/// Whether `channel` is a name modifiers' own outputs have.
+pub fn is_output_name(channel: &str) -> bool {
+    channel == OUT || super::formula_node::MULTI_OUTPUTS.contains(&channel)
+}
+
 /// Whether `key` is a modifier's own output.
 pub fn is_modifier_output(scene: &crate::Scene, key: &crate::animation::ChannelKey) -> bool {
-    key.channel == OUT
+    is_output_name(&key.channel)
         && scene
             .animation
             .rig
             .piece(key.item)
-            .is_some_and(|p| modifier(&p.kind).is_some())
+            .is_some_and(|p| modifier_outputs(&p.kind).contains(&key.channel.as_str()))
 }
 
 /// Whether a scene uses what came with chained nodes: a modifier's or
@@ -415,9 +440,17 @@ pub(crate) fn has_node_chains(scene: &crate::Scene) -> bool {
 
 /// The setting that holds input `port`'s fixed value while it's unwired
 /// (`A` holds `a`); `None` for an input that has none.
-pub fn fixed_input(p: &Piece, port: &str) -> Option<&'static str> {
+pub fn fixed_input(p: &Piece, port: &str) -> Option<String> {
+    if p.kind == super::formula_node::MULTI {
+        let has = super::formula_node::inputs(p).iter().any(|n| n == port);
+        return has.then(|| super::formula_node::input_channel(port));
+    }
     let inputs = modifier(&p.kind)?.inputs;
-    inputs.iter().find(|i| i.name == port)?.setting
+    inputs
+        .iter()
+        .find(|i| i.name == port)?
+        .setting
+        .map(str::to_owned)
 }
 
 /// The shared value node a modifier kind stores (NG-253).
@@ -429,6 +462,7 @@ pub fn modifier(kind: &str) -> Option<&'static crate::nodes::value_nodes::ValueN
 /// (`nodes::value_nodes::SET`), stored as `mod.<id>`.
 pub const MODIFIERS: &[&str] = &[
     "mod.expression",
+    super::formula_node::MULTI,
     "mod.blend",
     "mod.math",
     "mod.mathMulti",
@@ -570,6 +604,7 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
         ("path" | "pathPosition" | "pathNormal", "percent" | "pathOffset" | "wrap") => Some(0.),
         ("path" | "pathNormal", "localUp") => Some(0.),
         ("dynamicParent", "parent") => Some(0.),
+        (super::formula_node::MULTI, n) if n.starts_with("in.") => Some(0.),
         (k, n) if modifier(k).is_some() => {
             crate::nodes::value_nodes::default_setting(&k[MOD.len()..], n)
         }
@@ -596,6 +631,10 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
         k if modifier(k).is_some() => {
             let settings = modifier(k).map_or(&[][..], |node| node.settings);
             out.extend(settings.iter().map(|s| s.name.to_owned()));
+            if k == super::formula_node::MULTI {
+                let inputs = super::formula_node::inputs(piece);
+                out.extend(inputs.iter().map(|n| super::formula_node::input_channel(n)));
+            }
             return out;
         }
         "orientSpace" => {
@@ -791,14 +830,12 @@ pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> 
     if let Some(v) = crate::meshops::meshop_channels::read(scene, item, name) {
         return Some(v);
     }
-    if name == OUT
-        && let Some(v) = scene.animation.rig.outputs.get(&item)
-    {
-        return Some(Some(*v));
+    if let Some(v) = scene.animation.rig.output(item, name) {
+        return Some(Some(v));
     }
     if let Some(piece) = scene.animation.rig.piece(item) {
         // Nothing evaluated it here (the document): 0, as when it's off.
-        if name == OUT && modifier(&piece.kind).is_some() {
+        if modifier_outputs(&piece.kind).contains(&name) {
             return Some(Some(0.));
         }
         return Some(piece.get(name));
@@ -982,45 +1019,27 @@ pub fn modifier_value(
             setting: &|n| p.num(n),
             op: p.names.get("op").map(String::as_str),
             wired: &wired,
-            expression: &|| expression_value(p, value, scene),
+            // A formula that doesn't parse gives 0.
+            expression: &|| {
+                let text = p.names.get("expr").map_or("", String::as_str);
+                super::formula_node::formula_value(text, value, scene).unwrap_or(0.)
+            },
         },
     )
 }
 
-/// Names an expression reads without an input wire (RG-60).
-pub const EXPRESSION_BUILT_INS: &[&str] = &["time", "frame"];
-
-/// The inputs an Expression modifier's formula reads (#1194): its
-/// variables other than the built-ins, sorted; none while it doesn't parse.
-pub fn expression_inputs(p: &Piece) -> Vec<String> {
-    p.names
-        .get("expr")
-        .and_then(|source| crate::rig_expression::Expr::parse(source).ok())
-        .map(|expr| {
-            expr.variables()
-                .into_iter()
-                .filter(|v| !EXPRESSION_BUILT_INS.contains(&v.as_str()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// RG-60: the expression with its inputs, `time` (seconds) and `frame`
-/// built in; a syntax error gives 0.
-fn expression_value(p: &Piece, value: &dyn Fn(&str) -> Option<f64>, scene: &crate::Scene) -> f64 {
-    let Some(source) = p.names.get("expr") else {
-        return 0.;
-    };
-    let Ok(expr) = crate::rig_expression::Expr::parse(source) else {
-        return 0.;
-    };
-    let t = scene.time.current;
-    let frame = crate::animation::frames(scene.time.rate, t);
-    expr.eval(&|n| match n {
-        "time" => Some(t.seconds()),
-        "frame" => Some(frame),
-        other => value(other),
-    })
+/// What a modifier's own outputs give, without the ones that have no
+/// value (RG-60..62).
+pub fn modifier_values(
+    p: &Piece,
+    value: &dyn Fn(&str) -> Option<f64>,
+    scene: &crate::Scene,
+) -> Vec<(&'static str, f64)> {
+    if p.kind == super::formula_node::MULTI {
+        return super::formula_node::multi_values(p, value, scene);
+    }
+    let v = modifier_value(p, value, scene).filter(|v| v.is_finite());
+    v.map(|v| (OUT, v)).into_iter().collect()
 }
 
 /// RG-63: every item's world and local transform as read-only channels

@@ -90,6 +90,15 @@ pub const SET: &[ValueNode] = &[
         materialx: None,
     },
     ValueNode {
+        id: "expressionMulti",
+        name: "Expression Multi",
+        about: "Up to four formulas of the same inputs, each with its own output (time and frame built in).",
+        inputs: &[],
+        more: MoreInputs::Formula,
+        settings: &[],
+        materialx: None,
+    },
+    ValueNode {
         id: "blend",
         name: "Linear Blend",
         about: "Out goes from A to B as Blend goes from 0 to 1.",

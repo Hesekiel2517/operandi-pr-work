@@ -39,8 +39,8 @@ pub struct RigResult {
     /// their children): the evaluated scene places these at `world`;
     /// the others follow their (driven) channels through the hierarchy.
     pub placed: HashSet<u64>,
-    /// What each modifier's own output holds (`rig::OUT`), by piece.
-    pub outputs: std::collections::BTreeMap<u64, f64>,
+    /// What each modifier's own outputs hold.
+    pub outputs: crate::rig::ModifierOutputs,
 }
 
 /// Per-item memo (eval_state.rs keeps one per document).
@@ -790,19 +790,22 @@ pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
 }
 
 /// The channels a channel piece sets: the one it drives, and a modifier's
-/// own output, which other pieces can read.
+/// own outputs, which other pieces can read.
 pub(super) fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
-    let own = crate::rig::modifier(&p.kind).map(|_| ChannelKey::new(p.id, crate::rig::OUT));
+    let id = p.id;
+    let own = crate::rig::modifier_outputs(&p.kind)
+        .iter()
+        .map(move |name| ChannelKey::new(id, name));
     output(p).into_iter().chain(own)
 }
 
 /// What [`channels_stage`] gives: the scene with the driven channels set
 /// (`None` when nothing drives), the driven values in order, and each
-/// modifier's own output.
+/// modifier's own outputs.
 type ChannelsStage = (
     Option<Scene>,
     Vec<(ChannelKey, f64)>,
-    std::collections::BTreeMap<u64, f64>,
+    crate::rig::ModifierOutputs,
 );
 
 /// Evaluates the links and modifiers in dependency order on a copy of the
@@ -823,12 +826,20 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     let mut driven = Vec::new();
     for i in order {
         let p = pieces[i];
-        let Some(v) = channel_value(&working, p) else {
+        let v = if crate::rig::modifier(&p.kind).is_some() {
+            let values = modifier_values(&working, p);
+            // The channel it drives itself takes its first output.
+            let first = values.first().map(|(_, v)| *v);
+            if !values.is_empty() {
+                working.animation.rig.outputs.insert(p.id, values);
+            }
+            first
+        } else {
+            link_value(&working, p)
+        };
+        let Some(v) = v else {
             continue;
         };
-        if crate::rig::modifier(&p.kind).is_some() {
-            working.animation.rig.outputs.insert(p.id, v);
-        }
         if let Some(out) = output(p)
             && crate::animation::write(&mut working, &out, v).is_ok()
         {
@@ -845,39 +856,39 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
 /// every channel and input that modifier feeds keeps its own value (NG-24).
 fn wired_value(scene: &Scene, key: &ChannelKey) -> Option<f64> {
     if crate::rig::is_modifier_output(scene, key) {
-        return scene.animation.rig.outputs.get(&key.item).copied();
+        return scene.animation.rig.output(key.item, &key.channel);
     }
     crate::animation::read(scene, key)
 }
 
-/// A channel piece's output value from `scene` (inputs already driven).
-fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
-    match p.kind.as_str() {
-        "link" => {
-            let v = wired_value(scene, inputs(p).first()?)?;
-            match (p.names.get("mode").map(String::as_str), &p.curve) {
-                // RG-52: through the relationship curve (driver value on
-                // the horizontal axis).
-                (Some("relationship"), Some(c)) if !c.is_empty() => {
-                    Some(c.value_at(crate::time_tick::Tick::from_seconds(v)))
-                }
-                (Some("relationship"), _) => None,
-                // RG-51: the raw value, no unit conversion.
-                _ => Some(v),
-            }
-        }
-        k if k.starts_with("mod.") => {
-            let inputs = crate::rig::modifier_inputs(p);
-            let value = |name: &str| -> Option<f64> {
-                inputs
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .and_then(|(_, k)| wired_value(scene, k))
-            };
-            crate::rig::modifier_value(p, &value, scene).filter(|v| v.is_finite())
-        }
-        _ => None,
+/// What a link sets its channel to, from `scene` (inputs already driven).
+fn link_value(scene: &Scene, p: &Piece) -> Option<f64> {
+    if p.kind != "link" {
+        return None;
     }
+    let v = wired_value(scene, inputs(p).first()?)?;
+    match (p.names.get("mode").map(String::as_str), &p.curve) {
+        // RG-52: through the relationship curve (driver value on
+        // the horizontal axis).
+        (Some("relationship"), Some(c)) if !c.is_empty() => {
+            Some(c.value_at(crate::time_tick::Tick::from_seconds(v)))
+        }
+        (Some("relationship"), _) => None,
+        // RG-51: the raw value, no unit conversion.
+        _ => Some(v),
+    }
+}
+
+/// What a modifier's outputs give from `scene` (inputs already driven).
+fn modifier_values(scene: &Scene, p: &Piece) -> Vec<(&'static str, f64)> {
+    let inputs = crate::rig::modifier_inputs(p);
+    let value = |name: &str| -> Option<f64> {
+        inputs
+            .iter()
+            .find(|(n, _)| n == name)
+            .and_then(|(_, k)| wired_value(scene, k))
+    };
+    crate::rig::modifier_values(p, &value, scene)
 }
 
 /// The scene with the rig's results written as plain transforms under

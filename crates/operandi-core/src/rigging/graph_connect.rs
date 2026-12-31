@@ -69,8 +69,10 @@ pub fn connect_line(
                 return Err("Pick a channel to drive".into());
             }
             // It drives one channel itself; a further one takes a link
-            // from its output, so the first wire stays.
-            if s.wires.iter().any(|w| w.from == from && w.piece == a.id) {
+            // from its output, so the first wire stays. An Expression
+            // Multi's outputs all take links.
+            let multi = a.kind.as_deref() == Some(crate::rigging::formula_node::MULTI);
+            if multi || s.wires.iter().any(|w| w.from == from && w.piece == a.id) {
                 return Ok(format!(
                     "operandi.rig.linkAdd driven:{}:{to_port} driver:{}:{from_port}",
                     b.id, a.id

@@ -517,14 +517,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.bindUserChannel channel:3:pos.Y target:4"),
-    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance or Random; wired only as far as its arguments say (RG-71).")
+    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Expression Multi, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance or Random; wired only as far as its arguments say (RG-71).")
         .on_editor(
-            "Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.",
+            "Add a modifier, one undo step. kind expression, expressionMulti, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output (outX, outY, outZ and outW on an Expression Multi, which drives channels through operandi.rig.linkAdd and takes no output); expr the expression (RG-60 syntax); exprX to exprW an Expression Multi's four; op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.",
             &[
             jreq("kind", "string", "Modifier kind."),
             jopt("output", "string", "The driven channel, item:name."),
             jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
             jopt("expr", "string", "Expression text."),
+            jopt("exprX", "string", "Expression Multi: the formula of outX; empty clears it."),
+            jopt("exprY", "string", "Expression Multi: the formula of outY."),
+            jopt("exprZ", "string", "Expression Multi: the formula of outZ."),
+            jopt("exprW", "string", "Expression Multi: the formula of outW."),
             jopt("op", "string", "Operation of a Math, Math Multi or Logic."),
             jopt("item", "integer", "Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item."),
         ],
@@ -535,12 +539,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.modifierAdd kind:expression output:3:rot.Z inputs:dist=4:pos.X expr:{dist / (2*pi*0.5) * 2*pi}"),
     script("operandi.rig.modifierSet", Items, "Wires or edits a modifier: its output, inputs (an empty channel unwires), expression or operation.")
         .on_editor(
-            "Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, op. Loops are refused.",
+            "Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, exprX to exprW (Expression Multi), op. Loops are refused.",
             &[
             jreq("piece", "integer", "The modifier id."),
             jopt("output", "string", "The driven channel, item:name."),
             jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
             jopt("expr", "string", "Expression text."),
+            jopt("exprX", "string", "Expression Multi: the formula of outX; empty clears it."),
+            jopt("exprY", "string", "Expression Multi: the formula of outY."),
+            jopt("exprZ", "string", "Expression Multi: the formula of outZ."),
+            jopt("exprW", "string", "Expression Multi: the formula of outW."),
             jopt("op", "string", "Operation of a Math, Math Multi or Logic."),
         ],
             crate::rig_commands::run,
@@ -1000,7 +1008,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands. On a Node Material's graph the answer names the new node's key.",
             &[
             jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
-            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3)."),
+            jopt("kind", "string", "A node kind (graph.kinds): math, expression, expressionMulti, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3)."),
             jopt("after", "string", "On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them."),
             jopt("place", "string", "On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes)."),
             jopt("target", "string", "The item a reference node shows: item:<id>."),
@@ -1150,11 +1158,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.set port:item:3.pos.X value:0.5"),
     script("operandi.graph.setting", Items, "Changes a node setting: a Math, Math Multi or Logic node's operation, an Expression node's formula (node graph 1.9, NG-221).")
         .on_editor(
-            "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node.",
+            "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node, exprX to exprW on an Expression Multi.",
             &[
             jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("node", "string", "The node, piece:<id>."),
-            jreq("name", "string", "operation or expression."),
+            jreq("name", "string", "operation, expression, or exprX to exprW."),
             jreq("value", "string", "The operation (add, multiply...) or the formula."),
             ],
             crate::rigging::graph_edit::run,

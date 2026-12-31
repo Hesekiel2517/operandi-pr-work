@@ -469,6 +469,8 @@ mod eval_graph;
 mod eval_probe;
 #[path = "expand_selection_ops.rs"]
 mod expand_selection_ops;
+#[path = "expression_multi.rs"]
+mod expression_multi;
 #[cfg(operandi_specs)]
 #[path = "extrude_clean_spec.rs"]
 mod extrude_clean_spec;

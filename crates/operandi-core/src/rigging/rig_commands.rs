@@ -9,9 +9,11 @@
 use crate::animation::{self, AnimChannel, ChannelKey};
 use crate::nodes::value_nodes;
 use crate::rig::{self, Piece};
+use crate::rigging::formula_node;
 use crate::{Command, Editor, Scene};
 use glam::{DMat4, DQuat};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 type Args = Map<String, Value>;
 type Out = Result<Option<Command>, String>;
@@ -1160,11 +1162,8 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
             return Err(format!("{}:{} isn't a number channel", k.item, k.channel));
         }
     }
-    let expr = text_arg(a, "expr")?.map(str::to_owned);
-    if let Some(x) = &expr {
-        crate::rig_expression::Expr::parse(x)
-            .map_err(|err| format!("Expression error at {}: {}", err.position + 1, err.message))?;
-    }
+    let formulas = formula_node::formulas_arg(a, &kind)?;
+    formula_node::refuse_output(&kind, output.is_some())?;
     let op = text_arg(a, "op")?.map(str::to_owned);
     if let Some(o) = &op {
         let ops = value_nodes::ops(&kind[rig::MOD.len()..]);
@@ -1197,8 +1196,8 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
             None => {
                 let id = new_id(&mut e.scene)?;
                 let mut p = Piece::new(id, &kind, owner, Vec::new());
-                if kind == "mod.expression" && expr.is_none() {
-                    p.names.insert("expr".into(), "A".into());
+                if formulas.is_empty() {
+                    formula_node::start(&mut p);
                 }
                 e.scene.animation.rig.pieces.push(p);
                 id
@@ -1220,9 +1219,7 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
                 }
             }
         }
-        if let Some(x) = &expr {
-            p.names.insert("expr".into(), x.clone());
-        }
+        formula_node::set_formulas(p, &formulas);
         if let Some(o) = &op {
             p.names.insert("op".into(), o.clone());
         }
@@ -1688,7 +1685,7 @@ fn remove_pieces(scene: &mut Scene, ids: &[u64]) {
         .shadows
         .retain(|k, _| !ids.contains(&k.item));
     // What read a removed modifier's output loses that wire (RG-72).
-    let gone = |k: &ChannelKey| k.channel == rig::OUT && ids.contains(&k.item);
+    let gone = |k: &ChannelKey| rig::is_output_name(&k.channel) && ids.contains(&k.item);
     scene.animation.rig.pieces.retain_mut(|p| {
         if p.kind == "link" {
             let driver = p.targets.first().zip(p.names.get("driver"));
@@ -1776,8 +1773,9 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                     "missing": p.is_missing(),
                     "broken": result.broken.contains(&p.id),
                     "names": p.names,
-                    "error": p.names.get("expr").and_then(|x| crate::rig_expression::Expr::parse(x).err()).map(|err| json!({"position": err.position, "message": err.message})),
-                    "value": result.outputs.get(&p.id).copied().or_else(|| result.driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v)),
+                    "error": formula_node::errors(p).first().map(|(output, err)| json!({"output": output, "position": err.position, "message": err.message})),
+                    "value": result.outputs.get(&p.id).and_then(|o| o.first()).map(|(_, v)| *v).or_else(|| result.driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v)),
+                    "values": result.outputs.get(&p.id).map(|o| o.iter().map(|(n, v)| (*n, *v)).collect::<BTreeMap<_, _>>()),
                     "curve": p.curve.as_ref().map(|c| c.keys.iter().map(|k| [k.time.seconds(), k.value]).collect::<Vec<_>>()),
                     "inputs": p.targets.iter().chain(p.refs.values()).collect::<Vec<_>>(),
                     "outputs": [p.item],

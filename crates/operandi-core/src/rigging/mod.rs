@@ -49,6 +49,7 @@ mod channel_graph;
 pub mod character_rig;
 pub mod character_rig_commands;
 pub mod composed_ports;
+pub mod formula_node;
 pub mod graph_connect;
 pub mod graph_delete;
 pub mod graph_edit;

@@ -159,6 +159,7 @@ fn ng253_kinds_lists_the_shared_set_with_settings_and_materialx() {
         ids,
         [
             "expression",
+            "expressionMulti",
             "blend",
             "math",
             "mathMulti",

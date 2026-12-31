@@ -47,7 +47,7 @@ pub fn shows_values(scene: &crate::Scene, ws: u64) -> bool {
 /// modifier's own output.
 fn item_channel(node: &str, port: &str) -> Option<ChannelKey> {
     let id = match node.strip_prefix("piece:") {
-        Some(id) if port == crate::rig::OUT => id,
+        Some(id) if crate::rig::is_output_name(port) => id,
         Some(_) => return None,
         None => node.strip_prefix("item:")?,
     };

@@ -377,7 +377,12 @@ fn the_math_node_menu_sets_the_operation() {
 /// that doesn't parse, and sets a good one in one undo step.
 #[test]
 fn edit_expression_sets_the_formula() {
-    use crate::schematic_ui::expression_line;
+    use super::formula_prompt::formulas_line;
+    let expression_line = |a: &Operandi, text: &str| {
+        let mut edit = a.schematic.expression_edit.clone().unwrap();
+        edit.formulas[0].text = text.into();
+        formulas_line(edit.piece, &edit.formulas).map_err(|(_, why)| why)
+    };
     let mut a = box_app();
     a.editor.scene.new_mesh().unwrap();
     let b = a.editor.scene.items.last().unwrap().id;
@@ -399,25 +404,58 @@ fn edit_expression_sets_the_formula() {
     a.open_expression_edit(m);
     let edit = a.schematic.expression_edit.clone().unwrap();
     assert_eq!(
-        (edit.piece, edit.text.as_str()),
+        (edit.piece, edit.formulas[0].text.as_str()),
         (m, "A"),
         "a new one reads A"
     );
-    assert!(expression_line(m, "  ").is_err());
+    assert!(expression_line(&a, "  ").is_err());
     assert!(
-        expression_line(m, "a +")
+        expression_line(&a, "a +")
             .unwrap_err()
             .starts_with("Error at")
     );
-    assert!(expression_line(m, "{a}").is_err());
-    a.schematic_run(vec![expression_line(m, " a * 2 ").unwrap()]);
+    assert!(expression_line(&a, "{a}").is_err());
+    let line = expression_line(&a, " a * 2 ").unwrap();
+    a.schematic_run(vec![line]);
     assert_eq!(expr(&a).as_deref(), Some("a * 2"));
     a.open_expression_edit(m);
     assert_eq!(
-        a.schematic.expression_edit.as_ref().unwrap().text,
+        a.schematic.expression_edit.as_ref().unwrap().formulas[0].text,
         "a * 2",
         "prefilled"
     );
     a.execute("Undo");
     assert_eq!(expr(&a).as_deref(), Some("A"));
+}
+
+/// An Expression Multi's prompt has a field per output: OK sets them all
+/// in one undo step, and an error names the field it's about.
+#[test]
+fn edit_expression_sets_an_expression_multis_formulas() {
+    use super::formula_prompt::formulas_line;
+    let mut a = box_app();
+    a.execute("operandi.rig.modifierAdd kind:expressionMulti item:0");
+    let m = a.editor.scene.animation.rig.pieces[0].id;
+    a.open_expression_edit(m);
+    let mut edit = a.schematic.expression_edit.clone().unwrap();
+    let outputs: Vec<_> = edit.formulas.iter().map(|f| f.output).collect();
+    assert_eq!(outputs, ["outX", "outY", "outZ", "outW"]);
+    assert_eq!(edit.formulas[0].text, "A", "a new one reads A");
+    edit.formulas[1].text = "sin(".into();
+    let (at, why) = formulas_line(m, &edit.formulas).unwrap_err();
+    assert!(at == 1 && why.starts_with("Error at 5"), "{at}: {why}");
+    edit.formulas[0].text = "r * cos(time)".into();
+    edit.formulas[1].text = "r * sin(time)".into();
+    let line = formulas_line(m, &edit.formulas).unwrap();
+    a.schematic_run(vec![line]);
+    let names = |a: &Operandi| {
+        let piece = a.editor.scene.animation.rig.piece(m).unwrap();
+        piece.names.clone()
+    };
+    assert_eq!(names(&a)["exprX"], "r * cos(time)");
+    assert_eq!(names(&a)["exprY"], "r * sin(time)");
+    assert!(!names(&a).contains_key("exprZ"));
+    a.execute("Undo");
+    assert_eq!(names(&a)["exprX"], "A");
+    assert!(!names(&a).contains_key("exprY"));
 }

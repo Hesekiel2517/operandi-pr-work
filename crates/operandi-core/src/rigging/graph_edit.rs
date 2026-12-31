@@ -24,7 +24,9 @@ use serde_json::Value;
 use crate::Editor;
 use crate::rig_schematic::{self, Schematic};
 use crate::rigging::graph_query::{level_arg, nodes_arg, page_arg, split_port};
-use crate::rigging::{graph_connect, graph_delete, graph_names, rig, schematic_elbows};
+use crate::rigging::{
+    formula_node, graph_connect, graph_delete, graph_names, rig, schematic_elbows,
+};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId};
 use crate::stack_level;
@@ -530,6 +532,15 @@ fn setting(e: &Editor, a: &Args) -> Result<Plan, String> {
         }
         ("mod.expression", "expression" | "formula" | "expr") => {
             format!("operandi.rig.modifierSet piece:{id} expr:{{{value}}}")
+        }
+        (formula_node::MULTI, n) if formula_node::MULTI_FORMULAS.contains(&n) => {
+            format!("operandi.rig.modifierSet piece:{id} {n}:{{{value}}}")
+        }
+        (formula_node::MULTI, _) => {
+            return Err(format!(
+                "An Expression Multi node's settings are {}, not {name}",
+                formula_node::MULTI_FORMULAS.join(", ")
+            ));
         }
         (kind, _) if rig::operation(piece).is_some() => {
             return Err(format!(

@@ -10,6 +10,7 @@ use crate::Scene;
 use crate::eval_state::driver_records::Catalog;
 use crate::nodes::value_nodes::MoreInputs;
 use crate::rig::{self, Piece};
+use crate::rigging::formula_node;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -79,7 +80,7 @@ fn piece_key(id: u64) -> String {
     format!("piece:{id}")
 }
 /// The node that holds `channel` of `id`: a modifier for its own output
-/// (`rig::OUT`), else the item.
+/// (`<piece>:out`), else the item.
 fn source_key(scene: &Scene, id: u64, channel: &str) -> String {
     if rig::is_modifier_output(scene, &crate::animation::ChannelKey::new(id, channel)) {
         piece_key(id)
@@ -220,11 +221,7 @@ pub fn value_w(scene: &Scene, n: &Node) -> f32 {
 /// A piece node's second header line (`Node::detail`).
 fn piece_detail(p: &Piece) -> Option<String> {
     match p.kind.as_str() {
-        "mod.expression" => p
-            .names
-            .get("expr")
-            .map(|x| x.trim().to_owned())
-            .filter(|x| !x.is_empty()),
+        k if !formula_node::formula_names(k).is_empty() => formula_node::detail(p),
         // #1193: which operation, so a Math node doesn't read as "+" only.
         _ => rig::operation(p).map(|op| op.formula.to_owned()),
     }
@@ -272,7 +269,10 @@ fn build_rig(scene: &Scene) -> Schematic {
             kind: Some(p.kind.clone()),
             detail: piece_detail(p),
             inputs: Vec::new(),
-            outputs: vec!["out".into()],
+            outputs: match rig::modifier_outputs(&p.kind) {
+                [] => vec!["out".into()],
+                own => own.iter().map(|o| (*o).to_owned()).collect(),
+            },
             broken: broken.contains(&p.id) || p.is_missing(),
             column: 1,
             value_w: 0.,
@@ -283,7 +283,7 @@ fn build_rig(scene: &Scene) -> Schematic {
             // expression's are its formula's variables (#1194).
             // The shared value node's own inputs (NG-253).
             let named: Vec<String> = match rig::modifier(&p.kind) {
-                Some(node) if node.more == MoreInputs::Formula => rig::expression_inputs(p),
+                Some(node) if node.more == MoreInputs::Formula => formula_node::inputs(p),
                 Some(node) => node.inputs.iter().map(|i| i.name.to_owned()).collect(),
                 None => Vec::new(),
             };
