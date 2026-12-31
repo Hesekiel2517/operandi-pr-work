@@ -473,6 +473,12 @@ done
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
 ```
 
+## Game Navigation
+
+`game-navigation` is a pair of footprints under a turning arrow: walk, and
+look round (maintainer's pick, 2026-12-30; UIC-22, UIC-23). Its installed
+renders came from the Gold & Ice studio, like the physics icons below.
+
 ## Physics, cables and point items
 
 Twenty icons for the physics items, the cable, screw and ocean steps, the

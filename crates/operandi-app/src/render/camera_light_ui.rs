@@ -1761,6 +1761,11 @@ impl Operandi {
     fn navigation_settled(&mut self) -> bool {
         let now = std::time::Instant::now();
         let placement = self.camera.placement();
+        // Game Navigation writes the whole walk when it ends (GNV-20).
+        if self.game_navigation.on {
+            self.camera.settling = Some((placement, now));
+            return false;
+        }
         if self.pointer_held || self.navigation.is_some() {
             // Already settled: the release writes at once.
             let past = now.checked_sub(SETTLE).unwrap_or(now);

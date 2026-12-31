@@ -2670,6 +2670,9 @@ fn tables(r: &mut Commands) {
     on(r, &["operandi.help.documentation"], |a, _| {
         a.open_documentation()
     });
+    on(r, &[crate::view::game_navigation::COMMAND], |a, _| {
+        a.start_game_navigation()
+    });
     on(r, &["operandi.help.whatsThis"], |a, _| a.toggle_help_mode());
     on(r, &["operandi.update.check"], |a, _| a.check_for_updates());
     // Kits (kit_commands.rs).

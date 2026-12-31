@@ -879,6 +879,8 @@ operandi_state! {
     opened_url: Option<String>,
     /// F1 / Help > What's This? (help_mode.rs).
     help_mode: help_mode::HelpMode,
+    /// The Game tools' walk through the scene (view/game_navigation.rs).
+    game_navigation: view::game_navigation::GameNavigation,
     /// Window > Frame Time readout in the viewport.
     show_frame_time: bool,
     /// The Alt+Shift+wheel field of view readout: which view, and until
@@ -3937,6 +3939,7 @@ impl Operandi {
         self.form_editor_frame_begin(ctx);
         self.tick_view_motion(ctx);
         self.tick_space_mouse(ctx);
+        self.tick_game_navigation(ctx);
         // Decided once per frame: the dock tree is out of `views` while it
         // draws, so panels drawn inside it can't ask the tree themselves.
         self.layouts.message_line_here = self.message_line_in_tool_properties();
@@ -4188,6 +4191,8 @@ impl eframe::App for Operandi {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
+        // So do the keys and the mouse in Game Navigation.
+        self.game_navigation_take_input(input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);

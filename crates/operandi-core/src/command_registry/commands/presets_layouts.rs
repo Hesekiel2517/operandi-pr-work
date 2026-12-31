@@ -535,6 +535,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .ui(),
+    script("operandi.view.gameNavigation", View, "Game Navigation: walk through the scene with W, A, S and D and look round with the mouse, in a Perspective or Camera view. Esc leaves.")
+        .operandi()
+        .aliases(&["Game Navigation"])
+        .ui(),
     script("operandi.view.cycles", ViewportOptions, "Draws the active Perspective view live with Cycles; bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
