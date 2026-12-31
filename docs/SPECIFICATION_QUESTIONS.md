@@ -9475,7 +9475,8 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   weight map, else "Weight"; Map Type kept, not built.
 - **MOQ-58 Flood Weight High/Low, provisional.** 100% / 0%.
 - **MOQ-59 Set RGB, provisional.** Blank name = first colour map, else
-  "Color"; RGB alpha 1; Force Discontinuous etc. kept, not built.
+  "Color"; RGB alpha 1; Force Discontinuous and Weight Method
+  kept, not built.
 - **MOQ-60 Geodesic Weight, provisional.** Shortest edge-path distance
   from the op's chosen points (Input Array isn't saved); no Selection adds
   nothing; Triangulate and advanced kept, not built.
@@ -11002,7 +11003,7 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
 - KC-Q1 **Which state shows when several apply.** UIC-112 lists the states but not their order. Built: driven first (a key under a driven channel does nothing), then edited / key / animated, then driver, then none / constant. An animated channel that also feeds a link shows its key state, not the arrow.
 - KC-Q2 **Layer channel names.** A material or texture layer's settings key by their label in snake case (`diffuse_amount`), the same keys the node view wires into; the table channels keep their names (`opacity`). Provisional until the reference name map names material channels.
 
-- **MSF-B1 Per-op falloffs, step 1, provisional** (BEHAVIOR-MESHOP-FALLOFFS, #43; replaces MOQ-67). Falloff items (`Item::falloff`, v69) and a typed Falloffs slot (`MeshOp::falloffs`, a list of `{falloff, blend}` links) on the 50 MSF-07 op types (`FALLOFF_OPS`). One falloff per op for now: Add/Link replace. Weights are read in the falloff item's space; a new falloff copies the mesh item's transform and parent and is fitted to the op's Center/Size/Axis. Old Falloff steps convert on open; new ones are refused. Not yet: the Blend row for a second falloff, Strength, selection/vertex-map falloffs, UV and vertex map steps weighed (their rows say "Not shaped by falloffs yet"). Deformers get the slot too (MSF-08, provisional until Jason's OK): weight times Strength; an old Falloff step under a deformer moves into its slot on open.
+- **MSF-B1 Per-op falloffs, step 1, provisional** (BEHAVIOR-MESHOP-FALLOFFS, #43; replaces MOQ-67). Falloff items (`Item::falloff`, v69) and a typed Falloffs slot (`MeshOp::falloffs`, a list of `{falloff, blend}` links) on the 50 MSF-07 op types (`FALLOFF_OPS`). One falloff per op for now: Add/Link replace. Weights are read in the falloff item's space; a new falloff copies the mesh item's transform and parent and is fitted to the op's Center/Size/Axis. Old Falloff steps convert on open; new ones are refused. Not yet: the Blend row for a second falloff, Strength, selection/vertex-map falloffs, UV and vertex map steps weighed (built 2026-12-31, #3074, MFO-xx; see `docs/questions/map-step-falloffs.md`). Deformers get the slot too (MSF-08, provisional until Jason's OK): weight times Strength; an old Falloff step under a deformer moves into its slot on open.
 - **PRIM-Q05 Depth of a flat base seen end-on, provisional** (forum report 2026-11-28). Cube/Cylinder/Sphere: draw the base in a Top, Front or Right view, then drag again. The depth axis points at the viewer, so its handle has no screen length. Built: a drag anywhere (or on the end-on handle) moves the depth side by the vertical drag, up the screen toward the viewer, at the view's scale. Was a refusal ("Can't tell which Cube side..." / "viewed end-on"). Does the reference give depth in these views, and which way?
 
 ## Render passes (2026-11-28, branch render-passes, provisional)
@@ -12314,7 +12315,7 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **WMF-Q3 (provisional).** The item's name follows the chosen map only while it still has the name it was given; a renamed map doesn't rename the falloff, and a falloff naming a renamed map weighs 0 (WMF-07).
 - **WMF-Q6 (answered, Jason 2026-12-14).** Not offered on primitives, curve primitives or type ops, which weigh positions; adding one there by script is refused.
 - **WMF-Q7 (answered, Jason 2026-12-14).** A falloff list that holds a Weight Map row isn't clamped to 0..1 as it blends; lists without one clamp as before (F-3).
-- **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), Polygon Extrude (WMF-24) and Set Weight (WMF-25).
+- **Not built yet:** the Gradient curve (WMF-11), Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21), and Polygon Extrude (WMF-24). Set Weight (WMF-25) was built 2026-12-31.
 
 ### Depth and normals for image generation (IG-Q01, 2026-12-14, provisional)
 
