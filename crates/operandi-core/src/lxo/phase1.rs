@@ -1345,20 +1345,7 @@ fn scene(
         ));
     }
     scene.sync_instances(None);
-    // A parent link to an item that isn't imported (or a cycle) drops the link.
-    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
-    for i in 0..scene.items.len() {
-        let mut seen = BTreeSet::new();
-        let mut at = scene.items[i].parent;
-        while let Some(p) = at {
-            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
-                report.omit("parent links that loop or point outside the import");
-                scene.items[i].parent = None;
-                break;
-            }
-            at = scene.item(p).and_then(|x| x.parent);
-        }
-    }
+    drop_bad_parents(&mut scene, &mut report);
     scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
     resolve_replicators(&mut scene, &items, &mut report);
     scene.render_camera = super::render_camera_import::base(&items, &extras);
@@ -1390,6 +1377,23 @@ fn scene(
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;
     Ok(Candidate { scene, report })
+}
+
+/// Drops parent links to items that aren't imported, and links that loop.
+fn drop_bad_parents(scene: &mut Scene, report: &mut Report) {
+    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
+    for i in 0..scene.items.len() {
+        let mut seen = BTreeSet::new();
+        let mut at = scene.items[i].parent;
+        while let Some(p) = at {
+            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
+                report.omit("parent links that loop or point outside the import");
+                scene.items[i].parent = None;
+                break;
+            }
+            at = scene.item(p).and_then(|x| x.parent);
+        }
+    }
 }
 
 /// Turns polygons of one or two points into open lines (#1145). The file
