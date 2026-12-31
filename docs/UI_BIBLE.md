@@ -1399,6 +1399,10 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   switches through Render/Preview are centred in the window between them,
   coming no further left than the toolbox column's edge (nor onto the
   set buttons), then overflow as UIC-323 says.
+  Update (the maintainer, 2026-12-31): the set buttons don't fold away
+  with the tool bar. In Compact and Collapsed (TMB-01) their segment stays
+  as wide as Open's shipped column, so all of them show and the selection
+  switches don't move.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
@@ -1476,7 +1480,9 @@ TMB-32, TMB-43..45.
   it could dock at a side of a panel). Layouts saved with the tabs as a
   panel of their own (the old top row, or a docked or floating strip)
   open with them inside the Toolbox. Updates UIC-197 (the set buttons
-  stay in the tool set bar).
+  stay in the tool set bar). Each name has 5 points of room at both ends,
+  less only when the strip is too short for that (the maintainer,
+  2026-12-31).
 - **TMB-03 / TMB-04** Compact keeps Open's order and grouping (groups split
   by a gap instead of a label), never two buttons on a row. Its buttons
   are icons by default, one icon wide; a button without an icon shows its

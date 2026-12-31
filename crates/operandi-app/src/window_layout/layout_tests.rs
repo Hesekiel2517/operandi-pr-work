@@ -454,6 +454,14 @@ fn par_t15_t16_category_strip_anchor_grid_hit_regions_and_live_state() {
                 );
                 assert!(ink.center().distance(surface.center()) <= 1. / scale);
             }
+            // Names get up to 5 points at each end, so a strip shorter
+            // than its drawer is never packed (Jason, 2026-12-31).
+            let last = a.toolbox_rects["Category Curve"].bottom();
+            let strip = a.toolbox_rects["Category Main surface"];
+            let ink = a.toolbox_rects["Category Main ink"];
+            if compact && drawer_bottom - last > 15. {
+                assert!(strip.height() - ink.height() >= 9., "{strip:?} {ink:?}");
+            }
             let viewport = a.viewport_rect;
             // Hit the outer two-unit gutter: the practical target exceeds the art.
             let point = pos2(tabs[1].left() + 0.5, tabs[1].center().y);

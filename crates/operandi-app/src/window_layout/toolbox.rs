@@ -1439,20 +1439,18 @@ impl Operandi {
         ui.scope_builder(UiBuilder::new().max_rect(tabs), |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             // Tabs are at least 46 long; when that doesn't fit the strip
-            // (a short tool drawer) each is its label plus a little room.
-            // At the smallest window the panel can be shorter than even
-            // that (Linux's larger UI font, 2026-11-14): share whatever room
-            // is left between the labels, down to none.
+            // (a short tool drawer) they share whatever room is left
+            // between the labels, up to 5 points at each end (Jason,
+            // 2026-12-31: the names looked tight) and down to none (Linux's
+            // larger UI font in the smallest window, 2026-11-14).
             let (pad, floor) = if categories.natural <= tabs.height() {
                 (10., 46.)
-            } else if categories.compact <= tabs.height() {
-                (4., 0.)
             } else {
                 let spare = tabs.height() - categories.gaps - categories.labels;
                 // Less a physical pixel per tab for the rounding up below.
                 let rounding = categories.entries.len() as f32 / pixels;
                 (
-                    ((spare - rounding) / categories.entries.len() as f32).clamp(0., 4.),
+                    ((spare - rounding) / categories.entries.len() as f32).clamp(0., 10.),
                     0.,
                 )
             };
