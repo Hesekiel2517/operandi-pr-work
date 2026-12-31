@@ -132,6 +132,7 @@ pub(crate) fn reserve(ui: &mut Ui, field: Rect) {
         ui.add_space(EXTRA);
     } else {
         ui.expand_to_include_rect(band(field));
+        crate::form::find_rows::reaches(ui, band(field).bottom());
     }
 }
 

@@ -276,6 +276,34 @@ impl Page {
         Self::DefaultTools,
         Self::NodeGraph,
     ];
+
+    /// Its name in the window's list. A kit's page goes by the kit's name.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Input => "Input",
+            Self::Remapping => "Remapping",
+            Self::Selection => "Selection",
+            Self::DistanceUnits => "Distance Units",
+            Self::Grid => "Grid and Work Plane",
+            Self::SpaceMouse => "3D Mouse",
+            Self::Display => "Display",
+            Self::Colors => "Colors",
+            Self::ToolHandles => "Tool Handles",
+            Self::Overlays => "3D Information Overlays",
+            Self::Application => "Application",
+            Self::AutoSave => "Auto-Save",
+            Self::MeshItems => "Mesh Items",
+            Self::Ui => "UI",
+            Self::ToolSettings => "Tool Settings",
+            Self::FileInfo => "Scene Save/Export",
+            Self::DefaultTools => "Default Tools",
+            Self::FileIo => "File I/O",
+            Self::NodeGraph => "Node Graph",
+            Self::Rendering => "Rendering",
+            Self::ImagesPainting => "Images & Painting",
+            Self::Kit => "Kits",
+        }
+    }
 }
 
 /// The Preferences window's own state (not saved).
@@ -299,6 +327,8 @@ pub struct PreferencesUi {
     colors_unsaved: bool,
     /// What's typed in the Colors page's filter field (not saved).
     pub(crate) color_filter: String,
+    /// The search field at the window's top (UIC-335; not saved).
+    pub(crate) search: crate::controls::search_field::Search,
     /// Reset Preferences… is asking for confirmation.
     pub confirm_reset: bool,
 }
@@ -311,6 +341,7 @@ impl crate::Operandi {
         // A filter left from last time would hide colors with no
         // explanation; the window opens on the whole list.
         self.preferences_ui.color_filter.clear();
+        self.preferences_ui.search.clear();
     }
     /// The Preferences window, open at `page`.
     pub(crate) fn open_preferences_page(&mut self, page: Page) {
@@ -343,34 +374,34 @@ impl crate::Operandi {
     /// Operandi's own pages.
     fn own_page_list(&mut self, ui: &mut egui::Ui) {
         let page = &mut self.preferences_ui.page;
-        ui.selectable_value(page, Page::Input, "Input");
+        ui.selectable_value(page, Page::Input, Page::Input.title());
         ui.indent("preferences-input", |ui| {
-            ui.selectable_value(page, Page::Remapping, "Remapping");
-            ui.selectable_value(page, Page::Selection, "Selection");
-            ui.selectable_value(page, Page::DistanceUnits, "Distance Units");
-            ui.selectable_value(page, Page::Grid, "Grid and Work Plane");
-            ui.selectable_value(page, Page::SpaceMouse, "3D Mouse");
+            ui.selectable_value(page, Page::Remapping, Page::Remapping.title());
+            ui.selectable_value(page, Page::Selection, Page::Selection.title());
+            ui.selectable_value(page, Page::DistanceUnits, Page::DistanceUnits.title());
+            ui.selectable_value(page, Page::Grid, Page::Grid.title());
+            ui.selectable_value(page, Page::SpaceMouse, Page::SpaceMouse.title());
         });
-        ui.selectable_value(page, Page::Display, "Display");
+        ui.selectable_value(page, Page::Display, Page::Display.title());
         ui.indent("preferences-display", |ui| {
-            ui.selectable_value(page, Page::Colors, "Colors");
-            ui.selectable_value(page, Page::ToolHandles, "Tool Handles");
-            ui.selectable_value(page, Page::Overlays, "3D Information Overlays");
+            ui.selectable_value(page, Page::Colors, Page::Colors.title());
+            ui.selectable_value(page, Page::ToolHandles, Page::ToolHandles.title());
+            ui.selectable_value(page, Page::Overlays, Page::Overlays.title());
         });
         ui.label("Defaults");
         ui.indent("preferences-defaults", |ui| {
-            ui.selectable_value(page, Page::Application, "Application");
-            ui.selectable_value(page, Page::AutoSave, "Auto-Save");
-            ui.selectable_value(page, Page::MeshItems, "Mesh Items");
-            ui.selectable_value(page, Page::Ui, "UI");
-            ui.selectable_value(page, Page::ToolSettings, "Tool Settings");
-            ui.selectable_value(page, Page::FileInfo, "Scene Save/Export");
-            ui.selectable_value(page, Page::DefaultTools, "Default Tools");
+            ui.selectable_value(page, Page::Application, Page::Application.title());
+            ui.selectable_value(page, Page::AutoSave, Page::AutoSave.title());
+            ui.selectable_value(page, Page::MeshItems, Page::MeshItems.title());
+            ui.selectable_value(page, Page::Ui, Page::Ui.title());
+            ui.selectable_value(page, Page::ToolSettings, Page::ToolSettings.title());
+            ui.selectable_value(page, Page::FileInfo, Page::FileInfo.title());
+            ui.selectable_value(page, Page::DefaultTools, Page::DefaultTools.title());
         });
-        ui.selectable_value(page, Page::FileIo, "File I/O");
-        ui.selectable_value(page, Page::NodeGraph, "Node Graph");
-        ui.selectable_value(page, Page::Rendering, "Rendering");
-        ui.selectable_value(page, Page::ImagesPainting, "Images & Painting");
+        ui.selectable_value(page, Page::FileIo, Page::FileIo.title());
+        ui.selectable_value(page, Page::NodeGraph, Page::NodeGraph.title());
+        ui.selectable_value(page, Page::Rendering, Page::Rendering.title());
+        ui.selectable_value(page, Page::ImagesPainting, Page::ImagesPainting.title());
     }
     /// Settings apply and save as they change; Close or Escape dismisses.
     pub(crate) fn preferences_window(&mut self, ctx: &egui::Context) {
@@ -382,7 +413,13 @@ impl crate::Operandi {
         let mut close = false;
         crate::dialog_place::modal(ctx, Id::new("Preferences")).show(ctx, |ui| {
             ui.set_width(640.);
-            ui.heading("Preferences");
+            // Taken before the window's own Escape below.
+            let search_escape = self.preferences_ui.search.active()
+                && ui.input(|i| i.key_pressed(egui::Key::Escape));
+            self.preferences_heading(ui);
+            if search_escape {
+                self.preferences_ui.search.clear();
+            }
             ui.separator();
             // A fixed-size body: the window must never grow past the app
             // window (a vertical divider or a scroll list would otherwise
@@ -393,6 +430,17 @@ impl crate::Operandi {
                 ui.allocate_ui_with_layout(egui::vec2(120., height), top_down, |ui| {
                     ui.set_min_size(egui::vec2(120., height));
                     self.preferences_page_list(ui, ctx.content_rect().height() - 160.);
+                    // A page picked during a search ends it, the one last
+                    // shown too (UIC-335).
+                    let list = ui.min_rect();
+                    if ui.input(|i| i.pointer.primary_clicked())
+                        && ui
+                            .ctx()
+                            .pointer_interact_pos()
+                            .is_some_and(|at| list.contains(at) && ui.clip_rect().contains(at))
+                    {
+                        self.preferences_ui.search.clear();
+                    }
                 });
                 let (divider, _) =
                     ui.allocate_exact_size(egui::vec2(9., height), egui::Sense::hover());
@@ -404,48 +452,30 @@ impl crate::Operandi {
                 ui.allocate_ui_with_layout(egui::vec2(500., height), top_down, |ui| {
                     ui.set_min_size(egui::vec2(500., height));
                     ui.set_max_size(egui::vec2(500., height));
-                    let page_name = format!("preferences/{:?}", self.preferences_ui.page);
-                    // A page's rows share one label edge (UIC-111).
-                    // Row edits run pref.value where the page has entries.
-                    let page = self.preferences_ui.page;
-                    let before = self.pref_snapshot(page);
-                    crate::form::rows::scope(ui, &page_name, |ui| match self.preferences_ui.page {
-                        Page::Input => open_input_map = self.input_page(ui),
-                        Page::Remapping => self.remapping_page(ui),
-                        Page::Selection => self.selection_page(ui),
-                        Page::DistanceUnits => self.distance_units_page(ui),
-                        Page::Grid => self.grid_page(ui),
-                        Page::SpaceMouse => self.space_mouse_page(ui),
-                        Page::Display => self.display_page(ui),
-                        Page::Colors => self.colors_page(ui),
-                        Page::ToolHandles => self.tool_handles_page(ui),
-                        Page::Overlays => self.overlays_page(ui),
-                        Page::ToolSettings => self.tool_settings_page(ui),
-                        Page::FileInfo => self.file_info_page(ui),
-                        Page::Application => self.application_page(ui),
-                        Page::AutoSave => self.autosave_page(ui),
-                        Page::MeshItems => self.mesh_items_page(ui),
-                        Page::Ui => self.ui_page(ui),
-                        Page::Rendering => self.rendering_page(ui),
-                        Page::FileIo => self.file_io_page(ui),
-                        Page::ImagesPainting => self.images_painting_page(ui),
-                        Page::DefaultTools => self.default_tools_page(ui),
-                        Page::NodeGraph => self.node_graph_page(ui),
-                        Page::Kit => self.kit_setting_page(ui),
-                    });
-                    self.pref_rows_through_commands(before);
+                    open_input_map = if self.preferences_ui.search.active() {
+                        self.searched_pages(ui)
+                    } else {
+                        let page_name = format!("preferences/{:?}", self.preferences_ui.page);
+                        // A page's rows share one label edge (UIC-111).
+                        crate::form::rows::scope(ui, &page_name, |ui| self.shown_page(ui))
+                    };
                 });
             });
             ui.separator();
             let mut reset = false;
             ui.horizontal(|ui| {
                 close = ui.button("Close").clicked()
-                    || (self.preferences_ui.save_name.is_none()
+                    || (!search_escape
+                        && self.preferences_ui.save_name.is_none()
                         && !std::mem::take(&mut self.space_mouse.keys_taken)
                         && ui.input(|i| i.key_pressed(egui::Key::Escape)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let one_page = !self.preferences_ui.search.active();
                     reset = ui
-                        .button("Reset Panel")
+                        .gated(
+                            crate::unavailable::unless(one_page, "Clear the search first"),
+                            egui::Button::new("Reset Panel"),
+                        )
                         .on_hover_text("This page's settings back to their factory values")
                         .clicked();
                 });
@@ -456,7 +486,9 @@ impl crate::Operandi {
         });
         // A colour changed on the last frame of a press, or the window
         // closes (or the page changes) before the press ends: write it now.
-        let leaving = open_input_map || close || self.preferences_ui.page != Page::Colors;
+        let colors_shown =
+            self.preferences_ui.page == Page::Colors || self.preferences_ui.search.active();
+        let leaving = open_input_map || close || !colors_shown;
         let pressed = ctx.input(|i| i.pointer.any_down());
         if let Some(error) = self.save_colors_when_released(pressed && !leaving) {
             self.color_status(error);
@@ -469,6 +501,101 @@ impl crate::Operandi {
             self.show_preferences = false;
             self.preferences_ui.save_name = None;
         }
+    }
+    /// The window's title, with the search field at the right (UIC-335).
+    fn preferences_heading(&mut self, ui: &mut egui::Ui) {
+        use crate::controls::search_field::{HEIGHT, Place};
+        const WIDTH: f32 = 240.;
+        let title = ui.heading("Preferences").rect;
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(
+                ui.max_rect().right() - WIDTH,
+                title.center().y - HEIGHT / 2.,
+            ),
+            egui::vec2(WIDTH, HEIGHT),
+        );
+        let search = &mut self.preferences_ui.search;
+        let tip = "Search the settings on every page";
+        if let Some(id) = search.show(ui, "preferences-search", rect, Place::Beside(WIDTH), tip) {
+            self.text_editors.insert(id);
+        }
+    }
+    /// The chosen page. Row edits run pref.value where the page has
+    /// entries. Returns true when Input Map… was pressed.
+    fn shown_page(&mut self, ui: &mut egui::Ui) -> bool {
+        let page = self.preferences_ui.page;
+        let before = self.pref_snapshot(page);
+        let mut open_input_map = false;
+        match page {
+            Page::Input => open_input_map = self.input_page(ui),
+            Page::Remapping => self.remapping_page(ui),
+            Page::Selection => self.selection_page(ui),
+            Page::DistanceUnits => self.distance_units_page(ui),
+            Page::Grid => self.grid_page(ui),
+            Page::SpaceMouse => self.space_mouse_page(ui),
+            Page::Display => self.display_page(ui),
+            Page::Colors => self.colors_page(ui),
+            Page::ToolHandles => self.tool_handles_page(ui),
+            Page::Overlays => self.overlays_page(ui),
+            Page::ToolSettings => self.tool_settings_page(ui),
+            Page::FileInfo => self.file_info_page(ui),
+            Page::Application => self.application_page(ui),
+            Page::AutoSave => self.autosave_page(ui),
+            Page::MeshItems => self.mesh_items_page(ui),
+            Page::Ui => self.ui_page(ui),
+            Page::Rendering => self.rendering_page(ui),
+            Page::FileIo => self.file_io_page(ui),
+            Page::ImagesPainting => self.images_painting_page(ui),
+            Page::DefaultTools => self.default_tools_page(ui),
+            Page::NodeGraph => self.node_graph_page(ui),
+            Page::Kit => self.kit_setting_page(ui),
+        }
+        self.pref_rows_through_commands(before);
+        open_input_map
+    }
+    /// The rows of every page that the search finds (UIC-335), kits' pages
+    /// too, under their pages' names. A click on a name ends the search and
+    /// shows that page. Returns true when Input Map… was pressed.
+    fn searched_pages(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::form::find_rows;
+        let shown = &mut self.preferences_ui;
+        let text = shown.search.text.clone();
+        // The Colors page's own filter would hide rows from this one.
+        shown.color_filter.clear();
+        let (page, kit) = (shown.page, shown.kit.clone());
+        let mut pages: Vec<(Page, String, String)> = Page::ALL
+            .iter()
+            .map(|&p| (p, String::new(), p.title().to_owned()))
+            .collect();
+        for (id, name) in self.kit_setting_pages() {
+            pages.push((Page::Kit, id, name));
+        }
+        let mut open_input_map = false;
+        let results = egui::ScrollArea::vertical()
+            .id_salt("preferences-search")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - crate::form::layout::scroll_bar_room(ui));
+                find_rows::show(ui, &text, |ui| {
+                    crate::form::rows::scope(ui, "preferences/search", |ui| {
+                        for (page, kit, title) in &pages {
+                            self.preferences_ui.page = *page;
+                            self.preferences_ui.kit.clone_from(kit);
+                            open_input_map |= find_rows::page(ui, title, |ui| self.shown_page(ui));
+                        }
+                    });
+                })
+            })
+            .inner;
+        let shown = &mut self.preferences_ui;
+        (shown.page, shown.kit) = (page, kit);
+        if let Some(opened) = results.opened
+            && let Some((page, kit, _)) = pages.into_iter().find(|(_, _, t)| *t == opened)
+        {
+            shown.search.clear();
+            (shown.page, shown.kit) = (page, kit);
+        }
+        open_input_map
     }
     /// Returns true when Input Map… was pressed. Scrolls: with Mouse
     /// Actions it is taller than a small window.

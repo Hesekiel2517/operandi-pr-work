@@ -742,8 +742,11 @@ impl Operandi {
                     // which then spans the row; short labels ("Y") keep
                     // the three columns (UIC-110/111). The field always
                     // fits the panel instead of running past its edge.
-                    let (rects, _) = crate::form::rows::frame(ui, Some(&row.shown_label()), "");
-                    self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    let label = row.shown_label();
+                    crate::form::find_rows::row(ui, &label, |ui| {
+                        let (rects, _) = crate::form::rows::frame(ui, Some(&label), "");
+                        self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    });
                 })
             },
         );

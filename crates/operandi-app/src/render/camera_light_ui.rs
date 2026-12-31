@@ -2612,7 +2612,7 @@ impl Operandi {
         // LM-16: a button opening a number field; Apply sets Color once.
         let key = egui::Id::new(("light-kelvin", id));
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Set Temperature (Kelvins)");
             ui.menu_button("Set Temperature (Kelvins)...", |ui| {
                 let mut k: f64 = ui.data_mut(|d| *d.get_temp_mut_or(key, 6500.0));
                 ui.horizontal(|ui| {

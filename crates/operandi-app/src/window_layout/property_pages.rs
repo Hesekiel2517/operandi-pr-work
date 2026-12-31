@@ -7,11 +7,17 @@
 //! just sets it: `settle` then shows that tab alone, unless it is already
 //! on show. Not part of the document and not saved, like the single shown
 //! tab before it (PT-16).
+use crate::controls::search_field::Place;
+use crate::form::find_rows;
 use crate::*;
 
 /// Height of a tab's heading in a stacked page: a little taller than a
 /// section bar, which sits under it.
 const HEADING_HEIGHT: f32 = 22.;
+/// Space over the header line, and under it before the first row (Jason,
+/// 2026-12-31: a little more air between the preset menus and Name).
+const HEADER_TOP: f32 = 2.;
+const HEADER_GAP: f32 = 6.;
 /// Keeps a heading's fold apart from a section of the same name ("Surface")
 /// in the saved folds (PT-12).
 const FOLD_KEY: &str = "properties-tab/";
@@ -50,6 +56,8 @@ pub(crate) struct PropertyPages {
     /// While drawing: the rows tabs share (Name, a layer's title) belong to
     /// another picked tab, so this one leaves them out (PT-10).
     pub(crate) shared_rows_elsewhere: bool,
+    /// The search field at the panel's top (UIC-335); not saved.
+    pub(crate) search: crate::controls::search_field::Search,
 }
 
 impl PropertyPages {
@@ -124,17 +132,9 @@ impl PropertyPages {
     }
 }
 
-/// A tab's heading in a stacked page (PT-08): a fold triangle, its name in
-/// bold and a line. True while it is open; a click folds it (PT-11).
-fn heading(ui: &mut Ui, tab: &str) -> bool {
-    let key = format!("{FOLD_KEY}{tab}");
-    let open = !crate::form::rows::is_folded(&key, false);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::click());
-    #[cfg(test)]
-    crate::ui_inventory::row_rect(&key, rect);
+/// A heading in `rect`: `tab` in bold from `after` on, and a line under it.
+fn paint_heading(ui: &Ui, rect: Rect, after: f32, tab: &str) {
     let painter = ui.painter();
-    let after = crate::form::rows::fold_triangle(painter, rect, open);
     let bold = crate::typography::bold_font(ui.ctx());
     let fake_bold = bold.is_none();
     let galley = painter.layout_no_wrap(
@@ -155,6 +155,28 @@ fn heading(ui: &mut Ui, tab: &str) -> bool {
         ],
         Stroke::new(1.0_f32, theme::weak_text()),
     );
+}
+
+/// A tab's heading over the rows a search found on it (UIC-335). It doesn't
+/// fold; the caller takes its clicks.
+pub(crate) fn found_page_heading(ui: &mut Ui, tab: &str) {
+    let size = vec2(ui.available_width(), HEADING_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let after = rect.left() + crate::form::layout::panel::LEFT_MARGIN;
+    paint_heading(ui, rect, after, tab);
+}
+
+/// A tab's heading in a stacked page (PT-08): a fold triangle, its name in
+/// bold and a line. True while it is open; a click folds it (PT-11).
+fn heading(ui: &mut Ui, tab: &str) -> bool {
+    let key = format!("{FOLD_KEY}{tab}");
+    let open = !crate::form::rows::is_folded(&key, false);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::click());
+    #[cfg(test)]
+    crate::ui_inventory::row_rect(&key, rect);
+    let after = crate::form::rows::fold_triangle(ui.painter(), rect, open);
+    paint_heading(ui, rect, after, tab);
     response.widget_info(|| WidgetInfo::selected(WidgetType::CollapsingHeader, true, open, tab));
     if response.clicked() {
         crate::form::rows::flip(&key);
@@ -185,26 +207,7 @@ impl Operandi {
             .settle(&self.layouts.current, &mut self.properties_tab, &tabs);
         let content = self.properties_tab_strip(ui, body, tabs_id, &tabs);
         let picked = self.property_pages.in_order(&tabs);
-        // Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs) over the
-        // rows; what their menus asked for runs here, with the panel's rows.
-        let content = if tabs.is_empty() || self.panel_preset_kind().is_none() {
-            content
-        } else {
-            let header = Rect::from_min_size(
-                content.min,
-                vec2(content.width(), crate::panel_presets::HEADER),
-            );
-            // Its right edge lines up with the rows', which stop short of
-            // the scroll bar.
-            let room = crate::form::layout::scroll_bar_room(ui);
-            let menus =
-                Rect::from_min_max(header.min, pos2(header.right() - room, header.bottom()));
-            ui.scope_builder(UiBuilder::new().max_rect(menus), |ui| {
-                self.panel_preset_header(ui, &picked, &tabs);
-            });
-            self.run_panel_preset(ui, &tabs);
-            Rect::from_min_max(pos2(content.left(), header.bottom()), content.max)
-        };
+        let content = self.properties_header(ui, content, &picked, &tabs);
         ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
             // One scroll area whatever is picked, so its offset stays when
             // a tab is added or removed (PT-09).
@@ -216,13 +219,100 @@ impl Operandi {
                     // the content otherwise).
                     let room = crate::form::layout::scroll_bar_room(ui);
                     ui.set_max_width((ui.available_width() - room).max(0.));
-                    self.picked_tab_rows(ui, &picked);
+                    if self.property_pages.search.active() && !tabs.is_empty() {
+                        self.searched_tab_rows(ui, &tabs);
+                    } else {
+                        self.picked_tab_rows(ui, &picked);
+                    }
                 });
         });
         // MSS-20: the Add Selection browser, from the list or an op's tab;
         // once however many of the op's tabs are on show.
         if self.mesh_op_tab() {
             self.add_selection_browser(ui.ctx());
+        }
+    }
+
+    /// The line over the rows: the search field at the left (UIC-335) and
+    /// Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs, UIC-103) at the
+    /// right. Returns the room under it. What the preset menus asked for
+    /// runs here, with the panel's rows.
+    fn properties_header(
+        &mut self,
+        ui: &mut Ui,
+        content: Rect,
+        picked: &[String],
+        tabs: &[String],
+    ) -> Rect {
+        if tabs.is_empty() {
+            return content;
+        }
+        // Its right edge lines up with the rows', which stop short of the
+        // scroll bar.
+        let room = crate::form::layout::scroll_bar_room(ui);
+        let line = Rect::from_min_max(
+            content.min + vec2(crate::form::layout::panel::LEFT_MARGIN, HEADER_TOP),
+            pos2(
+                content.right() - room,
+                content.top() + HEADER_TOP + crate::controls::search_field::HEIGHT,
+            ),
+        );
+        let menus = if self.panel_preset_kind().is_some() {
+            crate::panel_presets::menus_width(ui)
+        } else {
+            0.
+        };
+        let place = self.property_pages.search.place(line.width() - menus);
+        let field_width = match place {
+            // Opened in a narrow panel it has the line to itself.
+            Place::WholeLine => line.width(),
+            Place::Beside(width) => width,
+            Place::Glass => crate::controls::search_field::GLASS,
+        };
+        let field = Rect::from_min_size(line.min, vec2(field_width, line.height()));
+        let search = &mut self.property_pages.search;
+        let tip = "Search the properties on every tab";
+        if let Some(id) = search.show(ui, "properties-search", field, place, tip) {
+            self.text_editors.insert(id);
+        }
+        if menus > 0. {
+            if place != Place::WholeLine {
+                let rest = Rect::from_min_max(pos2(field.right(), line.top()), line.max);
+                ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
+                    self.panel_preset_header(ui, picked, tabs);
+                });
+            }
+            self.run_panel_preset(ui, tabs);
+        }
+        Rect::from_min_max(
+            pos2(content.left(), line.bottom() + HEADER_GAP),
+            content.max,
+        )
+    }
+
+    /// The rows of every tab that the search finds (UIC-335), under their
+    /// tabs' names. A click on a name ends the search and shows that tab,
+    /// and so does a row that opens a tab.
+    fn searched_tab_rows(&mut self, ui: &mut Ui, tabs: &[String]) {
+        let last = self.properties_tab.clone();
+        let shared = tabs.iter().position(|t| self.tab_has_name_row(t));
+        let text = self.property_pages.search.text.clone();
+        let mut asked = None;
+        let results = find_rows::show(ui, &text, |ui| {
+            crate::form::rows::scope(ui, "properties/search", |ui| {
+                for (index, tab) in tabs.iter().enumerate() {
+                    self.property_pages.shared_rows_elsewhere = shared.is_some_and(|s| s != index);
+                    let wants = find_rows::page(ui, tab, |ui| self.one_picked_tab(ui, tab));
+                    asked = asked.take().or(wants);
+                    self.property_pages.shared_rows_elsewhere = false;
+                }
+            });
+        });
+        self.properties_tab = last;
+        if let Some(tab) = results.opened.or(asked) {
+            self.property_pages.search.clear();
+            self.property_pages
+                .click(&mut self.properties_tab, &tab, TabClick::Only);
         }
     }
 
@@ -251,6 +341,8 @@ impl Operandi {
         let rects = &mut self.properties_tab_rects;
         if let Some(index) = crate::side_tabs::show(ui, tabs_id, strip, &labels, rects) {
             let how = TabClick::from_modifiers(ui.input(|i| i.modifiers));
+            // A tab picked during a search ends it (UIC-335).
+            self.property_pages.search.clear();
             self.property_pages
                 .click(&mut self.properties_tab, &tabs[index], how);
         }

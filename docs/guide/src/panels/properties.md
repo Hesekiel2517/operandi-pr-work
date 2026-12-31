@@ -15,6 +15,22 @@ page. When you select another item, the pages it also has stay.
 To return from a Mesh Stack step's or selection step's Properties to its
 mesh's own tabs, click the mesh in **Items** again.
 
+## Search
+
+To find a setting without knowing its tab, type in the box beside the
+magnifying glass at the top left of the panel. The list shows the settings
+from every tab whose name has all the words you type, under the name of their
+tab, and you can change them right there. A section's or tab's name counts
+too: "transform" lists everything under **Item Transform**.
+
+- Click a tab's name in the list, or any tab, to end the search and go there.
+- **Esc** in the box, or its **×**, clears the search.
+- The search stays when you select something else, so you can set the same
+  value on one item or material after another.
+- In a narrow panel only the magnifying glass shows. Click it to open the box.
+
+Lists and pictures, such as a mesh's vertex maps, aren't searched.
+
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 
 ## Pages (for a mesh item)

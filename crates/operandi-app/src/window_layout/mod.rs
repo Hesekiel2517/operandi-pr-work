@@ -103,6 +103,8 @@ pub(crate) mod property_pages;
 #[cfg(test)]
 pub(crate) mod property_pages_tests;
 #[cfg(test)]
+pub(crate) mod property_search_tests;
+#[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod selection_toggles;
 #[cfg(test)]

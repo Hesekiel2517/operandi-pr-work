@@ -34,6 +34,7 @@ pub(crate) mod rendered_icons;
 pub(crate) mod scrub;
 #[cfg(test)]
 pub(crate) mod scrub_tests;
+pub(crate) mod search_field;
 pub(crate) mod tree_list;
 pub(crate) mod tree_list_keys;
 #[cfg(test)]
