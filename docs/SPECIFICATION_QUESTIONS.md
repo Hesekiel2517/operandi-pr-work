@@ -9467,8 +9467,9 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   polygons hidden from the relax.
 - **MOQ-54 UV Unwrap and Relax op, provisional.** Unwrap step as the UV
   Unwrap op (MOQ-26), then Relax; Relax Mode default Adaptive.
-- **MOQ-55 Convert UV to Mesh op, provisional.** Result is the layout
-  alone (the command makes a new item).
+- **MOQ-55 Convert UV to Mesh op, answered 2026-12-31** (LXO-MESH-OPERATIONS
+  `p4-uv`): the mesh stays and the layout is added. Steps saved before keep
+  the layout alone (Keep Mesh off). Open: a step with a Selection.
 - **MOQ-56 Create Vertex Map types, provisional.** Weight, UV, Morph, RGB,
   RGBA by position; blank name adds nothing.
 - **MOQ-57 Set Weight blank map, provisional.** Blank Map Name = first

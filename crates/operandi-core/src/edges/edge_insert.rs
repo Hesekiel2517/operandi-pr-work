@@ -272,8 +272,8 @@ fn mix<T: Copy + std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>>(
 /// Apply `cuts`, then cut each polygon listed in `splits` between the two
 /// new points on its edges. Returns the mesh and the new point index per
 /// cut. An edge may take several cuts (Edge Subdivide), all oriented the
-/// same way with rising `t`; the polygon loop then runs once for all of
-/// them instead of once per cut.
+/// same way and each at a `t` of its own; the polygon loop then runs once
+/// for all of them instead of once per cut.
 fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(Mesh, Vec<u32>)> {
     let mut out = mesh.clone();
     // Per cut edge, its new points in order from the cuts' `a` end.
@@ -286,13 +286,13 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
         let index = u32::try_from(out.vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
         out.vertices.push(p);
         let chain = new_point.entry(edge_key(cut.a, cut.b)).or_default();
-        if chain
-            .last()
-            .is_some_and(|&(_, last): &(u32, Cut)| last.a != cut.a || last.t >= cut.t)
+        let place = chain.partition_point(|(_, other)| other.t < cut.t);
+        if chain.first().is_some_and(|(_, first)| first.a != cut.a)
+            || chain.get(place).is_some_and(|(_, next)| next.t == cut.t)
         {
-            return Err("Cuts on one edge must run one way, in order".into());
+            return Err("Cuts on one edge must run one way, each at its own place".into());
         }
-        chain.push((index, *cut));
+        chain.insert(place, (index, *cut));
         point_of_cut.push(index);
     }
     // Insert new points into every face using a cut edge; remember where.
@@ -433,6 +433,16 @@ fn apply(mesh: &Mesh, cuts: &[Cut], splits: &[(usize, [usize; 2])]) -> Result<(M
 fn new_point_of(cuts: &[Cut], index: usize, point_of_cut: &[u32]) -> Result<u32> {
     cuts.get(index).ok_or("Missing loop cut")?;
     Ok(point_of_cut[index])
+}
+
+/// Split polygon `face` between its points `a` and `b`: the piece running
+/// from `a` to `b` keeps the slot, the other is appended.
+pub(crate) fn split_between(mesh: &mut Mesh, face: usize, a: u32, b: u32) -> Result<()> {
+    let corner = |v: u32| mesh.faces[face].vertices.iter().position(|&x| x == v);
+    let (Some(i), Some(j)) = (corner(a), corner(b)) else {
+        return Err("The polygon doesn't have both points to split between".into());
+    };
+    split_face(mesh, face, i, j)
 }
 
 /// Split face `fi` of `mesh` along the chord between corner positions
