@@ -1760,6 +1760,8 @@ mod twist_bevel_options;
 mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
+#[path = "unbevel.rs"]
+mod unbevel;
 #[path = "undo_fold.rs"]
 mod undo_fold;
 #[path = "undo_marks.rs"]
