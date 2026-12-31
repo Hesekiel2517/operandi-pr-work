@@ -466,9 +466,11 @@ pub enum Command {
     /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
     /// Shader Tree, placed as Add Layer places a Material relative to
     /// `selected` (kits::kit_materials).
+    /// `at` is its place on its Material Group's board.
     AddKitMaterial {
         kind: String,
         selected: Option<u64>,
+        at: Option<[f64; 2]>,
     },
     /// `operandi.material.rename old:<tag> new:<tag>` (#299): material tag
     /// `old` becomes `new` on polygons, masks, settings and its Material

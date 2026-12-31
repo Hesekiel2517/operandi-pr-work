@@ -34,6 +34,10 @@ pub(crate) struct BoardState {
     pub(crate) menu: Option<(Option<String>, Pos2)>,
     /// Rows sliding after a port was split or joined (NG-124).
     pub(crate) slide: Option<crate::nodes::node_board_canvas::Slide>,
+    /// The group and page point the open Add Node browser adds to.
+    pub(crate) adding: Option<(NodeId, Pos2)>,
+    /// The pointer while it is over the canvas, on screen and on the page.
+    pub(crate) pointer: Option<(Pos2, Pos2)>,
 }
 
 /// What a frame's gestures ask for; run after the window is drawn.
@@ -44,6 +48,10 @@ pub(crate) enum BoardAction {
     Refused(String),
     /// Go into the level this layer opens (NG-153, One Schematic 5A).
     Open(NodeId),
+    /// A kit's material or node, added to the group at a page point.
+    AddKit(String, [f64; 2]),
+    /// The Add Node browser at a screen point, for a node at a page point.
+    Browse(Pos2, Pos2),
 }
 
 /// The board's right-click menu: Delete, Remove from Page and Hide on a
@@ -124,6 +132,15 @@ pub(crate) fn board_menu(
                 }
             }
             None => {
+                if ui
+                    .button("Add Node…")
+                    .on_hover_text("Search every node this material can hold (Tab)")
+                    .clicked()
+                {
+                    let screen = ui.min_rect().left_top();
+                    out.push(BoardAction::Browse(screen, *at));
+                    ui.close();
+                }
                 ui.menu_button("Add", |ui| {
                     let mut groups: Vec<&str> = Vec::new();
                     for k in node_view::CATALOG {
@@ -144,6 +161,10 @@ pub(crate) fn board_menu(
                                 }
                             }
                         });
+                    }
+                    if let Some(kind) = Operandi::kit_layer_submenus(ui) {
+                        let at = [f64::from(at.x), f64::from(at.y)];
+                        out.push(BoardAction::AddKit(kind, at));
                     }
                 });
                 add_to_page_menu(ui, &tree.removed_boxes(group), out);
@@ -539,6 +560,8 @@ impl Operandi {
         for a in actions {
             match a {
                 BoardAction::Refused(why) => self.status = why,
+                BoardAction::AddKit(kind, at) => self.board_add_kit(group, &kind, at),
+                BoardAction::Browse(screen, page) => self.board_add_open(group, screen, page),
                 BoardAction::Open(layer) => self.schematic_go_into_layer(layer),
                 BoardAction::Layer(node, continuing) => self.replace_layer(*node, continuing),
                 // A drag's frames fold into one step (NE-16, UIC-226).

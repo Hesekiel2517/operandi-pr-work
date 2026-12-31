@@ -507,7 +507,7 @@ impl Operandi {
 
 impl Operandi {
     /// The node view of Material Group `group`, editable (node editing).
-    fn group_board_body(&mut self, ui: &mut Ui, group: NodeId) {
+    pub(crate) fn group_board_body(&mut self, ui: &mut Ui, group: NodeId) {
         let tree = self.editor.scene.shader_tree.clone();
         // The page's boxes: those taken off it (NG-201) show as stubs.
         let Some(board) = tree.page_board(group) else {
@@ -526,7 +526,7 @@ impl Operandi {
             .resizable(true)
             .show_inside(ui, |ui| {
                 ui.strong(&name);
-                ui.weak("Right-click to add nodes · drag between ports to wire");
+                ui.weak("Tab or right-click to add nodes · drag between ports to wire");
                 ui.checkbox(&mut w.board.as_rendered, "As rendered")
                     .on_hover_text("The read-only form Cycles renders");
                 ui.separator();
@@ -541,6 +541,14 @@ impl Operandi {
             });
         self.schematic.cut_armed = self.graph_window.board.cut_armed;
         self.apply_board_actions(group, actions);
+        // Tab adds at the pointer, as in the other graphs (NG-170).
+        if let Some((screen, page)) = self.graph_window.board.pointer
+            && self.graph_window.board.adding.is_none()
+            && self.take_add_key(ui)
+        {
+            self.board_add_open(group, screen, page);
+        }
+        self.board_add_browser(ui.ctx(), group);
     }
 }
 

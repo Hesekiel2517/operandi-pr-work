@@ -698,6 +698,7 @@ impl Operandi {
             roots: vec![LAYERS.into()],
             entries: entries.collect(),
             plain: false,
+            noted_roots: Vec::new(),
         };
         let picked = self.show_add_browser(ui.ctx(), PRESET_ADD, "Add Layer", catalog);
         let browser = self.add_browsers.get_mut(PRESET_ADD);
