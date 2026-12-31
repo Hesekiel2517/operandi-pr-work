@@ -16,3 +16,4 @@
   `docs/questions/game-navigation.md`.
 - Tests: `game_navigation_tests.rs`. The pointer lock needs a try by hand on each
   system.
+- Its own rendered icon, `game-navigation`.

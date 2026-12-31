@@ -206,6 +206,7 @@ first-key satin-charcoal
 fix-black-dots satin-silver
 flex satin-silver
 freeze satin-silver
+game-navigation satin-charcoal
 geometry-to-brush satin-charcoal
 graph-editor satin-wires
 ground-align satin-silver
