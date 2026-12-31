@@ -108,37 +108,114 @@ fn one_line(text: &str) -> String {
         .join(" ")
 }
 
-/// `line` with `%1`, `%2` ... replaced by `args` as plain text and `%%` by
-/// `%` (MAC-02). A `%` before anything else stays, as in `[50 %]`. Refused
-/// when the line needs an argument the run didn't give.
+/// `line` with `%1`, `%2` ... replaced by `args` and `%%` by `%` (MAC-02).
+/// An argument that stands alone is always one value, also with spaces in
+/// it; inside quotes, braces or a longer word it is plain text (MGP-74). A
+/// `%` before anything else stays, as in `[50 %]`. Refused when the line
+/// needs an argument the run didn't give.
 pub fn fill_in(line: &str, args: &[String]) -> Result<String> {
     let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at + 1..];
-        if let Some(after) = rest.strip_prefix('%') {
-            out.push('%');
-            rest = after;
-            continue;
+    for part in parts(line) {
+        match part {
+            Part::Text(text) => out.push_str(text),
+            Part::Percent => out.push('%'),
+            Part::Argument { digits, alone } => {
+                let number: usize = digits
+                    .parse()
+                    .map_err(|_| format!("%{digits} isn't an argument number"))?;
+                let value = number
+                    .checked_sub(1)
+                    .and_then(|i| args.get(i))
+                    .ok_or_else(|| format!("argument %{number} wasn't given"))?;
+                if alone {
+                    out.push_str(&one_word(value));
+                } else {
+                    out.push_str(value);
+                }
+            }
         }
-        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        if digits == 0 {
-            out.push('%');
-            continue;
-        }
-        let number: usize = rest[..digits]
-            .parse()
-            .map_err(|_| format!("%{} isn't an argument number", &rest[..digits]))?;
-        let value = number
-            .checked_sub(1)
-            .and_then(|i| args.get(i))
-            .ok_or_else(|| format!("argument %{number} wasn't given"))?;
-        out.push_str(value);
-        rest = &rest[digits..];
     }
-    out.push_str(rest);
     Ok(out)
+}
+
+/// How many arguments a macro with these lines takes: the highest `%`
+/// number in them (MGP-70).
+pub fn arguments(lines: &[MacroLine]) -> usize {
+    let numbers = lines.iter().flat_map(|line| parts(&line.text));
+    let numbers = numbers.filter_map(|part| match part {
+        Part::Argument { digits, .. } => digits.parse().ok(),
+        _ => None,
+    });
+    numbers.max().unwrap_or(0)
+}
+
+/// A piece of a macro's line.
+enum Part<'a> {
+    Text(&'a str),
+    /// `%%`.
+    Percent,
+    /// `%12`; `alone` when it is a whole word, or all of a `name:` value.
+    Argument {
+        digits: &'a str,
+        alone: bool,
+    },
+}
+
+fn parts(line: &str) -> Vec<Part<'_>> {
+    let mut out = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    // Whether `at` is in quotes or braces, and where its word began.
+    let (mut quote, mut depth, mut word) = (false, 0usize, 0);
+    while let Some(c) = line[at..].chars().next() {
+        let next = at + c.len_utf8();
+        if c != '%' {
+            match c {
+                '"' if depth == 0 => quote = !quote,
+                '{' if !quote => depth += 1,
+                '}' if !quote => depth = depth.saturating_sub(1),
+                c if c.is_whitespace() => word = next,
+                _ => {}
+            }
+            at = next;
+            continue;
+        }
+        let rest = &line[next..];
+        let digits =
+            &rest[..rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len()];
+        let percent = rest.starts_with('%');
+        at = next + if percent { 1 } else { digits.len() };
+        if !percent && digits.is_empty() {
+            continue;
+        }
+        out.push(Part::Text(&line[from..next - 1]));
+        from = at;
+        if percent {
+            out.push(Part::Percent);
+            continue;
+        }
+        let before = line[word..next - 1].strip_suffix(':');
+        let names =
+            |name: &str| !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let starts = word == next - 1 || before.is_some_and(names);
+        let ends = line[at..].chars().next().is_none_or(char::is_whitespace);
+        let alone = !quote && depth == 0 && starts && ends;
+        out.push(Part::Argument { digits, alone });
+    }
+    out.push(Part::Text(&line[from..]));
+    out
+}
+
+/// `text` as one word of a command line, in braces or quotes if it needs
+/// them.
+fn one_word(text: &str) -> String {
+    let plain = |c: char| !c.is_whitespace() && !"\"{}".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return text.to_owned();
+    }
+    [format!("{{{text}}}"), format!("\"{text}\"")]
+        .into_iter()
+        .find(|word| crate::command_line::tokens(word).is_ok_and(|words| words == [text]))
+        .unwrap_or_else(|| text.to_owned())
 }
 
 /// Why `name` can't name a stored macro, which is also its file's name
@@ -164,44 +241,18 @@ pub fn check_name(name: &str) -> Result<()> {
 }
 
 /// Splits an `@` line (UIC-236) into the macro's name and its arguments:
-/// `@{My Macro} 2 "two words"`. An argument keeps the quotes or braces it
-/// was given in (MGP-03), so `%1` puts one value into a line, not two.
-/// `None` when `line` isn't one.
+/// `@{My Macro} 2 "two words"`. An argument is its text, without the quotes
+/// or braces around it (MGP-74). `None` when `line` isn't one.
 pub fn split_run_line(line: &str) -> Option<Result<(String, Vec<String>)>> {
     let rest = line.trim().strip_prefix('@')?;
-    let words = match crate::command_line::tokens(rest) {
-        Ok(words) => words,
+    let mut words = match crate::command_line::tokens(rest) {
+        Ok(words) => words.into_iter(),
         Err(e) => return Some(Err(e.to_owned())),
     };
-    let Some(name) = words.first().filter(|name| !name.is_empty()) else {
+    let Some(name) = words.next().filter(|name| !name.is_empty()) else {
         return Some(Err("Give a macro after @, as in @{My Macro}".into()));
     };
-    let args = raw_words(rest).into_iter().skip(1).map(str::to_owned);
-    Some(Ok((name.clone(), args.collect())))
-}
-
-/// The words `command_line::tokens` finds in `text`, as they were typed.
-/// `text` has passed `tokens`, so its quotes and braces match up.
-fn raw_words(text: &str) -> Vec<&str> {
-    let (mut words, mut start) = (Vec::new(), None);
-    let (mut quote, mut depth) = (false, 0usize);
-    for (i, c) in text.char_indices() {
-        if c.is_whitespace() && !quote && depth == 0 {
-            if let Some(from) = start.take() {
-                words.push(&text[from..i]);
-            }
-            continue;
-        }
-        start.get_or_insert(i);
-        match c {
-            '"' if depth == 0 => quote = !quote,
-            '{' if !quote => depth += 1,
-            '}' if !quote => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    words.extend(start.map(|from| &text[from..]));
-    words
+    Some(Ok((name, words.collect())))
 }
 
 /// The line that runs the macro `name` (a stored name or a file's path).
@@ -275,12 +326,32 @@ mod tests {
 
     #[test]
     fn a_quoted_argument_stays_one_value() {
-        // MGP-03: the line holds a bare %1.
+        // MGP-74: whether it stands alone or in quotes.
         let (_, args) = split_run_line("@rename \"New Name\"").unwrap().unwrap();
         assert_eq!(
             fill_in("item.name %1", &args).unwrap(),
-            "item.name \"New Name\""
+            "item.name {New Name}"
         );
+        let filled = |line| fill_in(line, &args).unwrap();
+        assert_eq!(filled("item.name name:%1 a"), "item.name name:{New Name} a");
+        assert_eq!(filled("item.name \"%1\""), "item.name \"New Name\"");
+        assert_eq!(filled("item.name {Old %1}"), "item.name {Old New Name}");
+        assert_eq!(filled("a x%1y"), "a xNew Namey");
+        for odd in ["", "a{b", "say \"hi\"", "{a}"] {
+            let line = fill_in("%1", &[odd.into()]).unwrap();
+            assert_eq!(crate::command_line::tokens(&line).unwrap(), [odd], "{line}");
+        }
+    }
+
+    #[test]
+    fn a_macro_takes_as_many_arguments_as_its_highest_number() {
+        let takes = |text: &str| {
+            let text = format!("{HEADER}\n{text}\n");
+            arguments(&parse(&text).unwrap().lines)
+        };
+        assert_eq!(takes("a b"), 0);
+        assert_eq!(takes("a %%3 5%"), 0);
+        assert_eq!(takes("a %2\nb c%3 %1"), 3);
     }
 
     #[test]
@@ -291,7 +362,7 @@ mod tests {
             split("@{My Macro} 2 {two words} \"New Name\""),
             (
                 "My Macro".into(),
-                vec!["2".into(), "{two words}".into(), "\"New Name\"".into()]
+                vec!["2".into(), "two words".into(), "New Name".into()]
             )
         );
         assert_eq!(split("@\"My Macro\" a").0, "My Macro");

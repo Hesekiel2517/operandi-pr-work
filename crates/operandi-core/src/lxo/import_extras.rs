@@ -90,22 +90,6 @@ pub(super) fn eye<'a>(
     })
 }
 
-/// The render camera: the render item's first camera link (graph
-/// shadeLoc), when that camera was imported (provisional: a render pass
-/// can choose another one; a pass's camera isn't read yet).
-pub(super) fn render_camera(items: &BTreeMap<u32, RawItem>, scene: &Scene) -> Option<u64> {
-    items
-        .values()
-        .find(|i| i.kind == "polyRender")
-        .and_then(|r| {
-            r.links.iter().find(|(graph, target, _)| {
-                graph == "shadeLoc" && items.get(target).is_some_and(|i| i.kind == "camera")
-            })
-        })
-        .map(|(_, target, _)| u64::from(*target) + 1)
-        .filter(|id| scene.items.iter().any(|i| i.id == *id))
-}
-
 /// What Operandi has no item or setting for, kept for kits (kept.rs).
 pub(super) fn keep(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, extras: &Extras) {
     let imported: BTreeSet<u32> = scene.items.iter().filter_map(|i| i.source_id).collect();
