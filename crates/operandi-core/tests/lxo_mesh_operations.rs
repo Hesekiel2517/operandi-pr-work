@@ -12,15 +12,15 @@ use operandi_core::{Command, Editor, Scene, persistence};
 use serde_json::{Value, json};
 use std::path::Path;
 
-fn open(name: &str) -> Candidate {
+pub(super) fn open(name: &str) -> Candidate {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lxo-mesh-operations");
     lxo::load(&folder.join(name), &mut Control::new(&mut |_| true)).expect(name)
 }
-fn id(scene: &Scene, name: &str) -> u64 {
+pub(super) fn id(scene: &Scene, name: &str) -> u64 {
     let item = scene.items.iter().find(|i| i.name == name);
     item.expect(name).id
 }
-fn steps<'a>(scene: &'a Scene, name: &str) -> &'a [MeshOp] {
+pub(super) fn steps<'a>(scene: &'a Scene, name: &str) -> &'a [MeshOp] {
     let item = scene.item(id(scene, name)).unwrap();
     item.mesh_stack.as_ref().map_or(&[], |s| &s.ops)
 }
@@ -39,7 +39,7 @@ fn points(e: &Editor, name: &str) -> usize {
     result.mesh.vertices.len()
 }
 /// A file with mesh "Box" (10) and one step (20) on it.
-fn on_box(kind: &str, settings: &[(&str, super::lxo_textures::Set)]) -> File {
+pub(super) fn on_box(kind: &str, settings: &[(&str, super::lxo_textures::Set)]) -> File {
     let mut f = File::with_paint();
     f.item("mesh", "Box", 10, &[], &[]);
     f.item(kind, "Step", 20, &[("deformers", 10, 0)], settings);

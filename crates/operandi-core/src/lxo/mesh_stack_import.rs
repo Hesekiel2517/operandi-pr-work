@@ -12,6 +12,7 @@
 //! selection or falloff that held it back comes in switched off, so it
 //! doesn't change the whole mesh.
 use super::actions::PLACEHOLDER;
+use super::mesh_op_selection_import::{self, File, Selection};
 use super::mesh_op_words::{from_number, from_word};
 use super::morph_influence_import::{self, MorphOps};
 use super::phase1::{Extras, RawItem, Value};
@@ -38,6 +39,8 @@ const NORMALIZING: &str = "deformGroup";
 const TOOL: &str = "tool";
 /// The link from a selection operation to the step it is for.
 const SELECTION: &str = "selops";
+/// The link from a Select by Previous Operation to the step it reads.
+pub(super) const PREVIOUS: &str = "previous.selop.graph";
 const MERGE_MESHES: &str = "pmodel.meshmerge";
 const BRIDGE: &str = "edge.bridge.item";
 /// Merge Hierarchy is an item tag, not a setting (MMS-60).
@@ -186,14 +189,24 @@ pub(super) fn create(
     }
     found.sort_by(|a, b| (a.0, &a.1, a.2.order).cmp(&(b.0, &b.1, b.2.order)));
     let mut steps = Steps::default();
+    let mut numbered = Vec::new();
+    // On in the file, but without the effect here.
+    let mut lost = BTreeSet::new();
     let mut made = 0usize;
-    for (mesh, _, item) in found {
-        let mesh = oid(mesh);
+    for (on, _, item) in found {
+        let mesh = oid(on);
         if !scene.item(mesh).is_some_and(|i| i.is_mesh()) {
             continue;
         }
         let step = Step::read(item, items, &incoming);
         let mut op = step.build(scene, mesh, extras, report);
+        let file = File {
+            extras,
+            made: &steps.ops,
+            mesh,
+            gaps: extras.gaps.contains(&on),
+        };
+        let picks = step.select(&mut op, scene, &file, report);
         let spot = list.spot(item);
         op.enabled &= !spot.off;
         if spot.unmeasured {
@@ -209,7 +222,12 @@ pub(super) fn create(
         let stack = target.mesh_stack.get_or_insert_default();
         let id = stack.next_id;
         stack.next_id += 1;
+        let on = !spot.off && !step.parts.iter().any(|part| is_off(part, extras));
+        if on && (!op.enabled || op.kind.def().is_none()) {
+            lost.insert((mesh, id));
+        }
         stack.ops.push(MeshOp { id, ..op });
+        numbered.extend(picks.numbered((mesh, id)));
         for part in &step.parts {
             steps.ops.insert(part.id, (mesh, id));
         }
@@ -233,6 +251,7 @@ pub(super) fn create(
     steps.morphs = morph_influence_import::create(scene, items, report);
     list.report(&steps, extras, report);
     list.merge(scene, &steps);
+    mesh_op_selection_import::settle_numbers(scene, numbered, lost, report);
     steps
 }
 
@@ -472,13 +491,9 @@ impl<'a> Step<'a> {
             }
         };
         let held = |graph: &str| self.links.iter().any(|(_, g, ..)| *g == graph);
-        for (graph, what) in [(SELECTION, "selection"), (TOOL, "falloff")] {
-            if held(graph) {
-                enabled = false;
-                report.omit(format!(
-                    "mesh operation {what}s (their steps come in switched off)"
-                ));
-            }
+        if held(TOOL) {
+            enabled = false;
+            report.omit("mesh operation falloffs (their steps come in switched off)");
         }
         MeshOp {
             name,
@@ -493,13 +508,46 @@ impl<'a> Step<'a> {
         }
     }
 
+    /// Fills in `op`'s Selection input. Returns what its rows still need.
+    fn select(
+        &self,
+        op: &mut MeshOp,
+        scene: &mut Scene,
+        file: &File<'_>,
+        report: &mut Report,
+    ) -> Selection {
+        let linked = self.links.iter().filter(|(_, g, ..)| *g == SELECTION);
+        let rows: Vec<&RawItem> = linked.map(|(_, _, from, _)| *from).collect();
+        if rows.is_empty() {
+            return Selection::default();
+        }
+        let mut held = |what: &str| {
+            op.enabled = false;
+            report.omit(format!(
+                "mesh operation selections {what} (their steps come in switched off)"
+            ));
+        };
+        if op.kind.def().is_some() && !op.kind.takes_selection() {
+            held("on a step without a Selection here");
+            return Selection::default();
+        }
+        let here = op.kind.selection_element();
+        let mut made = mesh_op_selection_import::selection(scene, file, self.parts[0], &rows, here);
+        for what in &made.held {
+            held(what);
+        }
+        op.selection = std::mem::take(&mut made.rows);
+        made
+    }
+
     /// Fills the settings that name other meshes from the links they are
     /// stored as.
     fn sources(&self, values: &mut Values<'_>, scene: &Scene, mesh: u64) {
         for (to, graph, from, _) in &self.links {
             let known = SOURCES.iter().find(|(t, g, _)| t == to && g == graph);
             let Some((.., key)) = known else {
-                if graph.ends_with(".graph") {
+                // The selection that reads the step has it (LMO-66).
+                if graph.ends_with(".graph") && *graph != PREVIOUS {
                     values.lost.insert(format!("link “{graph}”"));
                 }
                 continue;
@@ -547,8 +595,8 @@ fn layers(extras: &Extras) -> [&super::actions::Layer; 3] {
 }
 
 /// A setting's value in the file.
-struct Setting<'a> {
-    value: &'a Value,
+pub(super) struct Setting<'a> {
+    pub(super) value: &'a Value,
     /// An action list has it: it was changed from its start value.
     changed: bool,
 }
@@ -557,7 +605,7 @@ impl<'a> Setting<'a> {
     /// Setting `key` of the first of `parts` that has it: the action
     /// lists' value (edit, scene, setup), else the one its record repeats
     /// (LMO-05, LMO-06).
-    fn read(parts: &[&'a RawItem], extras: &'a Extras, key: &str) -> Option<Self> {
+    pub(super) fn read(parts: &[&'a RawItem], extras: &'a Extras, key: &str) -> Option<Self> {
         let has = |p: &&&'a RawItem| {
             let listed = |l: &&super::actions::Layer| {
                 l.records.get(&p.id).is_some_and(|r| r.contains_key(key))

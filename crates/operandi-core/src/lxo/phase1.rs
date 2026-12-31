@@ -71,6 +71,8 @@ pub(super) struct RawItem {
     pub(super) grad_forms: BTreeMap<String, super::actions::GradForm>,
     /// Item tags (`ITAG`): tag id → text (schematic places, SC-90).
     pub(super) tags: BTreeMap<String, String>,
+    /// Channels kept in a data block (`BCHN`): name → block number (LMO-50).
+    pub(super) blocks: BTreeMap<String, u32>,
 }
 
 impl RawItem {
@@ -131,6 +133,11 @@ pub(super) struct Extras {
     pub(super) not_utf8: usize,
     /// A dynamics simulation Modo cached with the scene (`BAKE` chunks).
     pub(super) sim_cache: super::sim_cache_import::SimCache,
+    /// The picks of selections on Mesh Operations (`DATA`), by number.
+    pub(super) blocks: BTreeMap<u32, super::mesh_op_selection_import::Picks>,
+    /// The mesh items some polygons of which were skipped, so the file's
+    /// polygon and edge numbers aren't ours.
+    pub(super) gaps: BTreeSet<u32>,
 }
 
 #[derive(Default)]
@@ -144,6 +151,8 @@ struct Layer {
     /// Global polygon index of each polygon of the latest POLS chunk
     /// (`None` for a skipped polygon type).
     latest: Vec<Option<usize>>,
+    /// Polygons were skipped, so the ones after them have other numbers.
+    gaps: bool,
     /// Per map name: point values (VMAP) and (point, polygon) values (VMAD).
     point_uvs: BTreeMap<String, BTreeMap<u32, DVec2>>,
     corner_uvs: BTreeMap<String, BTreeMap<(u32, usize), DVec2>>,
@@ -307,6 +316,10 @@ fn read_item(
                 if let (Ok(start), Ok(end)) = (s.f32(), s.f32()) {
                     item.markers.push([start, end]);
                 }
+            }
+            b"BCHN" => {
+                let name = s.string(c)?;
+                item.blocks.insert(name, s.u32()?);
             }
             b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
             b"GRAD" => {
@@ -507,6 +520,10 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             b"ACTN" => {
                 extras.not_utf8 += super::actions::read(ch, &names, &mut extras.actions, c)?;
             }
+            b"DATA" => match super::mesh_op_selection_import::read_block(&mut r, c)? {
+                Some((number, picks)) => _ = extras.blocks.insert(number, picks),
+                None => *skipped_chunks.entry("DATA".into()).or_default() += 1,
+            },
             b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
             b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
                 super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
@@ -518,6 +535,8 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
         }
     }
+    let gaps = layers.iter().filter(|l| l.gaps).filter_map(|l| l.item);
+    extras.gaps = gaps.collect();
     if report.producer.is_empty() {
         report.producer = "Unknown producer".into();
     }
@@ -620,6 +639,7 @@ fn polygons_chunk(
         return Ok(());
     }
     if representation.is_none() {
+        layer.gaps = true;
         // Curves (BCRV, CURV, BEZR), text, bones and other types
         // don't share the face record layout (a B-spline curve
         // stores more after its count), so their records aren't
@@ -839,6 +859,8 @@ fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) ->
             }
             if n >= 2 {
                 curves.push(v);
+            } else {
+                layer.gaps = true;
             }
         }
         Ok(true)
