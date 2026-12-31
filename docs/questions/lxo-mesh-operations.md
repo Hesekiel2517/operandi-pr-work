@@ -1,15 +1,15 @@
 # LXO import: Mesh Operations
 
-Spec: LXO-MESH-OPERATIONS.md v1 (LMO-01 to 09, 2026-12-31) and
+Spec: LXO-MESH-OPERATIONS.md v2 (LMO-01 to 50, 2026-12-31) and
 MERGE-SOURCES.md v2 (MMS-xx). Code: `lxo/mesh_stack_import.rs`.
 
-- **LMO-Q01 (open).** Do deformers and Morph Influences share the operations'
-  order numbers? Until it's measured, Morph Influences stay at the end of the
-  stack, as before, and other deformers are listed as left out.
-- **LMO-Q02 (open).** Is a switched-off operation only `enable` = 0? That is
-  how it is read now, from the setting's own name in TYPE-IDS.md.
-- **LMO-Q03 (open).** Selection operations on a step (`selops`): where Select
-  by Index keeps its numbers, how edges are named, the order of several rows.
+- **LMO-Q01 (answered, LMO-20).** Deformers and Morph Influences share the
+  operations' list and run in that mixed order. Morph Influences take their
+  place in it. Push, Bend and General Influence are still listed as left out.
+- **LMO-Q02 (answered, LMO-10).** A switched-off operation is only `enable` = 0.
+- **LMO-Q03 (open).** Selection operations on a step (`selops`): Select by
+  Index keeps its picks in a data block (LMO-50, first look). Points, edges,
+  ranges and the order of several rows are open.
   Until then the step comes in switched off and the report counts it.
 - **LMO-Q04 (open).** Falloffs on a step (`tool`): their order and what they
   store. Same as above meanwhile.
@@ -24,3 +24,7 @@ MERGE-SOURCES.md v2 (MMS-xx). Code: `lxo/mesh_stack_import.rs`.
 - **LMO-Q08 (open).** What the start value is worth when Operandi's own
   differs: the operation's record repeats every setting, and that is used when
   no action list has it (LMO-05).
+- **LMO-Q09 (open).** A folder inside another, a folder with operations of two
+  meshes, and other containers (Normalizing Folder, Weight Container). Until
+  it's measured, mesh operations in one come in switched off and the report
+  counts them; Morph Influences in one stay at the end of the stack, as before.

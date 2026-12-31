@@ -1,6 +1,6 @@
 //! LXO import of Mesh Operations (spec lxo-mesh-operations, LMO-xx): each
 //! operation item linked (`deformers`) to an imported mesh becomes a step
-//! of that mesh's Mesh Stack, in the order the links number (LMO-02), with
+//! of that mesh's Mesh Stack, in the order of the file's list (LMO-02), with
 //! its name, its eye, its settings and the meshes it reads. The file's mesh
 //! is the Base Mesh (LMO-04), so the stack runs once the scene is open.
 //!
@@ -21,10 +21,16 @@ use crate::animation::ChannelKey;
 use crate::mesh_stack::{MeshOp, OpKind};
 use crate::meshop_types::{Field, FieldKind, OpDef, op_def};
 use serde_json::{Map, Value as Json, json};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The link from an operation to the mesh it works on (LMO-01).
 const ON_MESH: &str = "deformers";
+/// The link from an operation, deformer or folder to what lists it, with
+/// its row there: row 0 is the top and runs last (LMO-02).
+const IN_LIST: &str = "deformTree";
+/// A folder in the list (LMO-30).
+const FOLDER: &str = "deformFolder";
 /// The link from a generator (or a falloff) to the step it feeds.
 const TOOL: &str = "tool";
 /// The link from a selection operation to the step it is for.
@@ -106,7 +112,7 @@ type Incoming<'a> = BTreeMap<u32, Vec<(&'a str, u32, u32)>>;
 /// this module brings in or reports.
 pub(super) fn handled(kind: &str) -> bool {
     // The switch beside every Bridge only says what the reference draws.
-    is_step(kind) || kind == "cmRangeToArray"
+    is_step(kind) || matches!(kind, "cmRangeToArray" | FOLDER)
 }
 
 /// Whether items of type `kind` become a step, alone or with others.
@@ -128,7 +134,7 @@ fn deforms(kind: &str) -> bool {
 /// Whether an item of type `kind` is a deformer nothing here reads yet
 /// (docs/questions/lxo-mesh-operations.md).
 fn lost_deformer(kind: &str) -> bool {
-    deforms(kind) && !super::rig_import::handled(kind) && kind != "locator"
+    deforms(kind) && !super::rig_import::handled(kind) && !matches!(kind, "locator" | FOLDER)
 }
 
 /// Operandi's name for setting `name`.
@@ -168,13 +174,14 @@ pub(super) fn create(
             to.push((graph, item.id, *number));
         }
     }
-    let mut found: Vec<(u32, u32, &RawItem)> = Vec::new();
+    let list = List::new(items, extras);
+    let mut found: Vec<(u32, Reverse<Vec<u32>>, &RawItem)> = Vec::new();
     for item in items.values().filter(|i| !deforms(&i.kind)) {
-        if let Some((_, mesh, number)) = item.links.iter().find(|(g, ..)| g == ON_MESH) {
-            found.push((*mesh, *number, item));
+        if let Some(mesh) = item.link(ON_MESH) {
+            found.push((mesh, list.place(item), item));
         }
     }
-    found.sort_by_key(|(mesh, number, item)| (*mesh, *number, item.order));
+    found.sort_by(|a, b| (a.0, &a.1, a.2.order).cmp(&(b.0, &b.1, b.2.order)));
     let mut steps = Steps::default();
     let mut made = 0usize;
     for (mesh, _, item) in found {
@@ -183,7 +190,15 @@ pub(super) fn create(
             continue;
         }
         let step = Step::read(item, items, &incoming);
-        let op = step.build(scene, mesh, extras, report);
+        let mut op = step.build(scene, mesh, extras, report);
+        op.enabled &= !list.switched_off(item);
+        if list.unmeasured(item) {
+            op.enabled = false;
+            report.omit(
+                "mesh operations in a folder inside another, or in one shared by several \
+                 meshes (switched off: check their place in the Mesh Stack)",
+            );
+        }
         let Some(target) = scene.item_mut(mesh) else {
             continue;
         };
@@ -212,7 +227,148 @@ pub(super) fn create(
         report.omit(format!("“{}” deformers", item.kind));
     }
     steps.morphs = morph_influence_import::create(scene, items, report);
+    list.report(report);
+    list.merge(scene, &steps);
     steps
+}
+
+/// The file's list of operations, deformers and folders. All meshes share
+/// it, so a mesh's own rows can have gaps (LMO-03).
+struct List<'a> {
+    items: &'a BTreeMap<u32, RawItem>,
+    folders: BTreeMap<u32, Folder>,
+}
+
+/// A folder of the list. Its contents run in its place, highest row first
+/// (LMO-31).
+struct Folder {
+    /// Its own switch is off, and so is everything inside (LMO-32).
+    off: bool,
+    /// Its switch has keys.
+    keyed: bool,
+    /// It is in another folder, or holds steps of several meshes: neither
+    /// is measured (LMO-Q09).
+    unmeasured: bool,
+}
+
+impl<'a> List<'a> {
+    fn new(items: &'a BTreeMap<u32, RawItem>, extras: &Extras) -> Self {
+        let mut folders = BTreeMap::new();
+        for item in items.values().filter(|i| i.kind == FOLDER) {
+            let keyed = |l: &&super::actions::Layer| {
+                let record = l.records.get(&item.id).and_then(|r| r.get("enable"));
+                record.is_some_and(|r| r.envelope.is_some())
+            };
+            let parent = item.link(IN_LIST).and_then(|id| items.get(&id));
+            let folder = Folder {
+                off: is_off(item, extras),
+                keyed: layers(extras).iter().any(keyed),
+                unmeasured: parent.is_some_and(|p| p.kind != "scene"),
+            };
+            folders.insert(item.id, folder);
+        }
+        let mut meshes: BTreeMap<u32, u32> = BTreeMap::new();
+        for item in items.values() {
+            let (Some(at), Some(mesh)) = (item.link(IN_LIST), item.link(ON_MESH)) else {
+                continue;
+            };
+            if let Some(folder) = folders.get_mut(&at) {
+                folder.unmeasured |= *meshes.entry(at).or_insert(mesh) != mesh;
+            }
+        }
+        Self { items, folders }
+    }
+
+    fn folder(&self, item: &RawItem) -> Option<&Folder> {
+        self.folders.get(&item.link(IN_LIST)?)
+    }
+
+    /// Sorts `item` among its mesh's steps: the highest row runs first, and
+    /// what isn't in the list last.
+    fn place(&self, item: &RawItem) -> Reverse<Vec<u32>> {
+        let row = |i: &RawItem| {
+            let link = i.links.iter().find(|(graph, ..)| graph == IN_LIST)?;
+            Some((link.1, link.2))
+        };
+        let Some((at, own)) = row(item) else {
+            return Reverse(vec![]);
+        };
+        let folder = self.items.get(&at).filter(|i| i.kind == FOLDER);
+        let above = folder.and_then(row).map(|(_, number)| number);
+        Reverse(above.into_iter().chain([own]).collect())
+    }
+
+    fn switched_off(&self, item: &RawItem) -> bool {
+        self.folder(item).is_some_and(|f| f.off)
+    }
+
+    /// Whether how `item` runs isn't measured: its folder's case, or a
+    /// container of another kind.
+    fn unmeasured(&self, item: &RawItem) -> bool {
+        let at = item.link(IN_LIST).and_then(|id| self.items.get(&id));
+        match self.folder(item) {
+            Some(folder) => folder.unmeasured,
+            None => at.is_some_and(|i| i.kind != "scene"),
+        }
+    }
+
+    fn report(&self, report: &mut Report) {
+        for folder in self.folders.values() {
+            report.omit("Deform Folders (their steps come in without the folder)");
+            if folder.keyed {
+                report.omit("keys on the switch of a Deform Folder");
+            }
+        }
+    }
+
+    /// Puts the Morph Influences between the other steps (LMO-20). One whose
+    /// place isn't measured stays at the end.
+    fn merge(&self, scene: &mut Scene, steps: &Steps) {
+        let mut places = BTreeMap::new();
+        for (id, step) in steps.ops.iter().chain(&steps.morphs) {
+            let item = &self.items[id];
+            // A generator has no row: its effector's counts.
+            let morph = steps.morphs.contains_key(id);
+            if item.link(ON_MESH).is_some() && !(morph && self.unmeasured(item)) {
+                places.insert(*step, self.place(item));
+            }
+        }
+        let place = |step| places.get(&step).cloned().unwrap_or(Reverse(vec![]));
+        let meshes: BTreeSet<u64> = steps.morphs.values().map(|(mesh, _)| *mesh).collect();
+        for mesh in meshes {
+            if let Some(stack) = scene.item_mut(mesh).and_then(|i| i.mesh_stack.as_mut()) {
+                stack.ops.sort_by_cached_key(|op| place((mesh, op.id)));
+            }
+        }
+        for (id, (mesh, op)) in &steps.morphs {
+            if !self.switched_off(&self.items[id]) {
+                continue;
+            }
+            let stack = scene.item_mut(*mesh).and_then(|i| i.mesh_stack.as_mut());
+            let step = stack.and_then(|s| s.ops.iter_mut().find(|o| o.id == *op));
+            if let Some(step) = step {
+                step.enabled = false;
+            }
+        }
+    }
+}
+
+/// An angle in radians. The file rounds it to 32 bits, which makes a full
+/// turn a little more than one, and a Radial Array then no longer closes:
+/// what a whole number of degrees rounds to is that number of degrees.
+fn whole_degrees(radians: f64) -> f64 {
+    let whole = radians.to_degrees().round().to_radians();
+    if whole as f32 == radians as f32 {
+        whole
+    } else {
+        radians
+    }
+}
+
+/// Whether an item's own switch is off (LMO-10).
+fn is_off(item: &RawItem, extras: &Extras) -> bool {
+    let enable = Setting::read(&[item], extras, "enable");
+    matches!(enable, Some(Setting { value: Value::Number(n), .. }) if *n == 0.)
 }
 
 /// One Mesh Operation of the file.
@@ -266,11 +422,7 @@ impl<'a> Step<'a> {
     fn build(&self, scene: &Scene, mesh: u64, extras: &Extras, report: &mut Report) -> MeshOp {
         let name = Some(self.parts[0].label()).filter(|n| !n.is_empty());
         let read = |key: &str| Setting::read(&self.parts, extras, key);
-        let on = |part: &&RawItem| {
-            let enable = Setting::read(std::slice::from_ref(part), extras, "enable");
-            !matches!(enable, Some(Setting { value: Value::Number(n), .. }) if *n == 0.)
-        };
-        let mut enabled = self.parts.iter().all(on);
+        let mut enabled = !self.parts.iter().any(|part| is_off(part, extras));
         let kind = match op_def(self.kind) {
             Some(def) => {
                 let mut values = Values::new(&*def, self.kind);
@@ -375,18 +527,19 @@ impl<'a> Setting<'a> {
     /// (LMO-05, LMO-06).
     fn read(parts: &[&'a RawItem], extras: &'a Extras, key: &str) -> Option<Self> {
         let has = |p: &&&'a RawItem| {
-            p.channels.contains_key(key)
-                || layers(extras)
-                    .iter()
-                    .any(|l| l.records.get(&p.id).is_some_and(|r| r.contains_key(key)))
+            let listed = |l: &&super::actions::Layer| {
+                l.records.get(&p.id).is_some_and(|r| r.contains_key(key))
+                    || l.texts.get(&p.id).is_some_and(|t| t.contains_key(key))
+            };
+            p.channels.contains_key(key) || layers(extras).iter().any(listed)
         };
         let part = *parts.iter().find(has)?;
         let listed = layers(extras).into_iter().find_map(|layer| {
-            let record = layer.records.get(&part.id)?.get(key)?;
-            record
-                .value
-                .as_ref()
-                .filter(|_| record.ty & PLACEHOLDER == 0)
+            let record = layer.records.get(&part.id).and_then(|r| r.get(key));
+            let value = record
+                .filter(|r| r.ty & PLACEHOLDER == 0)
+                .and_then(|r| r.value.as_ref());
+            value.or_else(|| layer.texts.get(&part.id)?.get(key))
         });
         match listed {
             Some(value) => Some(Self {
@@ -531,7 +684,10 @@ impl<'a> Values<'a> {
         }
         match (self.map.get(key)?, value) {
             (Json::Bool(_), Value::Number(n)) => Some(json!(*n != 0.)),
-            (Json::Number(old), Value::Number(n)) if old.is_f64() => Some(json!(n)),
+            (Json::Number(old), Value::Number(n)) if old.is_f64() => {
+                let angle = matches!(field.kind, FieldKind::Angle);
+                Some(json!(if angle { whole_degrees(*n) } else { *n }))
+            }
             (Json::Number(_), Value::Number(n)) if n.fract() == 0. => Some(json!(*n as i64)),
             (Json::String(_) | Json::Null, Value::Text(t)) => Some(json!(t)),
             _ => None,
