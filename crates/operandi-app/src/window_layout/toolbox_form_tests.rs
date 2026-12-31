@@ -22,7 +22,7 @@ pub(crate) fn button_by_line(a: &Operandi, line: &str) -> Rect {
     })
 }
 
-/// Opens the list of the Create tab's button that `line` is behind, when
+/// Opens the list of the Main tab's button that `line` is behind, when
 /// it isn't on the tab itself.
 fn open_list_with(a: &mut Operandi, ctx: &Context, line: &str) {
     let (button, key) = match line {
@@ -1365,7 +1365,7 @@ fn sculpt_tab_rows_run_and_light_from_their_commands() {
     assert!(a.line_state("sculpt.remesh").unwrap().on);
 }
 
-/// Batch 7: the Create tab's unit-primitive lines add 1 m primitives as one
+/// Batch 7: the Main tab's unit-primitive lines add 1 m primitives as one
 /// undo step each, into the mesh (Unit) or as a new item (New Unit).
 #[test]
 fn unit_primitive_lines_add_one_undo_step_each() {
@@ -1485,7 +1485,7 @@ fn columns_and_binding_placeholders() {
     );
 }
 
-/// Batch 7: the Create tab's cells light from their commands, and Merge
+/// Batch 7: the Main tab's cells light from their commands, and Merge
 /// with one mesh selected says what it needs instead of running.
 #[test]
 fn create_tab_cells_light_and_merge_explains() {

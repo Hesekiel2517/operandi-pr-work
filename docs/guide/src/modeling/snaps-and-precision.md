@@ -6,7 +6,7 @@
 ## How to use
 
 1. Click **Snaps and Precision** in the **Edit and Measure** section of the
-   **Create** tool tab. The **Snaps** panel opens; click the button again to close it.
+   **Main** tool tab. The **Snaps** panel opens; click the button again to close it.
 2. Click a preset. It starts its tool with snapping set up.
 
 ## Presets

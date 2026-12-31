@@ -54,7 +54,7 @@ pub(crate) const POLYGON_FORM: &str = "toolbox.polygon";
 pub(crate) const EDIT_FORM: &str = "toolbox.edit";
 /// The Sculpt tab's form.
 pub(crate) const SCULPT_FORM: &str = "toolbox.sculpt";
-/// The Create tab's form.
+/// The Main tab's form.
 pub(crate) const CREATE_FORM: &str = "toolbox.create";
 /// The Rig tab's form.
 pub(crate) const RIG_FORM: &str = "toolbox.rig";
@@ -1666,7 +1666,7 @@ impl Operandi {
         ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
     }
 
-    /// A hold cell (`command_form::Style::Hold`, batch 7: the Create tab's
+    /// A hold cell (`command_form::Style::Hold`, batch 7: the Main tab's
     /// Tube): a click runs the first of `controls`; a right-click or a
     /// press held the hold time opens a menu of them all, each lit
     /// from its answer. It wears the first lit command's icon (else the

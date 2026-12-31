@@ -30,7 +30,7 @@ then delete them. The **Paste Tool** places points, edges and polygons
 only.
 
 The same commands are the **Cut**, **Copy** and **Paste** buttons in the
-**Edit and Measure** section of the **Create** tool tab.
+**Edit and Measure** section of the **Main** tool tab.
 
 ## Paste Tool
 

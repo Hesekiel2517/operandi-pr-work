@@ -306,7 +306,7 @@ pub(crate) enum Look {
     /// Sculpt tab's Vertex Map Tools and Tips).
     Weak,
     /// The toolbox's text row at the icon rows' height (batch 7: the
-    /// Create tab's Snaps and Precision).
+    /// Main tab's Snaps and Precision).
     Tall,
 }
 
@@ -835,7 +835,12 @@ impl FormStore {
                 .map_err(|e| e.to_string())
                 .and_then(|t| Form::parse(&t));
             match read {
-                Ok(form) => {
+                Ok(mut form) => {
+                    // The Main tab was named Create until 2026-12-31; a
+                    // copy the user made before then takes the new name.
+                    if form.id == "toolbox.create" && form.label == "Create" {
+                        form.label = "Main".into();
+                    }
                     store.user.insert(form.id.clone(), form);
                 }
                 // Ignored: the shipped form shows (LAY-49's rule for layouts).

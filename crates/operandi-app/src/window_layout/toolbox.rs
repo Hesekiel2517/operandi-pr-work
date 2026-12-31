@@ -276,6 +276,8 @@ use theme::chrome;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Category {
+    /// The Main tab. It was named Create until 2026-12-31 (Jason); its
+    /// form's id, `toolbox.create`, stays.
     #[default]
     Create,
     /// Jason, 2026-11-04: selection commands, just below Create.
@@ -365,15 +367,19 @@ impl Category {
         Self::Baking,
         Self::Animation,
     ];
-    /// The tab a command line names (`operandi.toolbox.tab uv`).
+    /// The tab a command line or a saved layout or order names
+    /// (`operandi.toolbox.tab uv`). Main's old name, Create, still works.
     pub(crate) fn named(name: &str) -> Option<Self> {
+        if name.trim().eq_ignore_ascii_case("create") {
+            return Some(Self::Create);
+        }
         Self::ALL
             .into_iter()
             .find(|c| c.label().eq_ignore_ascii_case(name.trim()))
     }
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Create => "Create",
+            Self::Create => "Main",
             Self::Select => "Select",
             Self::Deform => "Deform",
             Self::Duplicate => "Duplicate",

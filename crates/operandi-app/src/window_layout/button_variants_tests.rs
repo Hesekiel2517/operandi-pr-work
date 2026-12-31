@@ -449,7 +449,7 @@ fn mb_q9_ctrl_boundary_adds_to_the_edges_already_selected() {
     assert_eq!(a.editor.scene.selection.edges.len(), 7);
 }
 
-/// The Create tab's seven primitives (layouts stage 3 batch 7: their
+/// The Main tab's seven primitives (layouts stage 3 batch 7: their
 /// primitive-quick variants live in toolbox.create.json).
 const PRIMITIVES: [&str; 7] = [
     "Cube",
@@ -492,7 +492,7 @@ fn create_panel() -> (Operandi, Context) {
     (a, ctx)
 }
 
-/// Clicks the Create tab's button running `line` with `mods` held.
+/// Clicks the Main tab's button running `line` with `mods` held.
 fn click_cell(a: &mut Operandi, ctx: &Context, line: &str, mods: Modifiers) {
     // Ellipsoid is in Sphere's list (Jason, 2026-12-31).
     if line == "Ellipsoid" {

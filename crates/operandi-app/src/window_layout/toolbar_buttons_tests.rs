@@ -155,7 +155,7 @@ fn compact_s_fitted_column_shows_every_name_whole() {
     a.execute("operandi.toolbox.buttons compact text");
     idle(&mut a, &ctx);
     let tools = leaf(&a, Pane::Toolbox);
-    // "Snaps and Precision" is the Create tab's longest name.
+    // "Snaps and Precision" is the Main tab's longest name.
     let font = FontId::proportional(crate::typography::STANDARD_SIZE);
     let name = ctx
         .fonts_mut(|f| f.layout_no_wrap("Snaps and Precision".into(), font, Color32::WHITE))
@@ -186,7 +186,7 @@ fn the_collapsed_pop_out_draws_each_look_one_tool_per_row() {
             look.word()
         ));
         assert_eq!(a.bar_buttons(ToolbarMode::Collapsed), Some(look));
-        let tab = a.toolbox_rects["Category Create"].center();
+        let tab = a.toolbox_rects["Category Main"].center();
         draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(tab)]);
         idle(&mut a, &ctx);
         let out = idle(&mut a, &ctx);

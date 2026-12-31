@@ -8,7 +8,7 @@
 ## How to use
 
 1. Make sure the mesh you want to work on is selected in the **Items list**.
-2. Hold down **Pen** in the **Draw** section of the **Create** tool tab, then pick
+2. Hold down **Pen** in the **Draw** section of the **Main** tool tab, then pick
    **Patch**.
 3. Click once in the **3D view**. A small square appears at the middle of
    each curve.

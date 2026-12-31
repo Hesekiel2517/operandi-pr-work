@@ -10,7 +10,7 @@
 1. In the **Items list**, click the mesh to merge into, then **Control**-click
    (or **Cmd**-click on a Mac) the others.
 2. In **Items** mode, click **Clean Up** in the **Item Tools** section of the
-   **Create** tool tab, then pick **Merge**. The others join the first one you selected.
+   **Main** tool tab, then pick **Merge**. The others join the first one you selected.
 
 **Unmerge**
 

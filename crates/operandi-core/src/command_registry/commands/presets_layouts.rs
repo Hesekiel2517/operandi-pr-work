@@ -379,7 +379,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.toolbox.set uv")
         .ui(),
     // A layout's open command (LAY-02): which toolbox tab opens.
-    script("operandi.toolbox.tab", Tools, "Opens a toolbox tab, switching to the first toolbox set that has it: create, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it.")
+    script("operandi.toolbox.tab", Tools, "Opens a toolbox tab, switching to the first toolbox set that has it: main, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it.")
         .operandi()
         .args(&[arg("tab", ArgType::Choice(&["create", "select", "deform", "duplicate", "polygon", "edge", "vertex", "edit", "topology", "curve", "sculpt", "uv", "setup", "constraints", "weighting", "rig", "baking", "animation", "workbench"]), N)])
         .example("operandi.toolbox.tab uv")

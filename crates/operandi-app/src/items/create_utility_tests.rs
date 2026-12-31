@@ -33,7 +33,7 @@ fn click(a: &mut Operandi, ctx: &Context, p: Pos2) {
     frame(a, ctx, vec![pointer(p, true), pointer(p, false)]);
     frame(a, ctx, vec![]);
 }
-/// The menu button on the Create tab that lists `key`, if it is in one.
+/// The menu button on the Main tab that lists `key`, if it is in one.
 fn menu_of(key: &str) -> Option<&'static str> {
     match key {
         "Ruler" | "Protractor" | "Dimensions" => Some("menu:Measure"),
@@ -41,7 +41,7 @@ fn menu_of(key: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-/// Clicks `key`'s button: on the Create tab, in its menu there, held under
+/// Clicks `key`'s button: on the Main tab, in its menu there, held under
 /// another button (Paste Tool), or on the Deform tab (Align).
 fn press_button(a: &mut Operandi, ctx: &Context, key: &str) {
     a.category = if key.ends_with("Align") {
@@ -77,7 +77,7 @@ fn press_button(a: &mut Operandi, ctx: &Context, key: &str) {
         .center();
     click(a, ctx, p);
 }
-/// An app with unit cubes at `positions`, the first active, Create tab open.
+/// An app with unit cubes at `positions`, the first active, Main tab open.
 fn app(positions: &[DVec3]) -> (Operandi, Context, Vec<u64>) {
     let mut a = Operandi::empty();
     let mut ids = Vec::new();

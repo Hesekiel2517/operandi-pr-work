@@ -8,7 +8,7 @@
 ## How to use
 
 1. Make sure the mesh you want to work on is selected in the **Items list**.
-2. Hold down **Curve** in the **Draw** section of the **Create** tool tab, then pick
+2. Hold down **Curve** in the **Draw** section of the **Main** tool tab, then pick
    **Sketch**.
 3. Drag in the **3D view** to draw a stroke.
 4. Change the options in **Tool Properties**: the last stroke is rebuilt

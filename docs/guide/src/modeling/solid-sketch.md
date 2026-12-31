@@ -8,7 +8,7 @@
 ## How to use
 
 1. Make sure the mesh you want to work on is selected in the **Items list**.
-2. Hold down **Tube** in the **Primitives** section of the **Create** tool tab, then pick
+2. Hold down **Tube** in the **Primitives** section of the **Main** tool tab, then pick
    **Solid Sketch**.
 3. Click in the **3D view** to add a node. Each click adds the next node,
    joined to the one before.

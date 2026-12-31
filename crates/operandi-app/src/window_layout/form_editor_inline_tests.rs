@@ -40,7 +40,7 @@ fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
     frames(a, ctx, 1);
 }
 
-/// Opening the Create tab draws its rows' buttons, each a cell of its own
+/// Opening the Main tab draws its rows' buttons, each a cell of its own
 /// that a click selects, and the row is named by what is in it.
 #[test]
 fn the_create_tab_shows_its_rows_buttons_and_a_click_selects_one() {

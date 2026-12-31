@@ -1,7 +1,7 @@
-//! The Create tab (version 3 of the 2026-12-31 mockups; Jason,
+//! The Main tab (version 3 of the 2026-12-31 mockups; Jason,
 //! 2026-12-31): nested shapes and curves on top, the selection mode's own
 //! tools and commands below.
-use crate::form::command_form::{Control, Form, FormRef, Style};
+use crate::form::command_form::{Control, Form, FormRef, FormStore, Style};
 use crate::toolbox_form::{self, CREATE_FORM, EDGE_FORM, POLYGON_FORM, VERTEX_FORM};
 use crate::toolbox_form_tests::button_by_line;
 use crate::*;
@@ -25,7 +25,7 @@ fn form(id: &str) -> Form {
     toolbox_form::shipped_store(None).get(id).unwrap().clone()
 }
 
-/// The controls of the Create tab's section whose id is `id`.
+/// The controls of the Main tab's section whose id is `id`.
 fn section(id: &str) -> Vec<Control> {
     let create = form(CREATE_FORM);
     let start = create
@@ -160,4 +160,31 @@ fn measure_opens_a_menu_of_its_tools() {
     let (mut a, ctx) = create(Mode::Polygon);
     crate::toolbox_form_tests::click_line(&mut a, &ctx, "Ruler", Modifiers::NONE);
     assert!(a.line_state("Ruler").unwrap().on, "{}", a.status);
+}
+
+/// The tab was named Create until 2026-12-31. Saved layouts, tab orders
+/// and scripts with the old name open it, and the user's own copy of its
+/// form keeps its buttons and takes the new name.
+#[test]
+fn the_old_name_create_still_works() {
+    use toolbox::Category;
+    assert_eq!(Category::Create.label(), "Main");
+    for name in ["create", "Create", "main"] {
+        assert_eq!(Category::named(name), Some(Category::Create), "{name}");
+    }
+    let (mut a, _) = create(Mode::Polygon);
+    a.category = Category::Edge;
+    a.execute_from(operandi_core::Source::Script, "operandi.toolbox.tab create");
+    assert_eq!(a.category, Category::Create, "{}", a.status);
+    assert_eq!(a.status, "Main tab");
+
+    let folder = crate::layouts_tests::data_root().join("old-create-form");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut old = form(CREATE_FORM);
+    old.label = "Create".into();
+    old.controls.truncate(3);
+    std::fs::write(folder.join("toolbox.create.json"), old.to_json()).unwrap();
+    let store = FormStore::read(&[], Some(&folder));
+    let mine = store.get(CREATE_FORM).unwrap();
+    assert_eq!((mine.label.as_str(), mine.controls.len()), ("Main", 3));
 }

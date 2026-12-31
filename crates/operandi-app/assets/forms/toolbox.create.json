@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "toolbox.create",
-  "label": "Create",
+  "label": "Main",
   "exported": true,
   "controls": [
     {

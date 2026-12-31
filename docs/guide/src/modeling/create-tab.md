@@ -1,7 +1,7 @@
 <!-- help-ids: ; template: panel ; since: 0.1.2 -->
-# Create tab
+# Main tab
 
-The **Create** tab has the shapes, curves and text you start a model from, plus
+The **Main** tab has the shapes, curves and text you start a model from, plus
 copy and paste, the measuring tools, and the tools for what you're selecting.
 
 ## Add a shape
