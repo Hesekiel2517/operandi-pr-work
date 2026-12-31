@@ -10,6 +10,7 @@ pub(crate) mod boolean_maps;
 pub(crate) mod boolean_pieces;
 pub(crate) mod boolean_repair;
 pub(crate) mod boolean_retry;
+pub mod boolean_seam;
 pub(crate) mod boolean_sides;
 pub(crate) mod boolean_smoothing;
 pub(crate) mod boolean_targets;

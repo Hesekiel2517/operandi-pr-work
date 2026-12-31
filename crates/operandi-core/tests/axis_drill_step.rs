@@ -1,6 +1,7 @@
 //! The Axis Drill step's Axis Auto, Select Sliced Edges and Front Face Only
 //! (booleans/BOOLEAN-TYPES.md BTY-21..25), through the Mesh Stack.
 use glam::{DVec3, EulerRot};
+use operandi_core::mesh_attributes::BOOLEAN_SEAM_KEY;
 use operandi_core::mesh_stack::OpStatus;
 use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::*;
@@ -126,7 +127,9 @@ fn sliced_edges_go_into_the_named_set() {
         }
     }
     let m = drill(unit(), above(), json!({ "axis": 1 })).unwrap();
-    assert!(m.attributes.edge_sets.is_empty());
+    // Unnamed, the edges are only in the kept seam (Select > Boolean Seam).
+    let sets: Vec<&String> = m.attributes.edge_sets.keys().collect();
+    assert_eq!(sets, [BOOLEAN_SEAM_KEY]);
     let values = json!({ "axis": 1, "selectEdges": true, "selectionSetName": " " });
     let err = drill(unit(), above(), values).unwrap_err();
     assert!(err.contains("Edge Selection Set name"), "{err}");

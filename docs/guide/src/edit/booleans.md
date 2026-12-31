@@ -94,6 +94,15 @@ few options the command doesn't:
 the outline, or when the outline runs through a side of the mesh. An outline
 lying right on a side cuts that side.
 
+## Select the new edges
+
+**Boolean Seam**, on the **Select** tool tab, selects the edges the latest
+Boolean, **Solid Drill** or **Axis Drill** made where the surfaces cross, ready
+for **Edge Bevel**. It works on every selected mesh.
+
+The mesh remembers them while you carry on modeling, and in the saved scene. The next
+Boolean or drill on that mesh replaces them.
+
 ## Subdivision and Catmull-Clark meshes
 
 - A smoothed active mesh stays smoothed, in the command and in the Boolean step of a [Mesh Stack](../panels/mesh-stack-tool-steps.md). What comes from a plain driver, such as the cut walls, joins in with a hard edge all round each polygon, so it stays flat and meets the smooth surface without a gap.

@@ -192,6 +192,8 @@ mod big_scene_save;
 mod boolean_close_holes;
 #[path = "boolean_hard_cases.rs"]
 mod boolean_hard_cases;
+#[path = "boolean_seam.rs"]
+mod boolean_seam;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
