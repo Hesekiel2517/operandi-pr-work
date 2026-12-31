@@ -19,7 +19,9 @@ Properties** opens in its own panel when you pick a tool. Drag its title to move
 
 ## Find a tool
 
-- Roll the mouse wheel over the tools to scroll.
+- Roll the mouse wheel over the tools to scroll, or press anywhere on them, even on
+  a button, and drag up or down. Let go with a flick and they keep rolling. Click to
+  stop them.
 - Rest the pointer on a button to see its name and keys.
 - A button with a small corner mark holds more tools. Hold it down, or right-click
   it, to pick another.
