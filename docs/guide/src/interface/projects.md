@@ -43,6 +43,14 @@ While a project is set:
 - With **Also Save Every Render to Pictures** on (Preferences >
   Rendering), each render is saved to `renders` instead of Pictures.
 
+## Share a layout
+
+1. Arrange the window, then choose **File > Project Presets > Save Layout to Project**.
+2. On the other computer, set the same project and choose **File > Project Presets > Load Project Layout**.
+
+The layout that is open takes on the whole arrangement and keeps its own name.
+**Layout > Reset Layout…** takes it back.
+
 ## Moving a project
 
 When you save a scene inside a project, the files it uses from inside the

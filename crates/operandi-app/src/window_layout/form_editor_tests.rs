@@ -192,9 +192,10 @@ fn lay83_system_form_editor_opens_the_floating_form_editor() {
     let root = data_root();
     let (mut a, ctx) = app(&root);
     let system = menu(&a, &ctx, "System");
+    // The Input Map and Preferences follow these (menu_forms_tests.rs).
     assert_eq!(
-        rows(&system),
-        vec![
+        rows(&system)[..5],
+        [
             ("Form Editor".to_owned(), true, None, false),
             ("Script Console".to_owned(), true, None, false),
             ("Run Script…".to_owned(), true, None, false),

@@ -318,11 +318,25 @@ pub(crate) fn live_footer<P>(app: &Operandi, f: &mut ToolForm<P>) {
         f.note(status.clone());
     }
     let own_apply_row = live_tool(app).is_some_and(|live| live.tool == Tool::Extrude);
-    if !own_apply_row && (armed.is_some() || app.editor.started_from_armed()) {
+    let extend_live = live_tool(app).is_some_and(|l| l.tool == Tool::EdgeExtend);
+    if !own_apply_row && (armed.is_some() || (app.editor.started_from_armed() && !extend_live)) {
         f.buttons(vec![
             tf::Button::command("Apply", Command::Apply)
                 .tip("Run the tool once with these values; it stays ready for a click")
                 .enabled_if(armed.is_some(), APPLY_STARTED),
+        ]);
+    }
+    // PF-12: an Edge Extend that has moved nothing yet can add its new row
+    // in place, on top of the source edges, for another tool to shape.
+    let extend = live_tool(app).filter(|l| l.tool == Tool::EdgeExtend && !app.editor.is_armed());
+    if let Some(live) = extend {
+        f.buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Add the new row in place, without moving it")
+                .enabled_if(
+                    app.editor.scene == live.base,
+                    "The new row is there already; Drop the tool to keep it",
+                ),
         ]);
     }
     let drop = app.shortcut("Drop");
@@ -914,6 +928,7 @@ impl Operandi {
             Tool::Push
             | Tool::Smooth
             | Tool::Bend
+            | Tool::BendBox
             | Tool::Jitter
             | Tool::Quantize
             | Tool::RadialAlign

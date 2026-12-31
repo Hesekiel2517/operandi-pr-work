@@ -83,6 +83,7 @@ bake-curvature BakeCurvature
 bake-keys BakeKeys
 bake-thickness BakeThickness
 bake-weights BakeWeights
+bend-plus-plus BendPlusPlus
 bezier-instance BezierInstance
 bezier-replica BezierReplica
 bezier-tangent BezierTangent
@@ -188,6 +189,17 @@ deform-flare Flare
 deform-shear Shear
 deform-taper Taper
 deform-twist Twist
+deformer-bend DeformerBend
+deformer-bezier DeformerBezier
+deformer-curve-constraint DeformerCurveConstraint
+deformer-lattice DeformerLattice
+deformer-magnet DeformerMagnet
+deformer-mdd-file DeformerMddFile
+deformer-morph DeformerMorph
+deformer-rotation DeformerRotation
+deformer-spline DeformerSpline
+deformer-transform DeformerTransform
+deformer-twist DeformerTwist
 diagonal-redirect DiagonalRedirect
 dimensions Dimensions
 disable-ik DisableIk
@@ -247,6 +259,7 @@ fix-black-dots FixBlackDots
 flatten-ngons FlattenNgons
 flex Flex
 freeze Freeze
+game-navigation GameNavigation
 geometry-to-brush GeometryToBrush
 graph-editor GraphEditor
 ground-align GroundAlign
@@ -370,6 +383,8 @@ live-deformers LiveDeformers
 lock-borders LockBorders
 lock-corners LockCorners
 loop-slice LoopSlice
+macro-options MacroOptions
+macro-replay MacroReplay
 mask-bake-falloff MaskBakeFalloff
 mask-clear MaskClear
 match-goal MatchGoal
@@ -520,6 +535,7 @@ scene Scene
 schematic Schematic
 screw Screw
 script-action ScriptAction
+script-editor ScriptEditor
 sculpt Sculpt
 sculpt-attenuate SculptAttenuate
 sculpt-carve SculptCarve

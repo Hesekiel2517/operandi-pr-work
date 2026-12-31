@@ -69,7 +69,8 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
 }
 
 /// `operandi.scene.snapshot [geometry:<ids>|all] [maps:all|<names>]
-/// [time:<s>] [lxo:true] [matrices:all|none|<ids>] [transforms:true]`.
+/// [time:<s>] [lxo:true] [matrices:all|none|<ids>] [transforms:true]
+/// [job:<id>]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -78,11 +79,19 @@ pub fn answer(
     if name != "operandi.scene.snapshot" {
         return None;
     }
-    // `transforms:true`: only where things are, read from the document
-    // without evaluating it, cheap enough to ask on every tick of a live
-    // link while a light or the camera is dragged.
+    // `job:<id>`: the scene a kit's render was started with, whatever
+    // happened to the document since (kit_render_job.rs).
+    let kept = match job_scene(a) {
+        Ok(kept) => kept,
+        Err(err) => return Some(Err(err)),
+    };
+    let document = kept.as_deref().unwrap_or(&e.scene);
+    // `transforms:true`: only where things are, with the rig applied
+    // (links, constraints; #2988) but nothing else evaluated, cheap enough
+    // to ask on every tick of a live link while a light or the camera is
+    // dragged.
     match flag(a.get("transforms")) {
-        Some(true) => return Some(Ok(transforms(&e.scene).to_string())),
+        Some(true) => return Some(Ok(transforms(&e.posed_on(document)).to_string())),
         Some(false) => {}
         None => {
             return Some(Err(format!(
@@ -106,14 +115,21 @@ pub fn answer(
         },
     };
     let posed = time
-        .filter(|t| *t != e.scene.time.current)
-        .map(|t| (t, crate::animation::evaluate_at(&e.scene, t)));
+        .filter(|t| *t != document.time.current)
+        .map(|t| (t, crate::animation::evaluate_at(document, t)));
     let scene = match &posed {
         Some((t, p)) => crate::evaluate::evaluate(
             p,
             &e.mesh_stack,
             &e.eval,
             *t,
+            crate::evaluate::Purpose::Final,
+        ),
+        None if kept.is_some() => crate::evaluate::evaluate(
+            document,
+            &e.mesh_stack,
+            &e.eval,
+            document.time.current,
             crate::evaluate::Purpose::Final,
         ),
         None => e.evaluated(crate::evaluate::Purpose::Final),
@@ -135,12 +151,12 @@ pub fn answer(
         let mut answer = snapshot(&scene, &g, &maps_wanted);
         // Always a short summary, so a kit polling the scene knows when to
         // ask for the records themselves (a new file opened).
-        if !e.scene.lxo_kept.is_empty() {
+        if !document.lxo_kept.is_empty() {
             answer.insert(
                 "lxo_kept".into(),
                 json!({
-                    "source": e.scene.lxo_kept.source,
-                    "items": e.scene.lxo_kept.items.len(),
+                    "source": document.lxo_kept.source,
+                    "items": document.lxo_kept.items.len(),
                 }),
             );
         }
@@ -149,7 +165,7 @@ pub fn answer(
         if lxo {
             answer.insert(
                 "lxo".into(),
-                serde_json::to_value(&e.scene.lxo_kept).unwrap_or(Value::Null),
+                serde_json::to_value(&document.lxo_kept).unwrap_or(Value::Null),
             );
         }
         let scatters = scatters
@@ -173,6 +189,17 @@ pub fn answer(
     }))
 }
 
+/// The scene `job:` names, when it does.
+fn job_scene(a: &Map<String, Value>) -> Result<Option<std::sync::Arc<crate::Scene>>, String> {
+    match a.get("job") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let id = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            crate::kits::kit_render_job::frozen_scene(id.trim()).map(Some)
+        }
+    }
+}
+
 /// A true-or-false argument: absent is false, None when it is neither.
 fn flag(v: Option<&Value>) -> Option<bool> {
     match v {
@@ -189,8 +216,8 @@ fn flag(v: Option<&Value>) -> Option<bool> {
 }
 
 /// The render camera, the lights and every mesh's world matrix and
-/// visibility, as the snapshot gives them, from the document as it is
-/// (no mesh stacks, deformers or animation evaluated).
+/// visibility, as the snapshot gives them, from the posed scene (the rig
+/// applied; no mesh stacks or deformers evaluated).
 fn transforms(scene: &crate::Scene) -> Value {
     let frame = scene.render.frame;
     let camera_id = scene.render_camera();
@@ -990,6 +1017,88 @@ mod tests {
             a
         });
         assert!(bad.expect("answers").is_err());
+    }
+
+    /// A mesh, a light and the render camera, each with `pos.Y` linked to
+    /// a locator at x = 2.
+    fn linked_editor() -> (crate::Editor, u64) {
+        use crate::item_list::AddItemKind;
+        let mut e = editor_with_cube();
+        let mut ids = vec![e.scene.items.last().expect("the cube").id];
+        for kind in [
+            AddItemKind::Light(crate::camera_light::LightKind::Point),
+            AddItemKind::Camera,
+            AddItemKind::Locator,
+        ] {
+            e.dispatch(crate::Command::AddItem(kind)).expect("added");
+            ids.push(e.scene.items.last().expect("the item").id);
+        }
+        let lead = ids.pop().expect("the locator");
+        e.scene.render_camera = ids.last().copied();
+        e.scene.item_mut(lead).unwrap().transform.translation.x = 2.;
+        for id in ids {
+            let line = format!("operandi.rig.linkAdd driven:{id}:pos.Y driver:{lead}:pos.X");
+            crate::command_line::run_line(&mut e, &line)
+                .expect("a command")
+                .expect("linked");
+        }
+        (e, lead)
+    }
+
+    /// #2988: `transforms:true` gives the places the full answer gives.
+    #[test]
+    fn transforms_follow_channel_links() {
+        let (e, _) = linked_editor();
+        let quick = ask(&e, json!({"transforms": true}));
+        let full = ask(&e, json!({}));
+        for s in [&quick, &full] {
+            assert_eq!(s["meshes"][0]["world"][3][1], json!(2.));
+            assert_eq!(s["lights"][0]["world"][3][1], json!(2.));
+            assert_eq!(s["camera"]["world"][3][1], json!(2.));
+        }
+        assert_eq!(quick["camera"], full["camera"]);
+        assert_eq!(quick["meshes"][0]["world"], full["meshes"][0]["world"]);
+        // Asking changes nothing in the document.
+        let cube = e.scene.items.iter().find(|i| i.is_mesh()).unwrap();
+        assert_eq!(cube.transform.translation.y, 0.);
+    }
+
+    /// #2988: a render job's kept scene has its own rig, whatever happened
+    /// to the document since.
+    #[test]
+    fn a_jobs_transforms_follow_its_own_links() {
+        let (mut e, lead) = linked_editor();
+        let kept = crate::kits::kit_render_job::FrozenScene::new(&e.scene, None, None);
+        e.scene.item_mut(lead).unwrap().transform.translation.x = 5.;
+        let y = |args: Value| ask(&e, args)["meshes"][0]["world"][3][1].clone();
+        assert_eq!(y(json!({"transforms": true, "job": kept.id()})), json!(2.));
+        assert_eq!(y(json!({"transforms": true})), json!(5.));
+    }
+
+    /// #2988: a constrained mesh, and one under a linked parent.
+    #[test]
+    fn transforms_follow_constraints_and_driven_parents() {
+        let (mut e, lead) = linked_editor();
+        let parent = e.scene.items.iter().find(|i| i.is_mesh()).unwrap().id;
+        let child = add_cube(&mut e, "Child");
+        e.scene.item_mut(child).unwrap().parent = Some(parent);
+        let held = add_cube(&mut e, "Held");
+        let line = format!("operandi.rig.constrain kind:position items:{held} targets:{lead}");
+        crate::command_line::run_line(&mut e, &line)
+            .expect("a command")
+            .expect("constrained");
+        let world = |s: &Value, id: u64| {
+            let meshes = s["meshes"].as_array().expect("meshes");
+            let mesh = meshes.iter().find(|m| m["id"] == json!(id));
+            mesh.expect("the mesh")["world"].clone()
+        };
+        let quick = ask(&e, json!({"transforms": true}));
+        let full = ask(&e, json!({}));
+        assert_eq!(world(&quick, child)[3][1], json!(2.));
+        assert_eq!(world(&quick, held)[3][0], json!(2.));
+        for id in [parent, child, held] {
+            assert_eq!(world(&quick, id), world(&full, id));
+        }
     }
 
     #[test]

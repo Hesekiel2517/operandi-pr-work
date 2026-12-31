@@ -34,6 +34,8 @@ animation graph editor (curves over time).
 - `node_material_ui.rs`: Node Materials and the material level's body.
 - `node_graph_canvas.rs`: a Material Group "As rendered", read only, on
   the shared node canvas (`node_canvas/`), with its own style preset.
+- `material_columns.rs`: that level's ends as two columns at the canvas's
+  edges (NG-272): the drawing, and the ports back as the level names them.
 - `material_level.rs`: a Node Material's graph as a Schematic level
   (`mtlx:` and `mtlxgroup:`, NG-311): the panel's state on it, and core's
   `mtlx_graph::build` laid out as boxes and wires; it
@@ -44,6 +46,8 @@ animation graph editor (curves over time).
   field of each unwired input (NG-311c).
 - `node_selection.rs`: the selected nodes, for scripts and kits
   (`operandi.graph.selection`).
+- `schematic_banks.rs`: the port banks of a frame, and the columns of a
+  level in its own tab: sizes, room and box (material graphs, Mesh Stacks).
 - `node_view_open.rs`: Window > Panels > Node View
   (Cmd+Shift+N): the docked Schematic at the material level.
 - `materialx_ui.rs`: File > Import/Export MaterialX.

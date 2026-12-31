@@ -3,6 +3,7 @@
 //! Light Paths is folded so nobody trips on its switches.
 use crate::form::Unit;
 use crate::form::rows::{check_d, number_d, section};
+use crate::render::render_rows::RenderRows;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::render_settings::{MAX_FAST_GI_AMOUNT, MAX_FAST_GI_BOUNCES, RenderSettings};
@@ -11,12 +12,13 @@ use operandi_core::render_settings::{MAX_FAST_GI_AMOUNT, MAX_FAST_GI_BOUNCES, Re
 pub(crate) fn fast_gi_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
     section(ui, "Fast GI", true, |ui| {
         // UIC-87: a checkbox row has no left label.
+        defaults.channel("fastGi");
         note(check_d(
             ui,
             "Enable",
@@ -28,6 +30,7 @@ pub(crate) fn fast_gi_section(
         ));
         let off = crate::unavailable::unless(c.fast_gi, "Fast GI is off");
         ui.gated_ui(off, |ui| {
+            defaults.channel("fastGiBounces");
             note(number_d(
                 ui,
                 "Bounces",
@@ -37,6 +40,7 @@ pub(crate) fn fast_gi_section(
                 0..=MAX_FAST_GI_BOUNCES,
                 "Full bounces before the guess takes over. 0 turns the guess off",
             ));
+            defaults.channel("fastGiAoFactor");
             note(number_d(
                 ui,
                 "AO Factor",
@@ -46,6 +50,7 @@ pub(crate) fn fast_gi_section(
                 0.0..=MAX_FAST_GI_AMOUNT,
                 "How strong the guessed light is",
             ));
+            defaults.channel("fastGiAoDistance");
             note(number_d(
                 ui,
                 "AO Distance",
@@ -65,44 +70,56 @@ pub(crate) fn fast_gi_section(
 pub(crate) fn light_paths_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (l, d) = (&mut s.cycles.light_paths, &defaults.cycles.light_paths);
     section(ui, "Light Paths", true, |ui| {
-        for (label, value, default, tip) in [
+        for (channel, label, value, default, tip) in [
             (
+                "directLight",
                 "Direct Light",
                 &mut l.direct,
                 d.direct,
                 "Light reaching surfaces straight from lights and the environment",
             ),
             (
+                "indirectLight",
                 "Indirect Light",
                 &mut l.indirect,
                 d.indirect,
                 "Light that has bounced off other surfaces first",
             ),
             (
+                "diffuseLight",
                 "Diffuse",
                 &mut l.diffuse,
                 d.diffuse,
                 "Matte surfaces' shading",
             ),
-            ("Glossy", &mut l.glossy, d.glossy, "Reflections and shine"),
             (
+                "glossyLight",
+                "Glossy",
+                &mut l.glossy,
+                d.glossy,
+                "Reflections and shine",
+            ),
+            (
+                "transmissionLight",
                 "Transmission",
                 &mut l.transmission,
                 d.transmission,
                 "Light through glass and other see-through surfaces",
             ),
             (
+                "emissionLight",
                 "Emission",
                 &mut l.emission,
                 d.emission,
                 "Glowing surfaces and the environment seen directly",
             ),
         ] {
+            defaults.channel(channel);
             note(check_d(
                 ui,
                 label,

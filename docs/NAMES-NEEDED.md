@@ -149,7 +149,7 @@ class:
 | `operandi.project.new` / `.set` (`path:`, `name:`) | files | New Project / Set Project (no path: the dialog) |
 | `operandi.project.openRecent` (`index:`) | files | File > Recent Projects |
 | `operandi.project.loadPreset` / `.savePreset` (`preset:`) | presets | File > Project Presets |
-| `operandi.inputMap` | preferences | Edit > Input Map |
+| `operandi.inputMap` | preferences | System > Input Map |
 | `operandi.select.polygonTagType` (`type:`) | selection | Select > Polygon Tag Type |
 | `operandi.lasso.style` (`style:`) / `operandi.lasso.partial` (`on:`) | selection | Select > Lasso Style |
 | `operandi.view.showLocked` / `.showFalloffs` (`on:`) | viewport options | View > Show Locked Mesh Items / Show Falloffs |

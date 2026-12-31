@@ -1,14 +1,59 @@
 //! The tool falloff's commands: the active falloff, the ones stacked on it,
 //! and what they are drawn, painted or picked with. Each re-applies the live
 //! tool. Undo is `falloff_history.rs`.
-use crate::{Command, Editor, Falloff, MixMode, Result, TweakGrab};
+use crate::{Command, Editor, Falloff, MixMode, Result, ShapeKind, TweakGrab};
 use glam::DVec3;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// The commands that pick, stack, edit or draw the tool falloff.
+pub(super) fn is_falloff_edit(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SpatialFalloff(_)
+            | Command::AddedFalloffs(_)
+            | Command::SpatialFalloffMix(_)
+            | Command::FalloffElementPick(_)
+            | Command::FalloffStamps(_)
+            | Command::FalloffPath(_)
+    )
+}
+
 impl Editor {
+    /// Whether the falloff can be picked and changed now: no tool is open,
+    /// or the open one works with it. The falloff's menus and handles ask
+    /// this, for the tools with their own sessions too (`active_task.rs`).
+    pub fn open_tool_takes_falloff(&self) -> bool {
+        let session = &self.session;
+        if let Some(live) = &session.live {
+            return self.takes_falloff(live.tool);
+        }
+        let shape = session.shape.as_ref();
+        session.pen_draft.is_none()
+            && session.reduction.is_none()
+            && shape.is_none_or(|s| s.kind().takes_falloff())
+    }
+
+    /// Whether the open tool runs as if there were no falloff (FET-01,
+    /// FET-20): its result, handles and panel leave the falloff out.
+    pub fn open_tool_ignores_falloff(&self) -> bool {
+        let session = &self.session;
+        if let Some(live) = &session.live {
+            return live.tool.ignores_falloff();
+        }
+        let shape = session.shape.as_ref();
+        session.pen_draft.is_some()
+            || shape.is_some_and(|s| matches!(s.kind(), ShapeKind::Arc | ShapeKind::Tube))
+    }
+
     /// Runs a falloff command, without its undo step.
     pub(super) fn dispatch_falloff(&mut self, cmd: Command) -> Result<()> {
+        if self.open_tool_ignores_falloff() {
+            return Err(format!(
+                "{}; drop it to change the falloff",
+                crate::tool_card::IGNORES_FALLOFF
+            ));
+        }
         match cmd {
             Command::SpatialFalloff(field) => self.set_spatial_falloff(field),
             Command::FalloffPath(points) => self.set_falloff_path(points),
@@ -152,6 +197,7 @@ impl Editor {
             next.dispatch(Command::Preview(l.params.clone()))?;
         }
         next.refresh_falloff_primitives();
+        next.reshape_live_result()?;
         *self = next;
         Ok(())
     }

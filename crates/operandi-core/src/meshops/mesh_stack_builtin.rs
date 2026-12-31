@@ -757,6 +757,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     // The Deform finish tools' ops (mesh_stack_deform.rs).
     table.extend(crate::mesh_stack_deform::entries());
     table.extend(crate::meshop_bend::entries());
+    table.extend(crate::meshops::meshop_bend_box::entries());
     table.extend(crate::meshop_twist::entries());
     table.extend(crate::meshop_transform_effector::entries());
     table.extend(crate::meshop_rotate_effector::entries());
@@ -770,8 +771,10 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
     table.extend(crate::meshop_cage::entries());
+    table.extend(crate::meshop_mesh_wrap::entries());
     table.extend(crate::meshop_lattice::entries());
     table.extend(crate::meshop_spline_deformer::entries());
+    table.extend(crate::meshop_spline_nodes::entries());
     table.extend(crate::meshop_bezier_deformer::entries());
     table.extend(crate::meshop_curve_constraint::entries());
     table.extend(crate::curve_ops::entries());

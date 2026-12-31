@@ -10,6 +10,9 @@ use std::sync::Arc;
 pub struct History {
     /// The start of a falloff edit still being previewed (UIC-53).
     pub(crate) falloff_edit: Option<std::sync::Arc<crate::editor::falloff_history::FalloffEdit>>,
+    /// The tool falloff this scene had when it was left for one that has
+    /// none (falloff_history.rs).
+    pub(crate) falloff_left: Option<Box<crate::editor::falloff_history::FalloffLeft>>,
     /// Undo and redo steps, shared: the editor is copied for every command
     /// (identity_editor.rs stages each one), and copying each step's two
     /// scenes made a command in a 100,000-item scene take seconds. Change a
@@ -137,10 +140,15 @@ impl Checkpoint {
         self.after = next.after;
         self.identity_after = next.identity_after;
         if let Some(later) = next.falloff {
-            match &mut self.falloff {
-                Some(change) => change.after = later.after,
-                None => self.falloff = Some(later),
-            }
+            self.join_falloff(later);
+        }
+    }
+
+    /// Makes this step also do the falloff edit `later`.
+    pub(crate) fn join_falloff(&mut self, later: crate::editor::falloff_history::FalloffChange) {
+        match &mut self.falloff {
+            Some(change) => change.after = later.after,
+            None => self.falloff = Some(later),
         }
     }
 }

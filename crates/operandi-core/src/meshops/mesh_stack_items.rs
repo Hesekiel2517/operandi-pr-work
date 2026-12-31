@@ -51,6 +51,13 @@ pub struct BooleanMeshOp {
     /// Use World Transform (BOP-22).
     #[serde(rename = "useWorldXfrm")]
     pub use_world: bool,
+    /// Close Holes (BOOL-19), as the direct Boolean's.
+    #[serde(
+        rename = "closeHoles",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub close_holes: bool,
 }
 impl Default for BooleanMeshOp {
     fn default() -> Self {
@@ -58,8 +65,17 @@ impl Default for BooleanMeshOp {
             mode: 0,
             driver: 0,
             use_world: true,
+            close_holes: false,
         }
     }
+}
+
+/// Whether a Boolean step in `scene` has Close Holes on.
+pub(crate) fn has_boolean_close_holes(scene: &crate::Scene) -> bool {
+    let mut ops = (scene.items.iter())
+        .filter_map(|i| i.mesh_stack.as_ref())
+        .flat_map(|s| s.ops.iter());
+    ops.any(|o| o.kind.type_id() == BOOLEAN_OP && o.kind.values()["closeHoles"] == true)
 }
 
 impl TypedOp for BooleanMeshOp {
@@ -76,7 +92,8 @@ impl TypedOp for BooleanMeshOp {
         let Some(g) = gather(ctx, self.use_world, !alone, &what)? else {
             return Ok(ctx.input.clone());
         };
-        Ok(boolean_with(&g, op, &what, true, op.kinds(Kinds::Join))?.0)
+        let kinds = op.kinds(Kinds::Join);
+        Ok(boolean_with(&g, op, &what, true, kinds, self.close_holes)?.0)
     }
 }
 
@@ -618,6 +635,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     ),
                     Field::new("driver", "Driver Surface", FieldKind::Item),
                     check("useWorldXfrm", "Use World Transform"),
+                    check("closeHoles", "Close Holes"),
                 ],
             )
             .with_groups(&[

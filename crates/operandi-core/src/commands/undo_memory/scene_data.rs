@@ -144,6 +144,11 @@ fn channel_table_bytes(animation: &Shared<Animation>) -> usize {
                     + list(&a.channel_sets, |s| {
                         s.name.capacity() + list(&s.members, |k| k.channel.capacity())
                     })
+                    + list(&a.key_sets, |s| {
+                        s.name.capacity()
+                            + list(&s.channels, |k| k.channel.capacity())
+                            + btree_bytes::<u64, ()>(s.items.len())
+                    })
                     + size_of_val(&rig.pieces[..])
                     + size_of_val(&rig.joint_ik[..])
                     + size_of_val(&rig.ik_tasks[..])

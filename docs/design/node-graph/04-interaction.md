@@ -182,6 +182,11 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   moves. A wire that runs backwards on screen gets the node with nothing
   moved. A domain may refuse a node in some wires and says why (page 05,
   NG-464).
+  **What the list shows always follows where it was opened** (Sylvain,
+  2026-12-29): only the kinds of the graph's own domain (material nodes,
+  mesh operations, a preset's layers…), and on a wire only those that
+  take and give the type it carries. When none fits, no list opens and
+  the reason shows by the pointer.
 - **NG-173** **Add from a wire.** Dropping a dragged wire on empty space
   opens the **drop menu** at the pointer, with a search field
   (Sylvain, 2026-12-13):

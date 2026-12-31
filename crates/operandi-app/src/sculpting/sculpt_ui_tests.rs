@@ -1032,6 +1032,109 @@ fn vertex_map_tools_paint_through_the_viewport() {
     assert_eq!(a.sculpt.brush, Some(SculptBrush::VmSetValue));
 }
 
+/// A 1 m cube with weight 1 on every point, `b` as a 26 px brush.
+fn weighted_cube(b: SculptBrush) -> (Operandi, Context) {
+    let (mut a, ctx) = app();
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0)
+            .unwrap()
+            .into();
+    a.run(Command::NewWeightMap {
+        name: "Weight".into(),
+        value: Some(1.),
+    });
+    brush(&mut a, b, 26.);
+    frame(&mut a, &ctx, vec![]);
+    (a, ctx)
+}
+
+/// The cube's points on the side facing the Front view.
+fn front_corners(a: &Operandi) -> Vec<u32> {
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    let points = mesh.vertices.iter().enumerate();
+    points
+        .filter(|(_, p)| p.z > 0.)
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
+/// Clicks, without a drag, just inside corner `v` of the cube.
+fn click_corner(a: &mut Operandi, ctx: &Context, v: u32) {
+    let p = a.editor.scene.active().unwrap().mesh.vertices[v as usize];
+    let inside = DVec3::new(p.x * 0.98, p.y * 0.98, p.z);
+    let at = a.camera.project(inside, a.viewport_rect).unwrap().0;
+    stroke(a, ctx, at, Vec2::ZERO, 0, Modifiers::NONE);
+}
+
+fn weight(a: &Operandi, v: u32) -> Option<f64> {
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    mesh.attributes.point_weights["Weight"].get(&v).copied()
+}
+
+/// #2981: a click on a corner erases it every time, one undo step each.
+#[test]
+fn a_click_with_erase_clears_the_point_under_it() {
+    let (mut a, ctx) = weighted_cube(SculptBrush::VmErase);
+    let corners = front_corners(&a);
+    assert_eq!(corners.len(), 4);
+    let steps = a.editor.history.undo.len();
+    for (k, &v) in corners.iter().enumerate() {
+        click_corner(&mut a, &ctx, v);
+        assert_eq!(weight(&a, v), None, "corner {v}");
+        assert_eq!(a.editor.history.undo.len(), steps + k + 1);
+    }
+    a.run(Command::Undo);
+    assert_eq!(weight(&a, corners[3]), Some(1.));
+    assert_eq!(weight(&a, corners[2]), None);
+}
+
+/// #2981: with points selected, a click changes only those.
+#[test]
+fn a_click_with_erase_keeps_to_the_selection() {
+    let (mut a, ctx) = weighted_cube(SculptBrush::VmErase);
+    let corners = front_corners(&a);
+    a.editor.scene.selection.mode = Mode::Vertex;
+    a.editor.scene.selection.vertices = vec![corners[0]].into();
+    click_corner(&mut a, &ctx, corners[1]);
+    assert_eq!(weight(&a, corners[1]), Some(1.), "not selected");
+    click_corner(&mut a, &ctx, corners[0]);
+    assert_eq!(weight(&a, corners[0]), None, "selected");
+}
+
+/// #2981: the other Vertex Map Tools act on a click too.
+#[test]
+fn a_click_with_the_other_weight_brushes_acts() {
+    for b in [
+        SculptBrush::VmSetValue,
+        SculptBrush::VmScaleDown,
+        SculptBrush::VmPaint,
+        SculptBrush::VmSmooth,
+    ] {
+        let (mut a, ctx) = weighted_cube(b);
+        let v = front_corners(&a)[0];
+        // Paint raises and Smooth evens out: start them from a low point.
+        let start = match b {
+            SculptBrush::VmPaint | SculptBrush::VmSmooth => 0.2,
+            _ => 1.,
+        };
+        let item = a.editor.scene.active_mut().unwrap();
+        let map = item
+            .mesh
+            .attributes
+            .point_weights
+            .get_mut("Weight")
+            .unwrap();
+        map.insert(v, start);
+        click_corner(&mut a, &ctx, v);
+        let now = weight(&a, v).unwrap();
+        if start < 1. {
+            assert!(now > start, "{b:?}: {now}");
+        } else {
+            assert!(now < start, "{b:?}: {now}");
+        }
+    }
+}
+
 #[test]
 fn n32_weight_paint_does_not_draw_weight_tinted_vertex_dots() {
     let (mut a, ctx) = app();

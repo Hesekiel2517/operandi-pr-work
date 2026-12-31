@@ -221,7 +221,7 @@ impl crate::Editor {
         if mesh.uv_maps.is_empty() {
             return Err("Select a UV map to pack".into());
         }
-        let map = target_uv_map(mesh, None);
+        let map = crate::uv_maps::need_selected_map(mesh)?;
         if options.region == PackRegion::ByItem {
             self.command_note = None;
             return self.pack_by_item(&map, &options);

@@ -55,6 +55,15 @@ pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
 }
 
 impl Operandi {
+    /// Whether component tools' handles sit at a fixed center: Origin's, or the
+    /// item's with the World and Local buttons (WLT-30).
+    fn origin_center(&self) -> bool {
+        matches!(
+            self.editor.action_context.center,
+            CenterMode::Origin | CenterMode::LastItem
+        )
+    }
+
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
     /// (plane 0 is XZ, 1 YZ, 2 XY).
     pub(crate) fn axis_rotate_axis(&self) -> Option<usize> {
@@ -160,14 +169,6 @@ impl Operandi {
             return self.transform_tool_handles(l.tool, r);
         }
         if l.tool == Tool::Box && !l.applied {
-            return Vec::new();
-        }
-        if l.tool.is_smooth_shift() && !l.applied {
-            return Vec::new();
-        }
-        // User correction 2026-10-30: Extrude shows no gizmo until the first
-        // viewport click starts the extrusion.
-        if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
             return Vec::new();
         }
         let origin = self.live_handle_origin(l);
@@ -385,7 +386,7 @@ impl Operandi {
             HandleAnchor::Position => self.shape_to_world(l.params.position),
             HandleAnchor::PolygonStage => polygon_symmetry_centre.unwrap_or_else(|| {
                 let frame = l.action_frame;
-                if self.editor.action_context.center == CenterMode::Origin {
+                if self.origin_center() {
                     frame.map(|f| f.center).unwrap_or(DVec3::ZERO)
                 } else if self.editor.action_context.center == CenterMode::Selection
                     || (l.tool == Tool::Bevel && self.editor.scene.selection.faces.len() > 1)
@@ -432,13 +433,11 @@ impl Operandi {
         // Face-center origins above are item-local; map them to world.
         let local_origin = card.anchor.item_local()
             || (l.tool == Tool::Bevel
-                && self.editor.action_context.center != CenterMode::Origin
+                && !self.origin_center()
                 && self.editor.action_context.center != CenterMode::Selection
                 && self.editor.scene.selection.faces.len() <= 1);
         let origin = if polygon_symmetry_centre.is_none()
-            && (local_origin
-                || (l.tool.is_smooth_shift()
-                    && self.editor.action_context.center != CenterMode::Origin))
+            && (local_origin || (l.tool.is_smooth_shift() && !self.origin_center()))
         {
             item.and_then(|i| self.editor.scene.world_matrix(i.id).ok())
                 .map(|m| m.transform_point3(origin))

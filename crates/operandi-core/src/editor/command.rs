@@ -75,9 +75,6 @@ pub enum Command {
     /// Interactive Pen panel options (Type, Flip, Close, Select New).
     PenOptions(crate::PenOptions),
     BeginExtrude,
-    /// First viewport click of an Extrude when the I2 stage does not apply:
-    /// build the extrusion at zero distance (walls in place, caps unmoved).
-    StartExtrude,
     ConfigureSmoothShift(crate::SmoothShiftParameters),
     ResetSmoothShift,
     CloneSmoothShift,
@@ -357,6 +354,8 @@ pub enum Command {
     ResetVertexMerge,
     /// Bend back to Angle 0 and Spine (0, 1 m, 0) (BN-47).
     ResetBend,
+    /// Bend++'s box back round what the tool edits (deform_box.rs).
+    FitDeformBox,
     SketchExtrudeOnce(Vec<DVec3>),
     ResetBevel,
     /// MN-05: Reset Tool Attributes: the active tool's values back to the
@@ -467,9 +466,11 @@ pub enum Command {
     /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
     /// Shader Tree, placed as Add Layer places a Material relative to
     /// `selected` (kits::kit_materials).
+    /// `at` is its place on its Material Group's board.
     AddKitMaterial {
         kind: String,
         selected: Option<u64>,
+        at: Option<[f64; 2]>,
     },
     /// `operandi.material.rename old:<tag> new:<tag>` (#299): material tag
     /// `old` becomes `new` on polygons, masks, settings and its Material
@@ -638,8 +639,9 @@ pub enum Command {
     /// step.
     SelectItems(Vec<u64>),
     /// LP-PH-01/02 Photometry File: read the IES file at `path` and set the
-    /// light's file, Radiant Intensity and Width/Height from it. One undo
-    /// step; a bad file changes nothing.
+    /// light's file, Radiant Intensity and Width/Height from it. The light
+    /// keeps the full path (`std::path::absolute`), also for a relative
+    /// one. One undo step; a bad file changes nothing.
     LoadPhotometry {
         item: u64,
         path: String,
@@ -720,6 +722,33 @@ pub enum Command {
         items: Vec<u64>,
         name: String,
     },
+    /// A Rename tab button (`scene_items::rename_tools`): the selected
+    /// items and the listed Shader Tree layers, one undo step.
+    RenameTool(crate::rename_tools::RenameEdit),
+    /// A Deformers tab button (`meshops::add_deformer`): a deformer on
+    /// every selected mesh, one undo step.
+    AddDeformer(crate::add_deformer::TabDeformer),
+    /// The Controls tab's command regions (`scene_items::command_regions`),
+    /// one undo step.
+    CommandRegion(crate::command_regions::RegionEdit),
+    /// The Deformers tab's Lattice window (`meshops::add_deformer`).
+    AddLattice(crate::add_deformer::LatticeSetup),
+    /// The Deformers tab's Wrap: this mesh item is the cage.
+    AddMeshWrap(u64),
+    /// The Deformers tab's Spline window (`meshops::add_deformer`).
+    AddSplineNodes(crate::add_deformer::SplineSetup),
+    /// The same with Bezier nodes (the Bezier window).
+    AddBezierNodes(crate::add_deformer::SplineSetup),
+    /// The Deformers tab's Curve Constraint: this mesh item's curve, 0 for
+    /// none yet (the mesh's own).
+    AddCurveConstraint(u64),
+    /// A Bezier node's incoming or `outgoing` tangent, as a world offset
+    /// from the node; without Break the other side follows.
+    SetNodeTangent {
+        item: u64,
+        outgoing: bool,
+        to: DVec3,
+    },
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as
@@ -773,6 +802,9 @@ pub enum Command {
         ray: Option<crate::drop_action::Ray>,
     },
     Mode(Mode),
+    /// A click on a mode's button: like `Mode`, but an open tool finishes its
+    /// result and stays on (mode_button.rs).
+    ModeButton(Mode),
     /// Polygon tag selection mode (note 04): Polygon mode where a click
     /// selects whole tagged regions of `Editor::polygon_tag_kind`.
     /// `convert` (Alt+click) grows the current selection to its regions.
@@ -873,6 +905,8 @@ pub enum Command {
     /// One-shot Set Part on the selected polygons, or all of them when
     /// nothing is selected (SP-05).
     SetPart(crate::PartAssignment),
+    /// One-shot smoothing group change on the same polygons (SMG-10, SMG-21).
+    SmoothingLabel(crate::smoothing_groups::SmoothingLabelEdit),
     SetPosition(crate::PositionAssignment),
     EditCenterPivot(crate::scene_items::center_pivot_edit::Edit),
     /// One Absolute Scaling button press (absolute_scaling.rs).
@@ -1148,6 +1182,12 @@ pub enum Command {
         op: crate::mesh_stack_editor::OpRef,
         on: bool,
     },
+    /// End a stack at a step, or at Base Mesh (`operandi.meshStack.end`,
+    /// NG-467a; meshops/stack_end.rs).
+    MeshStackEnd {
+        item: u64,
+        op: Option<u64>,
+    },
     /// Edit Base Mesh on or off (`deformer.selectBaseMesh`).
     MeshOpEditBase {
         item: u64,
@@ -1185,8 +1225,9 @@ pub enum Command {
     /// One finished Vertex Map Tools stroke (VMT-19): the weights it set,
     /// one undo step named after the tool.
     WeightStroke(Box<crate::sculpt::WeightEdit>),
-    /// New Weight Map (VM-03) on the active meshes; `value` fills every
-    /// point (Init Value), `None` leaves them with no value. Selects it.
+    /// New Weight Map (VM-03) on the active meshes; `value` (Init Value)
+    /// goes on the selection's points, or on every point with nothing
+    /// selected (new_map_points.rs); `None` leaves them with no value. Selects it.
     NewWeightMap {
         name: String,
         value: Option<f64>,
@@ -1215,8 +1256,9 @@ pub enum Command {
         value: f64,
     },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
-    /// active meshes: relative starts empty; absolute holds every point's
-    /// position with `init` on and nothing with it off. It becomes the
+    /// active meshes: relative starts empty; absolute holds the
+    /// position of the selection's points, or of every point with nothing
+    /// selected (new_map_points.rs), with `init` on and nothing with it off. It becomes the
     /// picked morph.
     NewMorph {
         name: String,
@@ -1240,9 +1282,13 @@ pub enum Command {
         axis: usize,
         value: f64,
     },
+    /// Push the picked morph's points along their normals (`morph.push`,
+    /// MCG-01..05).
+    PushMorph(crate::scene_items::morph_push::MorphPush),
     /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
-    /// active meshes: empty, or `value` on every point (an RGB map keeps
-    /// alpha 1). It becomes the picked colour map.
+    /// active meshes: empty, or `value` on the selection's points, or on
+    /// every point with nothing selected (new_map_points.rs; an RGB map
+    /// keeps alpha 1). It becomes the picked colour map.
     NewColorMap {
         name: String,
         kind: crate::color_maps::ColorKind,

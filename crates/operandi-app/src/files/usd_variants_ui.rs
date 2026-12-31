@@ -49,7 +49,7 @@ impl Operandi {
                 _ => Err(format!("{}: give set: and variant:", COMMANDS[0])),
             });
         if let Err(e) = result {
-            self.status = e;
+            self.refuse(&e);
         }
         true
     }

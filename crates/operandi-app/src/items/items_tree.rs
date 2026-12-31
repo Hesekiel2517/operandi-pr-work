@@ -782,7 +782,7 @@ impl Operandi {
                     .item(item)
                     .and_then(|i| i.mesh_stack.as_ref())
                     .and_then(|st| st.ops.iter().find(|o| o.id == op))
-                    .is_some_and(|o| o.enabled);
+                    .is_some_and(|o| o.eye());
                 self.execute(&format!(
                     "deformer.enable deformer:op:{item}:{op} enable:{}",
                     !on
@@ -1600,7 +1600,7 @@ impl Operandi {
             .item(item)
             .and_then(|i| i.mesh_stack.as_ref())
             .and_then(|st| st.ops.iter().find(|o| o.id == op))
-            .map(|o| o.enabled);
+            .map(|o| o.eye());
         let Some(enabled) = enabled else {
             ui.label("This skin is gone");
             return;

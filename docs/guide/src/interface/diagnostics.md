@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.window.diagnostics ; template: panel ; since: 0.1.2 -->
+<!-- help-ids: operandi.window.diagnostics, operandi.window.frameTime ; template: panel ; since: 0.1.2 -->
 # The Diagnostics window
 
 **Window > Diagnostics** shows what your copy of Operandi is running on and its recent log: which graphics card it picked, how much graphics memory it's using, warnings and status messages. It's the first place to look when something seems off, and the quickest way to give a bug report the details it needs.
@@ -35,6 +35,21 @@ While the console is hidden, what it would have shown is also written to a log f
 If Operandi stops before its window opens, Windows shows an **Operandi couldn't start** box with the reason and where the crash report and log file were saved. Attach both to your bug report.
 
 On macOS and Linux, the log prints to the terminal when you start Operandi from one, as before.
+
+## How fast the view draws
+
+**Window > Frame Time** shows the drawing speed in the top right corner of the view: milliseconds per frame, frames per second (**fps**) and how much of that was Operandi's own work.
+
+The bar under the numbers shows the same speed at a glance. Each block is 6 frames per second, so all ten light up at 60. The color changes with the speed:
+
+| Color | Frames per second |
+|---|---|
+| Green | 50 or more |
+| Yellow | 30 to 50 |
+| Orange | 15 to 30 |
+| Red | Under 15 |
+
+The lines below the bar count what the view had to rebuild in the last 60 frames. Choose **Frame Time** again to hide it.
 
 ## Related
 

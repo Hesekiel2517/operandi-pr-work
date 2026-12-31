@@ -401,9 +401,9 @@ impl Operandi {
     }
 }
 
-/// What people call node `key`.
+/// What people call node `key`. The left column has none at a graph's top.
 fn named_node(level: &GraphLevel, key: &str) -> String {
-    node(level, key).map_or_else(|| key.to_owned(), |n| n.label.clone())
+    node(level, key).map_or_else(|| "this column".to_owned(), |n| n.label.clone())
 }
 
 #[cfg(test)]

@@ -9,7 +9,9 @@
 //! active tool and its unconfirmed panel fields (a scene is parked exactly
 //! as it was, never dropped or committed), the views' cameras, the Items
 //! list's collapsed rows, the recovery journal and the auto-save timer. Shared by all scenes: tool settings and presets,
-//! preferences, layout, symmetry and falloff.
+//! preferences, layout, symmetry and falloff. A new or opened scene starts
+//! with no falloff; the scene it was opened from keeps its own for the
+//! return (`Editor::leave_falloff_with_scene`).
 //!
 //! From the MULTI-SCENE.md v0.1 behaviour spec: File > Current
 //! lists the scenes; "Untitled", "Untitled (2)" names; New and Open add a
@@ -160,6 +162,8 @@ pub(crate) struct SceneState {
     images: crate::painting::DocImages,
     /// The Schematic panels' tabs, levels and views.
     schematics: crate::SchematicLevels,
+    /// What Mesh Paint copies in this scene.
+    mesh_paint_picks: crate::painting_ui::mesh_paint_memory::ScenePicks,
 }
 
 impl SceneState {
@@ -226,6 +230,7 @@ impl Operandi {
         swap(&mut self.bridge_ui, &mut s.bridge_ui);
         swap(&mut self.bevel_ui, &mut s.bevel_ui);
         swap(&mut self.painting.doc, &mut s.images);
+        swap(&mut self.mesh_paint_memory.picks, &mut s.mesh_paint_picks);
         self.schematic_swap_scene(&mut s.schematics);
     }
 
@@ -335,12 +340,14 @@ impl Operandi {
             let at = self.scenes.active + 1;
             let untitled = self.next_untitled();
             self.scenes.add(at, untitled);
+            self.editor.leave_falloff_with_scene();
             self.switch_scene_now(at);
         } else {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
             // Image ids are per scene: the file's images are other ones.
             self.painting.doc = Default::default();
+            self.mesh_paint_scene_opened(None);
             self.schematic_start_afresh();
         }
     }
@@ -353,6 +360,7 @@ impl Operandi {
         let at = self.scenes.active + 1;
         let untitled = self.next_untitled();
         self.scenes.add(at, untitled);
+        self.editor.leave_falloff_with_scene();
         self.switch_scene_now(at);
         self.editor.session.cone = cone;
         self.initialize_new_document();
@@ -437,6 +445,7 @@ impl Operandi {
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
         self.free_scene_caches();
+        self.mesh_paint_show_picks();
         self.gpu_memory.clear_automatic_unloads();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
@@ -499,6 +508,7 @@ impl Operandi {
     /// Close the scene being edited without asking (the prompt, if any,
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
+        self.mesh_paint_scene_closing();
         self.drop_journal_of_closed_scene();
         background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {

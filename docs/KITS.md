@@ -19,7 +19,7 @@ The user guide's page for people installing kits is
 | 2 | add commands made of command lines Operandi already runs | [Kit commands](guide/src/kits/commands.md) |
 | 2 | run a Python part: commands, timers, mesh operations, permissions (`[python]`, `[[python.command]]`) | [Kit API 2: a Python part](#kit-api-2-a-python-part) |
 | 2 | add entries to a Kits menu, panels with values, buttons and pictures, and views (`[[menu]]`, `[[panel]]`, `[[view]]`) | [Kit menus and panels](guide/src/kits/ui.md), [Kit UI](#kit-ui-menu-and-panel-api-2) |
-| 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot | [Renderers](guide/src/kits/renderers.md), [The render snapshot](guide/src/kits/ors.md) |
+| 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot, or by a command of the kit | [Renderers](guide/src/kits/renderers.md), [The render snapshot](guide/src/kits/ors.md) |
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
@@ -92,6 +92,7 @@ when it has a command: kit commands and Python run any command line.
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 | Bake items | No | - | `render/bake_items/mod.rs` |
 | Point operator kinds | No | - | `duplication/point_op.rs` |
+| Stored macros | No | - | `commands/macro_file.rs` |
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
@@ -119,7 +120,8 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | `vertex_maps_changed` | `operandi.uvMap.select` | - |
 | Current morph and colour maps | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. No setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
+| Images | `image.list` | - | `operandi.clip.rename` | No event. Which image is picked in the Images panel can't be read. |
+| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. `operandi.render.showItem` selects the Render item; no setter for the layers. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
 | Render output settings | `render_outputs_get()` | `material_changed` | `render_output_set()` | - |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
@@ -141,14 +143,15 @@ row's code has moved. It can't notice new state by itself.
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
 | Layout | `layout()` | `layout_changed` | `layout.restore` | - |
-| Properties' picked tabs | - | - | - | The window owns the picked tabs, like the panel's layout. |
+| Properties' picked tabs | - | - | - | The window owns the picked tabs, like the panel's layout. `operandi.render.showItem` picks one of the Render item's. |
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
-| Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
+| Macro recorder, on or off | `enabled()` | - | `macro.record` | No event. The recorded lines can't be read; `macro.saveRecorded` writes them to a file. |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
 | Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
 
@@ -208,6 +211,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/procedural_volume`](../examples/kits/procedural_volume) | A volume from Python: a noise cloud written with `operandi.write_vdb` and shown by a VDB Volume (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
+| [`examples/kits/dot_render`](../examples/kits/dot_render) | A renderer that runs a kit command instead of a helper program (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
 
@@ -281,6 +285,8 @@ They now live here:
 | `crates/operandi-core/src/commands/command_runtime.rs` | `Registry::register_kit` / `unregister_kit`, the API 2 name rule |
 | `crates/operandi-core/src/interchange/mod.rs` | `import` hands kit file types to the table |
 | `crates/operandi-core/src/kits/kit_render.rs` | The renderer table (built-ins and kits), helper protocol 2 |
+| `crates/operandi-core/src/kits/kit_render_job.rs` | Renderers that run a kit command: the job folder, the scene kept for a frame |
+| `crates/operandi-core/src/kits/kit_live_command.rs` | The same renderers drawing live: the session folder, its orders and report |
 | `crates/operandi-core/src/kits/render_snapshot.rs` | The ORS snapshot format: writer, reader, output names |
 | `crates/operandi-core/src/kits/render_renderer.rs` | `operandi.render.renderer`, `renderers`, `snapshot` |
 | `crates/operandi-cycles/src/snapshot.rs` | Building a snapshot from the Cycles hand-off's own data (KIT-2) |
@@ -365,7 +371,7 @@ Operandi puts `<kit>/<path>` on `sys.path`, imports the module named like
 the kit's id and calls its `start(kit)` (`kit.id`, `kit.name`,
 `kit.folder`). Turning it off calls `stop()` and ends its timers.
 `operandi.kit.reload` and `operandi.kit.install replace:true` start it
-again.
+again, with every module of its package read anew.
 
 **Commands.** Each `[[python.command]]` is the line `<id>.<name> arg:value...`
 (typed, or `operandi.run` from a script, where it runs once the script ends). It calls
@@ -603,7 +609,8 @@ following the render subdivision; `null` is a point or corner without a
 value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
-matrix, cheap enough for a bridge that sends moves on every tick. It always
+matrix, where links, constraints and expressions put them, cheap enough for
+a bridge that sends moves on every tick. It always
 reads the current document and ignores the full-snapshot arguments `time`,
 `geometry`, `matrices` and `lxo`.
 `time:<seconds>` (Python `time=`) reads the scene
@@ -834,7 +841,9 @@ changes (once the pointer is let go), so the panel applies itself.
   command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
-  lists it by its label, and the slot docks, tabs, tears off and saves
+  lists it by its label, a viewport zone offers it on its strip and in
+  its panel menu (`operandi.layout.zone zone:lower show:{Kit View
+  <kit>.<id>}`; `window_layout/zone_kit_views.rs`), and the slot docks, tabs, tears off and saves
   with the layout (kind `Kit View <kit>.<id>`; with the kit off it says
   so and keeps its place). It shows `image` (a file in the kit's
   folders, loaded again whenever it changes) with zoom about the pointer
@@ -1012,6 +1021,9 @@ changes (once the pointer is let go), so the panel applies itself.
   - `settings_changed` goes only to the kit whose settings they are, from
     its Preferences page, `pref.value`, Reset or its own code
     (`operandi.settings`). Its cause is `edit` or `kit:<id>`.
+  - `render_settings_changed` says which of the Render item's rows changed:
+    the renderer picked, a kit renderer's own settings (by renderer and
+    key), or any other row. Undo and redo tell it too.
   - Only the app looks for changes: `on` raises `CommandError` in the
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.

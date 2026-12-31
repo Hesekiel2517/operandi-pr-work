@@ -369,6 +369,16 @@ pub(crate) fn weld_with(
     keep_small: bool,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
+    weld_traced(mesh, groups, keep_small, what).map(Welded::mesh_and_points)
+}
+
+/// `weld_with`, also telling where each polygon came from.
+pub(crate) fn weld_traced(
+    mesh: &Mesh,
+    groups: &[(Vec<u32>, DVec3)],
+    keep_small: bool,
+    what: &str,
+) -> Result<Welded> {
     weld_options(
         mesh,
         groups,
@@ -381,6 +391,21 @@ pub(crate) fn weld_with(
     )
 }
 
+/// A welded mesh.
+pub(crate) struct Welded {
+    pub(crate) mesh: Mesh,
+    /// The new point of each old one.
+    pub(crate) points: Vec<Option<u32>>,
+    /// The old polygon each new one came from.
+    pub(crate) faces: Vec<u32>,
+}
+
+impl Welded {
+    fn mesh_and_points(self) -> (Mesh, Vec<Option<u32>>) {
+        (self.mesh, self.points)
+    }
+}
+
 /// `weld`, with `keep` choosing which member of each group survives (its
 /// identity and point attributes carry the merged point). Weld drags keep
 /// the destination so the dragged point is the one that disappears.
@@ -390,7 +415,7 @@ pub(crate) fn weld_keeping(
     keep: impl Fn(&[u32]) -> Option<u32>,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
-    weld_options(mesh, groups, keep, Squashed::default(), what)
+    weld_options(mesh, groups, keep, Squashed::default(), what).map(Welded::mesh_and_points)
 }
 
 /// `weld` for Join: a polygon the join folds flat stays, marked as meant,
@@ -412,6 +437,7 @@ fn weld_joined(
         squashed,
         what,
     )
+    .map(Welded::mesh_and_points)
 }
 
 /// What a weld does with the polygons it squashes.
@@ -432,7 +458,7 @@ fn weld_options(
         keep_flat,
     }: Squashed,
     what: &str,
-) -> Result<(Mesh, Vec<Option<u32>>)> {
+) -> Result<Welded> {
     let mut to: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
     let mut vertices = mesh.vertices.clone();
     let mut gone = BTreeSet::new();
@@ -494,6 +520,7 @@ fn weld_options(
             }
         }
     }
+    let sources = faces.iter().map(|f| f.template as u32).collect();
     let mut healed = rebuild(mesh, vertices, faces, &[], what)?;
     // A squashed polygon of two corners stays as a two-point line, as Make
     // Polygon makes them.
@@ -537,7 +564,11 @@ fn weld_options(
     for (old, slot) in remap.iter_mut().enumerate() {
         *slot = new_of_old[to[old] as usize];
     }
-    Ok((cleaned.mesh, remap))
+    Ok(Welded {
+        mesh: cleaned.mesh,
+        points: remap,
+        faces: sources,
+    })
 }
 
 /// Cut a closed corner loop wherever a point repeats into simple loops, in
@@ -2034,7 +2065,7 @@ pub fn edge_bridge(
     edges: &[(u32, u32)],
     p: crate::BridgeParameters,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    crate::edges::bridge_runs::bridge_edge_runs(mesh, edges, p)
+    crate::edges::bridge_runs::bridge_edge_runs(mesh, edges, p, None)
 }
 
 /// The constant UV shift from polygon `t` to a lower-numbered polygon

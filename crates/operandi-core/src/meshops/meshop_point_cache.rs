@@ -310,7 +310,7 @@ pub fn embed(scene: &mut Scene, item: u64, frames: PointFrames) -> Result<u64> {
     let stack = item.mesh_stack.get_or_insert_with(Default::default);
     let op = stack.next_id;
     stack.next_id = op.checked_add(1).ok_or("Mesh Stack row limit reached")?;
-    stack.ops.push(MeshOp {
+    stack.push_on_top(MeshOp {
         name: None,
         id: op,
         enabled: true,
@@ -322,6 +322,7 @@ pub fn embed(scene: &mut Scene, item: u64, frames: PointFrames) -> Result<u64> {
         falloffs: Vec::new(),
         stash: None,
         unplugged: false,
+        past_end: false,
     });
     item.common.point_cache = Some(EmbeddedPointCache::new(frames));
     Ok(op)

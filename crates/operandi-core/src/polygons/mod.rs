@@ -51,6 +51,7 @@ pub mod skeleton_tool;
 pub mod smart_inset;
 pub mod smooth_shift;
 pub(crate) mod smooth_shift_editor;
+pub mod smoothing_groups;
 pub mod spike;
 pub(crate) mod spike_editor;
 pub mod straight_skeleton;

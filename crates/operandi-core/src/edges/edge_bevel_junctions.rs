@@ -24,6 +24,7 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_bevel_corner_surface::CornerSurface;
+use crate::edges::edge_bevel_folds::{NewPoints, close_folds};
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
 use crate::edges::edge_chamfer_profile;
 use crate::topology::edge_key;
@@ -36,10 +37,12 @@ pub(super) type Comb = Vec<(u32, f64)>;
 
 /// How a new point was made, for its UVs.
 #[derive(Clone)]
-enum Def {
+pub(super) enum Def {
     /// `t` of the way from `v` to `s` along an edge.
     Edge { v: u32, s: u32, t: f64 },
-    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`).
+    /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`). A point
+    /// pushed off the unselected edge `v`–`b` is a corner of the polygon
+    /// across that edge too: `across` is how that one sees it.
     Inside {
         face: usize,
         v: u32,
@@ -47,13 +50,29 @@ enum Def {
         b: u32,
         ta: f64,
         tb: f64,
+        across: Option<Seen>,
     },
+    /// Off the unselected edge `v`–`s` that splits a flat surface, seen from
+    /// both polygons on it, the one the point lies in first: `v` +
+    /// `ta`·(`a` − `v`) + `tb`·(`s` − `v`) in each. With one polygon alone,
+    /// the other's corner had no UV or other corner value left.
+    OffSplit { v: u32, s: u32, seen: [Seen; 2] },
     /// A profile row `t` of the way from `first` to `last`.
     Row { first: u32, last: u32, t: f64 },
     /// A corner-patch point: the same combination of other points' UVs as
     /// of their positions (EBC-B3-05: this reproduces the measured even
     /// patch centre).
     Blend(Comb),
+}
+
+/// A point in the frame of polygon `face`'s two edges at a corner, the one
+/// toward `a` and a split edge ([`Def::OffSplit`]).
+#[derive(Clone, Copy)]
+pub(super) struct Seen {
+    face: usize,
+    a: u32,
+    ta: f64,
+    tb: f64,
 }
 
 /// A per-corner value carried onto new points: UVs, corner weights and
@@ -98,16 +117,34 @@ fn new_point_values<T: CornerValue>(
     if values.is_empty() {
         return Vec::new();
     }
-    let get = |_: usize, v: u32| values.get(&v).copied();
     (first..end)
-        .filter_map(|id| {
-            let face = match defs.get(&id) {
-                Some(&Def::Inside { face, .. }) => face,
-                _ => 0,
-            };
-            Some((id, value_in(&get, defs, face, id)?))
-        })
+        .filter_map(|id| Some((id, point_value(defs, id, values)?)))
         .collect()
+}
+
+/// A point has one value whatever the polygon, so each point a row or a
+/// corner patch is made from is read in a polygon it lies in. Read in one
+/// polygon for all of them, the rows and the patch at a corner lost theirs.
+fn point_value<T: CornerValue>(
+    defs: &BTreeMap<u32, Def>,
+    id: u32,
+    values: &BTreeMap<u32, T>,
+) -> Option<T> {
+    let face = match defs.get(&id) {
+        Some(&Def::Row { first, last, t }) => {
+            let ends = [first, last].map(|end| point_value(defs, end, values));
+            return mix(ends[0], ends[1], t);
+        }
+        Some(Def::Blend(comb)) => {
+            return comb.iter().try_fold(T::ZERO, |sum, &(from, w)| {
+                Some(sum + point_value(defs, from, values)? * w)
+            });
+        }
+        Some(&Def::Inside { face, .. }) => face,
+        Some(Def::OffSplit { seen, .. }) => seen[0].face,
+        Some(Def::Edge { .. }) | None => 0,
+    };
+    value_in(&|_, v| values.get(&v).copied(), defs, face, id)
 }
 
 /// A source polygon's value at one of its points.
@@ -145,6 +182,7 @@ fn value_in<T: CornerValue>(
             b,
             ta,
             tb,
+            across,
         }) => {
             if f != face {
                 // A point placed inside one polygon that lands on one of
@@ -157,11 +195,14 @@ fn value_in<T: CornerValue>(
                 } else if ta.abs() < ON {
                     mix(get(face, v), get(face, b), tb)
                 } else {
-                    None
+                    in_corner(get, v, b, across.filter(|x| x.face == face)?)
                 };
             }
             let (o, pa, pb) = (get(f, v)?, get(f, a)?, get(f, b)?);
             Some(o + (pa - o) * ta + (pb - o) * tb)
+        }
+        Some(&Def::OffSplit { v, s, seen }) => {
+            in_corner(get, v, s, seen.into_iter().find(|x| x.face == face)?)
         }
         Some(&Def::Row { first, last, t }) => mix(
             value_in(get, defs, face, first),
@@ -172,6 +213,14 @@ fn value_in<T: CornerValue>(
             Some(sum + value_in(get, defs, face, id)? * w)
         }),
     }
+}
+
+/// The value of a point seen from a polygon's corner at `v`, whose edge
+/// there toward `s` isn't selected.
+fn in_corner<T: CornerValue>(get: Lookup<T>, v: u32, s: u32, seen: Seen) -> Option<T> {
+    let Seen { face, a, ta, tb } = seen;
+    let (o, pa, ps) = (get(face, v)?, get(face, a)?, get(face, s)?);
+    Some(o + (pa - o) * ta + (ps - o) * tb)
 }
 
 /// UV of a point on a new strip or end polygon: its value in a source
@@ -204,6 +253,10 @@ fn value_on<T: CornerValue>(
             Some(sum + value_on(get, mesh, defs, homes, id)? * w)
         }),
         Some(&Def::Inside { face, .. }) => value_in(get, defs, face, id),
+        Some(Def::OffSplit { seen, .. }) => {
+            let home = seen.iter().find(|x| homes.contains(&x.face));
+            value_in(get, defs, home.unwrap_or(&seen[0]).face, id)
+        }
         Some(&Def::Edge { v, s, .. }) => {
             let on = |f: usize| {
                 mesh.faces[f].vertices.contains(&v) && mesh.faces[f].vertices.contains(&s)
@@ -823,7 +876,7 @@ fn ray_room(mesh: &Mesh, face: usize, v: u32, offset: DVec3, normal: DVec3) -> f
 /// (its two points passed each other), the edge drops out and its
 /// neighbours' lines meet instead, until none does. `None` when nothing ran
 /// backwards; else the edges left and the points between them.
-fn close_run(
+pub(super) fn close_run(
     lines: &[(DVec3, DVec3)],
     raw: &[DVec3],
     normal: DVec3,
@@ -925,25 +978,26 @@ fn collapse_rounds(
             }
             for (id, at) in placed {
                 out.vertices[id as usize] = at;
-                if let Some(Def::Inside {
-                    v, a, b, ta, tb, ..
-                }) = defs.get_mut(&id)
-                {
-                    let (x, ea, eb) = (at - p(*v), p(*a) - p(*v), p(*b) - p(*v));
-                    let (aa, ab, bb) = (ea.dot(ea), ea.dot(eb), eb.dot(eb));
-                    let det = aa * bb - ab * ab;
-                    if det.abs() > 1e-12 * aa * bb {
-                        *ta = (x.dot(ea) * bb - x.dot(eb) * ab) / det;
-                        *tb = (x.dot(eb) * aa - x.dot(ea) * ab) / det;
-                    }
-                }
+                move_def(defs, id, at, mesh);
             }
         }
     }
     closed
 }
 
-fn newell(mesh: &Mesh, face: usize) -> DVec3 {
+/// Says in `defs` that corner point `id` now lies at `at`.
+pub(super) fn move_def(defs: &mut BTreeMap<u32, Def>, id: u32, at: DVec3, mesh: &Mesh) {
+    let p = |v: u32| mesh.vertices[v as usize];
+    if let Some(Def::Inside {
+        v, a, b, ta, tb, ..
+    }) = defs.get_mut(&id)
+        && let Some(shares) = in_frame(p(*a) - p(*v), p(*b) - p(*v), at - p(*v))
+    {
+        (*ta, *tb) = shares;
+    }
+}
+
+pub(super) fn newell(mesh: &Mesh, face: usize) -> DVec3 {
     crate::geometry::polygon_maths::cross_sum_indexed(&mesh.vertices, &mesh.faces[face].vertices)
         .normalize_or_zero()
 }
@@ -1358,13 +1412,19 @@ fn general_with(
         Vec::new()
     } else {
         let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-        collapse_rounds(
+        let closed = collapse_rounds(
             mesh,
             &is_sel,
             &build.inside,
             &mut build.out,
             &mut build.defs,
-        )
+        );
+        let points = NewPoints {
+            mesh,
+            inside: &build.inside,
+            on_edge: &build.on_edge,
+        };
+        close_folds(points, &is_sel, &mut build.out, &mut build.defs, closed)
     };
     sweep_coves(&facts, &mut build)?;
     arch_outlines(&facts, &mut build)?;
@@ -1794,7 +1854,6 @@ impl<'a> Strips<'a> {
         if o1 == o2 {
             return None;
         }
-        let toward = p(s) - p(v);
         // Each side runs inside its polygon (left of the edge as the polygon
         // runs). Facing (v, s) went wrong when (v, s) lies in line with a
         // selected edge (the tester's rounded hole: the old corner's edge
@@ -1826,34 +1885,155 @@ impl<'a> Strips<'a> {
         // The point in a polygon's frame (for UVs): v + ta·(o − v) + tb·(s − v),
         // in f1's, or f2's where (v, s) runs in line with f1's edge (the
         // tester's rounded hole), else along that edge alone.
-        let frame = |f: usize, o: u32| -> Option<Def> {
-            let (ea, eb) = (p(o) - p(v), toward);
-            let (aa, ab, bb) = (ea.dot(ea), ea.dot(eb), eb.dot(eb));
-            let det = aa * bb - ab * ab;
-            if det.abs() <= 1e-12 * aa * bb {
-                return None;
-            }
-            Some(Def::Inside {
-                face: f,
-                v,
-                a: o,
-                b: s,
-                ta: (x.dot(ea) * bb - x.dot(eb) * ab) / det,
-                tb: (x.dot(eb) * aa - x.dot(ea) * ab) / det,
-            })
+        let frame = |face: usize, a: u32| {
+            let (ta, tb) = in_frame(p(a) - p(v), p(s) - p(v), x)?;
+            Some(Seen { face, a, ta, tb })
         };
-        let def = frame(f1, o1).or_else(|| frame(f2, o2)).unwrap_or_else(|| {
-            let ea = p(o1) - p(v);
-            Def::Inside {
-                face: f1,
-                v,
-                a: o1,
-                b: s,
-                ta: x.dot(ea) / ea.length_squared().max(1e-300),
+        let along = |face: usize, a: u32| {
+            let ea = p(a) - p(v);
+            let ta = x.dot(ea) / ea.length_squared().max(1e-300);
+            Seen {
+                face,
+                a,
+                ta,
                 tb: 0.,
             }
-        });
+        };
+        let (home, across) = match (frame(f1, o1), frame(f2, o2)) {
+            (Some(one), two) => (one, two.unwrap_or_else(|| along(f2, o2))),
+            (None, Some(two)) => (two, along(f1, o1)),
+            (None, None) => (along(f1, o1), along(f2, o2)),
+        };
+        let Seen { face, a, ta, tb } = home;
+        let def = Def::Inside {
+            face,
+            v,
+            a,
+            b: s,
+            ta,
+            tb,
+            across: Some(across),
+        };
         Some((q, def))
+    }
+    /// How the point `x` away from `v` is made where unselected (v, s) splits
+    /// a flat surface between two selected edges. `None` without those two.
+    fn off_split(&self, v: u32, s: u32, x: DVec3) -> Option<Def> {
+        let from = |o: u32| self.p(o) - self.p(v);
+        let seen: Vec<Seen> = self.corners[&v]
+            .iter()
+            .filter_map(|c| {
+                let a = match (c.prev == s, c.next == s) {
+                    (true, _) => c.next,
+                    (_, true) => c.prev,
+                    _ => return None,
+                };
+                let edge = from(a);
+                // Where the split runs in line with the selected edge the
+                // polygon has no frame: along that edge alone.
+                let (ta, tb) = in_frame(edge, from(s), x)
+                    .unwrap_or_else(|| (x.dot(edge) / edge.length_squared().max(1e-300), 0.));
+                let face = c.face;
+                self.is_sel(v, a).then_some(Seen { face, a, ta, tb })
+            })
+            .collect();
+        let [one, two] = seen[..] else {
+            return None;
+        };
+        let holds = |x: Seen| x.ta >= 0. && x.tb >= 0.;
+        let seen = if holds(two) && !holds(one) {
+            [two, one]
+        } else {
+            [one, two]
+        };
+        Some(Def::OffSplit { v, s, seen })
+    }
+    /// Whether unselected (v, s) only splits a flat surface in two.
+    fn splits_flat(&self, v: u32, s: u32) -> bool {
+        let beside: Vec<DVec3> = self.corners[&v]
+            .iter()
+            .filter(|c| c.prev == s || c.next == s)
+            .map(|c| newell(self.mesh, c.face).normalize_or_zero())
+            .collect();
+        matches!(beside[..], [n1, n2] if n1.dot(n2) >= FLAT_DEGREES.to_radians().cos())
+    }
+    /// The corner at `v` that unselected (v, s) splits between two selected
+    /// edges, as one polygon would have it.
+    fn split_corner(&self, v: u32, s: u32) -> Option<Cove> {
+        let fan = &self.corners[&v];
+        let before = fan.iter().find(|c| c.next == s && self.is_sel(v, c.prev))?;
+        let after = fan.iter().find(|c| c.prev == s && self.is_sel(v, c.next))?;
+        (before.prev != after.next).then_some(Cove {
+            v,
+            a: before.prev,
+            b: after.next,
+            faces: (before.face, after.face),
+            split: Some(s),
+        })
+    }
+    /// How far edge (x, y), a key, folds: the sine of the angle between its
+    /// two sides, above 0 bending outward.
+    fn bend(&self, (x, y): (u32, u32)) -> f64 {
+        let side = |edge| newell(self.mesh, self.face_of[&edge]);
+        let along = (self.p(y) - self.p(x)).normalize_or_zero();
+        side((x, y)).cross(side((y, x))).dot(along)
+    }
+    /// The selected edges at `v`, from the polygons around it alone.
+    fn strip_edges(&self, v: u32) -> BTreeSet<(u32, u32)> {
+        self.corners[&v]
+            .iter()
+            .flat_map(|c| [c.prev, c.next])
+            .filter(|&o| self.is_sel(v, o))
+            .map(|o| edge_key(v, o))
+            .collect()
+    }
+    /// EBK-15 (measured 2026-12-29): where three or more Round strips meet,
+    /// all bending outward, an unselected edge that splits a flat side
+    /// changes nothing.
+    fn split_changes_nothing(&self, v: u32) -> bool {
+        let shape = &self.shape;
+        let strips = self.strip_edges(v);
+        !shape.square
+            && shape.shaped.is_none()
+            && matches!(
+                self.settings.options.corner,
+                CornerPattern::Balanced | CornerPattern::Patch
+            )
+            && strips.len() >= CORNER_STRIPS
+            && strips.iter().all(|&edge| self.bend(edge) > LEAST_BEND)
+    }
+    /// Edge Bevel: the corner point a whole flat side would have, where
+    /// unselected (v, s) splits it between two selected edges and should
+    /// make no difference; the edge bends to it. `None` where the point
+    /// slides along the edge (EB-CB-02, EBF-02), and where the edge is too
+    /// short.
+    ///
+    /// It makes none by the measurement ([`Self::split_changes_nothing`]),
+    /// and where the slid point would land on the wrong side of a strip,
+    /// folding it over itself. The reference does fold there (EBF-03); the
+    /// whole side's corner instead is a deliberate difference (the
+    /// maintainer, 2026-12-29).
+    fn unsplit_corner(&self, v: u32, s: u32) -> Option<(DVec3, Def)> {
+        if self.shape.chamfer || !self.splits_flat(v, s) {
+            return None;
+        }
+        let Cove { a, b, faces, .. } = self.split_corner(v, s)?;
+        let normal = (newell(self.mesh, faces.0) + newell(self.mesh, faces.1)).normalize();
+        let toward = |o: u32| (self.p(o) - self.p(v)).normalize_or_zero();
+        let (ua, ub, us) = (toward(a), toward(b), toward(s));
+        let folds = [ua.cross(normal), normal.cross(ub)]
+            .iter()
+            .any(|into| us.dot(*into) < -LEAST_FOLD);
+        if !folds && !self.split_changes_nothing(v) {
+            return None;
+        }
+        let base = self.width * self.weight(v) * (self.factor_of(v, a) + self.factor_of(v, b)) / 2.;
+        let x = bisector_offset((ua, ub), normal, base);
+        let along = self.p(s) - self.p(v);
+        if x.dot(along) >= along.length_squared() {
+            return None;
+        }
+        Some((self.p(v) + x, self.off_split(v, s, x)?))
     }
     /// Edge Chamfer: where unselected (v, s) only splits a flat surface
     /// between two selected edges, the point where the strips' two sides
@@ -1861,18 +2041,11 @@ impl<'a> Strips<'a> {
     /// (v, s) it was the Offset from one edge only, and the corner's rows
     /// folded over (issue #2227). `None` where the surface bends at (v, s).
     fn flat_mitre(&self, v: u32, s: u32) -> Option<(DVec3, Def)> {
-        let beside: Vec<DVec3> = self.corners[&v]
-            .iter()
-            .filter(|c| c.prev == s || c.next == s)
-            .map(|c| newell(self.mesh, c.face).normalize_or_zero())
-            .collect();
-        let [n1, n2] = beside[..] else {
-            return None;
-        };
-        if n1.dot(n2) < FLAT_DEGREES.to_radians().cos() {
+        if !self.splits_flat(v, s) {
             return None;
         }
-        self.even_point(v, s)
+        let (q, _) = self.even_point(v, s)?;
+        Some((q, self.off_split(v, s, q - self.p(v))?))
     }
     /// EBC-B3-06: a point on an open border keeps its border open.
     fn on_border(&self, v: u32) -> bool {
@@ -1906,7 +2079,9 @@ struct Build {
     /// the end's profile crosses them, they end on it and the point goes
     /// (tester's report, 2026-11-24); see `crossing`.
     across: BTreeMap<u32, Vec<u32>>,
-    /// Corners opened around a cove (issue #220), by (polygon, point).
+    /// Corners opened around a cove (issue #220), by (polygon, point): the
+    /// ends of the polygon's part of the round, one point twice where a
+    /// splitting edge leaves it only that.
     swept: BTreeMap<(usize, u32), (u32, u32)>,
     /// Profile rows between two points, shared by pair.
     row_cache: BTreeMap<(u32, u32), Vec<u32>>,
@@ -2076,6 +2251,7 @@ fn mitre_points(facts: &Strips, build: &mut Build) -> Result<()> {
                         b: s2,
                         ta: (x.dot(ea) * b2 - x.dot(eb) * ab) / det,
                         tb: (x.dot(eb) * aa - x.dot(ea) * ab) / det,
+                        across: None,
                     },
                 );
                 for &s in &between {
@@ -2146,6 +2322,16 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     let along = p(s) - p(v);
     let len = along.length();
     let dir = along / len;
+    // Where two strips meet, the rules for edges in line, pushed or short
+    // come first (`even_point`: the tester's rounded hole).
+    let corner_first = facts.strip_edges(v).len() >= CORNER_STRIPS;
+    let unsplit = || facts.unsplit_corner(v, s);
+    if let Some((q, def)) = corner_first.then(unsplit).flatten() {
+        let id = push(out, q)?;
+        defs.insert(id, def);
+        on_edge.insert((v, s), id);
+        return Ok(());
+    }
     // EB-CB-02 (measured 2026-12-03): an unbevelled edge between
     // two bevelled ones keeps its line, its point sliding the
     // Inset along it like any side point. Only an edge running
@@ -2169,6 +2355,12 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
         && (in_line() || facts.moved.contains(&s) || runs_off())
         && let Some((q, def)) = even_point(v, s)
     {
+        let id = push(out, q)?;
+        defs.insert(id, def);
+        on_edge.insert((v, s), id);
+        return Ok(());
+    }
+    if let Some((q, def)) = unsplit() {
         let id = push(out, q)?;
         defs.insert(id, def);
         on_edge.insert((v, s), id);
@@ -2244,6 +2436,35 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     Ok(())
 }
 
+/// `x` as shares of the edges `a` and `b`; `None` where those run in line.
+fn in_frame(a: DVec3, b: DVec3, x: DVec3) -> Option<(f64, f64)> {
+    let (aa, ab, bb) = (a.dot(a), a.dot(b), b.dot(b));
+    let det = aa * bb - ab * ab;
+    (det.abs() > 1e-12 * aa * bb).then(|| {
+        (
+            (x.dot(a) * bb - x.dot(b) * ab) / det,
+            (x.dot(b) * aa - x.dot(a) * ab) / det,
+        )
+    })
+}
+
+/// How far Edge Bevel's point inside a polygon corner lies from the old
+/// point: `ua` and `ub` run along the corner's two edges, the one before it
+/// and the one after it.
+///
+/// EB-FOLD-03 (measured 2026-12-02; EBC-RND1-01): Edge Bevel's
+/// point moves along the corner's bisector, into the polygon,
+/// by the width × max(1, 2·sin(t/2)) for the turn t between
+/// the two edges (|ua + ub| = 2·|cos(φ/2)| for the polygon's
+/// corner angle φ), convex or concave alike. So a square turn
+/// keeps the full width from both edges, a gentler one is a
+/// little narrower (60°: 87%), and a corner turning less than
+/// 60° moves exactly the width.
+fn bisector_offset((ua, ub): (DVec3, DVec3), normal: DVec3, base: f64) -> DVec3 {
+    let into = (ua.cross(normal) + normal.cross(ub)).normalize_or_zero();
+    into * (base * (ua + ub).length().max(1.))
+}
+
 /// The point inside polygon corner `c` at `v`, between two selected edges.
 fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) -> Result<()> {
     let mesh = facts.mesh;
@@ -2277,19 +2498,10 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
     // top), the point still goes to the polygon's side.
     let normal = newell(mesh, c.face);
     let (na, nb) = (ua.cross(normal), normal.cross(ub));
-    // EB-FOLD-03 (measured 2026-12-02; EBC-RND1-01): Edge Bevel's
-    // point moves along the corner's bisector, into the polygon,
-    // by the width × max(1, 2·sin(t/2)) for the turn t between
-    // the two edges (|ua + ub| = 2·|cos(φ/2)| for the polygon's
-    // corner angle φ), convex or concave alike. So a square turn
-    // keeps the full width from both edges, a gentler one is a
-    // little narrower (60°: 87%), and a corner turning less than
-    // 60° moves exactly the width.
     let offset = if chamfer && !parallel {
         (ua + ub) * base
     } else if !chamfer {
-        let into = (na + nb).normalize_or_zero();
-        into * (base * (ua + ub).length().max(1.))
+        bisector_offset((ua, ub), normal, base)
     } else {
         // Edge Chamfer's Parallel: where the strip's two sides cross.
         let cos = na.dot(nb);
@@ -2372,6 +2584,7 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
             b: c.next,
             ta: sa / la,
             tb: sb / lb,
+            across: None,
         },
     );
     inside.insert((c.face, v), id);
@@ -2408,132 +2621,202 @@ fn slid_points(facts: &Strips, build: &mut Build) -> Result<()> {
 /// one even band and the corner fills as a grid. A corner where the
 /// strips' other sides already meet (the end face's outline alone, a
 /// picture frame's mitre) or that turns outward is left as it was.
+///
+/// Where an unselected edge splits that corner's flat polygon and one point
+/// on that edge would fold a strip ([`Strips::unsplit_corner`]), the round is
+/// drawn all the same, and the edge ends at the round's point nearest to its
+/// own direction.
 fn sweep_coves(facts: &Strips, build: &mut Build) -> Result<()> {
-    let mesh = facts.mesh;
-    let width = facts.width;
-    let depth = facts.settings.depth;
-    let corners = &facts.corners;
-    let face_of = &facts.face_of;
-    let chamfer = facts.shape.chamfer;
-    let square = facts.shape.square;
-    let rows = facts.shape.rows;
-    let shaped = &facts.shape.shaped;
-    let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-    let p = |v: u32| facts.p(v);
-    let strips_at = |v: u32| facts.strips_at(v);
-    let push = push_point;
-    let Build {
-        ref mut out,
-        ref mut defs,
-        ref mut swept,
-        ref mut row_cache,
-        ref inside,
-        ref on_edge,
-        ..
-    } = *build;
-    let mut swept_rows: Vec<((u32, u32), Vec<u32>)> = Vec::new();
-    if !chamfer && !square && shaped.is_none() {
-        let keys: Vec<(usize, u32)> = inside.keys().copied().collect();
-        for (fi, v) in keys {
-            if strips_at(v) < 3 {
-                continue;
-            }
-            let Some(c) = corners[&v].iter().find(|c| c.face == fi).copied() else {
-                continue;
-            };
-            let (a, b) = (c.prev, c.next);
-            // The strip's point at `v` on the polygon across edge (v, o).
-            let other_side = |o: u32| -> Option<u32> {
-                let across = if o == a {
-                    face_of.get(&(v, o))?
-                } else {
-                    face_of.get(&(o, v))?
-                };
-                let d = corners[&v].iter().find(|d| d.face == *across)?;
-                if is_sel(v, d.prev) && is_sel(v, d.next) {
-                    inside.get(&(d.face, v)).copied()
-                } else {
-                    let s = if d.prev == o { d.next } else { d.prev };
-                    on_edge.get(&(v, s)).copied()
-                }
-            };
-            let (Some(oa), Some(ob)) = (other_side(a), other_side(b)) else {
-                continue;
-            };
-            if oa == ob {
-                continue;
-            }
-            let (Some(ua), Some(ub)) =
-                ((p(a) - p(v)).try_normalize(), (p(b) - p(v)).try_normalize())
-            else {
-                continue;
-            };
-            let normal = newell(mesh, fi);
-            if (ua + ub).dot(ua.cross(normal) + normal.cross(ub)) > 1e-12 {
-                continue;
-            }
-            let id = inside[&(fi, v)];
-            let mitre = out.vertices[id as usize];
-            let (sa, sb) = (
-                (out.vertices[oa as usize] - mitre).dot(ua),
-                (out.vertices[ob as usize] - mitre).dot(ub),
-            );
-            let (qa, qb) = (mitre + ua * sa, mitre + ub * sb);
-            let small = 1e-6 * width;
-            if sa <= small
-                || sb <= small
-                || (qa - p(v)).dot(ua) >= p(a).distance(p(v)) - small
-                || (qb - p(v)).dot(ub) >= p(b).distance(p(v)) - small
-            {
-                continue;
-            }
-            // A point of polygon `fi` in its corner's frame (for UVs).
-            let frame = |q: DVec3| -> Def {
-                let (x, ea, eb) = (q - p(v), p(a) - p(v), p(b) - p(v));
-                let (aa, ab, bb) = (ea.dot(ea), ea.dot(eb), eb.dot(eb));
-                let det = aa * bb - ab * ab;
-                let (ta, tb) = if det.abs() > 1e-12 * aa * bb {
-                    (
-                        (x.dot(ea) * bb - x.dot(eb) * ab) / det,
-                        (x.dot(eb) * aa - x.dot(ea) * ab) / det,
-                    )
-                } else {
-                    (0., 0.)
-                };
-                Def::Inside {
-                    face: fi,
-                    v,
-                    a,
-                    b,
-                    ta,
-                    tb,
-                }
-            };
-            out.vertices[id as usize] = qa;
-            defs.insert(id, frame(qa));
-            let id_b = push(out, qb)?;
-            defs.insert(id_b, frame(qb));
-            let mut ids = Vec::new();
-            for (k, q) in profile(mitre, qa, qb, rows, depth, false, None)
-                .into_iter()
-                .enumerate()
-            {
-                let r = push(out, q)?;
-                defs.insert(
-                    r,
-                    Def::Row {
-                        first: id,
-                        last: id_b,
-                        t: (k + 1) as f64 / rows as f64,
-                    },
-                );
-                ids.push(r);
-            }
-            swept.insert((fi, v), (id, id_b));
-            swept_rows.push(((id, id_b), ids));
+    let shape = &facts.shape;
+    if shape.chamfer || shape.square || shape.shaped.is_some() {
+        return Ok(());
+    }
+    let mut coves = Vec::new();
+    for &(face, v) in build.inside.keys() {
+        let corner = facts.corners[&v].iter().find(|c| c.face == face);
+        coves.extend(corner.map(|c| Cove {
+            v,
+            a: c.prev,
+            b: c.next,
+            faces: (face, face),
+            split: None,
+        }));
+    }
+    for (&(v, s), id) in &build.on_edge {
+        if matches!(build.defs.get(id), Some(Def::OffSplit { .. })) {
+            coves.extend(facts.split_corner(v, s).filter(|c| c.faces.0 != c.faces.1));
         }
     }
-    row_cache.extend(swept_rows);
+    // Every round is measured before any corner opens, so the order the
+    // corners come in doesn't matter.
+    let mut opened = Vec::new();
+    for cove in coves {
+        if facts.strips_at(cove.v) >= CORNER_STRIPS
+            && let Some(ends) = cove_ends(facts, build, &cove)
+        {
+            opened.push((cove, ends));
+        }
+    }
+    for (cove, ends) in opened {
+        open_corner(facts, build, &cove, ends)?;
+    }
+    Ok(())
+}
+
+/// A polygon corner at `v` between the selected edges to `a` and `b`, the
+/// polygon running `a` → `v` → `b`.
+struct Cove {
+    v: u32,
+    a: u32,
+    b: u32,
+    /// The polygon on `a`'s side and on `b`'s: two where the unselected edge
+    /// from `v` to `split` splits a flat one.
+    faces: (usize, usize),
+    split: Option<u32>,
+}
+
+/// The corner's mitre point, and the two points it opens into; `None` where
+/// it stays one point ([`sweep_coves`]).
+fn cove_ends(facts: &Strips, build: &Build, cove: &Cove) -> Option<(DVec3, DVec3, DVec3)> {
+    let &Cove { v, a, b, .. } = cove;
+    let p = |v: u32| facts.p(v);
+    // The strip's point at `v` on the polygon across its edge.
+    let other_side = |edge: (u32, u32), o: u32| -> Option<u32> {
+        let across = facts.face_of.get(&edge)?;
+        let d = facts.corners[&v].iter().find(|d| d.face == *across)?;
+        if facts.is_sel(v, d.prev) && facts.is_sel(v, d.next) {
+            build.inside.get(&(d.face, v)).copied()
+        } else {
+            let s = if d.prev == o { d.next } else { d.prev };
+            build.on_edge.get(&(v, s)).copied()
+        }
+    };
+    let (oa, ob) = (other_side((v, a), a)?, other_side((b, v), b)?);
+    if oa == ob {
+        return None;
+    }
+    let (ua, ub) = (
+        (p(a) - p(v)).try_normalize()?,
+        (p(b) - p(v)).try_normalize()?,
+    );
+    let normal = if cove.split.is_some() {
+        newell(facts.mesh, cove.faces.0) + newell(facts.mesh, cove.faces.1)
+    } else {
+        newell(facts.mesh, cove.faces.0)
+    };
+    if (ua + ub).dot(ua.cross(normal) + normal.cross(ub)) > 1e-12 {
+        return None;
+    }
+    let at = |id: u32| build.out.vertices[id as usize];
+    let mitre = at(cove.point(build));
+    let (sa, sb) = ((at(oa) - mitre).dot(ua), (at(ob) - mitre).dot(ub));
+    let (qa, qb) = (mitre + ua * sa, mitre + ub * sb);
+    let small = 1e-6 * facts.width;
+    let fits = sa > small
+        && sb > small
+        && (qa - p(v)).dot(ua) < p(a).distance(p(v)) - small
+        && (qb - p(v)).dot(ub) < p(b).distance(p(v)) - small;
+    fits.then_some((mitre, qa, qb))
+}
+
+impl Cove {
+    /// The new point at the corner before it opens.
+    fn point(&self, build: &Build) -> u32 {
+        match self.split {
+            Some(s) => build.on_edge[&(self.v, s)],
+            None => build.inside[&(self.faces.0, self.v)],
+        }
+    }
+
+    /// How a point `x` away from the old one is made, for its UVs.
+    fn def(&self, facts: &Strips, x: DVec3) -> Option<Def> {
+        let &Cove { v, a, b, .. } = self;
+        if let Some(s) = self.split {
+            return facts.off_split(v, s, x);
+        }
+        let from = |o: u32| facts.p(o) - facts.p(v);
+        let (ta, tb) = in_frame(from(a), from(b), x).unwrap_or((0., 0.));
+        let face = self.faces.0;
+        Some(Def::Inside {
+            face,
+            v,
+            a,
+            b,
+            ta,
+            tb,
+            across: None,
+        })
+    }
+}
+
+/// Opens a corner into the round from `qa` to `qb` about its `mitre` point.
+fn open_corner(
+    facts: &Strips,
+    build: &mut Build,
+    cove: &Cove,
+    (mitre, qa, qb): (DVec3, DVec3, DVec3),
+) -> Result<()> {
+    let v = cove.v;
+    let old = facts.p(v);
+    let rows = facts.shape.rows;
+    let mut line = vec![qa];
+    line.extend(profile(
+        mitre,
+        qa,
+        qb,
+        rows,
+        facts.settings.depth,
+        false,
+        None,
+    ));
+    line.push(qb);
+    // Where the splitting edge ends.
+    let mut meets = None;
+    if let Some(s) = cove.split {
+        let along = facts.p(s) - old;
+        let toward = |q: &DVec3| (*q - old).normalize_or_zero().dot(along);
+        let nearest =
+            (0..line.len()).max_by(|&i, &j| toward(&line[i]).total_cmp(&toward(&line[j])));
+        let Some(at) = nearest else {
+            return Ok(());
+        };
+        // Too short an edge to reach the round.
+        if (line[at] - old).dot(along) >= along.length_squared() {
+            return Ok(());
+        }
+        meets = Some((s, at));
+    }
+    let (Some(def_a), Some(def_b)) = (cove.def(facts, qa - old), cove.def(facts, qb - old)) else {
+        return Ok(());
+    };
+    let first = cove.point(build);
+    build.out.vertices[first as usize] = qa;
+    build.defs.insert(first, def_a);
+    let last = push_point(&mut build.out, qb)?;
+    build.defs.insert(last, def_b);
+    let mut ids = vec![first];
+    for (k, &q) in line[1..line.len() - 1].iter().enumerate() {
+        let id = push_point(&mut build.out, q)?;
+        let t = (k + 1) as f64 / rows as f64;
+        build.defs.insert(id, Def::Row { first, last, t });
+        ids.push(id);
+    }
+    ids.push(last);
+    let mut give = |face: usize, run: &[u32]| {
+        let ends = (run[0], run[run.len() - 1]);
+        build.swept.insert((face, v), ends);
+        if ends.0 != ends.1 {
+            build.row_cache.insert(ends, run[1..run.len() - 1].to_vec());
+        }
+    };
+    match meets {
+        Some((s, at)) => {
+            give(cove.faces.0, &ids[..=at]);
+            give(cove.faces.1, &ids[at..]);
+            build.on_edge.insert((v, s), ids[at]);
+        }
+        None => give(cove.faces.0, &ids),
+    }
     Ok(())
 }
 
@@ -2548,12 +2831,10 @@ fn strip_corner_point(
     toward: u32,
 ) -> u32 {
     let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-    if is_sel(v, c.prev) && is_sel(v, c.next) {
-        match swept.get(&(c.face, v)) {
-            Some(&(qa, _)) if toward == c.prev => qa,
-            Some(&(_, qb)) => qb,
-            None => inside[&(c.face, v)],
-        }
+    if let Some(&(qa, qb)) = swept.get(&(c.face, v)) {
+        if toward == c.prev { qa } else { qb }
+    } else if is_sel(v, c.prev) && is_sel(v, c.next) {
+        inside[&(c.face, v)]
     } else if is_sel(v, toward) {
         let other = if toward == c.next { c.prev } else { c.next };
         on_edge[&(v, other)]
@@ -3090,17 +3371,19 @@ fn rebuild_polygons(facts: &Strips, build: &mut Build) {
                 prev: face.vertices[(i + n - 1) % n],
                 next: face.vertices[(i + 1) % n],
             };
+            // Issue #220: the corner opened around a cove, or this polygon's
+            // part of one.
+            if let Some(&(qa, qb)) = swept.get(&(fi, v)) {
+                cycle.push(qa);
+                if qa != qb {
+                    cycle.extend(row_cache[&(qa, qb)].iter().copied());
+                    cycle.push(qb);
+                }
+                continue;
+            }
             let (sp, sn) = (is_sel(v, c.prev), is_sel(v, c.next));
             match (sp, sn) {
-                (true, true) => match swept.get(&(fi, v)) {
-                    // Issue #220: the corner opened around a cove.
-                    Some(&(qa, qb)) => {
-                        cycle.push(qa);
-                        cycle.extend(row_cache[&(qa, qb)].iter().copied());
-                        cycle.push(qb);
-                    }
-                    None => cycle.push(inside[&(fi, v)]),
-                },
+                (true, true) => cycle.push(inside[&(fi, v)]),
                 (true, false) => cycle.push(on_edge[&(v, c.next)]),
                 (false, true) => cycle.push(on_edge[&(v, c.prev)]),
                 (false, false) => match (on_edge.get(&(v, c.prev)), on_edge.get(&(v, c.next))) {
@@ -3179,8 +3462,9 @@ fn new_point_owners(build: &Build) -> BTreeMap<u32, u32> {
     for (&(_, v), &id) in inside.iter() {
         local.insert(id, v);
     }
-    for (&(_, v), &(_, id)) in swept.iter() {
-        local.insert(id, v);
+    for (&(_, v), &(first, last)) in swept.iter() {
+        local.insert(first, v);
+        local.insert(last, v);
     }
     for (&(a, _), ids) in row_cache.iter() {
         let v = local[&a];
@@ -4828,6 +5112,12 @@ fn corner_patch_wrapped(
     Ok(())
 }
 
+/// How far to the wrong side of a strip's edge an unselected edge must lead
+/// (as the sine of the angle between them) for a point on it to fold the
+/// strip. Exactly in line leaves the strip no width, but folds nothing, and
+/// stays as it is (EBF-05).
+const LEAST_FOLD: f64 = 1e-6;
+
 /// How far (as the sine of the angle between its two sides) an edge must
 /// fold to count as bending out or in.
 const LEAST_BEND: f64 = 1e-3;
@@ -4837,13 +5127,6 @@ const LEAST_BEND: f64 = 1e-3;
 /// or all bend in, alone or with strips lying flat in a face (EBK-16), or a
 /// cross of four on a flat surface (three in a T don't fit, EBK-18).
 fn bends_are_measured(facts: &Strips, build: &Build, v: u32, ring: &[u32], n: usize) -> bool {
-    let bend = |x: u32, y: u32| {
-        let (one, two) = (facts.face_of[&(x, y)], facts.face_of[&(y, x)]);
-        let along = (facts.p(y) - facts.p(x)).normalize_or_zero();
-        newell(facts.mesh, one)
-            .cross(newell(facts.mesh, two))
-            .dot(along)
-    };
     let strips = ring.len() / n;
     let (mut out, mut inward) = (0, 0);
     for i in 0..strips {
@@ -4855,10 +5138,10 @@ fn bends_are_measured(facts: &Strips, build: &Build, v: u32, ring: &[u32], n: us
             let run = (run[0], run[run.len() - 1]);
             (run == ends || run == (ends.1, ends.0)).then_some((x, y))
         });
-        let Some((x, y)) = strip else {
+        let Some(edge) = strip else {
             return false;
         };
-        match bend(x, y) {
+        match facts.bend(edge) {
             b if b > LEAST_BEND => out += 1,
             b if b < -LEAST_BEND => inward += 1,
             _ => {}

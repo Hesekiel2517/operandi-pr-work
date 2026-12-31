@@ -36,8 +36,8 @@ and a mesh with two materials.
 ## Materials mode (note 04)
 
 1. Modes bar: after Polygons, a divider, "Materials" and a popup showing
-   "Material". Smoothing Group is greyed with "no smoothing group tags
-   yet".
+   "Material". Smoothing Group is greyed with "use the Smoothing Group
+   Manager".
 2. Press 4 (or the button): click a polygon: every polygon of that
    material is selected, drawn as an outline (not filled). Polygons button
    is not lit.

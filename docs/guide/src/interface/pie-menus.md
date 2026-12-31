@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.pie.open, operandi.pie.assignKey, operandi.pie.export, operandi.pie.import, operandi.pie.notBuilt, operandi.pie.toolOption, operandi.paint.activeTip, operandi.form.slot, operandi.form.swap, operandi.form.pick, operandi.form.setIcon, operandi.form.chooseIcon ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.pie.open, operandi.pie.assignKey, operandi.pie.export, operandi.pie.import, operandi.pie.notBuilt, operandi.pie.toolOption, operandi.paint.activeTip, operandi.form.slot, operandi.form.swap, operandi.form.pick, operandi.form.setIcon, operandi.form.chooseIcon, operandi.form.chooseScript ; template: concept ; since: 0.1.0 -->
 # Pie menus
 
 A pie menu is a ring of up to eight commands that opens around the
@@ -156,6 +156,13 @@ Pies are edited in the **Form Editor** (**System > Form Editor**, see
      to this one are listed.
    - **Panel popover**: choose a panel in **Panel**. The slot pops that
      panel out on its own next to the pointer, as the **Panels** pie does.
+   - **Script**: click **Choose File…** and pick a Python script (`.py`).
+     The slot runs it, as **System > Run Script…** would. A slot without a
+     label gets the script's name. Operandi runs the file where it is, so if
+     you move it, choose it again. See
+     [Python scripting](../scripting/python.md).
+   - **Macro**: choose one of your stored macros in **Macro**. A slot
+     without a label gets the macro's name. See [Macros](macros.md).
    - **Empty**: the slot stays blank and keeps its place.
 3. Give the slot a **Label**, and an **Icon** if you like (below).
 4. To move a slot, drag it onto another slot: the two swap places and the
@@ -201,7 +208,7 @@ way it was. On a pie you made, the same button deletes it.
 
 ## Giving a pie a key
 
-Every pie, yours too, has a row in the **Input Map** (**Edit > Input
+Every pie, yours too, has a row in the **Input Map** (**System > Input
 Map…**) named **Pie:** and its name.
 
 1. In the Form Editor, open the pie, click the empty space around the

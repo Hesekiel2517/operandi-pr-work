@@ -25,4 +25,5 @@ was. Change a value and that value is written to the material.
 ## Related
 
 - [Polygon tab](index.md)
+- [Smoothing groups](smoothing-groups.md)
 - [Selection modes](../selection/selection-modes.md): Materials mode selects by tag

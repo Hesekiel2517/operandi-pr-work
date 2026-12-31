@@ -489,6 +489,7 @@ impl Widget for DragValue<'_> {
         } else {
             self.inner
         };
+        let before = (self.value.borrow_mut())(None);
         // UIC-90: the value reads from the field's left, its unit after it.
         let mut response = ui
             .scope_builder(
@@ -512,6 +513,24 @@ impl Widget for DragValue<'_> {
         if typed_only {
             note_typed_mixed(ui, &response);
         }
+        // PF-12: a percentage dragged with Ctrl lands on multiples of 5.
+        let snaps = !typed_only
+            && crate::controls::percent_snap::is_percent(&self.suffix)
+            && ui.input(|i| i.modifiers.ctrl);
+        let snapped = |v: f64| {
+            crate::controls::percent_snap::snap_ctrl(v, 1.)
+                .clamp(*self.range.start(), *self.range.end())
+        };
+        if snaps && response.dragged() && response.changed() {
+            // egui keeps the exact travel itself, so only what it wrote is
+            // snapped.
+            let mut get_set = self.value.borrow_mut();
+            let new = snapped(get_set(None));
+            get_set(Some(new));
+            if new == before {
+                response.flags.remove(egui::response::Flags::CHANGED);
+            }
+        }
         // The arrows: drag sideways to change the value. Shift is coarser;
         // Option or the physical Ctrl key finer (F1: Ctrl is never Cmd here).
         let key = format!("{:?}", response.id);
@@ -519,7 +538,9 @@ impl Widget for DragValue<'_> {
         if drag.dragged() && !typed_only {
             let dx = f64::from(drag.drag_delta().x);
             let m = ui.input(|i| i.modifiers);
-            let step = if m.shift {
+            let step = if snaps {
+                1.
+            } else if m.shift {
                 10.
             } else if m.alt || m.ctrl {
                 0.1
@@ -529,11 +550,19 @@ impl Widget for DragValue<'_> {
             if dx != 0. {
                 let mut get_set = self.value.borrow_mut();
                 let old = get_set(None);
-                let mut new = old + dx * self.speed * step;
-                if self.integral {
-                    new = new.round();
-                }
-                let new = new.clamp(*self.range.start(), *self.range.end());
+                // Where a snapping drag has got to between two steps.
+                let travel = response.id.with("percent-travel");
+                let new = if snaps {
+                    let exact = ui.data(|d| d.get_temp(travel)).unwrap_or(old) + dx * self.speed;
+                    let exact = exact.clamp(*self.range.start(), *self.range.end());
+                    ui.data_mut(|d| d.insert_temp(travel, exact));
+                    snapped(exact)
+                } else {
+                    ui.data_mut(|d| d.remove::<f64>(travel));
+                    let new = old + dx * self.speed * step;
+                    let new = if self.integral { new.round() } else { new };
+                    new.clamp(*self.range.start(), *self.range.end())
+                };
                 if new != old {
                     get_set(Some(new));
                     response.mark_changed();
@@ -562,6 +591,7 @@ impl Widget for DragValue<'_> {
             }
         }
         if drag.drag_started() || drag.drag_stopped() {
+            ui.data_mut(|d| d.remove::<f64>(response.id.with("percent-travel")));
             ui.ctx().request_repaint();
         }
         fold_drag_steps(ui, &response, &drag);
@@ -834,6 +864,68 @@ mod tests {
                 repeat: false,
                 modifiers: Modifiers::NONE,
             }]);
+        }
+    }
+
+    /// PF-12: a percentage dragged with Ctrl shows only multiples of 5, by
+    /// its box and by its arrows; a plain number doesn't snap.
+    #[test]
+    fn ctrl_snaps_a_dragged_percentage_to_fives() {
+        // Every value shown over a 60 point drag of the box or its arrows.
+        let drag = |suffix: &str, on_arrows: bool| {
+            let ctx = Context::default();
+            let mut value = 37.4;
+            let mut rect = Rect::NOTHING;
+            let mut seen = Vec::new();
+            let mut frame = |events: Vec<Event>| {
+                let raw = RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(400., 300.))),
+                    events,
+                    modifiers: Modifiers::CTRL,
+                    focused: true,
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let field = DragValue::new(&mut value)
+                            .speed(0.5)
+                            .range(0. ..=100.)
+                            .suffix(suffix);
+                        rect = ui.add(field).rect;
+                    });
+                });
+                (value, rect)
+            };
+            let (_, rect) = frame(vec![]);
+            let at = if on_arrows {
+                rect.right_center() - vec2(3., 0.)
+            } else {
+                rect.left_center() + vec2(8., 0.)
+            };
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::CTRL,
+            };
+            frame(vec![Event::PointerMoved(at)]);
+            frame(vec![button(at, true)]);
+            for step in 1..=20 {
+                let to = at + vec2(3. * step as f32, 0.);
+                seen.push(frame(vec![Event::PointerMoved(to)]).0);
+            }
+            seen.push(frame(vec![button(at + vec2(60., 0.), false)]).0);
+            seen
+        };
+        for on_arrows in [false, true] {
+            let seen = drag(" %", on_arrows);
+            let moved = seen.iter().skip_while(|v| **v == 37.4);
+            assert!(moved.clone().count() > 10, "{seen:?}");
+            assert!(moved.clone().all(|v| v % 5. == 0.), "{seen:?}");
+            let last = *seen.last().unwrap();
+            assert!((60. ..=70.).contains(&last), "full speed: {seen:?}");
+            let plain = drag("", on_arrows);
+            assert!(plain.iter().any(|v| v % 5. != 0. && *v != 37.4));
         }
     }
 

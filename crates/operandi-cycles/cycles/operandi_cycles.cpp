@@ -17,6 +17,7 @@
 #include <exception>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -4733,6 +4734,20 @@ Session &kept_session(OcSession &state,
   return *state.session;
 }
 
+/* Throws once when a test asked for it (OC_TEST_THROW_*). `thrown` belongs
+ * to the render; several of Cycles' threads can be here at once. */
+void throw_if_testing(const OcControl *control,
+                      const Progress &progress,
+                      std::atomic<bool> &thrown)
+{
+  const uint32_t command = load_command(control);
+  const bool wanted = command == OC_TEST_THROW_PREPARING ||
+                      (command == OC_TEST_THROW_SAMPLING && progress.get_current_sample() > 0);
+  if (wanted && !thrown.exchange(true)) {
+    throw std::runtime_error("a test asked for this error");
+  }
+}
+
 int render(OcSession &state,
            const OcMesh *meshes,
            uint32_t mesh_count,
@@ -4810,8 +4825,12 @@ int render(OcSession &state,
   const std::thread::id caller = std::this_thread::get_id();
   bool finishing = false;
   std::atomic<bool> cancelled{false};
+  std::atomic<bool> test_thrown{false};
   /* Called from any thread (Cycles polls it while it works). */
   auto cancel_if_asked = [&]() {
+    if (std::this_thread::get_id() != caller) {
+      throw_if_testing(control, session.progress, test_thrown);
+    }
     if (load_command(control) == OC_CANCEL && !cancelled.exchange(true)) {
       session.progress.set_cancel("Cancelled");
     }
@@ -5221,6 +5240,7 @@ struct OcLive {
   LiveDisplayDriver *display = nullptr;
   Kept kept;
   std::atomic<uint32_t> samples{1};
+  std::atomic<bool> test_thrown{false};
 };
 
 namespace {
@@ -5247,6 +5267,7 @@ void report_live_progress(OcLive &live)
     return;
   }
   Session &session = *live.session;
+  throw_if_testing(c, session.progress, live.test_thrown);
   string status, substatus;
   session.progress.get_status(status, substatus);
   uint32_t state = OC_LIVE_RENDERING;

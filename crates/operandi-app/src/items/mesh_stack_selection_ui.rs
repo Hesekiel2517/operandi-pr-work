@@ -131,6 +131,7 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
         roots: vec!["New".into(), "Existing".into()],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 
@@ -563,10 +564,7 @@ impl Operandi {
             }
             return;
         };
-        let what = the_op
-            .kind
-            .def()
-            .map_or("polygons", |d| d.selection_element().plural());
+        let what = the_op.kind.selection_element().plural();
         let below = stack.ops[..index].to_vec();
         let users = scene.selection_item_users(link.item).len();
         let name = scene

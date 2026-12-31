@@ -22,6 +22,7 @@ pub mod driving;
 pub(crate) mod falloff_channels;
 pub mod haul_assign;
 pub mod key_bulk;
+pub mod key_sets;
 pub mod kit_channels;
 pub mod kit_drivers;
 pub mod layer_channels;

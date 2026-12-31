@@ -437,6 +437,29 @@ impl Scene {
         self.images.iter().find(|i| i.id == id)
     }
 
+    /// The image a command line or script means by `word`: its name, else
+    /// its file (a still's before a sequence it is part of), else its id.
+    /// A number is never a place in the list (CLN-20..25; taking a path
+    /// and our own id is Operandi's choice).
+    pub fn image_called(&self, word: &str) -> Result<&SceneImage> {
+        let first = |fits: &dyn Fn(&SceneImage) -> bool| self.images.iter().find(|i| fits(i));
+        first(&|i| i.name == word)
+            .or_else(|| first(&|i| i.path == word && i.sequence.is_none()))
+            .or_else(|| self.sequence_with_file(word))
+            .or_else(|| self.image(word.parse().ok()?))
+            .ok_or_else(|| format!("No scene image {word}"))
+    }
+
+    /// The loaded sequence `path` is a file of.
+    fn sequence_with_file(&self, path: &str) -> Option<&SceneImage> {
+        let path = std::path::Path::new(path);
+        self.images.iter().find(|i| {
+            let beside = std::path::Path::new(&i.path);
+            let sequence = i.sequence.as_ref();
+            sequence.is_some_and(|s| beside == path || s.has_file(beside, path))
+        })
+    }
+
     /// The image entry for `path`, adding one named after the file (without its extension, BD-Q20) if the
     /// scene has none yet (BD-03).
     pub fn image_for_path(&mut self, path: &str, width: u32, height: u32) -> Result<u64> {

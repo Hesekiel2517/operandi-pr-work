@@ -204,6 +204,17 @@ impl LiveSession {
         self.raw.as_ref().map_or(0, |r| r.id())
     }
 
+    /// The next update's session reads `command` (a test's `TEST_THROW_*`).
+    #[cfg(all(test, feature = "cycles"))]
+    pub(crate) fn start_with_test_command(
+        &mut self,
+        command: &'static std::sync::atomic::AtomicU32,
+    ) {
+        let mut raw = crate::ffi::live::RawLive::new(&self.feed).unwrap();
+        raw.set_test_command(command);
+        self.raw = Some(raw);
+    }
+
     /// True while a Cycles session runs.
     pub fn is_running(&self) -> bool {
         #[cfg(feature = "cycles")]

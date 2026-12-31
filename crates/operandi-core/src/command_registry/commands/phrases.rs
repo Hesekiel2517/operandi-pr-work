@@ -94,6 +94,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("vert.center all").undo(),
     action("Set Part", Modeling, "Opens Polygon Set Part.")
         .modo("poly.setPart").ui(),
+    action("Set Smoothing Group", Modeling, "Opens Set Smoothing Group: the selected polygons' smoothing group, or none (SMG-10).")
+        .modo("poly.setSmooth").ui(),
+    action("Smoothing Group Manager...", Modeling, "Opens the Smoothing Group Manager palette: a button per group, and selecting by group (SMG-20).")
+        .operandi().ui(),
+    action("Select by Smoothing Group", Selection, "Opens Select by Smoothing Group: polygons that share a letter, or match exactly (SMG-30).")
+        .modo("select.smgp").ui(),
+    action("Expand Selection by Smoothing Group", Selection, "Grows the polygon selection over neighbors that share a smoothing group (SMG-34).")
+        .modo("select.smgp expand").undo(),
     action("Set Position", Modeling, "Opens Set Vertex Position.")
         .modo("vert.set").ui(),
     action("Absolute Scaling", Modeling, "Opens or closes the Absolute Scaling window.")

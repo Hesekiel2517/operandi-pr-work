@@ -217,6 +217,7 @@ fn flip_view(a: &mut Operandi, view: View, other: View) {
 
 /// The shortcut audit's small commands (2026-12-22, section 4).
 fn audit_commands(r: &mut Commands) {
+    crate::render::render_item_command::register(r);
     crate::render_selected::register(r);
     crate::items::add_item_key::register(r);
     crate::window_layout::find_window::register(r);

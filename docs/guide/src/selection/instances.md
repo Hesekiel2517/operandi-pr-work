@@ -9,8 +9,8 @@ An instance of a mesh with a [Mesh Stack](../panels/mesh-stack-tool-steps.md) sh
 
 In **Items** mode, with one or more mesh items selected:
 
-- **Shift+D** (**Instance** in the **Item Operations** menu) makes an instance of each selected item and of everything under it. The new items sit under each other the same way, and a child that is selected along with its parent is not made twice.
-- **Shift+Alt+D** (**Instance Without Children**) makes an instance of the selected items only. If a parent and its child are both selected, the new child sits under the new parent.
+- **Shift+D** (**Instance** on the **Duplicate** tool tab and in the **Item Operations** menu) makes an instance of each selected item and of everything under it. The new items sit under each other the same way, and a child that is selected along with its parent is not made twice.
+- **Shift+Alt+D** (**Instance Without Children**, or **Alt**-click **Instance**) makes an instance of the selected items only. If a parent and its child are both selected, the new child sits under the new parent.
 
 The new items appear in the same place as the originals. The instances of the items you had selected end up selected, ready to move. Items that have no mesh of their own, such as locators, are copied when they come along as children.
 

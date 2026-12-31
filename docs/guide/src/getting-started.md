@@ -184,6 +184,10 @@ and the look around drag does nothing. To turn, switch the view to
 **Perspective** or **Orthographic** in its view menu. **Bottom** is
 **Top** seen from below: X points left and Z points down.
 
+Zooming in heads for the surface under the pointer. With nothing there,
+it closes in on the middle of the view, down to a hundredth of a
+millimetre, and the grid gets finer as you go.
+
 As soon as you hold the keys over a view, and while you drag, the
 pointer shows what the drag does: a circular arrow to orbit (also for
 roll and look around), four arrowheads to pan, a magnifying glass to
@@ -225,7 +229,8 @@ angle, however you left the view last time.
 bottom of the window.
 
 > **Tip:** If your hand already knows another set of navigation gestures,
-> **Edit > Preferences…** (**Ctrl+,**) has other presets under **Input**,
+> **System > Preferences…** (**Ctrl+,**; on a Mac, **Operandi >
+> Preferences…**) has other presets under **Input**,
 > such as middle-button navigation without **Alt**.
 
 ## Undo and redo

@@ -21,6 +21,7 @@ The entries of the **Window** menu, in order. A **▸** opens a submenu. Keys in
   - **Preset Browser** · `operandi.panel.show kind:{Preset Browser}`
   - **Command History** · `operandi.panel.show kind:{Command History}`
   - **Vertex Normal Tools** · `operandi.panel.show kind:{Vertex Normal Tools}`
+  - **Smoothing Group Manager** · `operandi.panel.show kind:{Smoothing Group Manager}`
   - **Statistics** · `operandi.panel.show kind:{Statistics}`
   - **Tool Presets** · `operandi.panel.show kind:{Tool Presets}`
   - **Import Structure** · `operandi.panel.show kind:{Import Structure}`

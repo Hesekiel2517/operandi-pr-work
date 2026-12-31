@@ -28,6 +28,8 @@ impl Editor {
         swap(&mut a.scene, &mut b.scene);
         swap(&mut a.kit_observers, &mut b.kit_observers);
         if a.scene.tool_curve_stack.is_some() || b.scene.tool_curve_stack.is_some() {
+            // `b` has the scene being left by now; `a` still has the rest.
+            a.history.falloff_left = a.falloff_to_leave(&b.scene);
             a.clear_tool_curves();
             a.restore_tool_curves();
         }
@@ -92,8 +94,10 @@ impl Editor {
         );
         swap(&mut a.symmetry_unpaired, &mut b.symmetry_unpaired);
         swap(&mut a.history.falloff_edit, &mut b.history.falloff_edit);
+        swap(&mut a.history.falloff_left, &mut b.history.falloff_left);
         swap(&mut a.falloff_element, &mut b.falloff_element);
         swap(&mut a.falloff_stamps, &mut b.falloff_stamps);
+        a.take_back_falloff();
         swap(&mut a.background_cache, &mut b.background_cache);
         swap(&mut a.mesh_stack, &mut b.mesh_stack);
         swap(&mut a.physics, &mut b.physics);
@@ -217,6 +221,7 @@ fn every_field_is_sorted(e: Editor) {
 fn every_history_field_is_sorted(h: crate::History) {
     let crate::History {
         falloff_edit: _,
+        falloff_left: _,
         // Document (swapped above).
         undo: _,
         redo: _,
@@ -276,5 +281,6 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         dispatch_depth: _,
         tweak_held: _,
         extend_drag_return: _,
+        kept_by_mode_button: _,
     } = t;
 }

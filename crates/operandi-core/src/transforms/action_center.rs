@@ -44,6 +44,12 @@ pub enum CenterMode {
     Parent,
     /// The mesh item's own pivot (its world position). Rulebook ACS table.
     Pivot,
+    /// The World and Local buttons. World (Origin axes), Items mode: the
+    /// center of the item selected last, which the others turn and spread
+    /// about (WLT-20..24). Local (Local axes) there: each item's own, as
+    /// `Local`. In a component mode both: the item's center (WLT-30), the
+    /// first selected of several meshes (WLT-46).
+    LastItem,
 }
 
 /// A world point stored in nanometre steps, so contexts stay comparable.
@@ -80,6 +86,7 @@ impl CenterMode {
             Self::Part(_) => "Part",
             Self::Parent => "Parent",
             Self::Pivot => "Pivot",
+            Self::LastItem => "World",
         }
     }
 }
@@ -245,6 +252,16 @@ impl ActionContext {
         center: CenterMode::Local,
         axis: AxisOrientation::Local,
     };
+    /// The World button (WLT-01).
+    pub const WORLD_AXIS: Self = Self {
+        center: CenterMode::LastItem,
+        axis: AxisOrientation::Origin,
+    };
+    /// The Local button (WLT-01).
+    pub const LOCAL_AXIS: Self = Self {
+        center: CenterMode::LastItem,
+        axis: AxisOrientation::Local,
+    };
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActionFrame {
@@ -346,7 +363,7 @@ impl ActionContext {
             } else {
                 box_centre(border.iter().map(|&v| item.mesh.vertices[v as usize]))
             }
-        } else if self.center == CenterMode::Origin {
+        } else if matches!(self.center, CenterMode::Origin | CenterMode::LastItem) {
             scene.workplane_origin()
         } else {
             // None is like Automatic (rulebook ACS table); Selection, its
@@ -395,6 +412,25 @@ pub fn local_clusters(
     mesh: &crate::Mesh,
     moved: &BTreeSet<u32>,
     selection: &crate::Selection,
+) -> LocalClusters {
+    clusters(mesh, moved, selection, false)
+}
+
+/// [`local_clusters`] for the Local button (WLT-33..43): every piece keeps
+/// the frame it would get alone, however many there are.
+pub fn own_clusters(
+    mesh: &crate::Mesh,
+    moved: &BTreeSet<u32>,
+    selection: &crate::Selection,
+) -> LocalClusters {
+    clusters(mesh, moved, selection, true)
+}
+
+fn clusters(
+    mesh: &crate::Mesh,
+    moved: &BTreeSet<u32>,
+    selection: &crate::Selection,
+    alone: bool,
 ) -> LocalClusters {
     use std::collections::BTreeMap;
     let index: BTreeMap<u32, usize> = moved.iter().enumerate().map(|(i, &v)| (v, i)).collect();
@@ -522,8 +558,8 @@ pub fn local_clusters(
         entry.1 = entry.1.min(v);
     }
     let edges = selection.mode == Mode::Edge && !selection.edges.is_empty();
-    let mut pieces = own_pieces(members, &mut normals, edges);
-    if let Some((&first, _)) = rank.iter().min_by_key(|(_, key)| **key) {
+    let mut pieces = own_pieces(members, &mut normals, edges, alone);
+    if !alone && let Some((&first, _)) = rank.iter().min_by_key(|(_, key)| **key) {
         relative_to_first(&mut pieces, first);
     }
     // Clusters are numbered in the order of their lowest point, so a
@@ -548,13 +584,15 @@ pub fn local_clusters(
 /// several pieces each keeps its AFS-15 frame (provisional, AFS-Q16): Z
 /// with AFS-02's signs, so two opposite walls still lean the same way under
 /// AFS-12 (Jason, 2026-11-28). A lone edge has AFS-16's edge frame however
-/// many pieces there are (LCE-30, `lone_edge_axes`).
+/// many pieces there are (LCE-30, `lone_edge_axes`). `alone`: each piece as
+/// if it were the only one.
 fn own_pieces(
     members: std::collections::BTreeMap<usize, Vec<DVec3>>,
     normals: &mut std::collections::BTreeMap<usize, Vec<DVec3>>,
     edges: bool,
+    alone: bool,
 ) -> std::collections::BTreeMap<usize, LocalPiece> {
-    let only = members.len() == 1;
+    let only = alone || members.len() == 1;
     members
         .into_iter()
         .map(|(r, cloud)| {

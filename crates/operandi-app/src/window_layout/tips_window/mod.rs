@@ -149,6 +149,22 @@ impl Open {
         Self::new(pages, last.unwrap_or(0), false, seen.hide)
     }
 
+    /// Leaves out the tips about a key the user hasn't set. None when no
+    /// other is left.
+    fn without_unset_keys(mut self, tips: &[Tip], is_set: impl Fn(&str) -> bool) -> Option<Self> {
+        let usable = |page: &usize| {
+            let mut keys = tips[*page].keys.iter().filter(|k| k.fixed.is_none());
+            keys.all(|k| is_set(&k.action))
+        };
+        // The one it was going to show, or the next that can be shown.
+        self.pages.rotate_left(self.at);
+        let first = self.pages.iter().copied().find(|p| usable(p))?;
+        self.pages.retain(usable);
+        self.pages.sort_unstable();
+        self.at = self.pages.iter().position(|p| *p == first)?;
+        Some(self)
+    }
+
     fn page(&self) -> usize {
         self.pages[self.at]
     }
@@ -185,7 +201,8 @@ impl Operandi {
             return;
         }
         let seen = Tips::load(&self.environment.paths().tips());
-        self.tips.open = Some(Open::from_help(Tip::all(), &seen));
+        self.tips.open = Open::from_help(Tip::all(), &seen)
+            .without_unset_keys(Tip::all(), |action| self.tip_key(action).is_some());
     }
 
     /// Each frame: the launch's tip once it's due, then the open window.
@@ -248,7 +265,9 @@ impl Operandi {
             LaunchStep::Show => {
                 self.tips.launch_done = true;
                 let seen = Tips::load(&self.environment.paths().tips());
-                self.tips.open = Open::at_launch(Tip::all(), &seen);
+                self.tips.open = Open::at_launch(Tip::all(), &seen).and_then(|open| {
+                    open.without_unset_keys(Tip::all(), |action| self.tip_key(action).is_some())
+                });
             }
         }
     }

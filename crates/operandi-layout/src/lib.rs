@@ -88,6 +88,7 @@ impl Pane {
         match self {
             Self::Viewport(_) => Self::Viewport(key),
             Self::Uv(_) => Self::Uv(key),
+            Self::Missing(_) => Self::Missing(key),
             other => other,
         }
     }
@@ -1699,9 +1700,9 @@ impl Layout {
     /// bottom right. The quad's dividers are linked: one cross.
     pub fn split_quad(&mut self, view: u32, others: [u32; 3]) -> Result<(), String> {
         let pane = self
-            .view_pane(view)
+            .pane_with_key(view)
             .ok_or_else(|| format!("{} isn't in this layout", Pane::Viewport(view).title()))?;
-        if others.iter().any(|&o| self.view_pane(o).is_some()) {
+        if others.iter().any(|&o| self.pane_with_key(o).is_some()) {
             return Err("A quad needs new views".into());
         }
         self.leave_maximized_for_split(pane);
@@ -1717,6 +1718,12 @@ impl Layout {
                 .map(|&o| tree.tiles.insert_pane(pane.with_key(o))),
         );
         tree.tiles.insert(at, quad_grid(children));
+        // An empty panel's or a kit view's copies show the same.
+        if let Pane::Missing(_) = pane
+            && let Some(kind) = self.missing.get(&view).cloned()
+        {
+            self.missing.extend(others.map(|o| (o, kind.clone())));
+        }
         Ok(())
     }
 

@@ -7,7 +7,8 @@ pub enum ModeRouteEligibility {
     /// Nothing is open: the mode changes at once.
     Direct,
     /// A tool is open. Changing mode drops it first, like picking another
-    /// tool does (Jason, 2026-11-05): one keypress, two results.
+    /// tool does (Jason, 2026-11-05): one keypress, two results. A click on
+    /// a mode's button can keep the tool on instead (mode_button.rs).
     DropsToolFirst,
 }
 impl Editor {
@@ -79,9 +80,6 @@ impl Editor {
     /// step for both.
     pub(crate) fn dispatch_tag_mode(&mut self, convert: bool) -> Result<()> {
         let kind = self.polygon_tag_kind;
-        if let Some(reason) = kind.unavailable_reason() {
-            return Err(format!("{}: {reason}", kind.label()));
-        }
         // An open tool is dropped first, as by any mode button.
         if self.mode_route_eligibility() == ModeRouteEligibility::DropsToolFirst {
             let mode = self.scene.selection.mode;

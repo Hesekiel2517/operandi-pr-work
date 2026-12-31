@@ -70,8 +70,9 @@ mod commands;
 use commands::qa;
 #[allow(unused_imports)]
 use commands::{
-    command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
-    mcp_pointer, project_query, python_ui, script_ask, view_camera, window_query,
+    command, command_handlers, command_history, command_history_ui, i2_route, identity_audit,
+    macro_panel, macro_recorder, macro_run, macro_store, macro_ui, mcp, mcp_pointer, project_query,
+    python_ui, script_ask, view_camera, window_query,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -219,8 +220,8 @@ use graphics::volume_deform_cache;
 use graphics::{
     arc_handles, backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena,
     gpu_backend, gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
-    matcap_render, material_gpu, onion_gpu, outline, particle_gpu, session_draw, session_handles,
-    splat_cache, splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
+    matcap_render, material_gpu, morph_cage_gpu, onion_gpu, outline, particle_gpu, session_draw,
+    session_handles, splat_cache, splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -257,7 +258,7 @@ mod polygons;
 use polygons::{
     bevel_panel, detriangulate_dialog, edit_panel, flip_it_dialog, mesh_cleanup_dialog,
     polygon_align, polygon_part_dialog, polygon_unify_dialog, reduction_panel, relax_mesh_dialog,
-    smooth_shift_panel, spike_panel, subdivide_ui, taz_kits_dialog,
+    smooth_shift_panel, smoothing_group_ui, spike_panel, subdivide_ui, taz_kits_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -492,9 +493,8 @@ struct UntilQuit {
     /// When the "Try Trackball Rotation?" note started to show
     /// (trackball_offer.rs).
     trackball_offer: Option<f64>,
-    /// The "Space for selection modes?" note: asked for, and when it
-    /// started to show (space_mode_keys.rs).
-    space_offer: Option<Option<f64>>,
+    /// The "Space for selection modes?" note (space_mode_keys.rs).
+    space_offer: Option<input_devices::space_mode_keys::SpaceNote>,
 }
 
 #[derive(Default)]
@@ -676,9 +676,15 @@ operandi_state! {
     show_locked: bool = true,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
     show_falloffs: bool = true,
+    /// The shown falloff's weights, kept until they change.
+    falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Bend++'s ring shading, the same way.
+    ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
+    /// The falloff layer that press draws, 0 the first (its Draw button's).
+    falloff_draw_layer: usize,
     /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
     /// FO-54: the last browsed Image falloff picture, used for the picker folder.
@@ -769,14 +775,19 @@ operandi_state! {
     mesh_cleanup_notice: Option<String>,
     cleanup_options: mesh_cleanup_dialog::CleanupOptions,
     set_part: Option<polygon_part_dialog::SetPartDialog>,
+    /// Smoothing group dialogs and the manager's lights.
+    smoothing_group: smoothing_group_ui::SmoothingGroupUi,
     /// The last name Set Part applied this run (original-compatible A6).
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
+    frame_memory: transforms::center_pivot_ui::FrameMemory,
     element_state: Option<element_states_ui::ElementStateDialog>,
     actors_ui: Box<anim::actors_bar::ActorsUi>,
     /// The onion skins the 3D views show (anim/onion_view.rs).
     onion_skins: anim::onion_view::OnionSkins,
+    /// The Cage look of meshes shown at a morph (viewport/morph_cage.rs).
+    morph_cage: std::cell::RefCell<viewport::morph_cage::MorphCage>,
     /// Auto Fit as last saved; `None` until the first frame reads it.
     action_preferences: Option<settings::action_preferences::ActionPreferences>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
@@ -868,6 +879,8 @@ operandi_state! {
     opened_url: Option<String>,
     /// F1 / Help > What's This? (help_mode.rs).
     help_mode: help_mode::HelpMode,
+    /// The Game tools' walk through the scene (view/game_navigation.rs).
+    game_navigation: view::game_navigation::GameNavigation,
     /// Window > Frame Time readout in the viewport.
     show_frame_time: bool,
     /// The Alt+Shift+wheel field of view readout: which view, and until
@@ -927,8 +940,26 @@ operandi_state! {
     /// DPM-11: each draw tool's last Mode (Add/Edit/Delete/Insert), and
     /// the Tube's current point (SPEC-DRAW-POINT-MODE).
     point_modes: draw_tools::PointModes,
-    /// Create panel groups folded shut, by title. They all start open.
-    create_folded: std::collections::BTreeSet<String>,
+    /// Create panel groups folded shut, by title. They start open, but the
+    /// Rename tab's Utilities.
+    create_folded: std::collections::BTreeSet<String>
+        = [items::rename_tab::UTILITIES.to_owned()].into(),
+    /// The Deformers tab's Lattice window (deformers_tab.rs).
+    lattice_dialog: Option<items::deformers_tab::LatticeDialog>,
+    /// The Controls tab's switches and fields, and its Assign window
+    /// (controls_tab.rs).
+    controls_tab: items::controls_tab::ControlsTab,
+    assign_region_dialog: Option<items::controls_tab::AssignDialog>,
+    /// Which meshes have command regions (command_region_view.rs).
+    region_meshes: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
+    /// Its Wrap window.
+    wrap_dialog: Option<items::deformers_tab::WrapDialog>,
+    /// Its Curve Constraint window.
+    constraint_dialog: Option<items::deformers_tab::ConstraintDialog>,
+    /// And its Spline window.
+    spline_dialog: Option<items::deformers_tab::NodesDialog>,
+    /// The Rename tab's fields (rename_tab.rs).
+    rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
     /// per base mesh (duplicate_view.rs).
     duplicate_cache: std::cell::Cell<Option<duplicate_view::DupBounds>>,
@@ -948,13 +979,15 @@ operandi_state! {
     select_dialog: Option<select_tools_ui::SelectDialog>,
     /// Heat Weight / Auto Part by Distance (Taz' kits).
     kit_dialog: Option<taz_kits_dialog::KitDialog>,
+    /// The scene as it was when a Morph Push drag began (morph_push_tool.rs).
+    morph_push_from: Option<Scene>,
     /// Retopo Sketch's stroke so far (world points on the background).
     retopo_stroke: Vec<DVec3>,
     /// Mesh Paint's click or stroke in progress (mesh_paint_ui.rs).
     mesh_paint: mesh_paint_ui::Gesture,
-    /// Mesh Paint's settings from its last use this session (#46): the
-    /// next start picks them up.
-    mesh_paint_memory: Option<operandi_core::mesh_paint::MeshPaintSettings>,
+    /// Mesh Paint's settings from its last use this session (#46) and what
+    /// each variant copies: the next start picks them up.
+    mesh_paint_memory: painting_ui::mesh_paint_memory::Memory,
     /// Topology Pen's drag, weld and pre-highlight state.
     pen: topology_pen_ui::PenUi,
     /// Save Environment Preset…'s options dialog (environment_preset_ui.rs).
@@ -1036,6 +1069,9 @@ operandi_state! {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
+    /// The picked Mesh Stack operation whose drags in the view Q or Esc
+    /// turned off (items/mesh_op_drag.rs).
+    mesh_op_drag_off: Option<operandi_core::mesh_stack_editor::OpRef>,
     /// The Mesh Stack list's input rows: which ops show their Selection and
     /// Falloffs the other way from the default, the Add Selection
     /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
@@ -1287,6 +1323,9 @@ operandi_state! {
     pose: pose_tool_ui::PoseTool,
     /// The Script Console and the running script (python_ui.rs).
     python: python_ui::PythonConsole,
+    /// The macro recorder, the macro that runs and the stored ones
+    /// (macro_ui.rs).
+    macros: Box<macro_ui::Macros>,
     /// Kits whose Python part is started (kit API 2).
     kit_pythons: kit_commands::KitPythons,
     anim_ui: anim_ui::AnimUi,
@@ -1334,6 +1373,12 @@ operandi_state! {
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
+    /// The last press on Bend++'s curve, so the next one can make it a
+    /// double-click that adds a ring.
+    last_curve_press: Option<(f64, Pos2)>,
+    /// The Bend++ ring last pointed at, whose handles stay up while the
+    /// pointer is near it.
+    bend_ring_pointed: std::cell::Cell<Option<usize>>,
     polygon_click_seeds: Option<PolygonClickSeeds>,
     /// This press applied Bridge or Spike on mouse down (click_finish.rs),
     /// so its release isn't a second Apply.
@@ -1374,6 +1419,8 @@ operandi_state! {
     /// Shift was held as the current drag began: a percent haul snaps to
     /// tens (PF-12, `percent_snap.rs`).
     handle_coarse: bool,
+    /// The held press has moved far enough to be a drag (`still_a_click`).
+    handle_press_moved: bool,
     /// The Planar locator's host item for World Coordinates off, memoised
     /// per locator and edit (planar_texture_ui.rs).
     planar_host: std::cell::RefCell<Option<(planar_texture_ui::HostKey, Option<u64>)>>,
@@ -1621,10 +1668,7 @@ impl Operandi {
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),
         );
-        app.input_preferences =
-            preferences::InputPreferences::load(&app.environment.paths().input_preferences());
-        app.input_preferences.options.apply_style(&cc.egui_ctx);
-        dialog_place::set_under_mouse(app.input_preferences.options.dialogs_under_mouse);
+        app.load_input_preferences(&cc.egui_ctx);
         app.selection_preferences = selection_preferences::SelectionPreferences::load(
             &app.environment.paths().selection_preferences(),
         );
@@ -2831,6 +2875,7 @@ impl Operandi {
         // A big cache file is read on the build thread, with the window free.
         self.physics_build_on_a_thread();
         self.editor.physics_load_cache(&path);
+        self.mesh_paint_scene_opened(Some(path.clone()));
         self.path = Some(path);
         self.clear_fields();
         self.name = self
@@ -3102,6 +3147,7 @@ impl Operandi {
         self.camera.distance = self
             .units_preferences
             .fit_distance((hi - lo).length(), w, h)
+            .max(camera::MIN_DISTANCE)
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
@@ -3173,6 +3219,18 @@ impl Operandi {
             (self.mesh_cleanup.is_some(), "Mesh Cleanup dialog"),
             (self.mesh_cleanup_notice.is_some(), "Mesh Cleanup result"),
             (self.set_part.is_some(), "Set Part dialog"),
+            (self.lattice_dialog.is_some(), "Lattice dialog"),
+            (self.wrap_dialog.is_some(), "Wrap dialog"),
+            (self.constraint_dialog.is_some(), "Curve Constraint dialog"),
+            (self.spline_dialog.is_some(), "Spline dialog"),
+            (
+                self.assign_region_dialog.is_some(),
+                "Assign Command Region dialog",
+            ),
+            (
+                self.smoothing_group.dialog.is_some(),
+                "smoothing group dialog",
+            ),
             (
                 self.shading.rename_material.is_some(),
                 "Rename Material dialog",
@@ -3203,6 +3261,8 @@ impl Operandi {
             (self.kits.asking.is_some(), "kit command's dialog"),
             (self.python.ask.on_screen(), "script's question"),
             (self.python.ask.progress_on_screen(), "script's progress"),
+            (self.macros.asking(), "macro dialog"),
+            (self.macros.blocks_input(), macro_run::DIALOG_NAME),
             (self.report_bug.is_modal(), "Report Bug or Idea dialog"),
             (self.unify_count.is_some(), "Unify result"),
             (self.preset_dialog.is_some(), "preset dialog"),
@@ -3269,6 +3329,7 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        self.follow_mesh_op_pick();
         self.drop_paint_keys(ctx);
         self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
@@ -3436,6 +3497,10 @@ impl Operandi {
         }
         // DMN-01: Dimensions counts as a tool, so it goes before the clears.
         if self.dimensions_escape(ctx) {
+            return true;
+        }
+        // MSH-20: a picked mesh operation's drags drop like a tool.
+        if self.drop_mesh_op_drag_keys(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in
@@ -3632,7 +3697,7 @@ impl Operandi {
                         *c = "operandi.channel.copy".into();
                     }
                     "Paste Selection" if !self.editor.anim.channel_clipboard.is_empty() => {
-                        *c = "operandi.channel.paste".into();
+                        *c = self.channel_paste_line(ctx);
                     }
                     _ => {}
                 }
@@ -3874,6 +3939,7 @@ impl Operandi {
         self.form_editor_frame_begin(ctx);
         self.tick_view_motion(ctx);
         self.tick_space_mouse(ctx);
+        self.tick_game_navigation(ctx);
         // Decided once per frame: the dock tree is out of `views` while it
         // draws, so panels drawn inside it can't ask the tree themselves.
         self.layouts.message_line_here = self.message_line_in_tool_properties();
@@ -3881,6 +3947,8 @@ impl Operandi {
         self.anim_frame(ctx);
         // A running script's calls and the Script Console (python_ui.rs).
         self.python_frame(ctx);
+        // A macro that takes longer than a moment (macro_run.rs).
+        self.macro_frame(ctx);
         self.kit_worker_frame(ctx);
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
@@ -3958,6 +4026,7 @@ impl Operandi {
         self.dialogs(ctx);
         self.mesh_cleanup_dialog(ctx);
         self.set_part_dialog(ctx);
+        self.smoothing_group_dialog(ctx);
         self.rename_material_dialog(ctx);
         self.kit_manager_dialogs(ctx);
         self.save_profile_dialog(ctx);
@@ -3978,6 +4047,7 @@ impl Operandi {
         self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.kit_args_dialog(ctx);
+        self.macro_dialog(ctx);
         self.script_ask_dialog(ctx);
         self.script_progress_window(ctx);
         self.report_bug_frame(ctx);
@@ -3998,11 +4068,10 @@ impl Operandi {
         self.uv_dialogs(ctx);
         self.bake_dialogs(ctx);
         self.painting_frame(ctx);
-        self.boolean_dialog(ctx);
-        self.drill_dialog(ctx);
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
+        self.item_tab_dialogs(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
@@ -4022,6 +4091,18 @@ impl Operandi {
     }
     /// The frame's end for packed meshes: the idle packer's turn, then
     /// what this frame opened of a packed mesh is let go again.
+    /// Boolean and Drill's windows, and the Deformers, Constraints and
+    /// Controls tabs' windows.
+    fn item_tab_dialogs(&mut self, ctx: &Context) {
+        self.boolean_dialog(ctx);
+        self.drill_dialog(ctx);
+        self.show_lattice_dialog(ctx);
+        self.show_assign_region_dialog(ctx);
+        self.show_wrap_dialog(ctx);
+        self.show_constraint_dialog(ctx);
+        self.show_spline_dialog(ctx);
+    }
+
     fn pack_and_shed(&mut self, ctx: &Context) {
         // What this frame opened of a Static Mesh to build or read it goes
         // back to its packed form (static_mesh.rs, HS-11). Undo steps share
@@ -4083,6 +4164,8 @@ impl Operandi {
 
 impl eframe::App for Operandi {
     fn on_exit(&mut self) {
+        // Renders start winding down while everything below is saved.
+        operandi_cycles::quit::stop_renders(std::time::Duration::ZERO);
         self.main_window
             .save(&self.environment.paths().main_window());
         // A quit during a camera drag keeps the view (persist_layout waits
@@ -4108,11 +4191,14 @@ impl eframe::App for Operandi {
         // (update_install.rs); everything above is saved by now.
         self.install_update_on_exit();
         files::out_of_memory::disarm();
+        graphics::leave_now::after_renders_stop();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
+        // So do the keys and the mouse in Game Navigation.
+        self.game_navigation_take_input(input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);

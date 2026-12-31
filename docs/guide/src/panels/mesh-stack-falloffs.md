@@ -100,7 +100,8 @@ does.
 Select the step. **Properties** shows the step's own tab and, beside it,
 a tab named after its falloff, with the falloff's **Falloff Type** and its
 values (**Start** and **End**, or **Center** and **Size**, and **Shape**).
-Clicking the falloff's row in the list brings that tab up.
+Clicking the falloff's row in the list brings that tab up. The **X**,
+**Y** and **Z** of each value are fields of their own.
 
 For a **Linear** falloff, **Symmetric** controls what happens outside its
 two endpoints. **None** keeps full strength before **Start** and zero

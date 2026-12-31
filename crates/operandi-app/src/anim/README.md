@@ -23,6 +23,7 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
   the settings rows and the missing-file question.
 - `anim_keys.rs`: the one place that decides whether a key press is an
   animation key here.
+- `key_set_menu.rs`: the timeline's Key Set menu and its Key button.
 - `channel_panel_ui.rs`, `channel_row.rs`: the channel panel and its
   value field.
 - `channels_list_ui.rs`: the Channels panel (spec CHL-xx), every channel

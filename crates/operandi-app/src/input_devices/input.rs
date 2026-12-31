@@ -55,6 +55,8 @@ pub enum GestureKind {
     Falloff(usize, operandi_core::Falloff),
     /// Dragging a handle of the selected primitive MeshOp (meshop_handles.rs).
     MeshOpHandle(Box<crate::viewport::meshop_handles::OpGrab>),
+    /// Dragging a Bezier node's tangent (spline_nodes_view.rs).
+    NodeTangent(crate::viewport::spline_nodes_view::TangentGrab),
     /// Drawing a numeric Cone (`cone`) or Ellipsoid on construction plane
     /// `plane` from `anchor` (Jason, 2026-11-02).
     SolidDraw {
@@ -108,6 +110,9 @@ pub enum GestureKind {
     },
     /// A Bend drag: Angle, or the spine's end (bend_view.rs).
     Bend(crate::viewport::bend_view::BendDrag),
+    /// A Bend++ drag: Strength, Direction or an end of its box
+    /// (bend_box_view.rs).
+    DeformBox(crate::viewport::bend_box_view::BoxDrag),
     /// A right-drag changing Steps of the Selection falloff at stack
     /// position `layer`, from `start`; a right-click adds one (FO-46).
     FalloffSteps {
@@ -715,6 +720,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Catmull-Clark Level Down", "Alt+NumpadMinus"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
+    ("Set Smoothing Group", ""),
     ("Set Position", ""),
     ("Set Material", "M"),
     ("Split", "Ctrl+L"),

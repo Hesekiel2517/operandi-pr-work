@@ -619,6 +619,9 @@ impl Editor {
                 "Remove from Group"
             }
             Command::LoadPhotometry { item, path } => {
+                // The scene keeps the path, so it can't depend on the folder
+                // this run started in, nor on who asked for the file.
+                let path = crate::kits::render_snapshot_lights::absolute(&path);
                 let file = crate::photometry::Photometry::load(std::path::Path::new(&path))?;
                 crate::photometry::note_load(&path);
                 let target = self

@@ -58,6 +58,28 @@
           }
         ]
       }
+    },
+    {
+      "form": {
+        "label": "Center",
+        "showWhen": "operandi.mode.is center",
+        "controls": [
+          {
+            "form": "toolbox.center"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "label": "Pivot",
+        "showWhen": "operandi.mode.is pivot",
+        "controls": [
+          {
+            "form": "toolbox.pivot"
+          }
+        ]
+      }
     }
   ]
 }
