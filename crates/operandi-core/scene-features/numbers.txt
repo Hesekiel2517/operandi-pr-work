@@ -57,3 +57,5 @@
 257 key_sets
 258 mesh_wrap
 259 spline_nodes
+260 render_camera_channel
+261 render_channels
