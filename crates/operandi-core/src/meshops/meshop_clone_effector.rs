@@ -164,7 +164,7 @@ impl EffectorRows {
     /// What the step copies: the Sources' finished meshes, each placed by
     /// its item (LMO-124, 131), or its own chosen polygons. A selection
     /// doesn't matter with Sources (LMO-130).
-    pub fn original<'a>(&self, ctx: &OpContext<'a>) -> Result<Original<'a>> {
+    pub(crate) fn original<'a>(&self, ctx: &OpContext<'a>) -> Result<Original<'a>> {
         if self.sources.is_empty() {
             let faces = ctx.chosen_or_all()?;
             return Ok(Original {

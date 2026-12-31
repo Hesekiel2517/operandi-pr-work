@@ -629,10 +629,9 @@ impl<'a> Step<'a> {
                     let source = if self.on_polygons() { REMOVE } else { KEEP };
                     values.set("source", json!(source));
                 }
-                if self.kind == CURVE_EXTRUDE {
-                    if self.parts.iter().any(|part| part.kind == "pmodel.penGen") {
-                        values.set("type", json!(PEN_PATH));
-                    }
+                let pen = self.parts.iter().any(|part| part.kind == "pmodel.penGen");
+                if self.kind == CURVE_EXTRUDE && pen {
+                    values.set("type", json!(PEN_PATH));
                 }
                 if self.kind == LOOP_SLICE {
                     match mesh_op_list_import::places(self.parts[0], on.1, extras) {

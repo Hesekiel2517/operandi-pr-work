@@ -550,9 +550,6 @@ impl TypedOp for TriangulateOp {
     }
 }
 
-pub(crate) fn faces_usize(faces: Vec<u32>) -> Vec<usize> {
-    faces.into_iter().map(|f| f as usize).collect()
-}
 pub(crate) fn faces_centre(mesh: &Mesh, faces: &[usize]) -> DVec3 {
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);

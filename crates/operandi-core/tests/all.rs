@@ -779,6 +779,8 @@ mod lxo_mesh_op_deformers;
 mod lxo_mesh_op_falloffs;
 #[path = "lxo_mesh_op_selections.rs"]
 mod lxo_mesh_op_selections;
+#[path = "lxo_mesh_op_sources.rs"]
+mod lxo_mesh_op_sources;
 #[path = "lxo_mesh_operations.rs"]
 mod lxo_mesh_operations;
 #[path = "lxo_mesh_preset.rs"]

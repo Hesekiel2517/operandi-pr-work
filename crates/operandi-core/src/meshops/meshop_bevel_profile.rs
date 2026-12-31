@@ -183,7 +183,7 @@ impl Shape {
     fn new(spans: Vec<[DVec3; 4]>) -> Result<Self> {
         let flat = |span: [DVec3; 4]| span.map(|p| p.truncate());
         let spans: Vec<[DVec2; 4]> = spans.into_iter().map(flat).collect();
-        if spans.len() < 2 && !spans.iter().any(|s| bent(s)) {
+        if spans.len() < 2 && !spans.iter().any(bent) {
             return Err("it needs more than two points".into());
         }
         let points = || spans.iter().flatten().copied();
