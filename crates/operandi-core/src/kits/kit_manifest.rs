@@ -188,6 +188,17 @@ pub struct MaterialKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// Makes it a choice of the Material's **Shading Model** while the scene
+    /// uses this renderer of the kit (`<kit id>.<renderer>`), instead of an
+    /// Add Layer entry. The Material keeps its own settings: the renderer
+    /// gets them as OpenPBR inputs with these values, and every other
+    /// renderer shades them as Principled.
+    #[serde(default)]
+    pub renderer: Option<String>,
+    /// With `renderer`: Material rows this shader doesn't use, hidden while
+    /// it is chosen (`Refraction Roughness`).
+    #[serde(default)]
+    pub unused: Vec<String>,
     /// Makes it a **node kind** (NG-21c, #1412): a Shader Tree item that
     /// doesn't shade on its own (an Octane texture). Its output, of this
     /// kit port type (`<kit id>.<name>`), wires into other kit layers'
@@ -1180,6 +1191,10 @@ pub struct MeshOpField {
     /// board (#1412). The value stays for when nothing is wired.
     #[serde(default)]
     pub port: Option<String>,
+    /// A Shading Model's (`[[material]] renderer`) field: the Material row
+    /// it sits under. Without it, under Shading Model.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 impl MeshOpField {
@@ -1427,6 +1442,53 @@ impl KitManifest {
                 &MATERIAL_FIELD_KINDS,
             )?;
             self.check_material_ports(m)?;
+            self.check_shading_model(m)?;
+        }
+        Ok(())
+    }
+
+    /// A `[[material]]` with `renderer`, a Shading Model of the Material: its
+    /// renderer is the kit's, and the rows it names are the Material's.
+    fn check_shading_model(&self, m: &MaterialKindDecl) -> Result<()> {
+        let fail = |why: String| Err(format!("Material kind {}: {why}", m.name));
+        let after = m.fields.iter().find(|f| f.after.is_some());
+        let Some(renderer) = &m.renderer else {
+            return if after.is_some() || !m.unused.is_empty() {
+                fail("after and unused need a renderer".into())
+            } else {
+                Ok(())
+            };
+        };
+        let own = renderer
+            .strip_prefix(&self.kit.id)
+            .and_then(|rest| rest.strip_prefix('.'));
+        if !own.is_some_and(|name| self.renderers.iter().any(|r| r.name == name)) {
+            return fail(format!("renderer \"{renderer}\" isn't one of this kit's"));
+        }
+        if m.output.is_some() || m.fields.iter().any(|f| f.port.is_some()) {
+            return fail("a Shading Model can't have an output or ports".into());
+        }
+        let channels = crate::openpbr::CHANNELS;
+        // Reflection Type and Shading Model are rows without a channel. The
+        // menu itself can't be hidden.
+        let has = |row: &str| row == "Reflection Type" || channels.iter().any(|(n, _)| *n == row);
+        let after = m.fields.iter().filter_map(|f| f.after.as_ref());
+        let after = after.filter(|row| *row != "Shading Model");
+        if let Some(row) = m.unused.iter().chain(after).find(|row| !has(row)) {
+            return fail(format!("the Material has no row {row}"));
+        }
+        // `item.channel` finds a Material's own channel first.
+        let taken = |key: &str| {
+            let mut names = channels
+                .iter()
+                .map(|(n, _)| n.to_lowercase().replace(' ', "_"));
+            names.any(|n| n == key)
+        };
+        if let Some(f) = m.fields.iter().find(|f| taken(&f.key)) {
+            return fail(format!(
+                "{} is a Material channel, so its field needs another key",
+                f.key
+            ));
         }
         Ok(())
     }

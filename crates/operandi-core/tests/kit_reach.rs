@@ -174,6 +174,7 @@ fn reach() -> Vec<Reach> {
                 "pub struct KitMaterialKind",
             ),
         ),
+        include!("kit_reach/shading_models.rs"),
         r(
             "Material board nodes and port types",
             Yes,

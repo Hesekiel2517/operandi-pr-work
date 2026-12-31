@@ -494,6 +494,8 @@ materials](materials.md).
 | `label` | text | yes | The new layer's name and its Properties heading. |
 | `version` | integer | no | Default 1; saved on each layer. |
 | `color` | three numbers | no | The stand-in colour Cycles shows, linear RGB 0 to 1; default `[0.5, 0.5, 0.5]`. |
+| `renderer` | text | no | `<kit id>.<renderer>`, one of this kit's: makes it a [Shading Model](materials.md#a-shading-model-of-your-own) of the Material while the scene uses that renderer. Its fields may give `after`, the Material row they sit under (default Shading Model). |
+| `unused` | texts | no | With `renderer`: Material rows to hide while it is chosen. |
 | `[[material.field]]` | tables | no | See [field kinds](#field-kinds). |
 
 ## [hydra]
