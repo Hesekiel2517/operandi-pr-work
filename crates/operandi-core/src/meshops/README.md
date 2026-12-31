@@ -17,6 +17,8 @@ each and look alike, so it is easier than it looks.
   are a plain struct implementing `TypedOp`, wrapped by `Typed`, which
   turns saved JSON into the struct and refuses unknown names in one place.
 - `mesh_stack.rs`: the stack itself (rows, enable, order, running it).
+- `mesh_stack/shown_step.rs`: runs the stack up to the row the view shows
+  first; the hidden steps above wait for the end of a drag.
 - `mesh_stack_editor.rs`: Mesh Stack commands on the editor (add, delete,
   move, set values, Freeze); `mesh_stack_row_scripts.rs` turns the
   `selop.*` and `meshop.falloff*` script commands into commands.

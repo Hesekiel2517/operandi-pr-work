@@ -168,6 +168,39 @@ impl Editor {
         }
     }
 
+    /// #3080: tells the stacks which part of the active mesh's stack the
+    /// view shows, so the steps above it wait. With `hide` off the finished
+    /// result is drawn too, as a ghost, and nothing waits. `dragging` is as
+    /// in [`Interaction`](crate::mesh_stack::Interaction).
+    pub fn sync_shown_step(&self, hide: bool, dragging: bool) {
+        let lower = |item: &u64| hide && self.stack_ghosted(*item);
+        let shown = self.scene.selection.item.filter(lower).map(|item| {
+            let level = self.stack_level(item);
+            crate::mesh_stack::ShownStep {
+                item,
+                step: match level {
+                    Some(StackLevel::Op(op)) => Some(op),
+                    _ => None,
+                },
+                // Only a drag asks, so only then is the scene searched.
+                read_elsewhere: dragging && self.stack_read_elsewhere(item),
+            }
+        });
+        self.mesh_stack.set_shown_step(shown);
+    }
+
+    /// Whether another mesh's stack or an instance shows `item`'s result.
+    fn stack_read_elsewhere(&self, item: u64) -> bool {
+        let scene = &self.scene;
+        scene.items.iter().filter(|i| i.id != item).any(|i| {
+            let mut ops = i.mesh_stack.iter().flat_map(|s| &s.ops);
+            ops.any(|o| o.live() && o.kind.links(scene).contains(&item))
+                || scene
+                    .instance_stack_source(i.id)
+                    .is_some_and(|s| s.id == item)
+        })
+    }
+
     /// The Mesh Operations list's **Ghosted view** button (MSS-102) for
     /// `item`: on by default.
     pub fn ghosted_view(&self, item: u64) -> bool {
