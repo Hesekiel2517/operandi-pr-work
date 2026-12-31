@@ -723,7 +723,8 @@ impl Operandi {
 
     /// The view's label: at the bottom centre Storm's status while it
     /// starts, or that it stopped (why on hover) and a Restart button; in
-    /// the lower-left corner its name once it draws (notes on hover).
+    /// the lower-left corner, beside the plane widget, its name once it
+    /// draws (notes on hover).
     pub(crate) fn draw_storm_status(&self, ui: &mut Ui, view: u32, r: Rect) {
         let Some(v) = self.storm_views.views.get(&view) else {
             return;
@@ -762,7 +763,7 @@ impl Operandi {
             status_message(ui, r, text, crate::theme::text(), 0.)
         } else {
             ui.painter_at(r).text(
-                r.left_bottom() + vec2(10., -10.),
+                self.renderer_name_origin(r),
                 Align2::LEFT_BOTTOM,
                 &label,
                 FontId::proportional(STATUS_FONT_SIZE),

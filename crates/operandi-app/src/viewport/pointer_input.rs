@@ -62,10 +62,7 @@ impl Operandi {
         }
         let press_time = ui.input(|i| i.time);
         let double_click_delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-        let badge = Rect::from_min_max(
-            r.left_bottom() + vec2(0., -90.),
-            r.left_bottom() + vec2(98., 0.),
-        );
+        let badge = view_overlays::plane_badge_rect(r);
         // A release this view didn't see (outside it, or a path that
         // returned early) still ends the held tweak.
         if self.pointer_held
