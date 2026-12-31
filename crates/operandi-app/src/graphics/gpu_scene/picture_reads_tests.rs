@@ -183,7 +183,8 @@ fn a_picture_read_both_ways_has_two_textures() {
     let matrix = scene.world_matrix(item.id).unwrap();
     resident.item(item, matrix, None, None, &scene.smoothing);
     let m = resident.gpu_materials().unwrap();
-    let mut plain = m.plain.clone();
+    let stack = |place: &[u32; 2]| m.stacks[place[0] as usize];
+    let mut plain: Vec<bool> = m.places.iter().map(|p| stack(p).plain).collect();
     plain.sort();
     assert_eq!(plain, [false, true]);
     assert!(

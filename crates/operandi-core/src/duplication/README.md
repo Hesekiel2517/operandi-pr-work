@@ -10,6 +10,8 @@ drag), mesh instances and Replicators.
   grid, circle).
 - `duplicate_items.rs`, `duplicate_copier.rs`: the item copier (a new item
   per copy, or an instance).
+- `mirror_slice.rs`: Mirror's Slice at Plane: cuts what is copied along the
+  plane and drops the far part, for the tool and the Mesh Stack step.
 - `duplicate_sweep.rs`: Lathe (Circle placer + Sweep copier).
 - `duplicate_transform.rs`: the Transform buttons (Transform Array,
   Radial Array, Scatter).
@@ -50,7 +52,7 @@ drag), mesh instances and Replicators.
 
 ## Testing
 
-- `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
+- `tests/duplicate_tools.rs`, `mirror_slice.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
   `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`,
   `point_attributes.rs`, `point_stream.rs`.

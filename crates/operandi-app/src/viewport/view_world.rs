@@ -239,6 +239,14 @@ impl<'a> WorldFrame<'a> {
         }
     }
 
+    /// Whether keys may move items on every frame now: time runs or is
+    /// scrubbed, or a curve is being dragged.
+    fn keys_move_items(&self) -> bool {
+        self.editor.anim.playing.is_some()
+            || self.anim_ui.time_moved
+            || self.editor.curve_preview_held()
+    }
+
     fn progressive_sampling(&self) -> Option<crate::gpu::ProgressiveSampling> {
         use crate::view::advanced_view::{self, PROGRESSIVE_AA_OFF};
 
@@ -246,8 +254,7 @@ impl<'a> WorldFrame<'a> {
         if !advanced_view::visible(settings)
             || self.navigation.is_some()
             || self.camera.settling.is_some()
-            || self.editor.anim.playing.is_some()
-            || self.anim_ui.time_moved
+            || self.keys_move_items()
             || self.ctx.input(|input| input.pointer.any_down())
         {
             return None;
@@ -369,8 +376,7 @@ impl<'a> WorldFrame<'a> {
         // while the window is busy.
         crate::volume_gpu::set_busy(
             self.navigation.is_some()
-                || self.editor.anim.playing.is_some()
-                || self.anim_ui.time_moved
+                || self.keys_move_items()
                 || ctx.input(|input| input.pointer.any_down())
                 || crate::physics_ui::running_job(ctx).is_some(),
         );
@@ -441,7 +447,8 @@ impl<'a> WorldFrame<'a> {
             && self.navigation.is_some()
             && self.editor.session.live.is_some();
         if let Some(gpu) = self.viewport_gpu.as_ref() {
-            self.resident_cache.set_image_slots(gpu.image_slots());
+            let card = self.gpu_memory.last.map(|sample| sample.budget);
+            self.resident_cache.set_picture_room(gpu.picture_room(card));
         }
         self.resident_cache.sync_materials(display_scene, all_flat);
         // While a tool or drag is live, an item whose placement alone
@@ -452,11 +459,11 @@ impl<'a> WorldFrame<'a> {
         // shot moves hundreds of meshes under one locator): those
         // reuse their geometry through a matrix too, and settle at
         // their places a few at a time once time stops
-        // (`Resident::begin_frame`).
+        // (`Resident::begin_frame`). So does a curve dragged in the graph
+        // editor.
         let live = self.editor.session.live.is_some()
             || self.navigation.is_some()
-            || self.editor.anim.playing.is_some()
-            || self.anim_ui.time_moved;
+            || self.keys_move_items();
         self.resident_cache.begin_frame(ctx.cumulative_pass_nr());
         self.resident_cache.set_moving(live);
         // A giant mesh is built behind the frames, unless this one must

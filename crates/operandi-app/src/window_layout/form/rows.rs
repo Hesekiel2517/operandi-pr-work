@@ -25,7 +25,8 @@
 use super::layout::{self, panel::*};
 use super::status::ChannelStatus;
 use super::widgets::{self, Fields};
-use super::{Row, Unit, Value};
+use super::{Kind, Row, Unit, Value};
+use crate::link_mode::LinkMode;
 use crate::theme;
 use crate::unavailable::Gate;
 use eframe::egui::{
@@ -1354,20 +1355,75 @@ pub(crate) fn number_keyed_d<T: egui::emath::Numeric>(
     range: std::ops::RangeInclusive<T>,
     tip: &str,
 ) -> Response {
+    let row = Row::number(key, label, unit, default.to_f64()).tip(tip);
+    number_row(ui, row, value, default, range).0
+}
+
+/// `number_d` for a row of a linked group (UIC-56): its field leaves room
+/// for the link button, which the group's first row draws, given the link
+/// as `button`. A click on it picks the next link; its tooltip calls a row
+/// of the group a "field". The caller spreads the edit
+/// ([`linked_edit_mode`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn linked_number_d<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    default: T,
+    unit: Unit,
+    range: std::ops::RangeInclusive<T>,
+    tip: &str,
+    button: Option<&mut LinkMode>,
+) -> Response {
+    let mut row = Row::number(label, label, unit, default.to_f64()).tip(tip);
+    row.linked = true;
+    let (response, field) = number_row(ui, row, value, default, range);
+    if let Some(mode) = button {
+        let rect = widgets::link_cell(field);
+        let id = ui.id().with(("row-link", label));
+        let link = ui.interact(rect, id, Sense::click());
+        #[cfg(test)]
+        crate::ui_inventory::row_rect(&format!("{label} link"), rect);
+        crate::link_mode::paint(ui, &link, *mode);
+        let tip = mode.tip_for("field");
+        if link.on_hover_text(tip).clicked() {
+            *mode = mode.next();
+        }
+    }
+    response
+}
+
+/// The link an edit made this frame in a linked group spreads with: the
+/// group's own `mode`, unless Enter came with modifiers (UIC-57).
+pub(crate) fn linked_edit_mode(ui: &Ui, mode: LinkMode) -> LinkMode {
+    ui.input(|i| match i.key_pressed(egui::Key::Enter) {
+        true => LinkMode::for_enter(i.modifiers, mode),
+        false => mode,
+    })
+}
+
+/// A number row (its unit, label and tooltip in `row`); also gives its
+/// field's rect.
+fn number_row<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    mut row: Row,
+    value: &mut T,
+    default: T,
+    range: std::ops::RangeInclusive<T>,
+) -> (Response, Rect) {
     status(value.to_f64() != default.to_f64());
     set_extra(super::range_labels::extra(
         range.start().to_f64(),
         range.end().to_f64(),
     ));
-    let (rects, label_response) = frame(ui, Some(label), tip);
-    let unit = if T::INTEGRAL && unit == Unit::Scalar {
-        Unit::Count
-    } else {
-        unit
-    };
-    let row = Row::number(key, label, unit, default.to_f64())
-        .range(range.start().to_f64(), range.end().to_f64())
-        .tip(tip);
+    let (rects, label_response) = frame(ui, Some(&row.label), &row.tooltip);
+    if let Kind::Number { unit, .. } = &mut row.kind
+        && T::INTEGRAL
+        && *unit == Unit::Scalar
+    {
+        *unit = Unit::Count;
+    }
+    let row = row.range(range.start().to_f64(), range.end().to_f64());
     let mut v = Value::Number(value.to_f64());
     let mut response = field(ui, rects.field, &row, &mut v, false);
     // The field's text box is placed with `ui.put`, which leaves the
@@ -1387,7 +1443,7 @@ pub(crate) fn number_keyed_d<T: egui::emath::Numeric>(
         response.mark_changed();
     }
     let _ = label_response;
-    response
+    (response, rects.field)
 }
 
 /// A dropdown row (UIC-113) with its status circle against `default` and

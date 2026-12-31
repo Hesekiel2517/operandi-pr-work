@@ -128,7 +128,7 @@ impl Editor {
             return Ok(());
         }
         if self.session.dispatch_depth == 0 {
-            self.cancel_channel_haul_drag();
+            self.cancel_animation_drags();
             self.scene.items.rebase();
         }
         // A click the kit is still working on comes before its Undo.

@@ -7,6 +7,8 @@ context as the [Python function](tools.md#the-function), and Operandi does
 the same work around it: the drags, the handles, **Tool Properties**, undo,
 **Apply** and cancel. Use it when Python is too slow for the mesh sizes you
 care about, or when the code you are bringing over is already C or C++.
+For Rust there is a library that hides everything on this page: see
+[Tools in Rust](rust-tools.md).
 
 > **Experimental.** This interface may change until it is declared stable,
 > and an outside review of it is still to come. If you ship a kit built on
@@ -91,8 +93,8 @@ OP_EXPORT OpStatus op_mesh_evaluate_lift(const OpHostV4 *host, const OpMeshCall 
 }
 ```
 
-The whole file, with a second tool that adds points and polygons, is the
-example kit
+The whole file, with a second tool that adds points and polygons and a third
+that [hears clicks](#tools-that-react-to-clicks), is the example kit
 [`native_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/native_demo).
 Its `package.py` compiles it for the computer it runs on and writes the
 folder to install:
@@ -120,8 +122,8 @@ to Operandi and, in C++, gives it its plain C name.
   must give the same result.
 - Everything Operandi hands you is read-only and lives until the function
   returns. Keep no pointer to it.
-- A tool that hears clicks (`events`) can't be compiled yet. Neither can an
-  item's drawing or a channel driver. Those need a Python kit.
+- An item's drawing and a channel driver can't be compiled yet. Those need
+  a Python kit.
 
 ### What it is called with
 
@@ -267,6 +269,47 @@ A tool can add `OP_MESH_SELECTED` to its result to choose what is selected
 afterwards. Without it, what came from the selected points, edges or
 polygons is selected.
 
+## Tools that react to clicks
+
+A tool that names a function with `events` gets every press, drag, release
+and key, and answers with everything it made since it was picked.
+[Tools that react to clicks](click-tools.md) explains the table in
+`kit.toml`, the events and the answer. In C the function is
+
+```c
+OP_EXPORT OpStatus op_tool_event_<name>(const OpHostV4 *host, const OpToolEventCall *event);
+```
+
+| Field | Holds |
+|---|---|
+| `call` | The `OpMeshCall` with the call's number, the values, the time and the mesh. The mesh is empty without `mesh = true` |
+| `kind` | `OP_EVENT_PRESS`, `OP_EVENT_DRAG` and so on |
+| `given` | Which of the fields below are set: `OP_GIVEN_POSITION`, `OP_GIVEN_HIT` ... |
+| `position`, `snapped`, `plane`, `hit_...`, `ray_...`, `screen`, `handle`, `key` | As `event` has them in Python |
+| `modifiers` | The keys that are held: `OP_HELD_SHIFT` ... |
+| `world` | The active mesh's matrix, from its own space to the world |
+| `state` | The bytes your last answer gave as its state |
+
+The answer is JSON text with `plan`, `draw` and `values`, as on that page,
+and beside it your state as plain bytes, such as a `struct`:
+
+```c
+const char *step = "{\"plan\":[{\"kind\":\"item\",\"key\":\"pin\",\"type\":\"locator\"}]}";
+return op_tool_step(host, event->call->call, step, &pins, sizeof(pins), 0, NULL);
+```
+
+- Return `OP_OK` without an answer to leave everything as it is, and
+  `op_fail` to refuse with a reason.
+- Keep what the tool remembers in the state, never in a global. Undo hands
+  you the older state.
+- Check the size of a state before you read it. A kit you built again can
+  get one that its older self wrote.
+- A mesh in the plan is a mesh packet. Ask `op_tool_step` for room with
+  `mesh_bytes`, write each packet at a multiple of 8 from the address it
+  gives, and name it in its entry with `"packet": [start, bytes]`.
+
+**Pin** in the example kit does all of this but the mesh.
+
 ## Versions
 
 - The headers carry two version numbers. `OP_API_MINOR` counts additions to
@@ -292,7 +335,7 @@ polygons is selected.
 
 ## Not there yet
 
-- Tools that hear clicks, falloffs, item drawings and channel drivers in
+- Falloffs, item drawings and channel drivers in
   compiled code.
 - A way for Operandi to tell a long-running function to stop early.
 - A way for a tool to keep its own working data between two values of the

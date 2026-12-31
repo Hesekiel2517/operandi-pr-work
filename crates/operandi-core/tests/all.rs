@@ -290,6 +290,8 @@ mod curve_commands;
 mod curve_convert;
 #[path = "curve_deformer_items.rs"]
 mod curve_deformer_items;
+#[path = "curve_drag_preview.rs"]
+mod curve_drag_preview;
 #[path = "curve_edge_pieces.rs"]
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
@@ -1015,6 +1017,8 @@ mod meshop_vertex_maps_batch4;
 mod meshop_weight_ops;
 #[path = "mid_tool_undo.rs"]
 mod mid_tool_undo;
+#[path = "mirror_slice.rs"]
+mod mirror_slice;
 #[path = "mode_availability.rs"]
 mod mode_availability;
 #[path = "morph_carry.rs"]

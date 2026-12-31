@@ -304,6 +304,9 @@ pub(crate) struct Row {
     pub(crate) icon: Option<crate::icons::Icon>,
     /// A button that shows as on (UIC-23).
     pub(crate) lit: bool,
+    /// A number field that leaves room for a link button before its
+    /// mini-slider (UIC-56), and takes Enter with modifiers (UIC-57).
+    pub(crate) linked: bool,
 }
 
 impl Row {
@@ -320,6 +323,7 @@ impl Row {
             remember: true,
             icon: None,
             lit: false,
+            linked: false,
         }
     }
     pub(crate) fn number(key: &str, label: &str, unit: Unit, default: f64) -> Self {

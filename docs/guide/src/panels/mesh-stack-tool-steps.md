@@ -94,6 +94,9 @@ copies stay where they were.
   script; to start with they make the X plane). **Three Points** puts the
   plane through **Position** and the Left and Up points. **Angle** turns
   an **Axis** plane about its hinge; the other modes ignore it.
+  **Slice at Plane** cuts the polygons along the plane first and removes the
+  part on the far side; **Keep Side** picks the side that stays (see
+  [Mirror half of a mesh](../duplicate/mirror.md#mirror-half-of-a-mesh)).
 
 ## Curve steps
 

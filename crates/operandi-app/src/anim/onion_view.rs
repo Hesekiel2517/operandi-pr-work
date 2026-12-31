@@ -103,7 +103,10 @@ impl OnionSkins {
         let Some(world) = world.filter(|_| shown) else {
             return;
         };
-        self.refresh(editor, ctx.input(|i| i.pointer.any_down()));
+        // A curve can be dragged in another window, whose buttons this
+        // one doesn't see.
+        let held = editor.curve_preview_held() || ctx.input(|i| i.pointer.any_down());
+        self.refresh(editor, held);
         if let Some(payload) = &self.payload {
             world.kinds.push(KindDraw {
                 kind: onion_gpu::KIND,

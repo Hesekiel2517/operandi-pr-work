@@ -64,7 +64,7 @@ const HEIGHT: JsonArg = jopt(
 const PATTERN: JsonArg = jopt(
     "pattern",
     "string",
-    "File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].",
+    "File name without its extension; <output>, <FFFF> (frame), <pass>, <mesh> (baked into), <map> (UV map), <file> (the scene's name) and [parts left out when they don't apply].",
 );
 const FOLDER: JsonArg = jopt("folder", "string", "The folder files go to.");
 const FORMAT: JsonArg = jopt(
@@ -103,6 +103,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.bake.item.delete items:{Bake Item}"),
+    script("operandi.bake.item.duplicate", Render, "Duplicate bake items.")
+        .on_editor(
+            "Duplicate bake items with all their settings and lists, one undo step. Each copy comes right after its bake item.",
+            &[jreq("items", "string", "Bake item ids or names, comma separated.")],
+            crate::bake_items::commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.bake.item.duplicate items:{Bake Item}"),
     script("operandi.bake.item.set", Render, "Change a bake item's settings.")
         .on_editor(
             "Change the given settings of a bake item, one undo step; the others stay.",

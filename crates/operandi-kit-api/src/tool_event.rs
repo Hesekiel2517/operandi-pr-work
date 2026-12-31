@@ -4,6 +4,7 @@
 //! and the `state` it gave last, which Operandi keeps for it. That lets Undo
 //! take the kit back too, a kit that restarts carry on, and a recorded line
 //! make the same thing again.
+use crate::identity::ItemId;
 use crate::interaction::DrawPrimitive;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -218,6 +219,18 @@ impl PlanEntry {
 pub enum ItemRef {
     Scene(u64),
     New(String),
+}
+
+impl From<ItemId> for ItemRef {
+    fn from(item: ItemId) -> Self {
+        Self::Scene(item.0)
+    }
+}
+
+impl From<&str> for ItemRef {
+    fn from(key: &str) -> Self {
+        Self::New(key.to_owned())
+    }
 }
 
 /// Event calls carry JSON and meshes in one packet: neither the kit's state

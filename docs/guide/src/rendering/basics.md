@@ -32,6 +32,17 @@ or scroll to zoom. The camera itself moves, so a 3D view looking through it move
 1. Open the [Shader Tree](../panels/shader-tree.md) and click **Render**.
 2. In **Properties**, set **Frame Width** and **Frame Height**.
 
+To change both at once, click the chain button in **Frame Width**. Each click picks the next link:
+
+| Link | What an edit does to the other field |
+|---|---|
+| Off | Nothing. |
+| Same value | Gives it the same number, for a square picture. |
+| Scale together | Keeps the proportion: with 1920 by 1080, typing 3840 as the width makes the height 2160. |
+| Add together | Adds the same number of pixels. |
+
+To link a single entry, leave the button off and confirm the number with **Ctrl+Enter** (scale together), **Alt+Enter** (add together) or **Ctrl+Alt+Enter** (same value). On a Mac, use **Cmd** for **Ctrl**.
+
 ## Fix a grainy picture
 
 Click **Render** in the Shader Tree and open the **Settings** tab. Then:

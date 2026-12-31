@@ -39,7 +39,7 @@ fn linear(end: f64) -> Falloff {
     })
 }
 
-fn app(side: u32) -> Operandi {
+pub(in crate::viewport) fn app(side: u32) -> Operandi {
     let mut a = box_app();
     a.editor.scene.active_mut().unwrap().mesh = grid(side).into();
     a.run(Command::Mode(Mode::Polygon));
@@ -135,19 +135,13 @@ fn shading_follows_a_falloffs_drag() {
     }
 }
 
-/// What a view leaves out on a big mesh is said in it.
+/// A view has nothing to leave out, and nothing to say, on a big mesh.
 #[test]
-fn a_view_says_what_it_leaves_out() {
+fn a_big_meshs_falloff_shows_whole() {
     let mut a = app(150);
-    assert!(a.falloff_notes().is_empty(), "a shaded view shows it all");
+    assert!(a.falloff_notes().is_empty(), "a shaded view");
     a.display.set_style(Style::Wireframe, false);
-    let notes = a.falloff_notes();
-    assert_eq!(notes.len(), 1);
-    assert!(notes[0].starts_with("Falloff dots are off"), "{notes:?}");
-    assert!(a.falloff_dots(&a.falloff_weights().unwrap()).is_empty());
-    a.show_falloffs = false;
-    assert!(a.falloff_notes().is_empty(), "turned off by the user");
-    a.show_falloffs = true;
+    assert!(a.falloff_notes().is_empty(), "a wireframe one");
     a.display.set_style(Style::Shaded, false);
     a.editor.scene.active_mut().unwrap().mesh = Mesh {
         vertices: vec![DVec3::ZERO; 600_000],

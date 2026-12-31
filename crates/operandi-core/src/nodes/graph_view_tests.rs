@@ -581,7 +581,7 @@ fn materialx_example_graphs_draw_from_their_nodes() {
                     }
                     assert!(
                         crate::shader_wgsl::translate(e, &mut |_| {
-                            crate::shader_wgsl::Picture::Slot(0)
+                            crate::shader_wgsl::Picture::Layer { stack: 0, layer: 0 }
                         })
                         .is_some(),
                         "{name} {ch:?}"

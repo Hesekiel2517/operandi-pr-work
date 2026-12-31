@@ -1,6 +1,8 @@
 # Rust build output
 /target/
 /target-rocky8/
+# Example kits build on their own
+/examples/kits/**/target/
 
 # Local development builds, logs, and temporary QA files
 /development/

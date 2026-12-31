@@ -63,8 +63,8 @@ depends on the type.
 
 The tint works on a mesh of any size and follows your drag. On a mesh with more than
 20,000 points, falloffs that work from the selection or the surface, such as **Soft
-Selection**, catch up when you let go of the mouse. There are no **Show Edge** lines or
-wireframe dots at that size either, and the view tells you so.
+Selection**, catch up when you let go of the mouse. A wireframe view shows the strength
+as dots on the points instead.
 
 ## Drag more than once
 
