@@ -187,3 +187,26 @@ fn uic309_a_script_slot_runs_the_file_chosen_for_it() {
     frames(&mut a, &ctx, 3);
     assert!(a.form_editor.rects.contains_key("Choose Script"));
 }
+
+/// Holds > Macro: a stored macro by its name, with the script's label rule.
+#[test]
+fn uic309_a_macro_slot_runs_the_stored_macro_chosen_for_it() {
+    let (mut a, ctx) = app();
+    let folder = a.environment.paths().macros();
+    let text = format!("{}\nGrid.Hide\n", operandi_core::macro_file::HEADER);
+    macro_store::write(&macro_store::path_for(&folder, "My Road"), &text).unwrap();
+    let slot = |a: &Operandi| a.forms.get(pie_menu::VIEW).unwrap().controls[2].clone();
+    a.execute("operandi.form.slot index:2 form:pie.view");
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "My Road");
+    assert_eq!(slot(&a).command.as_deref(), Some("@{My Road}"));
+    assert_eq!(slot(&a).label, "My Road", "{}", a.status);
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "Other");
+    assert_eq!(slot(&a).label, "Other");
+    a.execute("operandi.form.slot index:2 line:{@{Other}} label:Mine form:pie.view");
+    a.pie_macro_chosen(pie_menu::VIEW, 2, "My Road");
+    assert_eq!(slot(&a).label, "Mine");
+    a.execute("operandi.form.select form:pie.view");
+    a.form_editor.selected = Some((pie_menu::VIEW.to_owned(), Some(2)));
+    frames(&mut a, &ctx, 3);
+    assert!(a.form_editor.rects.contains_key("Choose Macro"));
+}

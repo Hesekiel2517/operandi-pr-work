@@ -51,6 +51,8 @@ pub(crate) mod dynamic;
 pub(crate) mod key;
 #[path = "form_editor_link.rs"]
 pub(crate) mod link;
+#[path = "form_editor_macro.rs"]
+mod macro_slot;
 #[path = "form_editor_script.rs"]
 mod script;
 

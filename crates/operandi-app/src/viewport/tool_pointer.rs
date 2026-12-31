@@ -25,6 +25,7 @@ impl Operandi {
             || self.axis_handle_hit(at, r).is_some()
             || self.falloff_hit(at, r).is_some()
             || self.meshop_handle_hit(at, r).is_some()
+            || self.tangent_hit(at, r).is_some()
             || self.item_handle_hit(at, r).is_some()
             || self.bend_hit(at, r).is_some()
             || self.bend_box_hit(at, r).is_some()

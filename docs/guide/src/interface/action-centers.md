@@ -1,4 +1,4 @@
-<!-- help-ids: Action Center ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Action Center, operandi.transform.axes ; template: concept ; since: 0.1.0 -->
 # Action Centers
 
 The Action Center decides where a tool turns and scales from, and which way its
@@ -101,6 +101,32 @@ With **Automatic**, these are in [Tool Properties](../panels/tool-properties.md)
 | **Center X**, **Y**, **Z** | Type where the handle sits |
 | **Axis X**, **Y**, **Z** | Sets the main direction |
 | **Handle** | Adds a handle in the view that turns the arrows |
+
+## The World and Local buttons
+
+The **Setup** and **Animation** tool sets have a **World** and a **Local** button
+at the top. Click the lit one again to turn it off. In **Items** mode:
+
+| Button | Arrows | With several items |
+| --- | --- | --- |
+| **World** | The world's directions | They turn and spread around the item you picked last |
+| **Local** | The item's own | Each one stays where it is and turns about its own center |
+| Neither | The parent's | Each one stays where it is and turns about its own center |
+
+**Scale** always changes the item's own X, Y or Z size, whichever button is on.
+
+With polygons, edges or points, the handle sits on the item's center, wherever the
+selection is:
+
+| Button | What **Move**, **Rotate** and **Scale** do |
+| --- | --- |
+| **World** | Work on everything you picked together, along the world's directions |
+| **Local** | Work on each separate piece along its own directions, measured from the item's center |
+| Neither | Work around the middle of the selection |
+
+A polygon's own directions are its longer side (X), its shorter side (Y) and the way
+it faces (Z). For an edge, Y runs along it. With polygons picked in several meshes,
+the handle sits on the center of the mesh you selected first.
 
 ## Keys
 

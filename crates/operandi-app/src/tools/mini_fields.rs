@@ -287,6 +287,7 @@ const PANELS: &[(ToolPanel, &[&str])] = &[
             "dim_orient",
             "axis",
             "rul_snap",
+            "morph_push_distance",
             "tack_offset",
             "tack_size",
             "tack_twist",

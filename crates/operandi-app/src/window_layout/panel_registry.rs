@@ -36,6 +36,8 @@ pub enum PanelKind {
     CommandHistory,
     /// Vertex Normal Tools (vertex_normal_ui.rs, G9 VN-0).
     VertexNormalTools,
+    /// The Smoothing Group Manager (smoothing_group_ui.rs, SMG-20).
+    SmoothingGroups,
     /// The Statistics panel (statistics_ui.rs): counts by group, +/− to
     /// select them.
     Statistics,
@@ -233,6 +235,12 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Vertex Normal Tools",
         category: Category::Utilities,
         draw: |a, ui, _| a.vertex_normal_panel(ui),
+    },
+    PanelType {
+        kind: PanelKind::SmoothingGroups,
+        name: "Smoothing Group Manager",
+        category: Category::Utilities,
+        draw: |a, ui, _| a.smoothing_group_panel(ui),
     },
     PanelType {
         kind: PanelKind::Statistics,
@@ -727,6 +735,7 @@ mod tests {
             PanelKind::VertexMaps,
             PanelKind::CommandHistory,
             PanelKind::VertexNormalTools,
+            PanelKind::SmoothingGroups,
             PanelKind::Statistics,
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,

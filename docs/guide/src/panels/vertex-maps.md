@@ -44,6 +44,11 @@ map left takes over from a deleted one.
 - **Set weights by dragging**: with a weight map selected, press
   **Shift+W** and drag sideways. See
   [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
+- **Paint or erase weights with a brush**: select the weight map, click
+  **Paint**, **Erase** or **Set Value** under **Paint Weights** in the
+  **Setup** toolbox, then click a point or drag over several. With points,
+  edges or polygons selected, the brush changes only those. With nothing
+  selected, it changes any point it touches.
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
@@ -277,6 +282,39 @@ open **Set Value…**. Choose a **Component** (**X**, **Y** or **Z**) and a
 **Value**, then click **OK**. In a relative morph the other two
 components become 0 on points that had no value; in an absolute morph
 they keep the position they had.
+
+### Push a morph outward
+
+With a morph picked, right-click it and open **Morph Push…**. Type a
+**Distance** and click **Apply**: every point of the morph moves out along the
+mesh's surface by that much. A negative distance moves it in. The menu stays
+open, so you can apply it again. With points, edges or polygons selected, only
+those points move.
+
+- **Absolute** replaces the move a point already has instead of adding to it.
+- **Push Existing Directions** pushes a point farther along the move it
+  already has. A point that doesn't have one still goes outward.
+- **Angle Correction** pushes corners and folds farther than flat parts, so a
+  pushed box keeps the same gap to every side.
+
+To push by eye, click **Drag in View** instead: drag right in the view to push the
+morph out, left to pull it in. A second drag goes on from the first, and
+**Distance** in Tool Properties shows how far you are. **Q** ends it.
+
+### Compare a morph with the mesh
+
+A view can show the mesh without the morph and the morphed mesh over it. Open
+**Viewport Properties** (**O**), go to **Active Meshes > Morph Cage** and set
+**Drawing Style** to **Cage**. While a morph is picked, the mesh's own shape
+stays solid, and three switches draw the morphed one over it:
+
+- **Shade** fills it, see-through.
+- **Wireframe** draws its edges.
+- **Vector** draws a line from each moved point's old place to its new one.
+
+Each switch has its own color and opacity. The solid mesh is only a picture:
+clicking, selecting and dragging work on the morphed mesh. A mesh with
+deformers or a Mesh Stack draws as usual.
 
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.

@@ -15,6 +15,7 @@ pub mod multi_active;
 pub mod non_adjacent_selection;
 pub(crate) mod select_between_click;
 pub mod select_conditional;
+pub mod select_element;
 pub mod select_tools;
 pub mod selection;
 pub(crate) mod selection_continuation;

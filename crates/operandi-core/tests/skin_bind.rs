@@ -297,3 +297,23 @@ fn bind_saves_and_reopens() {
         assert!(p.distance(*q) < 1e-9);
     }
 }
+
+/// SK-23 with the Rename tab: the shoulder takes the name the elbow still
+/// has; each keeps its own weights.
+#[test]
+fn joints_trading_names_keep_their_weights() {
+    let mut a = arm();
+    let [shoulder, elbow, _] = a.joints;
+    ok(&mut a.e, &format!("item.name xab item:{shoulder}"));
+    ok(&mut a.e, &format!("item.name ab item:{elbow}"));
+    bind(&mut a, "");
+    let before = maps(&a);
+    assert!(before["xab"] != before["ab"]);
+    a.e.scene.selection.item = Some(elbow);
+    a.e.scene.selection.also = vec![shoulder].into();
+    ok(&mut a.e, "rename.stripCharacters start 1");
+    let after = maps(&a);
+    assert_eq!(after["ab"], before["xab"]);
+    assert_eq!(after["b"], before["ab"]);
+    assert_eq!(after.len(), before.len());
+}

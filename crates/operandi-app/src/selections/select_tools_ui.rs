@@ -403,7 +403,10 @@ impl Operandi {
         let mut dialog = SelectDialog {
             kind,
             form,
-            start: self.editor.scene.selection.faces.to_vec(),
+            // On a Mesh Stack's result: the picks made there (MSS-30).
+            start: (self.editor.scene.selection.item)
+                .map(|item| self.editor.picked_components(item).faces.to_vec())
+                .unwrap_or_default(),
             last: None,
             steps: 0,
         };
@@ -433,12 +436,8 @@ impl Operandi {
         let ok = self.run_ok(Command::SelectTool(request));
         if ok {
             let s = &self.editor.scene.selection;
-            let count = match s.mode {
-                Mode::Vertex => s.vertices.len(),
-                Mode::Edge => s.edges.len(),
-                Mode::Polygon => s.faces.len(),
-                Mode::Item | Mode::Center | Mode::Pivot => 0,
-            };
+            let picked = s.item.map(|item| self.editor.picked_components(item));
+            let count = picked.map_or(0, |picked| picked.count(s.mode));
             // By mark (Astra P9-007): a full history or a joined selection
             // group keeps the length the same.
             self.status = if !self.editor.recorded_since(mark) {

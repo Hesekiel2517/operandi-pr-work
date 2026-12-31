@@ -602,6 +602,7 @@ impl Operandi {
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
+        self.draw_spline_nodes(painter, r);
         self.draw_kit_event_tool(painter, r);
         self.draw_bend(
             painter,

@@ -139,8 +139,8 @@ impl Operandi {
         let Some(s) = self.mesh_paint_settings() else {
             return input::GestureKind::Blocked;
         };
-        if self.editor.scene.mesh_paint_sources().is_empty() {
-            self.status = operandi_core::mesh_paint::NO_SOURCE.into();
+        if let Err(why) = self.editor.scene.mesh_paint_sources(&s) {
+            self.status = why;
             return input::GestureKind::Blocked;
         }
         self.mesh_paint = Gesture {
@@ -229,7 +229,11 @@ impl Operandi {
             return;
         };
         let count = stroke.points.len();
-        if self.run_ok(Command::MeshPaint(Box::new(stroke))) {
+        let steps = self.editor.history.history_serial;
+        // Nothing recorded: an empty mesh, or no point kept (MPS-24).
+        if self.run_ok(Command::MeshPaint(Box::new(stroke)))
+            && self.editor.history.history_serial != steps
+        {
             self.status = format!(
                 "{}: {count} placed",
                 if s.replicas {

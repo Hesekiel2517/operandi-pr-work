@@ -328,3 +328,29 @@ fn manifests_with_bad_ports_are_refused() {
         "port = \"matkit.Texture\""
     ));
 }
+
+/// Added from the board, a kit node lands where it was asked for, in one
+/// undo step; without a Material Group there is no board to place it on.
+#[test]
+fn a_kit_node_is_placed_on_the_board_in_one_step() {
+    let (mut e, group, ..) = scene();
+    let (before, steps) = (e.scene.clone(), e.history.undo.len());
+    line(
+        &mut e,
+        &format!("operandi.shader.create matkit.checker layer:{group} x:40 y:-25"),
+    )
+    .unwrap();
+    let node = newest(&e, "matkit.checker");
+    let board = e.scene.shader_tree.board(group).unwrap();
+    assert_eq!(
+        board.get(&format!("layer:{node}")).unwrap().at,
+        Some([40., -25.])
+    );
+    assert_eq!(e.history.undo.len(), steps + 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.shader_tree, before.shader_tree);
+
+    let refused = line(&mut e, "operandi.shader.create matkit.checker x:1 y:1");
+    assert!(refused.is_err());
+    assert_eq!(e.scene.shader_tree, before.shader_tree);
+}

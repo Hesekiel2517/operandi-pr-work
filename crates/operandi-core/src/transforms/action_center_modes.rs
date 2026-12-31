@@ -352,9 +352,10 @@ pub const MODES: [NamedMode; 15] = [
 
 /// Every phrase the `action center` command takes, for its argument's
 /// choice list: each mode, `center <rule>` and `axis <rule>` for the two
-/// lists, the older "selection auto axis", and "part" (outside the sheet).
+/// lists, the older "selection auto axis", and "part", "world axis" and "local axis"
+/// (the World button), outside the sheet.
 /// `the_command_phrases_are_the_tables` keeps it in step with the table.
-pub const PHRASES: [&str; 34] = [
+pub const PHRASES: [&str; 36] = [
     "none",
     "automatic",
     "selection",
@@ -389,6 +390,8 @@ pub const PHRASES: [&str; 34] = [
     "axis pivot",
     "selection auto axis",
     "part",
+    "world axis",
+    "local axis",
 ];
 
 /// One row of the Action Center menu.
@@ -488,7 +491,8 @@ impl Default for ViewAnswers {
 }
 
 impl ActionContext {
-    /// The centre rule in force; `None` for Part, which the sheet lacks.
+    /// The centre rule in force; `None` for Part and the World button's
+    /// `LastItem`, which the sheet lacks.
     pub fn centre_rule(self) -> Option<CentreRule> {
         Some(match self.center {
             CenterMode::None | CenterMode::Automatic => CentreRule::Auto,
@@ -500,7 +504,7 @@ impl ActionContext {
             CenterMode::Parent => CentreRule::Parent,
             CenterMode::Local => CentreRule::Local,
             CenterMode::Pivot => CentreRule::Pivot,
-            CenterMode::Part(_) => return None,
+            CenterMode::Part(_) | CenterMode::LastItem => return None,
         })
     }
     /// The axis rule in force; `None` for an explicit Work Plane frame,
@@ -579,6 +583,9 @@ impl ActionContext {
         }
         let own = match self.centre_rule() {
             Some(rule) => self.axis_rule() == Some(rule.own_axis()),
+            // The World button's axes go unsaid too.
+            None if self == Self::LOCAL_AXIS => return Some("Local".into()),
+            None if self.center == CenterMode::LastItem => self.axis == AxisOrientation::Origin,
             // Part: World (Automatic's) axes go unsaid.
             None => self.axis_rule() == Some(AxisRule::Auto),
         };
@@ -820,7 +827,8 @@ mod tests {
         let mut expected: Vec<String> = MODES.iter().map(NamedMode::phrase).collect();
         expected.extend(CentreRule::LIST.map(|c| format!("center {}", spaced(c.key()))));
         expected.extend(AxisRule::LIST.map(|a| format!("axis {}", spaced(a.key()))));
-        expected.extend(["selection auto axis".to_owned(), "part".to_owned()]);
+        expected
+            .extend(["selection auto axis", "part", "world axis", "local axis"].map(str::to_owned));
         assert_eq!(PHRASES.to_vec(), expected);
     }
 

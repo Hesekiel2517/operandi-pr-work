@@ -94,9 +94,12 @@ impl Editor {
     /// Off, or back on with the last setting (X the first time).
     pub(super) fn toggle_symmetry(&mut self) -> Result<()> {
         let next = if self.symmetry.axis.is_some() {
-            crate::Symmetry::OFF
+            self.symmetry.off_like()
         } else {
-            self.symmetry_resume.unwrap_or_else(crate::Symmetry::x)
+            crate::Symmetry {
+                join_at_center: self.symmetry.join_at_center,
+                ..self.symmetry_resume.unwrap_or_else(crate::Symmetry::x)
+            }
         };
         self.set_symmetry(next)
     }

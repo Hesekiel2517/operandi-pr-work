@@ -2,7 +2,6 @@
 //! Vertices / Edges / Polygons, a Materials mode icon button and a list of
 //! the tag type it selects by (Material, Part, Smoothing Group, Selection Set).
 //! The mode itself lives in operandi-core (tag_selection.rs).
-use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::PolygonTagKind;
 use operandi_core::shader_tree::{NodeKind, TagMask, TagType};
@@ -172,22 +171,17 @@ impl Operandi {
     }
 
     /// The four tag types, each with its icon; the current one is selected.
-    /// Smoothing Group is listed but greyed out: there are no smoothing
-    /// group tags yet. Used by the modes bar list and Select > Polygon Tag
-    /// Type; returns the type picked this frame.
+    /// Used by the modes bar list and Select > Polygon Tag Type; returns the
+    /// type picked this frame.
     pub(crate) fn tag_kind_list(&self, ui: &mut Ui) -> Option<PolygonTagKind> {
         let current = self.editor.polygon_tag_kind;
         let mut chosen = None;
         for kind in PolygonTagKind::ALL {
             let button =
                 icons::button(ui, tag_kind_icon(kind), kind.label()).selected(current == kind);
-            if let Some(reason) = kind.unavailable_reason() {
-                ui.gated(Some(reason), button);
-            } else {
-                let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
-                if row.clicked() || slid {
-                    chosen = Some(kind);
-                }
+            let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
+            if row.clicked() || slid {
+                chosen = Some(kind);
             }
         }
         chosen

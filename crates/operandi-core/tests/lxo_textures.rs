@@ -29,9 +29,9 @@ const TEXT_CHANNELS: [&str; 7] = [
     "colorspace",
 ];
 
-type Sub = ([u8; 4], Vec<u8>);
+pub(super) type Sub = ([u8; 4], Vec<u8>);
 
-fn text(out: &mut Vec<u8>, s: &str) {
+pub(super) fn text(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
     out.extend_from_slice(if s.len().is_multiple_of(2) {
         &[0, 0]
@@ -45,17 +45,17 @@ fn word(out: &mut Vec<u8>, v: u32) {
 
 /// A setting: a number or a word.
 #[derive(Clone, Copy)]
-enum Set<'a> {
+pub(super) enum Set<'a> {
     N(f64),
     T(&'a str),
 }
 use Set::{N, T};
 
 /// Links an item to another: (graph, target, place among its siblings).
-type Link<'a> = (&'a str, u32, u32);
+pub(super) type Link<'a> = (&'a str, u32, u32);
 
 #[derive(Default)]
-struct File {
+pub(super) struct File {
     names: Vec<String>,
     items: Vec<u8>,
     references: Vec<u8>,
@@ -79,7 +79,7 @@ fn subs(out: &mut Vec<u8>, subs: &[Sub]) {
 impl File {
     /// A Render item (1), a Base Material (2) and a "Paint" material group
     /// (3) with its material (4).
-    fn with_paint() -> File {
+    pub(super) fn with_paint() -> File {
         let mut f = File::default();
         f.item("polyRender", "Render", 1, &[], &[]);
         f.item(
@@ -105,7 +105,7 @@ impl File {
         );
         f
     }
-    fn channel(&mut self, name: &str) -> u16 {
+    pub(super) fn channel(&mut self, name: &str) -> u16 {
         let at = self
             .names
             .iter()
@@ -118,7 +118,14 @@ impl File {
     }
     /// An item as the format's own app writes it: its values both in the
     /// item record and in the setup layer of the action list.
-    fn item(&mut self, kind: &str, name: &str, id: u32, links: &[Link], channels: &[(&str, Set)]) {
+    pub(super) fn item(
+        &mut self,
+        kind: &str,
+        name: &str,
+        id: u32,
+        links: &[Link],
+        channels: &[(&str, Set)],
+    ) {
         let records: Vec<Sub> = channels
             .iter()
             .filter(|(name, _)| !TEXT_CHANNELS.contains(name))
@@ -129,7 +136,7 @@ impl File {
         }
         self.item_with(kind, name, id, links, channels, &[]);
     }
-    fn item_with(
+    pub(super) fn item_with(
         &mut self,
         kind: &str,
         name: &str,
@@ -171,7 +178,7 @@ impl File {
         chunk(&mut self.items, b"ITEM", &d);
     }
     /// An action list record without a key.
-    fn record(&mut self, name: &str, value: &Set) -> Sub {
+    pub(super) fn record(&mut self, name: &str, value: &Set) -> Sub {
         let mut d = self.channel(name).to_be_bytes().to_vec();
         let kind: u16 = if matches!(value, N(_)) { 2 } else { 3 };
         d.extend_from_slice(&kind.to_be_bytes());
@@ -193,7 +200,7 @@ impl File {
         chunk(&mut self.items, b"ENVL", &d);
     }
     /// An action layer named and typed `kind`, with records for `item`.
-    fn action(&mut self, kind: &str, id: u32, item: u32, records: &[Sub]) {
+    pub(super) fn action(&mut self, kind: &str, id: u32, item: u32, records: &[Sub]) {
         self.named_action(kind, kind, id, item, records);
     }
     fn named_action(&mut self, name: &str, kind: &str, id: u32, item: u32, records: &[Sub]) {
@@ -218,7 +225,7 @@ impl File {
             .extend_from_slice(&(d.len() as u16).to_be_bytes());
         self.references.extend(d);
     }
-    fn bytes(&self) -> Vec<u8> {
+    pub(super) fn bytes(&self) -> Vec<u8> {
         let mut body = b"LXOB".to_vec();
         let mut d = Vec::new();
         word(&mut d, 16);
@@ -239,7 +246,7 @@ impl File {
         out.extend(body);
         out
     }
-    fn import(&self) -> Candidate {
+    pub(super) fn import(&self) -> Candidate {
         let c = lxo::parse(&self.bytes(), &mut Control::new(&mut |_| true)).expect("imports");
         c.scene.validate().expect("a valid scene");
         c
@@ -284,7 +291,7 @@ fn inside<'a>(c: &'a Candidate, group: Option<&str>) -> Vec<&'a str> {
         .map(|n| n.name.as_str())
         .collect()
 }
-fn left_out(c: &Candidate, part: &str) -> usize {
+pub(super) fn left_out(c: &Candidate, part: &str) -> usize {
     c.report
         .omissions
         .iter()
@@ -882,7 +889,7 @@ fn what_cannot_come_in_is_listed() {
         ("Flatness", 1),
         ("mask layers from the Render tree (limited to an item", 1),
         ("noise layers from the Render tree (inside a layer", 1),
-        ("gradient layers outside the surface tree", 2),
+        ("gradient layers outside the surface tree", 1),
         ("imageMap layers outside the surface tree", 1),
     ] {
         assert_eq!(left_out(&c, part), n, "{part}: {:?}", c.report.omissions);
@@ -988,7 +995,7 @@ fn a_damaged_layer_does_not_refuse_the_scene() {
 // ------------------------------------------------------------- pictures
 
 /// A folder of this test's own, empty.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "operandi-lxo-textures-{name}-{}",
         std::process::id()
@@ -999,7 +1006,7 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 /// The start of a PNG, enough to tell its size.
-fn picture(path: &Path, width: u32, height: u32) {
+pub(super) fn picture(path: &Path, width: u32, height: u32) {
     let mut d = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     word(&mut d, width);
     word(&mut d, height);

@@ -31,8 +31,8 @@ mod selections;
 #[allow(unused_imports)]
 pub use selections::{
     borrowed_selection, click_select, element_state, instance_select, mesh_picks, multi_active,
-    non_adjacent_selection, select_conditional, select_tools, selection, selection_inference,
-    selection_sets, tag_selection, uv_copy_selection,
+    non_adjacent_selection, select_conditional, select_element, select_tools, selection,
+    selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -96,7 +96,8 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
+    command_region_line, command_runtime, journal_parts, kit_falloff_line, macro_file, persistence,
+    scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -116,6 +117,7 @@ pub(crate) use slicing::{
     support_edges,
 };
 mod meshops;
+pub use meshops::add_deformer;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
 #[allow(unused_imports)]
@@ -124,6 +126,7 @@ pub(crate) use meshops::meshop_cable_grow;
 pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
+pub use meshops::meshop_mesh_wrap;
 pub use meshops::meshop_point_cache;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
@@ -131,6 +134,8 @@ pub use meshops::meshop_python;
 pub use meshops::meshop_python_data;
 pub use meshops::meshop_python_history;
 pub use meshops::meshop_python_log;
+pub use meshops::meshop_spline_nodes;
+pub use meshops::node_tangents;
 pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
@@ -168,15 +173,16 @@ pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
-    background_constraint, color_map_edit, color_maps, guides, identity, identity_block,
-    item_common, item_common_channels, item_delete, item_extras, item_groups, item_list,
-    item_merge, item_put, item_query, item_reference, item_shear, item_target, item_transform_ops,
-    kept_records, kit_item, kit_scene_data, last_mesh, morph_edit, morph_maps, polygon_groups,
-    profile, profile_preset, project, project_paths, scene, scene_index, scene_time,
-    splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
-    transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
-    vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
+    background_constraint, color_map_edit, color_maps, command_regions, guides, identity,
+    identity_block, item_common, item_common_channels, item_delete, item_extras, item_groups,
+    item_list, item_merge, item_put, item_query, item_reference, item_shear, item_target,
+    item_transform_ops, kept_records, kit_item, kit_scene_data, last_mesh, morph_edit, morph_maps,
+    polygon_groups, profile, profile_preset, project, project_paths, rename_tools, scene,
+    scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
+    statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    vertex_color, vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory,
+    volume_sequence, volume_write, weight_map_edit, weight_map_falloff, weight_map_math,
+    weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, new_map_points, splat_channels, volume_channels};
@@ -207,8 +213,8 @@ pub use render::ocio_config;
 pub use render::{
     backdrop, bake_items, camera_light, camera_light_defaults, camera_props, displaced_mesh,
     environment, image_sequence, light_path_expressions, locator, locator_shape, motion_blur,
-    per_light_outputs, photometry, physical_sun, post_effects, render_outputs, render_passes,
-    render_settings,
+    per_light_outputs, photometry, physical_sun, post_effects, render_camera_channel,
+    render_channels, render_outputs, render_passes, render_settings, sky_placement,
 };
 pub mod shots;
 mod tools;
@@ -249,8 +255,8 @@ pub use polygons::{
     hard_edge_map, inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops,
     polygon, polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part,
     polygon_remove, polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction,
-    skeleton_tool, smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup,
-    twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
+    skeleton_tool, smart_inset, smooth_shift, smoothing_groups, spike, straight_skeleton,
+    topology_cleanup, twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{

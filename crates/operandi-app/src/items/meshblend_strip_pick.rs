@@ -277,6 +277,14 @@ pub(crate) struct StripMarks {
 }
 
 impl StripMarks {
+    /// Whether nothing is marked.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.marks.is_empty()
+            && self.clay.is_empty()
+            && self.edges.is_empty()
+            && self.points.is_empty()
+    }
+
     /// The marked polygons on this mesh.
     pub(crate) fn faces(&self, item: u64) -> Option<&std::collections::HashMap<usize, Color32>> {
         if self.item == Some(item) && !self.marks.is_empty() {

@@ -208,6 +208,7 @@ impl Operandi {
             roots: vec![ROOT.into()],
             entries: entries.collect(),
             plain: false,
+            noted_roots: Vec::new(),
         };
         let picked = self.show_add_browser(ctx, KEY, "Add Node", catalog);
         let open = self.add_browsers.get(KEY).is_some_and(|(s, _)| s.open);

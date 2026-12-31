@@ -405,6 +405,7 @@ mod tests {
             wide_wire: false,
             radii: [1., 1.],
             kit_draws: &mut app.kit_pythons.item_draws,
+            cage: &app.morph_cage,
         }
         .build()
     }

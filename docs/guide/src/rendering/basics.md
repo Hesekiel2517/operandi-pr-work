@@ -23,6 +23,10 @@ can also [render in the 3D view](cycles-viewport.md).
 Leave **Preview** open when the picture finishes. The next edit that affects
 the picture starts a new render automatically, unless you paused **Preview**.
 
+Drag in the picture to turn the camera you are looking through, hold **Shift** to pan,
+or scroll to zoom. The camera itself moves, so a 3D view looking through it moves too.
+**Undo** puts it back. To frame a shot and then leave it alone, click the padlock.
+
 ## Set the size
 
 1. Open the [Shader Tree](../panels/shader-tree.md) and click **Render**.

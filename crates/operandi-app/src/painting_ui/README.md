@@ -15,7 +15,7 @@ parts on sculpt brushes, and Mesh Paint. Core is
   `painting_uv.rs`, `painting_viewer.rs`, `painting_sculpt.rs`: later
   stages, by feature.
 - `mesh_paint_ui.rs`: Mesh Paint's placer; `mesh_paint_form.rs` is its Tool
-  Properties.
+  Properties; `mesh_paint_memory.rs` is what it remembers between uses.
 
 ## Testing
 

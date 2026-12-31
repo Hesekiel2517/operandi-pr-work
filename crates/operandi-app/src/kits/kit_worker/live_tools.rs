@@ -15,7 +15,7 @@ impl Operandi {
         self.record_tool_values(false);
         for mut record in lines {
             record.time = self.history.now();
-            self.history.log.push(record);
+            self.log_record(record);
         }
     }
 

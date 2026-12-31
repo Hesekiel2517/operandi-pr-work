@@ -30,6 +30,11 @@ impl Operandi {
         {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
+        } else if modifiers.is_none()
+            && let Some(grab) = self.tangent_hit(pos, r)
+        {
+            // A selected Bezier node's tangents.
+            input::GestureKind::NodeTangent(grab)
         } else if let Some(kind) = self.bend_step_press(&press) {
             // The picked Bend++ step's handles.
             kind
@@ -172,7 +177,7 @@ impl Operandi {
             }
             self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
-            let before = self.editor.scene.selection.component_count();
+            let before = self.editor.picked_count();
             let hit = self.select_at(pos, r, modifiers);
             self.select_press_hit = hit;
             self.forget_idle_vertex_remove(modifiers, before);

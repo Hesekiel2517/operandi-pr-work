@@ -58,7 +58,9 @@ These choose what comes back:
 
 Use `operandi.scene_snapshot(transforms=True)` in Python or run
 `operandi.scene.snapshot transforms:true` to read the document's camera,
-lights and mesh transforms during a move. This mode always reads the
+lights and mesh transforms during a move. Items moved by a channel link, a
+constraint or an expression are where the rig puts them, as in the full
+answer. This mode always reads the
 current document and ignores `time`, `geometry`, `matrices` and `lxo`.
 For a bridge that follows the 3D view, `operandi.view_camera()` also includes the `camera` item ID
 while you look through a scene camera. Its eye follows the view during
