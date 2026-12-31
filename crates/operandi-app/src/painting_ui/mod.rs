@@ -5,6 +5,7 @@
 pub(crate) mod mesh_paint_form;
 #[cfg(test)]
 pub(crate) mod mesh_paint_form_tests;
+pub(crate) mod mesh_paint_memory;
 #[cfg(test)]
 pub(crate) mod mesh_paint_tests;
 pub(crate) mod mesh_paint_ui;

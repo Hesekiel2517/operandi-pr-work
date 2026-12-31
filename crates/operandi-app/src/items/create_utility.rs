@@ -69,7 +69,9 @@ impl ToolFields for UtilityFields {
             U::GroundAlign(_) => ground_align_form(&mut f, app),
             U::QuickAlign(_) => quick_align_form(&mut f),
             U::Tack(_) => crate::topology_tools_ui::tack_form(&mut f),
-            U::MeshPaint(s) => crate::painting_ui::mesh_paint_form::mesh_paint_form(&mut f, s),
+            U::MeshPaint(s) => {
+                crate::painting_ui::mesh_paint_form::mesh_paint_form(&mut f, s, &app.editor.scene)
+            }
             U::Guides(e) => crate::guides_ui::guides_form(&mut f, e),
             U::WorkPlane(_) => crate::create_tools::work_plane_tool::work_plane_tool_form(&mut f),
             U::RetopoSketch => {
@@ -96,10 +98,11 @@ impl ToolFields for UtilityFields {
             return Ok(());
         }
         if app.utility.is_some() {
-            app.utility = Some(u);
             // #46: Mesh Paint keeps its settings for the next start.
             if let Utility::MeshPaint(s) = u {
-                app.mesh_paint_memory = Some(s);
+                app.mesh_paint_publish(s);
+            } else {
+                app.utility = Some(u);
             }
         }
         Ok(())
@@ -600,16 +603,6 @@ impl Operandi {
             _ => Utility::Dimensions { orient: false },
         };
         self.activate_utility(utility);
-    }
-
-    /// Mesh Paint's settings for a start: the last ones used (or the
-    /// defaults) with the variant's instance switches.
-    fn mesh_paint_start(&self, instances: bool, replicas: bool) -> Utility {
-        Utility::MeshPaint(operandi_core::mesh_paint::MeshPaintSettings {
-            instances,
-            replicas,
-            ..self.mesh_paint_memory.unwrap_or_default()
-        })
     }
 
     pub(crate) fn drop_utility(&mut self) {
