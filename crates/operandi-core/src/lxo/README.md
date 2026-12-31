@@ -22,6 +22,10 @@ Export writes the minimal "LXE" profile Operandi reads back.
   layers.
 - `actor_import.rs`: actors, their actions, drivers and onion skinning
   (spec actors-actions, AF-01..13).
+- `mesh_stack_import.rs`: Mesh Operations as Mesh Stack steps (spec
+  lxo-mesh-operations, LMO-xx), Morph Influences after them
+  (`morph_influence_import.rs`). `mesh_op_words.rs` has how the file writes
+  their choices. Open: docs/questions/lxo-mesh-operations.md.
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets) and key sets.
 - `dynamics_import.rs`: Modo's dynamics setup (rigid bodies, the
   solver, Hinge/Point/Spring constraints, forces) as Operandi physics

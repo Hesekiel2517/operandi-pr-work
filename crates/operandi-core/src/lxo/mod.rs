@@ -23,6 +23,8 @@ pub mod kept;
 mod lxe;
 mod lxe_stack;
 mod materials_own;
+mod mesh_op_words;
+mod mesh_stack_import;
 mod metadata;
 mod morph_influence_import;
 mod phase1;

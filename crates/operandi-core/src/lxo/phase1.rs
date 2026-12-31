@@ -1366,6 +1366,7 @@ fn scene(
     // too), then what needs the setup pose (spec lxo-import-anim-rig).
     super::user_channels::create(&mut scene, &items, &mut report);
     let pieces = super::rig_import::pieces(&mut scene, &items, &extras, &rig_plan, &mut report)?;
+    super::mesh_stack_import::charge(&items, c)?;
     super::anim_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
     super::rig_import::finish(&mut scene, &rig_plan, &mut report);
     super::schematic_import::apply(&mut scene, &items, &pieces, &mut report);
