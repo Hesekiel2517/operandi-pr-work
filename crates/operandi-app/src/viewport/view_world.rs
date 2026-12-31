@@ -192,6 +192,7 @@ impl<'a> WorldFrame<'a> {
         draw.materials = self.resident_cache.gpu_materials();
         draw.point_values = self.point_values();
         draw.point_colours = self.point_colours();
+        draw.polygon_colours = self.polygon_colours();
         draw.replica_boxes = self.marked_boxes(draw.outline);
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
@@ -227,6 +228,12 @@ impl<'a> WorldFrame<'a> {
     fn point_colours(&mut self) -> Option<crate::gpu::point_values::PointValues> {
         let item = self.listed(crate::gpu_scene::looked_up_colours::listed_item());
         self.resident_cache.point_colours(item)
+    }
+
+    /// The edited mesh's UV distortion colours, the same way.
+    fn polygon_colours(&mut self) -> Option<crate::gpu::point_values::PointValues> {
+        let item = self.listed(crate::gpu_scene::looked_up_distortion::listed_item());
+        self.resident_cache.distortion_colours(item)
     }
 
     /// Item `id` as this frame draws it.
@@ -373,6 +380,7 @@ impl<'a> WorldFrame<'a> {
             materials: None,
             point_values: None,
             point_colours: None,
+            polygon_colours: None,
             env_picture: None,
             whole_selected: Default::default(),
             whole_dots: self.editor.scene.selection.mode == Mode::Polygon,
