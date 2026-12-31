@@ -886,38 +886,7 @@ fn other_rule_rows(
             angle,
             connect,
             range,
-        } => {
-            rows::number_d(
-                ui,
-                "Angle",
-                angle,
-                1.,
-                Unit::Angle,
-                0.0..=180.0,
-                "How far a neighbor may turn from the polygon it grows from",
-            );
-            rows::choice_d(
-                ui,
-                "Connect",
-                connect,
-                &CoplanarConnect::Edges,
-                &CoplanarConnect::ALL,
-                "Edges: neighbors across edges. None: anywhere. Polygon: the same piece. Select: \
-                 joined through picked polygons",
-            );
-            let unused = (!connect.uses_range()).then_some("Only for None and Polygon");
-            ui.gated_ui(unused, |ui| {
-                rows::number_d(
-                    ui,
-                    "Range",
-                    range,
-                    meshop_coplanar::RANGE,
-                    Unit::Distance,
-                    0.0..=f64::MAX,
-                    "How far from the plane of the selection below a loose polygon may be",
-                );
-            });
-        }
+        } => coplanar_rows(ui, angle, connect, range),
         SelKind::HardEdges {} => {
             rows::note(ui, "Edges marked hard by the vertex normal tools.");
         }
@@ -939,6 +908,41 @@ fn other_rule_rows(
         SelKind::ConditionalLoop(rules) => conditional_loop_rows(ui, rules),
         _ => {}
     }
+}
+
+/// Select Coplanar Polygons' rows.
+fn coplanar_rows(ui: &mut Ui, angle: &mut f64, connect: &mut CoplanarConnect, range: &mut f64) {
+    use crate::form::{Unit, rows};
+    rows::number_d(
+        ui,
+        "Angle",
+        angle,
+        1.,
+        Unit::Angle,
+        0.0..=180.0,
+        "How far a neighbor may turn from the polygon it grows from",
+    );
+    rows::choice_d(
+        ui,
+        "Connect",
+        connect,
+        &CoplanarConnect::Edges,
+        &CoplanarConnect::ALL,
+        "Edges: neighbors across edges. None: anywhere. Polygon: the same piece. Select: \
+         joined through picked polygons",
+    );
+    let unused = (!connect.uses_range()).then_some("Only for None and Polygon");
+    ui.gated_ui(unused, |ui| {
+        rows::number_d(
+            ui,
+            "Range",
+            range,
+            meshop_coplanar::RANGE,
+            Unit::Distance,
+            0.0..=f64::MAX,
+            "How far from the plane of the selection below a loose polygon may be",
+        );
+    });
 }
 
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
