@@ -170,7 +170,7 @@ to name a weight map the mesh already has; otherwise they change nothing.
 | **Create Vertex Map** | Whole mesh | Adds an empty map called **Map Name**: Weight, UV, Morph, RGB or RGBA. |
 | **Set Weight** | Points | Gives the chosen points **Map Value** in a weight map, or adds it with **Additive**. |
 | **Flood Weight** | Points | Sets every chosen point to 100% (**High**) or 0% (**Low**). |
-| **Set RGB** | Points | Gives the chosen points a colour in a colour map; **Map Type: RGBA** uses **Value A** too. |
+| **Set RGB** | Points | Gives the chosen points a colour in a colour map; **Map Type: RGBA** uses **Value A** too, and **Alpha Uses Falloff** makes that follow the step's falloff like the colour does. |
 | **Geodesic Weight** | Whole mesh | Makes a weight map of each point's distance over the surface from its start points. Link one or more Locator items in **Start Locator**: each starts at the mesh point nearest it (on, beside or off the surface alike), and every point takes its distance to the nearest start. **Normalize** divides by the farthest distance (0 at a start, 1 at the farthest); off, the map holds metres. **Invert** turns it round. Moving a locator updates the map. With no locator, or **Triangulate Mesh** off, no map is made. It has no **Selection**. |
 | **Set Seam** | Edges | Adds the chosen edges to a UV seam map, so a **UV Unwrap** step above can cut there, with its **Seams** set to **Seam Map**. |
 | **Set Vertex Normals** | Whole mesh | Rebuilds the vertex normal map, splitting at hard edges. Edit **Map Name** to choose the map. It uses the default normal weighting and refuses script edits to the reserved Method, Power, Angle, Tolerance and Color Map Name settings. It has no **Selection**. |

@@ -806,6 +806,8 @@ mod make_polygon_types;
 #[cfg(operandi_specs)]
 #[path = "make_split_clean_spec.rs"]
 mod make_split_clean_spec;
+#[path = "map_step_falloffs.rs"]
+mod map_step_falloffs;
 #[path = "material_distance_fields.rs"]
 mod material_distance_fields;
 #[path = "material_graph.rs"]
