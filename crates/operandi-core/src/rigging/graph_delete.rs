@@ -109,7 +109,8 @@ pub fn item_wires(plan: &NodeDelete, wires: &[Wire]) -> Vec<WireSelection> {
 pub fn wire_selection(w: &Wire) -> Option<WireSelection> {
     let kit =
         driver_projection::parse(&w.from).is_some() || driver_projection::parse(&w.to).is_some();
-    let port = if w.from.starts_with("piece:") {
+    // A wire between two modifiers belongs to the one it goes into.
+    let port = if w.from == format!("piece:{}", w.piece) {
         "out".to_owned()
     } else {
         w.to_port.clone()

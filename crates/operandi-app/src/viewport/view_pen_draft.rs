@@ -3,6 +3,24 @@
 //! section of `view_ui` (untangle batch 7).
 use super::*;
 
+/// A drawn Pen point's radius, in screen points.
+const POINT_RADIUS: f32 = 4.;
+/// A hollow point's outline width, the curve tools' own.
+const POINT_OUTLINE: f32 = 1.5;
+
+/// One Pen point: filled when it's the current one, hollow otherwise, as
+/// the curve tools draw theirs (`point_look`). Colour alone wouldn't do:
+/// most themes give the active handle and the path the same one.
+fn draw_point(painter: &Painter, at: Pos2, current: bool) {
+    let (fill, outline) = if current {
+        let active = theme::viewport::handle_active();
+        (active, active)
+    } else {
+        (Color32::TRANSPARENT, theme::viewport::handle())
+    };
+    painter.circle(at, POINT_RADIUS, fill, Stroke::new(POINT_OUTLINE, outline));
+}
+
 impl Operandi {
     /// The Pen draft, if one is open and every point of it is in view.
     pub(super) fn draw_pen_draft(&self, painter: &Painter, r: Rect) {
@@ -103,8 +121,8 @@ impl Operandi {
                         Stroke::new(1.5_f32, palette::selection()),
                     );
                 }
-                for point in projected {
-                    painter.circle_filled(point, 4., palette::selection());
+                for (i, point) in projected.into_iter().enumerate() {
+                    draw_point(painter, point, draft.current() == Some(i));
                 }
             }
         }

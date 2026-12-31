@@ -408,7 +408,9 @@ pub use duplicate::{
     Array, Circle, CloneLine, Copies, DuplicateParameters, Lathe, Mirror, MirrorMode, RadialArray,
     Sweep, UvsAround,
 };
-pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
+pub use edge_insert::{
+    EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with, at_edge_end,
+};
 pub use mesh_slot::{MeshSlot, MeshView, PackJob};
 pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{

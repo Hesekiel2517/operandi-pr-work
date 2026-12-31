@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 /// ORS light keys the full snapshot adds, under the same names. A key a
 /// kind doesn't use (an area light's `size`, a spot's `falloff`) is left
 /// out, as in ORS.
-const SHARED: [&str; 8] = [
+const SHARED: [&str; 9] = [
     "intensity_unit",
     "dissolve",
     "size",
@@ -18,6 +18,7 @@ const SHARED: [&str; 8] = [
     "visibility",
     "light_group",
     "links",
+    "user_channels",
 ];
 
 /// The keys `item`'s light adds to the full snapshot; empty when the core

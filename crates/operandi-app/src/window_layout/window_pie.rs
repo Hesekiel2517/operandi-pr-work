@@ -26,12 +26,12 @@
 //!
 //! Each zone, and each view while a zone is open, wears a strip of content
 //! icons on top: a click is a command line (UIC-220), the zone's content is
-//! lit in the accent colour (UIC-23). On the views only 3D View and UV View
-//! can be chosen (in place); the side-column kinds are greyed there
-//! (LAY-Q11). What each zone shows and whether it is open is part of the
-//! layout: its file has a `zones` entry (the frame tree stays without
-//! them), so a copy, a new name or another computer keeps them. Older
-//! builds kept them by layout name in window-zones.json (`adopt_old_zones`).
+//! lit in the accent colour (UIC-23). On the views a click changes the view
+//! in place (view_panels.rs). What each zone shows and whether it is open is
+//! part of the layout: its file has a `zones` entry (the frame tree stays
+//! without them), so a copy, a new name or another computer keeps them.
+//! Older builds kept them by layout name in window-zones.json
+//! (`adopt_old_zones`).
 //!
 //! Preview and Render in a zone are their windows' own state and
 //! controls, drawn in the zone; the window stays shut while a zone shows
@@ -54,6 +54,7 @@ use crate::floating::Panel;
 use crate::panel_registry::{self, PanelGroup, PanelKind};
 use crate::prefs_file::PrefsFile;
 use crate::window_layout::kit_panel_tab::KitPanelId;
+use crate::window_layout::view_panels;
 use crate::window_layout::zone_kit_views::StripButton;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
@@ -284,7 +285,7 @@ pub(crate) struct ZoneHomes {
     /// back before the first tab that followed it there, so the order
     /// holds however many panels left and came back meanwhile) and
     /// whether it was in front.
-    from: BTreeMap<PanelKind, (Panel, Vec<PanelKind>, bool)>,
+    pub(crate) from: BTreeMap<PanelKind, (Panel, Vec<PanelKind>, bool)>,
 }
 
 /// Put `saved` in a layout's zones, or nothing for a zone as it starts.
@@ -327,7 +328,7 @@ pub(crate) struct WindowPie {
     /// is out while they do).
     any_open: bool,
     /// What closing the open layout's zones puts back.
-    homes: ZoneHomes,
+    pub(crate) homes: ZoneHomes,
     /// The window's zones are the open layout's.
     zones_checked: bool,
     /// Zone lines asked for while the dock tree was out drawing.
@@ -442,11 +443,17 @@ impl Operandi {
 
     /// The side columns' tab groups with the panels a zone shows back in
     /// their places, as the layout's file has them: opening it takes them
-    /// out again, and closing the zone puts them back.
+    /// out again, and closing the zone puts them back. A panel in a view's
+    /// place stays out: the file has it there, with its way back
+    /// (`write_view_panel_homes`).
     pub(crate) fn groups_without_zones(&self) -> (PanelGroup, PanelGroup) {
         let mut upper = self.upper_frame.clone();
         let mut lower = self.lower_frame.clone();
+        let in_views = self.view_area_panels();
         for (&kind, (row, home, _)) in &self.window_pie.homes.from {
+            if in_views.contains(&Content::Panel(kind)) {
+                continue;
+            }
             let group = match row {
                 Panel::Items => &mut upper,
                 _ => &mut lower,
@@ -550,11 +557,12 @@ impl Operandi {
         }
     }
 
-    /// Whether `pane` is a view: a 3D or UV view, a kit's, or an empty
-    /// panel to choose one for.
+    /// Whether `pane` stands in the view area: a 3D or UV view, a kit's, a
+    /// panel in a view's place (view_panels.rs), or an empty panel.
     fn is_view(layout: &Layout, pane: Pane) -> bool {
         pane.view_key().is_some()
             || matches!(Self::pane_content(layout, pane), Some(Content::KitView(_)))
+            || view_panels::in_view_area(layout, pane)
             || matches!(pane, Pane::Missing(_)) && layout.title_of(pane) == operandi_layout::EMPTY
     }
 
@@ -608,31 +616,7 @@ impl Operandi {
             if !shown && self.registry_dock_pane(kind).is_some() {
                 self.close_registry_panel(kind)?;
             }
-            for row in [Panel::Items, Panel::Properties] {
-                let group = self.sidebar_group(row);
-                if group.tabs.contains(&kind) {
-                    if group.tabs.len() < 2 {
-                        return Err(format!(
-                            "{} is its group's only tab",
-                            crate::window_layout::kit_panel_tab::label(kind)
-                        ));
-                    }
-                    let front = group.front() == Some(kind);
-                    // The group's order before any panel left it for a
-                    // zone: the panels still out are in it too.
-                    let home = self
-                        .window_pie
-                        .homes
-                        .from
-                        .values()
-                        .find(|(r, _, _)| *r == row)
-                        .map(|(_, home, _)| home.clone())
-                        .filter(|home| home.contains(&kind))
-                        .unwrap_or_else(|| group.tabs.clone());
-                    self.sidebar_group_mut(row).remove(kind);
-                    self.window_pie.homes.from.insert(kind, (row, home, front));
-                }
-            }
+            self.take_from_side_column(kind)?;
         }
         let mut next = self.views.clone();
         if !self.layouts.mixed_dock && self.window_pie.homes.before.is_none() {
@@ -692,6 +676,7 @@ impl Operandi {
         self.forget_unlisted_views();
         // Side-column panels no zone shows any more go back to their tab.
         let shown: Vec<Content> = want.values().copied().collect();
+        let in_views = self.view_area_panels();
         let back: Vec<PanelKind> = self
             .window_pie
             .homes
@@ -699,11 +684,10 @@ impl Operandi {
             .keys()
             .copied()
             .filter(|k| !shown.contains(&Content::Panel(*k)))
+            .filter(|k| !in_views.contains(&Content::Panel(*k)))
             .collect();
         for kind in back {
-            if let Some((row, home, front)) = self.window_pie.homes.from.remove(&kind) {
-                put_back(self.sidebar_group_mut(row), kind, &home, front);
-            }
+            self.give_back_to_side_column(kind);
         }
         for content in want.values() {
             if *content == Content::Panel(PanelKind::Schematic) {
@@ -718,6 +702,44 @@ impl Operandi {
         }
         self.window_pie.preview_shown = preview;
         Ok(())
+    }
+
+    /// A side column's tab `kind` leaves its group for a zone or a view.
+    pub(crate) fn take_from_side_column(&mut self, kind: PanelKind) -> Result<()> {
+        for row in [Panel::Items, Panel::Properties] {
+            let group = self.sidebar_group(row);
+            if group.tabs.contains(&kind) {
+                if group.tabs.len() < 2 {
+                    return Err(format!(
+                        "{} is its group's only tab",
+                        crate::window_layout::kit_panel_tab::label(kind)
+                    ));
+                }
+                let front = group.front() == Some(kind);
+                // The group's order before any panel left it for a
+                // zone: the panels still out are in it too.
+                let home = self
+                    .window_pie
+                    .homes
+                    .from
+                    .values()
+                    .find(|(r, _, _)| *r == row)
+                    .map(|(_, home, _)| home.clone())
+                    .filter(|home| home.contains(&kind))
+                    .unwrap_or_else(|| group.tabs.clone());
+                self.sidebar_group_mut(row).remove(kind);
+                self.window_pie.homes.from.insert(kind, (row, home, front));
+            }
+        }
+        Ok(())
+    }
+
+    /// `kind`, shown in a zone or a view until now, goes back to the tab it
+    /// had in a side column, if it came from one.
+    pub(crate) fn give_back_to_side_column(&mut self, kind: PanelKind) {
+        if let Some((row, home, front)) = self.window_pie.homes.from.remove(&kind) {
+            put_back(self.sidebar_group_mut(row), kind, &home, front);
+        }
     }
 
     fn place_zones(
@@ -944,6 +966,7 @@ impl Operandi {
             return;
         }
         self.window_pie.zones_checked = true;
+        self.read_view_panel_homes();
         let want: BTreeMap<Zone, Content> = Zone::BUILD
             .into_iter()
             .map(|z| (z, self.zone_saved(z)))
@@ -969,8 +992,11 @@ impl Operandi {
         let zone = self.zone_of(&self.views, pane);
         let view = pane
             .key()
+            .or_else(|| view_panels::view_area_key(&self.views, pane))
             .filter(|_| zone.is_none() && Self::is_view(&self.views, pane));
-        if zone.is_none() && (view.is_none() || !self.window_pie.any_open) {
+        // A panel in a view's place has no header: its strip is always there.
+        let panel = view_panels::in_view_area(&self.views, pane);
+        if zone.is_none() && (view.is_none() || !(self.window_pie.any_open || panel)) {
             return None;
         }
         let rect = ui.max_rect();
@@ -990,6 +1016,7 @@ impl Operandi {
                         .any(|b| Some(b.content) == current);
                 self.zone_strip_menu(ui, pane, zone, strip, current, !shown)
             }
+            None if panel => self.view_strip_menu(ui, view.unwrap_or_default(), strip, current),
             None => strip.right(),
         };
         for button in crate::window_layout::zone_kit_views::buttons(ui, zone, strip, end) {
@@ -1050,8 +1077,8 @@ impl Operandi {
     }
 }
 
-/// One of the strip's buttons; returns its line when clicked. On a view of
-/// the view area (`view`: its key) only the views can be chosen.
+/// One of the strip's buttons; returns its line when clicked. `view`: the
+/// key of a slot of the view area, which changes in place.
 fn strip_button(
     ui: &Ui,
     pane: Pane,
@@ -1061,20 +1088,9 @@ fn strip_button(
     current: Option<Content>,
 ) -> Option<String> {
     let (rect, content, name) = (button.rect, button.content, button.content.name());
-    let (line, why) = match (zone, view) {
-        (Some(zone), _) => (
-            crate::window_layout::zone_menu::show_line(zone, content),
-            None,
-        ),
-        (None, Some(key)) => match content {
-            Content::View3d | Content::Uv | Content::KitView(_) => {
-                (format!("operandi.panel.kind {{{name}}} panel:{key}"), None)
-            }
-            Content::Panel(_) => (
-                String::new(),
-                Some("Opens in a viewport zone, not in the view area (LAY-Q11)"),
-            ),
-        },
+    let line = match (zone, view) {
+        (Some(zone), _) => crate::window_layout::zone_menu::show_line(zone, content),
+        (None, Some(key)) => format!("operandi.panel.kind {{{name}}} panel:{key}"),
         _ => return None,
     };
     let response = ui
@@ -1083,20 +1099,16 @@ fn strip_button(
             egui::Id::new(("zone-strip", pane, name)),
             egui::Sense::click(),
         )
-        .on_hover_text(match why {
-            Some(why) => format!("{name}: {why}"),
-            None => button.tooltip.clone(),
-        });
+        .on_hover_text(&button.tooltip);
     let lit = current == Some(content);
     if lit {
         ui.painter()
             .rect_filled(rect, 3., ui.visuals().selection.bg_fill);
         theme::lit::paint_rim(ui, rect, 3.);
-    } else if response.hovered() && why.is_none() {
+    } else if response.hovered() {
         ui.painter().rect_filled(rect, 3., theme::hover());
     }
     match button.icon.and_then(crate::icons::Icon::from_slug) {
-        Some(icon) if why.is_some() => crate::icons::paint_faded(ui, rect.shrink(1.), icon),
         Some(icon) => crate::icons::paint(ui, rect.shrink(1.), icon),
         None => {
             ui.painter().text(
@@ -1112,7 +1124,7 @@ fn strip_button(
             );
         }
     }
-    (response.clicked() && why.is_none() && !lit).then_some(line)
+    (response.clicked() && !lit).then_some(line)
 }
 
 const ZONE_ARGS: &[table::Arg] = &[

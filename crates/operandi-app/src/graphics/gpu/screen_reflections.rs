@@ -227,7 +227,7 @@ impl ViewportGpu {
                     &self.behind.view,
                     snapshot,
                     &self.colour_lut,
-                    &self.point_list,
+                    &self.point_lists,
                 ),
             )
         });

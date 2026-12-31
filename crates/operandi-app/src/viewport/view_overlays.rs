@@ -14,9 +14,25 @@ const EDGE_INSERT_LABEL_OFFSET: Vec2 = vec2(12., -14.);
 const ITEM_TOOLTIP_OFFSET: Vec2 = vec2(14., 14.);
 /// The plane widget's axes are this long, in points.
 const PLANE_WIDGET_AXIS: f32 = 26.;
+/// The view's lower-left corner that the plane widget and its text fill.
+const PLANE_BADGE_SIZE: Vec2 = vec2(98., 90.);
+/// The plane widget's text, from the view's lower-left corner.
+const PLANE_BADGE_TEXT: Vec2 = vec2(12., -8.);
+/// A live renderer's name, from the view's lower-left corner or from the
+/// right of the plane widget.
+const RENDERER_NAME_OFFSET: Vec2 = vec2(10., -10.);
 /// The Frame Time readout's distance from the view's right edge and from
 /// the view's buttons above it.
 const FRAME_TIME_MARGIN: f32 = 10.;
+
+/// The corner of view `r` that the plane widget fills.
+pub(super) fn plane_badge_rect(r: Rect) -> Rect {
+    let corner = r.left_bottom();
+    Rect::from_min_max(
+        corner - vec2(0., PLANE_BADGE_SIZE.y),
+        corner + vec2(PLANE_BADGE_SIZE.x, 0.),
+    )
+}
 
 impl Operandi {
     /// The view's right-click menu: modeling operations and the lasso's
@@ -372,13 +388,30 @@ impl Operandi {
         }
     }
 
+    /// Whether this view draws the work plane widget.
+    fn plane_badge_shown(&self) -> bool {
+        self.display.settings.drawing.plane_badge
+            && !self.advanced_widgets_hidden()
+            && !self.cycles_hides_overlays()
+    }
+
+    /// Where a live renderer's name starts (its lower-left corner) in view
+    /// `r`: the view's own corner, or beside the plane widget, on the line
+    /// of its text, while that shows.
+    pub(crate) fn renderer_name_origin(&self, r: Rect) -> Pos2 {
+        let corner = r.left_bottom();
+        if self.plane_badge_shown() {
+            let beside = plane_badge_rect(r).right() + RENDERER_NAME_OFFSET.x;
+            pos2(beside, corner.y + PLANE_BADGE_TEXT.y)
+        } else {
+            corner + RENDERER_NAME_OFFSET
+        }
+    }
+
     /// The work plane widget in the view's corner: the plane's square, the
     /// three axes and which plane it is.
     pub(super) fn draw_plane_widget(&self, painter: &Painter, r: Rect, plane: u8) {
-        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
-            return;
-        }
-        if self.display.settings.drawing.plane_badge {
+        if self.plane_badge_shown() {
             let origin = r.left_bottom() + vec2(43., -48.);
             // The view's usual axes, also while it is turned (WP-96).
             let (_, right, up, _) = self.camera.unturned().basis();
@@ -419,7 +452,7 @@ impl Operandi {
                 );
             }
             painter.text(
-                r.left_bottom() + vec2(12., -8.),
+                r.left_bottom() + PLANE_BADGE_TEXT,
                 Align2::LEFT_BOTTOM,
                 format!(
                     "{} · {}",

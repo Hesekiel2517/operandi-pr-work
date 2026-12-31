@@ -49,7 +49,7 @@
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## drag from an output onto another output does nothing
-  status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
+  status "Wire an output to an input", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## drag from an output onto empty space does nothing
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false

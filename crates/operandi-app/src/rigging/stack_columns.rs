@@ -556,6 +556,76 @@ impl Columns {
         }
     }
 
+    /// Why a wire drawn from `from` can't be let go on `to`. A wire
+    /// `lifted` off a step comes off on a column, as on empty space.
+    pub(super) fn refusal(
+        &self,
+        g: &StackGraph,
+        (from, to): (&PortRef, &PortRef),
+        lifted: bool,
+    ) -> Option<String> {
+        match (from.node.0 == COLUMNS, to.node.0 == COLUMNS) {
+            (false, false) => super::stack_ports::refusal(g, from, to),
+            // The stack's own mesh, wired from either end (NG-467a).
+            (true, true) if is_output(from) => Some(END_AT_STEP.into()),
+            (true, false) if is_output(from) => super::stack_ports::refusal(g, &end_port(), to),
+            (false, true)
+                if from.port == MESH && from.side == Side::Output && to.side == Side::Input =>
+            {
+                super::stack_ports::refusal(g, from, &end_port())
+            }
+            (_, true) if lifted => None,
+            (true, true) => Some(DROP_ON_STEP.into()),
+            (true, false) => {
+                let feeds = &self.port(&from.port)?.feeds;
+                feeds.iter().find_map(|(item, port)| {
+                    let feed = PortRef::new(item, port, Side::Output);
+                    super::stack_ports::refusal(g, &feed, to)
+                })
+            }
+            (false, true) => {
+                let onto = (to.port.starts_with("in:"), self.port(&to.port));
+                self.onto_refusal(g, from, onto)
+            }
+        }
+    }
+
+    /// Why step port `from` can't go onto the left (`input`) or right
+    /// column, on `port` or its empty space.
+    fn onto_refusal(
+        &self,
+        g: &StackGraph,
+        from: &PortRef,
+        (input, port): (bool, Option<&ColumnPort>),
+    ) -> Option<String> {
+        if from.port == MESH {
+            return Some(if input { CHAIN_IN } else { CHAIN_OUT }.into());
+        }
+        let Some(ty) = step_type(g, from) else {
+            return Some("Only a step's ports go to the columns".into());
+        };
+        if !crosses(&ty) {
+            return Some(format!("A {} stays inside the stack", ty.name()));
+        }
+        match (input, from.side) {
+            (true, Side::Input) => port?.feeds.iter().find_map(|(item, port)| {
+                let feed = PortRef::new(item, port, Side::Output);
+                super::stack_ports::refusal(g, &feed, from)
+            }),
+            (false, Side::Output) => {
+                let own = |p: &ColumnPort| p.step.0 == from.node.0 && p.step.1 == from.port;
+                (self.side(false).any(own))
+                    .then(|| format!("{} is already an output of the stack", from.port))
+            }
+            (true, Side::Output) => {
+                Some("The left column gives values: drag a step's input to it".into())
+            }
+            (false, Side::Input) => {
+                Some("The right column takes values: drag a step's output to it".into())
+            }
+        }
+    }
+
     /// The lines deleting (or cutting) wire `id` when it ends on a column:
     /// what is linked outside is unlinked, and a port with nothing linked
     /// is taken off the step. `None`: not a column's wire.
@@ -614,6 +684,7 @@ fn crosses(ty: &PortType) -> bool {
 
 const CHAIN_IN: &str = "The chain starts at Base Mesh: another mesh goes into a step's mesh field";
 const CHAIN_OUT: &str = "The stack ends at a step's mesh output: drag that one to the column";
+const END_AT_STEP: &str = "Drop it on the mesh output of the step the stack should end at";
 const DROP_ON_STEP: &str = "Drop it on a step's input, or on its + IN to pick the value";
 const RIGHT_COLUMN: &str = "What an output drives is chosen on the rig page";
 
@@ -726,60 +797,37 @@ impl Operandi {
         if from.port == ADD {
             return None;
         }
-        match self.stack_onto_column(g, level, &from, (input, port)) {
-            Ok(more) => lines.extend(more),
-            Err(reason) => self.status = reason,
+        match columns.onto_refusal(g, &from, (input, port)) {
+            Some(why) => self.status = why,
+            None => lines.extend(self.stack_onto_column(level, &from, (input, port))),
         }
         None
     }
 
     /// Step port `from` drawn onto the left (`input`) or right column, on
-    /// `port` or its empty space: the lines, or why not.
+    /// `port` or its empty space (`onto_refusal` allows it): the lines.
     fn stack_onto_column(
         &mut self,
-        g: &StackGraph,
         level: &str,
         from: &PortRef,
         (input, port): (bool, Option<&ColumnPort>),
-    ) -> std::result::Result<Vec<String>, String> {
+    ) -> Vec<String> {
         let end = format!("{}.{}", from.node.0, from.port);
-        if from.port == MESH {
-            return Err(if input { CHAIN_IN } else { CHAIN_OUT }.into());
+        if !input {
+            return vec![format!(
+                "operandi.graph.map level:{level} node:{} channel:{{{}}} as:output",
+                from.node.0, from.port
+            )];
         }
-        let ty = step_type(g, from).ok_or("Only a step's ports go to the columns")?;
-        if !crosses(&ty) {
-            return Err(format!("A {} stays inside the stack", ty.name()));
+        let feeds = port.map_or(&[][..], |p| &p.feeds);
+        if feeds.is_empty() {
+            let to = (from.node.0.clone(), from.port.clone());
+            let at = self.schematic.stack.shell.pointer;
+            self.schematic.stack.feed = Some(FeedPick::new(Some(to), at));
         }
-        match (input, from.side) {
-            (true, Side::Input) => {
-                let feeds = port.map_or(&[][..], |p| &p.feeds);
-                if feeds.is_empty() {
-                    let to = (from.node.0.clone(), from.port.clone());
-                    let at = self.schematic.stack.shell.pointer;
-                    self.schematic.stack.feed = Some(FeedPick::new(Some(to), at));
-                }
-                let line = |(item, port): &(String, String)| {
-                    format!("operandi.graph.connect level:{level} from:{item}.{port} to:{end}")
-                };
-                Ok(feeds.iter().map(line).collect())
-            }
-            (false, Side::Output) => {
-                let own = |p: &&ColumnPort| p.step.0 == from.node.0 && p.step.1 == from.port;
-                let columns = self.schematic.stack.columns.as_ref();
-                if columns.is_some_and(|c| c.side(false).any(|p| own(&p))) {
-                    return Err(format!("{} is already an output of the stack", from.port));
-                }
-                Ok(vec![format!(
-                    "operandi.graph.map level:{level} node:{} channel:{{{}}} as:output",
-                    from.node.0, from.port
-                )])
-            }
-            (true, Side::Output) => {
-                Err("The left column gives values: drag a step's input to it".into())
-            }
-            (false, Side::Input) => {
-                Err("The right column takes values: drag a step's output to it".into())
-            }
-        }
+        let line = |(item, port): &(String, String)| {
+            format!("operandi.graph.connect level:{level} from:{item}.{port} to:{end}")
+        };
+        feeds.iter().map(line).collect()
     }
 }

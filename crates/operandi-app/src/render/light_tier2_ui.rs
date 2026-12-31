@@ -177,7 +177,7 @@ impl Operandi {
                 }
                 if let Some(t) = &target {
                     ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "");
+                        crate::option_row::no_label(ui, "Remove Target");
                         if ui.button("Remove Target").clicked() {
                             run(self, ItemCommonEdit::Target(None));
                         }
@@ -479,7 +479,7 @@ impl Operandi {
             ui.weak(shown).on_hover_text(&l.photometry_file);
         });
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Photometry File Browse");
             if ui
                 .button("Browse...")
                 .on_hover_text(

@@ -23,3 +23,24 @@ fn op_point_tint(tw: vec4<f32>, td: vec4<f32>) -> OpTints {
   // As `Tint::falloff` spells a falloff's weight, and `Tint::weight` a map's.
   return OpTints(vec4<f32>(value, select(1.0, 0.0, of_map), 0.0, 1.0), vec4<f32>(td.rgb, 0.0));
 }
+// A colour per point (layer 0) and per polygon (layer 1).
+@group(2) @binding({colours_binding}) var op_point_colours: texture_2d_array<f32>;
+// A corner whose vertex-map alpha is the polygon's mark and {map_point} more
+// (a point) or one more than that (a polygon) brings that number in its three
+// colour bytes (gpu_scene/looked_up_colours.rs `numbered`). An unmarked
+// polygon's 255 is that much less instead.
+fn op_map_colour(m: vec4<f32>) -> vec4<f32> {
+  let b = vec4<u32>(round(m * 255.0));
+  let unmarked = b.w > 127u;
+  let kind = select(b.w & 7u, 255u - b.w, unmarked);
+  if (kind == 0u) { return m; }
+  let mark = select(f32(b.w - kind) / 255.0, 1.0, unmarked);
+  let number = b.x | (b.y << 8u) | (b.z << 16u);
+  let size = textureDimensions(op_point_colours);
+  let at = vec2<u32>(number % size.x, number / size.x);
+  var rgb = vec3<f32>(0.0);
+  if (at.y < size.y) {
+    rgb = textureLoad(op_point_colours, at, kind - {map_point}, 0).rgb;
+  }
+  return vec4<f32>(rgb, mark);
+}

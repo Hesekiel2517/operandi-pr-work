@@ -209,7 +209,7 @@ fn ng220_set_gives_an_item_channel_its_value_and_setting_changes_a_node() {
     let key = animation::ChannelKey::parse(&format!("{id}:pos.Z")).unwrap();
     assert_eq!(animation::read(&e.scene, &key), Some(0.5));
     let err = refused(&mut e, &format!("operandi.graph.set port:{p}.A value:1"));
-    assert!(err.contains("no own values"), "{err}");
+    assert!(err.contains("takes its value from its wire"), "{err}");
     step(
         &mut e,
         &format!("operandi.graph.setting node:{p} name:operation value:multiply"),

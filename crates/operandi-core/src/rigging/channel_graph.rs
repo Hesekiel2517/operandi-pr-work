@@ -2,7 +2,7 @@
 //! up by channel. The loop check (RG-02) and the evaluation order both ask
 //! "who writes this channel?" for every piece; going through all pieces
 //! each time made a chain of a hundred linked items take seconds.
-use super::rig_eval::{channel_piece, inputs, output};
+use super::rig_eval::{channel_piece, inputs, outputs};
 use crate::Scene;
 use crate::animation::ChannelKey;
 use crate::rig::Piece;
@@ -24,7 +24,7 @@ impl ChannelGraph {
             .iter()
             .filter(|p| channel_piece(p) && p.flag("enable"))
         {
-            if let Some(out) = output(p) {
+            for out in outputs(p) {
                 reads.entry(out).or_default().extend(inputs(p));
             }
         }
@@ -32,15 +32,18 @@ impl ChannelGraph {
         Self { reads, unsettled }
     }
 
-    /// Whether `piece`'s output feeds back into its own inputs.
+    /// Whether an output of `piece` feeds back into its own inputs.
     pub(super) fn loops(&self, piece: &Piece) -> bool {
-        let Some(out) = output(piece).filter(|out| self.unsettled.contains(out)) else {
+        let outs: Vec<ChannelKey> = outputs(piece)
+            .filter(|out| self.unsettled.contains(out))
+            .collect();
+        if outs.is_empty() {
             return false;
-        };
+        }
         let mut seen = HashSet::new();
         let mut stack = inputs(piece);
         while let Some(k) = stack.pop() {
-            if k == out {
+            if outs.contains(&k) {
                 return true;
             }
             if !self.unsettled.contains(&k) || seen.contains(&k) {
@@ -91,7 +94,7 @@ fn unsettled(reads: &HashMap<ChannelKey, Vec<ChannelKey>>) -> HashSet<ChannelKey
 pub(super) fn evaluation_order(scene: &Scene, pieces: &[&Piece]) -> Vec<usize> {
     let mut writers = Writers::default();
     for (i, p) in pieces.iter().enumerate() {
-        if let Some(out) = output(p) {
+        for out in outputs(p) {
             if moves(&out) {
                 writers.moving.entry(out.item).or_default().push(i);
             }

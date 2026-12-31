@@ -74,7 +74,9 @@ eye to check.
 ## Get ready-made materials
 
 Turn on a library under [Online libraries](online-libraries.md), press **F6**, and
-drag a material onto your mesh.
+drag a material onto your mesh. It goes on every polygon that shares the
+material of the one under the pointer. Polygons with no material yet get a new
+one, named after what you dropped.
 
 ## Related
 

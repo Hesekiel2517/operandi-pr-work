@@ -1084,6 +1084,29 @@ impl SelOp {
         }
     }
 
+    /// Select Non-Adjacent Polygons' picks.
+    fn non_adjacent_picks(&self, el: &Elements) -> Result<Vec<bool>> {
+        let mut faces = vec![false; el.mesh.faces.len()];
+        if let SelKind::NonAdjacent {
+            number,
+            percent,
+            allow_shared_vertex,
+            seed,
+        } = &self.kind
+        {
+            let options = crate::non_adjacent_selection::NonAdjacentOptions {
+                number: *number,
+                percentage: *percent,
+                allow_shared_vertex: *allow_shared_vertex,
+                seed: *seed,
+            };
+            for face in crate::non_adjacent_selection::select(el.mesh, options)? {
+                faces[face as usize] = true;
+            }
+        }
+        Ok(el.of_polygons(&faces))
+    }
+
     /// The kinds that pick by number, set or chance.
     fn set_picks(&self, el: &Elements) -> Result<Vec<bool>> {
         let mesh = el.mesh;
@@ -1204,25 +1227,7 @@ impl SelOp {
                 }
                 out = el.of_points(&points);
             }
-            SelKind::NonAdjacent {
-                number,
-                percent,
-                allow_shared_vertex,
-                seed,
-            } => {
-                let options = crate::non_adjacent_selection::NonAdjacentOptions {
-                    number: *number,
-                    percentage: *percent,
-                    allow_shared_vertex: *allow_shared_vertex,
-                    seed: *seed,
-                };
-                let picked = crate::non_adjacent_selection::select(mesh, options)?;
-                let mut faces = vec![false; mesh.faces.len()];
-                for face in picked {
-                    faces[face as usize] = true;
-                }
-                out = el.of_polygons(&faces);
-            }
+            SelKind::NonAdjacent { .. } => out = self.non_adjacent_picks(el)?,
             SelKind::RandomCount {
                 seed,
                 number,
@@ -1903,4 +1908,10 @@ fn fold(rows: &[SelOp], el: &Elements, space: &MeasureSpace) -> Result<Vec<bool>
         }
     }
     Ok(sel)
+}
+
+/// Whether a scene has a Select Non-Adjacent Polygons row.
+pub(crate) fn has_non_adjacent_selection(scene: &crate::Scene) -> bool {
+    let mut rows = scene.selection_items.items.iter();
+    rows.any(|row| matches!(row.kind, SelKind::NonAdjacent { .. }))
 }

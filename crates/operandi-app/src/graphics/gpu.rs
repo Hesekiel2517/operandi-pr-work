@@ -603,6 +603,8 @@ pub struct WorldDraw {
     /// The value per point the items' corners look up (the falloff's
     /// weights, FS-01).
     pub(crate) point_values: Option<point_values::PointValues>,
+    /// The Vertex Map style's colour per point, looked up the same way.
+    pub(crate) point_colours: Option<point_values::PointValues>,
     /// HDRI stage 3: the picture whose blurred copy the Advanced style's
     /// reflections see (the looks' `env` say whether they use it).
     pub env_picture: Option<std::sync::Arc<crate::environment_gpu::SkyPicture>>,
@@ -1384,7 +1386,7 @@ pub struct ViewportGpu {
     reflection_placeholder: screen_reflections::Snapshot,
     /// The OCIO table, or its stand-in (view_colour.rs).
     colour_lut: view_colour::Lut,
-    point_list: point_values::PointList,
+    point_lists: point_values::PointLists,
     /// Configs whose OCIO table failed to bake (each logged once).
     colour_lut_failed: std::collections::HashSet<String>,
     pub(crate) state: egui_wgpu::RenderState,
@@ -1628,7 +1630,7 @@ impl ViewportGpu {
         let behind = BehindGpu::new(device, [1, 1]);
         let reflection_placeholder = screen_reflections::Snapshot::new(device, [0, 0]);
         let colour_lut = view_colour::Lut::placeholder(device);
-        let point_list = point_values::PointList::placeholder(device);
+        let point_lists = point_values::PointLists::placeholder(device);
         let [patch_scene_group, scene_group] =
             [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
                 scene_group(
@@ -1643,7 +1645,7 @@ impl ViewportGpu {
                         &behind.view,
                         &reflection_placeholder,
                         &colour_lut,
-                        &point_list,
+                        &point_lists,
                     ),
                 )
             });
@@ -1667,7 +1669,7 @@ impl ViewportGpu {
             optional_surface_headroom: u64::MAX,
             reflection_placeholder,
             colour_lut,
-            point_list,
+            point_lists,
             colour_lut_failed: Default::default(),
             progressive_aa: None,
             materials,
@@ -4724,7 +4726,7 @@ fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLay
     });
     scene_entries.push(screen_reflections::layout_entry());
     scene_entries.push(view_colour::layout_entry());
-    scene_entries.push(point_values::layout_entry());
+    scene_entries.extend(point_values::layout_entries());
     (uniform_entry, scene_entries)
 }
 
@@ -5709,14 +5711,14 @@ fn glassy(program: u32) -> bool {
 }
 // The solid pass: see-through polygons are left to the glass pass.
 @vertex fn vs_fill(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
-  var out = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  var out = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
   let t = op_point_tint(tw, td); out.tint_w = t.w; out.tint_d = tint_own(diffuse, t.w, t.d);
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
 // The glass pass: only the see-through polygons.
 @vertex fn vs_glass(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
-  var out = fill_vertex(p, n, c, m, uv, program);
+  var out = fill_vertex(p, n, c, op_map_colour(m), uv, program);
   let t = op_point_tint(tw, td); out.tint_w = t.w; out.tint_d = t.d;
   if (!glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
@@ -5775,7 +5777,7 @@ struct TrimOut {
   @location(8) rel: vec3<f32>,
 };
 @vertex fn vs_fill_trim(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> TrimOut {
-  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  let f = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
   let t = op_point_tint(tw, td);
   var out: TrimOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
   out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = t.w; out.tint_d = tint_own(diffuse, t.w, t.d); out.rel = f.rel;
@@ -5808,7 +5810,7 @@ struct UvOut {
   @location(5) rel: vec3<f32>,
 };
 @vertex fn vs_fill_uv(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> UvOut {
-  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  let f = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
   var out: UvOut; out.position = f.position; out.color = f.color; out.normal_u = vec4<f32>(f.normal, f.uv.x); out.map = f.map;
   out.local_v = vec4<f32>(f.local, f.uv.y); out.program = f.program; out.rel = f.rel;
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
@@ -7261,12 +7263,12 @@ fn scene_group(
     matcaps: &MatcapGpu,
     // The environment light's picture and the picture behind glass.
     // The OCIO table (view_colour.rs) and the values per point.
-    (env, behind, reflections, colour_lut, point_list): (
+    (env, behind, reflections, colour_lut, point_lists): (
         &EnvLightGpu,
         &wgpu::TextureView,
         &screen_reflections::Snapshot,
         &view_colour::Lut,
-        &point_values::PointList,
+        &point_values::PointLists,
     ),
 ) -> wgpu::BindGroup {
     let view = shadow.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -7307,7 +7309,7 @@ fn scene_group(
     });
     entries.push(reflections.binding());
     entries.push(colour_lut.binding());
-    entries.push(point_list.binding());
+    entries.extend(point_lists.bindings());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         layout,
@@ -7369,7 +7371,7 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
-                &self.point_list,
+                &self.point_lists,
             ),
         );
         self.patch_scene_group = scene_group(
@@ -7384,7 +7386,7 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
-                &self.point_list,
+                &self.point_lists,
             ),
         );
     }

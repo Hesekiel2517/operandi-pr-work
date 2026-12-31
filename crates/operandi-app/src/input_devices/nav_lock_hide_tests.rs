@@ -580,14 +580,20 @@ fn items_list_right_click_sets_the_render_camera() {
     let ctx = Context::default();
     ctx.enable_accesskit();
     draw(&mut a, &ctx, SIZE, vec![]);
-    // The entry on a row: (disabled, centre).
+    // The entry on a row: (disabled, centre). The selected camera's
+    // Properties have a button of the same name, so the menu's is the one
+    // that wasn't there before the right-click.
     let entry = |a: &mut Operandi, id: u64| {
         let row = a.scene_rows[&id];
+        let before = draw(a, &ctx, SIZE, vec![]);
+        let before = before.platform_output.accesskit_update.unwrap().nodes;
+        let before: Vec<_> = before.into_iter().map(|(id, _)| id).collect();
         draw(a, &ctx, SIZE, click(row.center(), PointerButton::Secondary));
         let out = draw(a, &ctx, SIZE, vec![]);
         let nodes = out.platform_output.accesskit_update.unwrap().nodes;
         let button = nodes
             .iter()
+            .filter(|(id, _)| !before.contains(id))
             .map(|(_, n)| n)
             .find(|n| {
                 n.role() == accesskit::Role::Button && n.label() == Some("Set as Render Camera")

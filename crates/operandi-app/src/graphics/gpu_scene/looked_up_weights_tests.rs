@@ -8,20 +8,20 @@ use glam::DVec3;
 use operandi_core::{LinearFalloff, subdivision::Toggle};
 
 /// Point `v`'s weight in map W: both signs, past the ends, some left out.
-fn weight(v: u32, turn: f64) -> Option<f64> {
+pub(crate) fn weight(v: u32, turn: f64) -> Option<f64> {
     (v % 7 != 3).then(|| 1.4 * (f64::from(v) * 0.37 + turn).sin())
 }
 
-fn set_weights(a: &mut Operandi, name: &str, turn: f64) {
+pub(crate) fn set_weights(a: &mut Operandi, name: &str, turn: f64) {
     let mesh = &mut *a.editor.scene.active_mut().unwrap().mesh;
     let points = mesh.vertices.len() as u32;
     let map = (0..points).filter_map(|v| Some((v, weight(v, turn)?)));
     (mesh.attributes.point_weights).insert(name.into(), map.collect());
 }
 
-type Setup = fn(&mut Operandi);
+pub(crate) type Setup = fn(&mut Operandi);
 
-fn app(state: egui_wgpu::RenderState, ctx: &Context, side: u32) -> Operandi {
+pub(crate) fn app(state: egui_wgpu::RenderState, ctx: &Context, side: u32) -> Operandi {
     theme::install(ctx);
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
@@ -39,11 +39,11 @@ fn app(state: egui_wgpu::RenderState, ctx: &Context, side: u32) -> Operandi {
     a
 }
 
-fn frame(a: &mut Operandi, ctx: &Context) {
+pub(crate) fn frame(a: &mut Operandi, ctx: &Context) {
     crate::tests::draw(a, ctx, vec2(900., 600.), vec![]);
 }
 
-fn picture(a: &Operandi) -> Vec<u8> {
+pub(crate) fn picture(a: &Operandi) -> Vec<u8> {
     let views = a.viewport_gpu.as_ref().unwrap().read_views();
     views.into_iter().next().unwrap().2
 }
@@ -51,7 +51,7 @@ fn picture(a: &Operandi) -> Vec<u8> {
 /// Whether two pictures are the same but for a rounding step (1/255) in a
 /// colour, which the other picture tests allow too. Prints how far apart
 /// they are, and the first of the worst pixels in both.
-fn same(now: &[u8], before: &[u8], what: &str) -> bool {
+pub(crate) fn same(now: &[u8], before: &[u8], what: &str) -> bool {
     const ROUNDING: u8 = 1;
     assert_eq!(now.len(), before.len(), "{what}");
     let apart = || now.iter().zip(before).map(|(p, q)| p.abs_diff(*q));
@@ -70,7 +70,7 @@ fn same(now: &[u8], before: &[u8], what: &str) -> bool {
     most <= ROUNDING
 }
 
-fn active(a: &Operandi) -> u64 {
+pub(crate) fn active(a: &Operandi) -> u64 {
     a.editor.scene.active().unwrap().id
 }
 
@@ -253,14 +253,21 @@ fn a_falloff_or_distortion_goes_first() {
 #[test]
 #[ignore = "opt-in whole-frame timings; run in release with --nocapture"]
 fn weight_map_big_mesh_frames() {
+    paint_frames(|_| {}, |on| CARRIED.set(on));
+}
+
+/// Whole-frame times orbiting and painting weights on big meshes set up with
+/// `setup`, with `carried` turning the old way on and off.
+pub(crate) fn paint_frames(setup: Setup, carried_way: fn(bool)) {
     let sides = std::env::var("OPERANDI_WEIGHT_SIDES").unwrap_or("140,315,1000".into());
     for side in sides.split(',').map(|s| s.parse::<u32>().unwrap()) {
         for carried in [true, false] {
-            CARRIED.set(carried);
+            carried_way(carried);
             let state = crate::performance_tests::headless_gpu().expect("graphics device");
             let ctx = Context::default();
             let device = state.device.clone();
             let mut a = app(state, &ctx, side);
+            setup(&mut a);
             ctx.data_mut(|d| d.insert_temp(Id::new("simulation-scale"), 2f32));
             let b = Bench {
                 ctx,
@@ -291,7 +298,7 @@ fn weight_map_big_mesh_frames() {
                 })
                 .collect();
             report(&format!("{name}/paint"), &mut paint);
-            CARRIED.set(false);
+            carried_way(false);
         }
     }
 }
