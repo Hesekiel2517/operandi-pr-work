@@ -33,3 +33,7 @@
   (200 pictures each in its place, 500 tried by hand; pictures shrink on a small card).
 - Still true: a picture is loaded in the frame that first needs it, so
   opening a scene with hundreds of big ones waits for them.
+- `scripts/test-parts.py`: GitHub's Linux test build hung twice on this branch.
+  Core and core's own tests, compiled side by side, need more than its 16 GB
+  (seen here with the same settings). The build now takes four rounds that
+  keep the big programs apart.
