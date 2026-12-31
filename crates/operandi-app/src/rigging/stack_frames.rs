@@ -223,13 +223,7 @@ pub(super) fn rig_event(
     event: &crate::node_canvas::events::CanvasEvent,
 ) -> crate::node_canvas::events::CanvasEvent {
     use crate::node_canvas::events::{CanvasEvent, WireDrop};
-    let back = |p: &PortRef| {
-        let mut p = p.clone();
-        if item_of(&p.node.0).is_some() {
-            p.port = rig_port(&p.port).to_owned();
-        }
-        p
-    };
+    let back = rig_end;
     match event {
         CanvasEvent::WireDropped { from, lifted, drop } => CanvasEvent::WireDropped {
             from: back(from),
@@ -243,6 +237,16 @@ pub(super) fn rig_event(
         CanvasEvent::RemovePort(p) => CanvasEvent::RemovePort(back(p)),
         other => other.clone(),
     }
+}
+
+/// A wire's end as the rig names it: a frame's value ports are the mesh
+/// node's channels.
+pub(super) fn rig_end(p: &PortRef) -> PortRef {
+    let mut p = p.clone();
+    if item_of(&p.node.0).is_some() {
+        p.port = rig_port(&p.port).to_owned();
+    }
+    p
 }
 
 /// A frame port's rig name: `in:op5.count` is the mesh node's `op5.count`.
@@ -899,7 +903,8 @@ impl Operandi {
         // flow's sides (the mockup's Fixed sides on a stack).
         built.model.fixed_sides.extend(carried.iter().cloned());
         built.model.moves_alone.extend(carried.iter().cloned());
-        built.model.carries.insert(BoxId::new(&key), carried);
+        let carries = &mut built.model.carries;
+        carries.entry(BoxId::new(&key)).or_default().extend(carried);
         for w in built.model.wires.iter_mut() {
             for end in [&mut w.from, &mut w.to] {
                 if end.node.0 == key

@@ -203,7 +203,7 @@ impl ToolFields for LiveFields {
                 Ok(()) => true,
                 Err(error) => {
                     app.status = error;
-                    false
+                    forget_error_of_undrawn_tool(app)
                 }
             };
         }
@@ -218,6 +218,22 @@ impl ToolFields for LiveFields {
         }
         format!("{}: {error}", Operandi::field_name(key, key))
     }
+}
+
+/// #3082: a tool whose starting values are refused too (Twist Bevel with
+/// Group Polygons on a whole closed mesh) has no good values to go back to.
+/// While it has drawn nothing there is nothing to keep or lose, so its error
+/// is let go and Drop closes it. False when the tool changed the scene.
+fn forget_error_of_undrawn_tool(app: &mut Operandi) -> bool {
+    let scene = &app.editor.scene;
+    let Some(live) = app.editor.session.live.as_mut() else {
+        return false;
+    };
+    let undrawn = live.base == *scene;
+    if undrawn {
+        live.preview_error = None;
+    }
+    undrawn
 }
 
 /// How far Element Move's held element has moved; zero with nothing held.

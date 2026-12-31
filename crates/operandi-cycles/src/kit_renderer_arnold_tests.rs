@@ -207,6 +207,7 @@ fn a_live_arnold_session_draws_the_red_cube_and_follows_the_camera() {
         forward: [0., 0., -1.],
         orthographic: false,
         half: [0.4 * 64. / 48., 0.4],
+        shift: [0., 0.],
         near: 0.1,
         far: 0.,
     };

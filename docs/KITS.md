@@ -140,6 +140,7 @@ row's code has moved. It can't notice new state by itself.
 | Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
 | 3D view camera | `views()` | `view_changed` | `viewport.fit` | A script can frame the view but not place or turn its camera. |
 | 3D view shading and display options | `views()` | `view_changed` | `view3d.shadingStyle` | Only the shading style's name is read and heard: none of the display options (MCP view_set sets them). |
+| A Camera view's 2D Pan/Zoom | `enabled()` | - | `operandi.view3d.panZoom2d` | No event. Whether it is on can be read, but not how far it is zoomed or where. |
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
 | Layout | `layout()` | `layout_changed` | `layout.restore` | - |
@@ -150,6 +151,7 @@ row's code has moved. It can't notice new state by itself.
 | Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
+| A live renderer's progress in a 3D view | - | - | - | No event. The line in the view shows it, and scripts can't read it. Its on and off is a preference. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Macro recorder, on or off | `enabled()` | - | `macro.record` | No event. The recorded lines can't be read; `macro.saveRecorded` writes them to a file. |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
@@ -1083,6 +1085,11 @@ does the rest.
   `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
   `item.channel` also sets the fields of an API 4 kit's data on an item
   (`<package>.<field>`), which it could only read before.
+  A channel row with [`create`](guide/src/kits/forms-and-keys.md#rows-that-add-their-channel)
+  (core `kit_channel_rows.rs`, app `kit_channel_row_ui.rs`) adds its own
+  user channel on the first change, through `operandi.rig.userChannelAdd`
+  and `userChannelSet` in one undo step. Lights hand theirs to renderers
+  as `user_channels` in the render snapshot and `operandi.scene.snapshot`.
   A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
   adds buttons to Material Ref and can match an active renderer id.
   API 3 renderer kits can also bind [inline fields](guide/src/kits/forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer)

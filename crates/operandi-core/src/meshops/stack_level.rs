@@ -487,7 +487,10 @@ fn item_node(e: &Editor, g: &StackGraph, id: u64) -> StackNode {
     let label = e
         .scene
         .item(id)
-        .map_or(format!("Item {id} (missing)"), |i| i.name.clone());
+        .map(|i| i.name.clone())
+        // Merge Meshes can link an item group.
+        .or_else(|| e.scene.group(id).map(|g| g.name.clone()))
+        .unwrap_or_else(|| format!("Item {id} (missing)"));
     StackNode::reference(
         item_key(id),
         label,

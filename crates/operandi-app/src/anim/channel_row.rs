@@ -67,6 +67,31 @@ fn op_kind(unit: operandi_core::meshop_channels::OpUnit) -> Kind {
     }
 }
 
+/// A rig node's channel, as `Piece::set` keeps it (NG-221): switches,
+/// whole choices, and an offset's metres, radians and scale.
+fn piece_kind(channel: &str) -> Kind {
+    let base = channel.rsplit_once('.').map_or(channel, |(base, _)| base);
+    match base {
+        "enable" | "usePivots" | "negative" | "wrap" | "localUp" | "affect" => Kind {
+            boolean: true,
+            ..of(1., "", 0.)
+        },
+        "axis" | "clamp" | "upAxis" | "parent" => Kind {
+            whole: true,
+            ..of(1., "", 0.2)
+        },
+        "influence" => Kind {
+            min: Some(0.),
+            max: Some(1.),
+            ..of(100., " %", 1.)
+        },
+        "offset.pos" | "distance" => of(1., " m", 0.02),
+        "offset.rot" | "roll" => of(DEG, "°", 1.),
+        "percent" | "pathOffset" | "offset.scl" => of(100., " %", 1.),
+        _ => of(1., "", 0.02),
+    }
+}
+
 /// The kind of `key`'s value.
 pub(crate) fn kind(scene: &operandi_core::Scene, key: &ChannelKey) -> Kind {
     if let Some(u) = scene.animation.rig.user_channel(key.item, &key.channel) {
@@ -88,6 +113,9 @@ pub(crate) fn kind(scene: &operandi_core::Scene, key: &ChannelKey) -> Kind {
         k.min = u.min;
         k.max = u.max;
         return k;
+    }
+    if scene.animation.rig.piece(key.item).is_some() {
+        return piece_kind(&key.channel);
     }
     if let Some((group, _)) = key.transform_part() {
         return match group {

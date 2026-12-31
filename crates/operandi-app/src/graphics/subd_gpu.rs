@@ -114,7 +114,7 @@ fn p_grid_control(p: u32, g: u32) -> u32 {
   }
   out.normal = (place.n * vec4<f32>(n, 0.0)).xyz;
   out.color = p_unpack(p_looks[look]);
-  out.map = p_unpack(p_looks[look + 1u]);
+  out.map = op_map_colour(p_unpack(p_looks[look + 1u]));
   out.uv = vec2<f32>(0.0);
   out.program = p_looks[look + 3u];
   // HT-5/HT-6 tints (gpu_scene.rs `Tint`): flat per cage polygon here.

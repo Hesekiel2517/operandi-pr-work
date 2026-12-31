@@ -317,9 +317,9 @@ Operandi's geometry, not Storm's picture.
   sends the whole scene again.
 - **While it starts**, the bottom centre of the view says "Storm:
   Starting Storm…" with the seconds waited, until the first picture.
-  After that the lower-left corner says **Storm**; hover it to see what Storm can't
-  draw of this scene (for example "Storm can't draw shadows on macOS
-  yet … use Cycles for shadows").
+  After that the lower-left corner says **Storm**, beside the work plane's
+  marker; hover it to see what Storm can't draw of this scene (for example
+  "Storm can't draw shadows on macOS yet … use Cycles for shadows").
 - **A scene with no lights** is lit from the camera in this view so you
   can see it (the note says so). A render (F9) with Storm stays black,
   as the scene asks.

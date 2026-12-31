@@ -16,6 +16,7 @@ pub(crate) mod falloff_curve_commands;
 pub mod frame_state;
 pub mod generator_ops;
 pub mod history_window;
+pub mod merge_sources;
 pub mod mesh_stack;
 pub(crate) mod mesh_stack_builtin;
 pub mod mesh_stack_deform;

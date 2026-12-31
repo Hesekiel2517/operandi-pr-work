@@ -1,6 +1,7 @@
 //! LXO import of Morph Influences (SPEC-MORPH-INFLUENCE MIF-30/31): each
 //! `morphDeform` item linked (`deformers`) to an imported mesh becomes a
-//! Morph Influence at the end of that mesh's Mesh Stack, in file order,
+//! Morph Influence at the end of that mesh's Mesh Stack, in file order
+//! (`mesh_stack_import.rs` then puts it in its place in the list),
 //! with its name, Morph Map, Enable, Strength and Use Local Transforms.
 //! Keys on `strength` and `enable` come in through anim_import, which asks
 //! [`channel`] where they go. Its own transform is ignored (MIF-02).

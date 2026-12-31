@@ -151,16 +151,17 @@ impl Operandi {
 
     /// Runs `line`; when it's an Arrange, says in the status bar how many
     /// wires crossed before and after and how many pinned nodes stayed
-    /// (NG-212b, NG-212e).
-    pub(super) fn schematic_execute_counted(&mut self, line: &str) {
+    /// (NG-212b, NG-212e). Gives back why the line was
+    /// refused, if it was.
+    pub(super) fn schematic_execute_counted(
+        &mut self,
+        line: &str,
+    ) -> std::result::Result<(), String> {
         let before = self.arrange_count(line);
-        self.execute(line);
+        self.execute_reporting(self.history.ui_source, line)?;
         let (Some(before), Some(after)) = (before, self.arrange_count(line)) else {
-            return;
+            return Ok(());
         };
-        if self.last_failure.is_some() {
-            return;
-        }
         let pins = match before.pins {
             0 => String::new(),
             1 => "; 1 pinned node stayed".into(),
@@ -170,6 +171,7 @@ impl Operandi {
             "Arrange: {} crossings before, {} after{pins}",
             before.crossings, after.crossings
         ));
+        Ok(())
     }
 }
 

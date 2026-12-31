@@ -810,6 +810,17 @@ small header row at the top holds the preset pop-ups.
   of the UI (9 on the Mac, 10 elsewhere), with a gap of 12 between them so
   they don't run together. The same row in Viewport Properties matches. The
   menus they open use the normal size.
+- **UIC-335** **Properties and Preferences have a search field at the top**
+  (the maintainer, 2026-12-31): a magnifying glass, no label, and a text box
+  beside it. In Properties it shares the line of UIC-103, at the left. Typing
+  shows the rows whose label, section or tab has every word typed, from
+  every tab (every Preferences page) at once, under the tab's and the
+  section's name. Folded sections are searched and stay folded afterwards. A
+  found row is the real row: it edits, keys and greys as always. A click on a
+  tab's name, or on a tab or page, ends the search and shows it. Esc in the
+  box or its × clears it; in Preferences that Esc doesn't close the window.
+  Where the panel is too narrow for the box, only the glass shows, and a
+  click opens the box over the whole line. Not saved.
 - **UIC-104** Item properties start with a **Name** row (text field)
   above all sections. It is shared by every tab, and is shown once
   when tabs are merged. [ref]
@@ -1771,3 +1782,4 @@ UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, sele
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
 UIC-333 · 13 Popovers · Find: one search for commands, items and Shader Tree rows.
 UIC-334 · 13 Popovers · Tips: a tip at launch and from Help > Tips.
+UIC-335 · 9 Property panels · Search field in Properties and Preferences.

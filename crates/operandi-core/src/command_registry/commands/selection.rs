@@ -126,6 +126,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Polygons by Area..."])
         .args(&[opt("compare", ArgType::Choice(&["less", "range", "greater"]), N, Some("range")), opt("value", FLOAT, N, Some("0.01")), opt("min", FLOAT, N, Some("0")), opt("max", FLOAT, N, Some("1")), opt("deselect", BOOL, N, Some("false"))])
         .operandi().undo(),
+    script("operandi.select.nonAdjacent", Selection, "Selects random polygons without shared edges or vertices; bare, opens the dialog.")
+        .aliases(&["Select Non-Adjacent Polygons..."])
+        .args(&[opt("seed", INT, N, Some("0")), opt("number", INT, N, Some("0")), opt("percentage", FLOAT, N, Some("10")), opt("allow_shared_vertex", BOOL, N, Some("false")), opt("deselect", BOOL, N, Some("false"))])
+        .operandi().undo(),
     script("operandi.select.random", Selection, "Adds a seeded random share of the current mode's elements; bare, opens the dialog.")
         .aliases(&["Random Selection..."])
         .args(&[opt("seed", INT, N, Some("0")), opt("percentage", FLOAT, N, Some("50")), opt("deselect", BOOL, N, Some("false"))])

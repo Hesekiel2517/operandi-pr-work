@@ -24,8 +24,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::Duration;
 
-/// Startup includes the runtime and the kit's top-level imports.
-const STARTUP: Duration = Duration::from_secs(5);
+/// Startup includes the runtime and the kit's top-level imports, and the
+/// system's own check of a program or library it hasn't run before, which can
+/// take many seconds. Nothing waits for it, and a kit that quits is noticed
+/// at once, so this only ends a kit that hangs.
+const STARTUP: Duration = Duration::from_secs(90);
 /// The enable probe uses the brief's final interactive reply deadline.
 const PROBE: Duration = Duration::from_millis(250);
 /// Poll while there is a startup or probe to display in Kit Manager.

@@ -36,6 +36,23 @@ pub(crate) fn menu_button(text: &str) -> Button<'_> {
     Button::new(text).frame(false)
 }
 
+/// The header row's menus, right to left as they are laid out.
+const MENUS: [&str; 3] = ["All Tabs ⏷", "One Tab ⏷", "Presets ⏷"];
+
+/// The room the three menus take, with a gap before them.
+pub(crate) fn menus_width(ui: &Ui) -> f32 {
+    let font = egui::FontId::new(MENU_FONT_SIZE, TextStyle::Button.resolve(ui.style()).family);
+    MENUS
+        .iter()
+        .map(|text| {
+            let galley =
+                ui.painter()
+                    .layout_no_wrap((*text).to_owned(), font.clone(), theme::text());
+            galley.size().x + MENU_GAP
+        })
+        .sum()
+}
+
 /// The panel presets and the header menus' state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PanelPresets {
@@ -68,7 +85,7 @@ impl Operandi {
     /// menus). `None` where presets don't apply (nothing selected, a
     /// Mesh Stack op).
     pub(crate) fn panel_preset_kind(&self) -> Option<(String, String)> {
-        if self.mesh_op_tab() {
+        if self.mesh_op_tab() || self.shown_rig_node().is_some() {
             return None;
         }
         let first = *self.property_tabs().first()?;
@@ -196,22 +213,22 @@ impl Operandi {
             "Select one item or shader layer to use All Tabs",
         );
         ui.horizontal(|ui| {
-            ui.set_height(HEADER);
+            ui.set_height(ui.available_height().max(HEADER));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = MENU_GAP;
                 ui.gated_ui(all_tabs_gate, |ui| {
-                    self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
+                    self.panel_preset_menu(ui, MENUS[0], |a, ui| {
                         a.panel_all_tabs_menu(ui, &kind, &label, tabs)
                     })
                     .on_hover_text(format!(
                         "Presets for every tab (or chosen tabs) of a {label}"
                     ));
                 });
-                self.panel_preset_menu(ui, "One Tab ⏷", |a, ui| {
+                self.panel_preset_menu(ui, MENUS[1], |a, ui| {
                     a.panel_one_tab_menu(ui, &kind, &label, shown)
                 })
                 .on_hover_text("Presets for the tab on show");
-                self.panel_preset_menu(ui, "Presets ⏷", |a, ui| {
+                self.panel_preset_menu(ui, MENUS[2], |a, ui| {
                     a.panel_presets_menu(ui, &kind, &label)
                 })
                 .on_hover_text(format!("Every saved preset for a {label}"));

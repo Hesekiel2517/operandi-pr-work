@@ -564,7 +564,8 @@ fn rule_kind_rows(
     active_falloff: Option<&operandi_core::ShapeWeights>,
 ) {
     match kind {
-        SelKind::RandomCount { .. }
+        SelKind::NonAdjacent { .. }
+        | SelKind::RandomCount { .. }
         | SelKind::RandomParts { .. }
         | SelKind::Symmetric { .. }
         | SelKind::UvSeam { .. }
@@ -777,6 +778,57 @@ fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
 /// field limit only; more rings than a mesh has change nothing).
 const GROW_STEPS_LIMIT: i32 = 1000;
 
+/// Select Non-Adjacent Polygons' rows.
+fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
+    use crate::form::{Unit, rows};
+    let SelKind::NonAdjacent {
+        number,
+        percent,
+        allow_shared_vertex,
+        seed,
+    } = kind
+    else {
+        return;
+    };
+    rows::number_d(
+        ui,
+        "Seed",
+        seed,
+        0,
+        Unit::Count,
+        0..=u32::MAX,
+        "Changes the repeatable selection order",
+    );
+    rows::number_d(
+        ui,
+        "Number",
+        number,
+        0,
+        Unit::Count,
+        0..=u32::MAX,
+        "How many polygons; 0 uses Percentage",
+    );
+    let why = (*number != 0).then_some("Set Number to 0 first");
+    ui.gated_ui(why, |ui| {
+        rows::number_d(
+            ui,
+            "Percentage",
+            percent,
+            10.,
+            Unit::Percent,
+            0.0..=100.0,
+            "The share requested when Number is 0",
+        );
+    });
+    rows::check_d(
+        ui,
+        "Allow Shared Vertex",
+        allow_shared_vertex,
+        false,
+        "Allow polygons to touch at points, but never along an edge",
+    );
+}
+
 /// The other rule kinds: random picks, maps, tags and growing rules.
 fn other_rule_rows(
     ui: &mut Ui,
@@ -785,6 +837,7 @@ fn other_rule_rows(
 ) {
     use crate::form::{Unit, rows};
     match kind {
+        SelKind::NonAdjacent { .. } => non_adjacent_rows(ui, kind),
         SelKind::RandomCount {
             seed,
             number,
@@ -2057,7 +2110,7 @@ impl Operandi {
         };
         let values = kind.values();
         let defaults = def.starting_values();
-        let lists = self.field_lists(item, &*def);
+        let lists = self.field_lists(item, &*def, &values);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
         let mut picked_row = None;
@@ -2189,13 +2242,14 @@ impl Operandi {
     }
 
     /// The scene lists `def`'s link and font rows need.
-    fn field_lists(
+    pub(crate) fn field_lists(
         &self,
         item: &operandi_core::scene::Item,
         def: &dyn operandi_core::meshop_types::OpDef,
+        values: &serde_json::Value,
     ) -> FieldLists {
         // Other items a link can name (SAFE-07 refuses loops when set).
-        let meshes: Vec<(u64, String)> = self
+        let mut meshes: Vec<(u64, String)> = self
             .editor
             .scene
             .items
@@ -2204,6 +2258,15 @@ impl Operandi {
             .filter(|i| (i.is_mesh() || i.is_group_locator()) && i.kit.is_none() && i.id != item.id)
             .map(|i| (i.id, i.name.clone()))
             .collect();
+        // Merge Meshes takes item groups as well (#3034).
+        let merges = def.id() == operandi_core::mesh_stack_items::MERGE_MESHES_OP;
+        let mut layers = Vec::new();
+        if merges {
+            let groups = self.editor.scene.groups.iter();
+            meshes.extend(groups.map(|g| (g.id, format!("{} (group)", g.name))));
+            meshes.sort_by_cached_key(|(_, name)| name.to_lowercase()); // MMS-70
+            layers = operandi_core::merge_sources::mesh_layer_choices(&self.editor.scene, values);
+        }
         // Items of any kind, for a value that reads an item's place
         // (Muscle's Start and End, MU-10). Listed only when asked for.
         let any_items: Vec<(u64, String)> =
@@ -2243,6 +2306,8 @@ impl Operandi {
             any_items,
             locators,
             font_names,
+            layers,
+            bottom_up: merges,
         }
     }
 
@@ -2270,6 +2335,11 @@ impl Operandi {
                 "Falloff steps are retired: add a falloff with (Add Falloff) under the \
                  operation it should shape, and delete this step.",
             );
+        }
+        if let Some(why) =
+            operandi_core::merge_sources::idle_group(&self.editor.scene, def_id, values)
+        {
+            rows::note(ui, &why);
         }
         if def_id == operandi_core::meshop_bend_box::BEND_BOX_ID {
             let op = OpRef {
@@ -2456,15 +2526,19 @@ pub(crate) struct FieldRow<'a> {
 }
 
 /// The scene lists a form's link and font rows choose from.
-struct FieldLists {
+pub(crate) struct FieldLists {
     /// Other items a link can name (SAFE-07 refuses loops when set).
-    meshes: Vec<(u64, String)>,
+    pub(crate) meshes: Vec<(u64, String)>,
     /// Items of any kind (Muscle's Start and End, MU-10).
     any_items: Vec<(u64, String)>,
     /// Plain Locators (a Locators field, MFP-Q7).
     locators: Vec<(u64, String)>,
     /// The computer's fonts (#161).
     font_names: Vec<String>,
+    /// Merge Meshes' Mesh Layers: saved text and label.
+    pub(crate) layers: Vec<(String, String)>,
+    /// The linked items read from the bottom up, as Merge Meshes' (MMS-14).
+    bottom_up: bool,
 }
 
 /// A field drawn as a number row (a count, a distance, an angle, a
@@ -2665,6 +2739,8 @@ fn linked_field_row(
         any_items,
         locators,
         font_names,
+        layers,
+        bottom_up,
     } = lists;
     match kind {
         // #160: a preview of the document and the
@@ -2716,8 +2792,31 @@ fn linked_field_row(
             }
             r
         }
+        FieldKind::Items if *bottom_up => source_rows(ui, row, meshes, changes),
         FieldKind::Items => item_list_rows(ui, label, key, value, tip, meshes, changes),
         FieldKind::Locators => item_list_rows(ui, label, key, value, tip, locators, changes),
+        FieldKind::MeshLayer => {
+            let mut layer = value.as_str().unwrap_or_default().to_owned();
+            let current = layer.clone();
+            let d = default.as_str().unwrap_or_default().to_owned();
+            let mut options: Vec<(String, &str)> = layers
+                .iter()
+                .map(|(t, l)| (t.clone(), l.as_str()))
+                .collect();
+            // A step of a group's or a child's mesh, or one that is gone.
+            if !options.iter().any(|(t, _)| *t == current) {
+                options.push((current, "(not in the sources)"));
+            }
+            // MMS-46: grey until there is a source.
+            let why = crate::unavailable::unless(layers.len() > 1, "Add a source first");
+            let r = ui.gated_ui(why, |ui| {
+                rows::choice_d(ui, label, &mut layer, &d, &options, tip)
+            });
+            if r.inner.changed() {
+                changes.insert(key.into(), layer.into());
+            }
+            r.inner
+        }
         FieldKind::AlongPath => along_path_row(ui, row, changes),
         FieldKind::Hidden => ui.label(""),
         _ => ui.label(""),
@@ -2832,6 +2931,49 @@ fn item_list_rows(
         changes.insert(key.into(), ids.into());
     }
     r
+}
+
+/// A source picked by hand gets number 0 and comes in first (MMS-10); one
+/// that is there already stays put (MMS-03).
+pub(crate) fn add_source(ids: &mut Vec<u64>, new: u64) {
+    if new != 0 && !ids.contains(&new) {
+        ids.insert(0, new);
+    }
+}
+
+/// Merge Meshes' sources: a list that reads from the bottom up (MMS-14),
+/// each row numbered as Index counts it.
+fn source_rows(
+    ui: &mut Ui,
+    row: &FieldRow,
+    options_from: &[(u64, String)],
+    changes: &mut serde_json::Map<String, serde_json::Value>,
+) -> egui::Response {
+    use crate::form::rows;
+    let list = row.value.as_array().into_iter().flatten();
+    let before: Vec<u64> = list.filter_map(|v| v.as_u64()).collect();
+    let mut ids = before.clone();
+    let pick = |ui: &mut Ui, label: &str, id: u64| {
+        let mut now = id;
+        let options = item_options(options_from, id);
+        let r = rows::choice_d(ui, label, &mut now, &id, &options, row.tip);
+        (r, now)
+    };
+    let mut all: Option<egui::Response> = None;
+    for n in (0..ids.len()).rev() {
+        let (r, now) = pick(ui, &format!("{} {n}", row.label), ids[n]);
+        if now != before[n] && !before.contains(&now) {
+            ids[n] = now;
+        }
+        all = Some(all.map_or(r.clone(), |a| a | r));
+    }
+    let (r, new) = pick(ui, &format!("Add {}", row.label), 0);
+    add_source(&mut ids, new);
+    ids.retain(|&id| id != 0);
+    if ids != before {
+        changes.insert(row.key.into(), ids.into());
+    }
+    all.map_or(r.clone(), |a| a | r)
 }
 
 /// What the op's Properties changed this frame, run after drawing.

@@ -34,12 +34,16 @@ pub(crate) mod preset_canvas;
 pub(crate) mod preset_canvas_tests;
 mod preset_notes;
 mod preset_values;
+pub(crate) mod rig_node_props;
+#[cfg(test)]
+mod rig_node_props_tests;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]
 pub(crate) mod rig_ui_tests;
 pub(crate) mod rig_user_channels_ui;
-pub(crate) mod schematic_arrange;
+pub(crate) mod schematic_add;
+mod schematic_arrange;
 #[cfg(test)]
 pub(crate) mod schematic_arrange_tests;
 pub(crate) mod schematic_bar_groups;
@@ -102,6 +106,9 @@ pub(crate) mod schematic_unmap_tests;
 #[cfg(test)]
 pub(crate) mod schematic_values_tests;
 pub(crate) mod schematic_values_ui;
+pub(crate) mod schematic_wire_refusal;
+#[cfg(test)]
+mod schematic_wire_refusal_tests;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
@@ -113,6 +120,7 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_chain_add;
 mod stack_columns;
 #[cfg(test)]
 mod stack_columns_tests;

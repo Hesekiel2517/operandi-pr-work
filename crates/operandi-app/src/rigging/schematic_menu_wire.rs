@@ -24,6 +24,8 @@ pub(crate) struct MenuWire {
     /// the node, or the menu row's dot until the canvas has drawn it.
     pub(crate) start: Pos2,
     pub(crate) out: Vec2,
+    /// Why the port under it can't take it.
+    pub(crate) refused: Option<String>,
 }
 
 impl MenuWire {
@@ -31,7 +33,12 @@ impl MenuWire {
     pub(super) fn new(from: PortRef, start: Pos2) -> Self {
         let x = if from.side == Side::Output { 1. } else { -1. };
         let out = vec2(x, 0.);
-        Self { from, start, out }
+        Self {
+            from,
+            start,
+            out,
+            refused: None,
+        }
     }
 
     /// `view` with the wire's channel as a port of its node, where mapping
@@ -67,6 +74,9 @@ impl Operandi {
         if let (Some(w), Some((at, out))) = (&mut self.schematic.menu_wire, shown.outside_start) {
             (w.start, w.out) = (at, out);
         }
+        if let Some(w) = &mut self.schematic.menu_wire {
+            w.refused.clone_from(&shown.refused);
+        }
         self.schematic.wire_target = self
             .schematic
             .menu_wire
@@ -83,6 +93,10 @@ impl Operandi {
             return;
         };
         let bend = wire.out * WIRE_BEND;
+        let colour = match wire.refused {
+            Some(_) => crate::theme::error(),
+            None => ui.visuals().strong_text_color(),
+        };
         let painter = ui.ctx().layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
             egui::Id::new("schematic-menu-wire"),
@@ -91,7 +105,7 @@ impl Operandi {
             [wire.start, wire.start + bend, to - bend, to],
             false,
             Color32::TRANSPARENT,
-            egui::Stroke::new(WIRE_WIDTH, ui.visuals().strong_text_color()),
+            egui::Stroke::new(WIRE_WIDTH, colour),
         ));
     }
 
@@ -111,6 +125,11 @@ impl Operandi {
         let (Some(wire), Some(to), false) = (wire, target, over_menu) else {
             return false;
         };
+        if let Some(why) = wire.refused {
+            self.schematic.canvas.refuse(why.clone());
+            self.status = why;
+            return false;
+        }
         let mut wire = wire;
         if let Some((stack, _)) = super::stack_frames::split(&wire.from.node.0) {
             // Within its stack's frame, a wire of the stack.

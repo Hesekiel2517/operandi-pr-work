@@ -11,7 +11,13 @@ impl Editor {
         self.require_idle()?;
         let before = self.scene.clone();
         let edits_pivots = self.edits_pivots(&cmd);
+        let grows_group = matches!(cmd, Command::AddToGroup { .. });
         let label = self.item_command_meshes_and_backdrops(cmd)?;
+        // Merge Meshes can read a group: a new member must not read the
+        // mesh it would be merged into (SAFE-07).
+        if grows_group {
+            self.refuse_loop(&before)?;
+        }
         // Deleted items leave every group.
         self.scene.prune_groups();
         if let Err(e) = self.identities.validate_scene(&self.scene) {

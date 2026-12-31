@@ -175,6 +175,7 @@ impl Operandi {
             vec![]
         };
         out.extend(item_lines(op, &node));
+        self.pick_rig_node(&out);
         lines.extend(folded("Select", out));
     }
 
@@ -195,6 +196,7 @@ impl Operandi {
         op.apply(&mut self.schematic.selected_port_wires, &port_wires);
         let mut out = self.schematic_drop_items(built, op, &keys);
         out.extend(item_lines(op, &keys));
+        self.pick_rig_node(&out);
         lines.extend(folded("Select", out));
         let n = self.schematic.selected_nodes.len();
         let w = self.schematic_wires_picked();

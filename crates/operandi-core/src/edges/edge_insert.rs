@@ -141,13 +141,20 @@ pub(crate) fn curve_point(mesh: &Mesh, p: u32, q: u32, t: f64, tension: f64) -> 
         + m1 * (t3 - t2)
 }
 
-/// Keep a placement off the edge ends (as the click's 1 %..99 % steps do).
-fn clamp_t(t: f64) -> f64 {
+/// Keep a point off the edge ends (Add Point, and Add Loop with Split).
+pub(crate) fn clamp_t(t: f64) -> f64 {
     t.clamp(0.01, 0.99)
 }
 
+/// Whether a place on the clicked edge is one of its ends: Add Loop makes
+/// no loop there (ALL-02, ALL-13).
+pub fn at_edge_end(t: f64) -> bool {
+    t.abs() < 1e-9 || (t - 1.).abs() < 1e-9
+}
+
 /// First and (Both Sides) second placement on the oriented ring edge
-/// `p`→`q`, where `p` is on the target edge's `a` side.
+/// `p`→`q`, where `p` is on the target edge's `a` side. Not limited to the
+/// edge: a loop may lie outside it (ALL-01, ALL-12).
 pub(crate) fn placements(mesh: &Mesh, p: u32, q: u32, t: f64, o: &EdgeInsertOptions) -> (f64, f64) {
     if !o.absolute {
         return (t, 1. - t);
@@ -157,9 +164,9 @@ pub(crate) fn placements(mesh: &Mesh, p: u32, q: u32, t: f64, o: &EdgeInsertOpti
         .max(f64::MIN_POSITIVE);
     let (d1, d2) = (o.distance1 / length, o.distance2 / length);
     if o.from_end {
-        (clamp_t(1. - d1), clamp_t(d2))
+        (1. - d1, d2)
     } else {
-        (clamp_t(d1), clamp_t(1. - d2))
+        (d1, 1. - d2)
     }
 }
 
@@ -585,7 +592,10 @@ pub fn add_point_with(
         check_position(t)?;
     }
     require_edge(mesh, a, b)?;
-    let (t, _) = placements(mesh, a, b, t, options);
+    let (mut t, _) = placements(mesh, a, b, t, options);
+    if options.absolute {
+        t = clamp_t(t);
+    }
     let (out, points) = apply(mesh, &[place(mesh, a, b, t, options)], &[])?;
     Ok((out, points[0]))
 }
@@ -694,10 +704,14 @@ pub(crate) fn add_loop_preflight(
 ) -> Result<()> {
     mesh.validate()?;
     check_options(options)?;
-    if !options.absolute {
-        check_position(t)?;
-    }
     require_edge(mesh, a, b)?;
+    let (t, _) = placements(mesh, a, b, t, options);
+    if !t.is_finite() {
+        return Err("Position must be a number".into());
+    }
+    if at_edge_end(t) && !(options.split && options.absolute) {
+        return Err("There is no loop at the end of the edge (0% or 100%)".into());
+    }
     walk_ring(mesh, a, b, None).map(|_| ())
 }
 
@@ -763,15 +777,21 @@ pub(crate) fn add_loop_placed(
         };
         let (p, q) = ring.edges[source];
         // Where Absolute distances would cross on a short edge, the second
-        // point hugs the first one on its own side instead.
-        let inside = (1e-3..=1. - 1e-3).contains(&local);
+        // point hugs the first one on its own side instead. Two positions
+        // never cross: they mirror each other on every edge.
+        let crossed = options.absolute && !(local > 1e-9 && local < 1. - 1e-9);
+        let local = if local.is_finite() { local } else { 0.5 };
         cuts2.push(Cut {
             a: x,
             b: y,
-            t: local.clamp(1e-3, 1. - 1e-3),
+            t: if crossed {
+                local.clamp(1e-3, 1. - 1e-3)
+            } else {
+                local
+            },
             // The second loop lies on the same curve as the first, measured
             // on the source edge.
-            at: (inside && options.preserve_curvature)
+            at: (!crossed && options.preserve_curvature)
                 .then(|| curve_point(mesh, p, q, t2, options.tension)),
         });
     }

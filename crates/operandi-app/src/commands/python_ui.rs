@@ -320,6 +320,27 @@ fn source_of(words: &[(String, String)]) -> std::result::Result<Source, String> 
     }
 }
 
+#[cfg(not(test))]
+fn start_script(source: Source) -> std::result::Result<Script, String> {
+    Script::start(source)
+}
+
+/// The app's tests share one process, and so its one Python, with scripts of
+/// other tests running beside them: a start waits for those to end, where the
+/// app itself has only its own script to refuse for.
+#[cfg(test)]
+fn start_script(source: Source) -> std::result::Result<Script, String> {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match Script::start(source.clone()) {
+            Err(e) if e == operandi_python::BUSY && std::time::Instant::now() < give_up => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            started => return started,
+        }
+    }
+}
+
 impl Operandi {
     /// A refusal: the status line and the line's record both say it.
     pub(crate) fn refuse(&mut self, message: &str) {
@@ -352,7 +373,7 @@ impl Operandi {
             source.name.clone()
         };
         let asker = asker(&source);
-        match Script::start(source) {
+        match start_script(source) {
             Ok(script) => {
                 self.python.ask.asker = asker;
                 if !label.contains('\n')

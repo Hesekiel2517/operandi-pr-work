@@ -220,6 +220,9 @@ pub struct Camera {
     /// either side of the orbit centre (viewport/depth_span.rs). Infinite
     /// otherwise: `ortho_slab` alone sets it.
     pub depth_reach: f64,
+    /// 2D Pan/Zoom: how far a Camera view's picture is enlarged and slid
+    /// (pan_zoom_2d.rs). Not saved.
+    pub pan_zoom: crate::view::pan_zoom_2d::PanZoom2d,
 }
 /// A view's own placement and lens, kept while it looks through an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -256,6 +259,7 @@ impl Default for Camera {
             lock: None,
             work_plane: None,
             depth_reach: f64::INFINITY,
+            pan_zoom: Default::default(),
         }
     }
 }
@@ -493,9 +497,15 @@ impl Camera {
         self.view.is_flat()
     }
     /// What a navigation drag does in this view. A fixed view keeps its
-    /// direction, so the orbit drag pans it (#2097, VH-01).
+    /// direction, so the orbit drag pans it (#2097, VH-01). With 2D
+    /// Pan/Zoom on, nothing turns the camera: those drags pan the picture.
     pub fn drag_kind(&self, kind: NavigationKind) -> NavigationKind {
         match kind {
+            NavigationKind::Orbit | NavigationKind::Look | NavigationKind::Roll
+                if self.pans_in_2d() =>
+            {
+                NavigationKind::Pan
+            }
             NavigationKind::Orbit if self.is_fixed() => NavigationKind::Pan,
             kind => kind,
         }
@@ -597,6 +607,7 @@ impl Camera {
             near: self.near(),
             ortho_offset: self.ortho_slab().0,
             lens: self.lens,
+            ahead: self.straight_ahead(r),
             r,
         }
     }
@@ -613,10 +624,11 @@ impl Camera {
             } else {
                 self.distance
             };
+        let ahead = self.straight_ahead(r);
         Some((
             Pos2::new(
-                r.center().x + (d.dot(right) * scale) as f32,
-                r.center().y - (d.dot(up) * scale) as f32,
+                ahead.x + (d.dot(right) * scale) as f32,
+                ahead.y - (d.dot(up) * scale) as f32,
             ),
             z,
         ))
@@ -717,8 +729,9 @@ impl Camera {
     }
     pub fn ray(&self, p: Pos2, r: Rect) -> (DVec3, DVec3) {
         let (eye, right, up, forward) = self.basis();
-        let x = (p.x - r.center().x) as f64 / (r.height() as f64 * self.lens);
-        let y = -(p.y - r.center().y) as f64 / (r.height() as f64 * self.lens);
+        let ahead = self.straight_ahead(r);
+        let x = (p.x - ahead.x) as f64 / (r.height() as f64 * self.lens);
+        let y = -(p.y - ahead.y) as f64 / (r.height() as f64 * self.lens);
         if self.view == View::Perspective {
             (eye, (forward + right * x + up * y).normalize())
         } else {
@@ -1108,6 +1121,9 @@ pub struct Projector {
     /// `Camera::ortho_slab`'s offset (0 in perspective).
     ortho_offset: f64,
     lens: f64,
+    /// `Camera::straight_ahead`: the view's centre, but in a zoomed Camera
+    /// view.
+    ahead: Pos2,
     r: Rect,
 }
 /// `Projector::project` for points of an item placed by a matrix, as numbers
@@ -1186,8 +1202,8 @@ impl Projector {
             self.r.height() as f64 * self.lens / if self.perspective { z } else { self.distance };
         Some((
             Pos2::new(
-                self.r.center().x + (d.dot(self.right) * scale) as f32,
-                self.r.center().y - (d.dot(self.up) * scale) as f32,
+                self.ahead.x + (d.dot(self.right) * scale) as f32,
+                self.ahead.y - (d.dot(self.up) * scale) as f32,
             ),
             z,
         ))

@@ -31,8 +31,8 @@ mod selections;
 #[allow(unused_imports)]
 pub use selections::{
     borrowed_selection, click_select, element_state, instance_select, mesh_picks, multi_active,
-    select_conditional, select_element, select_tools, selection, selection_inference,
-    selection_sets, tag_selection, uv_copy_selection,
+    non_adjacent_selection, select_conditional, select_element, select_tools, selection,
+    selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -144,9 +144,9 @@ pub use meshops::meshop_weight_map_falloff;
 pub use meshops::volume_stack;
 #[allow(unused_imports)]
 pub use meshops::{
-    eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
-    mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_bend_box,
-    meshop_cage, meshop_cage_commands, meshop_channels, meshop_conditional_loop,
+    eval_build, eval_graph, eval_state, evaluate, generator_ops, merge_sources, mesh_stack,
+    mesh_stack_deform, mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools,
+    meshop_bend_box, meshop_cage, meshop_cage_commands, meshop_channels, meshop_conditional_loop,
     meshop_curve_source, meshop_deformer_influence, meshop_drag_slots, meshop_effector,
     meshop_effector_controls, meshop_effector_settings, meshop_lattice, meshop_morph_influence,
     meshop_screw, meshop_selection, meshop_selection_items, meshop_stash, meshop_strand_grow,
@@ -409,7 +409,9 @@ pub use duplicate::{
     Array, Circle, CloneLine, Copies, DuplicateParameters, Lathe, Mirror, MirrorMode, RadialArray,
     Sweep, UvsAround,
 };
-pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
+pub use edge_insert::{
+    EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with, at_edge_end,
+};
 pub use mesh_slot::{MeshSlot, MeshView, PackJob};
 pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{

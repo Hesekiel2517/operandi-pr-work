@@ -91,8 +91,10 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let w = select(1.0, z, cam.params.z > 0.5);
+  let x = dot(d, cam.right.xyz) * cam.params.x + cam.right.w * w;
+  let y = dot(d, cam.up.xyz) * cam.params.y + cam.up.w * w;
   if (cam.params.z > 0.5) { return vec4<f32>(x, y, z - cam.params.w, z); }
   return vec4<f32>(x, y, clamp((z + cam.eye.w) / cam.params.w, 0.0, 1.0), 1.0);
 }

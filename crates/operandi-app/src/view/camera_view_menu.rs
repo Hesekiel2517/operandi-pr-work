@@ -116,6 +116,10 @@ impl Operandi {
             chosen == Some(id)
         });
         pick = pick.or(named.map(CameraPick::Item));
+        ui.separator();
+        if self.pan_zoom_entries(ui) {
+            ui.close();
+        }
         if let Some(pick) = pick {
             self.pick_camera_view(pick);
             ui.close();

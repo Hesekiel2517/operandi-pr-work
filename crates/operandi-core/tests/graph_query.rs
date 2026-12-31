@@ -246,7 +246,7 @@ fn ng403_can_connect_answers_with_the_schematics_line_or_reason() {
         &format!("operandi.graph.canConnect from:{p}.out to:{p}.A"),
     );
     assert_eq!(no["ok"], false);
-    assert_eq!(no["reason"], "Wire pieces through an item's channels");
+    assert_eq!(no["reason"], "A node can't feed itself");
     let err = line(
         &mut e,
         &format!("operandi.graph.canConnect from:{a} to:{p}.A"),

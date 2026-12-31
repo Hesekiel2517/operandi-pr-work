@@ -1,7 +1,7 @@
 //! The egui side: `show` takes the rest of the panel, turns this frame's
 //! input into a `PointerFrame`, steps the gesture and draws.
 use super::dots::fan_ports;
-use super::events::{CanvasEvent, MoveEnd};
+use super::events::{CanvasEvent, MoveEnd, WireDrop};
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
 use super::marking::CanvasTool;
@@ -14,6 +14,15 @@ use eframe::egui::{
     self, Event, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2,
 };
 
+/// The reason for a refused wire when a level gives none.
+const DOES_NOT_FIT: &str = "This wire doesn't fit there";
+
+/// The reason for a wire between two inputs or two outputs, on every level.
+pub(crate) const SAME_SIDE: &str = "Wire an output to an input";
+
+/// Why a wire from the first port can't end on the second, if it can't.
+pub(crate) type Refuses<'a> = dyn Fn(&PortRef, &PortRef) -> Option<String> + 'a;
+
 /// What a level hands the canvas each frame.
 pub(crate) struct CanvasInput<'a> {
     pub model: &'a CanvasModel,
@@ -21,6 +30,11 @@ pub(crate) struct CanvasInput<'a> {
     pub nav: &'a dyn CanvasNav,
     /// Whether a wire from the first port may end on the second (NE-08).
     pub accepts: &'a dyn Fn(&PortRef, &PortRef) -> bool,
+    /// Why a wire from the first port can't end on the second, `None`
+    /// when it can (NG-34). Without it, `accepts` decides. A level gives
+    /// it when it has reasons, or when it knows more than its fans show
+    /// (`accepts` says which ports a compact node fans out).
+    pub refuses: Option<&'a Refuses<'a>>,
     /// What a primary drag on empty space does: `None` pans; a tool
     /// selects or cuts (NG-162, NG-184a).
     pub tool: Option<CanvasTool>,
@@ -45,6 +59,10 @@ pub(crate) struct CanvasOutput {
     /// Everything under the pointer, for the level's hover highlight and
     /// tooltips; empty when the pointer is elsewhere.
     pub hover: Hits,
+    /// Why the port under the wire being drawn can't take it, or why the
+    /// one it was let go on this frame didn't: the canvas shows it by the
+    /// pointer, the level in the status bar (NG-143).
+    pub refused: Option<String>,
     /// This frame's page-to-screen transform, after the view changed.
     pub transform: Transform,
 }
@@ -147,11 +165,12 @@ fn show_in_order(
     let base = ScreenGeometry::new(input.model, input.style, &initial_transform)
         .with_pinned(input.pinned.as_ref());
     let fan = fan_now(state, &base, (fan_pointer, frame.pos), input);
+    let takes = |from: &PortRef, to: &PortRef| refusal(input, from, to).is_none();
     let cx = StepInput {
         model: input.model,
         style: input.style,
         nav: input.nav,
-        accepts: input.accepts,
+        accepts: &takes,
         tool: input.tool,
         panel,
         fan: &fan,
@@ -229,7 +248,10 @@ fn show_in_order(
     // port is there or a gesture is under way.
     let free = hover.node.is_none() && hover.port.is_none() && matches!(preview, Preview::None);
     let geo = geo.with_hovered_wire(hover.wire.clone().filter(|_| free));
-    let overlay = overlay(&geo, input, &preview, &hover);
+    let over_bad = refused_now(&geo, input, &preview, &hover, frame.over_area);
+    let refused = over_bad.clone().or_else(|| refused_drop(input, &events));
+    state.show_refusal(ui, over_bad.as_deref(), refused.as_ref(), frame.pos);
+    let overlay = overlay(&geo, &preview, over_bad.is_some());
     let painter = ui.painter_at(panel);
     state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
         let frame = BoxFrame {
@@ -255,6 +277,7 @@ fn show_in_order(
         response,
         events,
         hover,
+        refused,
         transform,
     }
 }
@@ -359,19 +382,57 @@ fn swipe(i: &egui::InputState) -> Vec2 {
         .fold(Vec2::ZERO, |a, b| a + b)
 }
 
+/// Why a wire from `from` can't end on `to`, or `None` when it can.
+fn refusal(input: &CanvasInput, from: &PortRef, to: &PortRef) -> Option<String> {
+    match input.refuses {
+        Some(why) => why(from, to),
+        None => (!(input.accepts)(from, to)).then(|| DOES_NOT_FIT.to_owned()),
+    }
+}
+
+/// Why the port under the wire being drawn (here, or out of a menu) can't
+/// take it.
+fn refused_now(
+    geo: &ScreenGeometry,
+    input: &CanvasInput,
+    preview: &Preview,
+    hover: &Hits,
+    over_area: bool,
+) -> Option<String> {
+    // Only while the pointer is over the canvas (`hover` is empty
+    // otherwise), and never over a port that ignores drops (D2).
+    let port = hover.port.as_ref()?;
+    match (preview, &input.outside_wire) {
+        (Preview::Wire { from, lifted, at }, _) => {
+            let to = geo.drop_port_at(*at, from)?;
+            let back = &to == from || Some(&to) == lifted.as_ref();
+            refusal(input, from, &to).filter(|_| !back)
+        }
+        // The menu it came from may lie over the port.
+        (_, Some(from)) if port != from && !over_area => refusal(input, from, port),
+        _ => None,
+    }
+}
+
+/// Why a wire let go this frame was refused.
+fn refused_drop(input: &CanvasInput, events: &[CanvasEvent]) -> Option<String> {
+    events.iter().find_map(|e| match e {
+        CanvasEvent::WireDropped {
+            from,
+            drop: WireDrop::Incompatible { to },
+            ..
+        } => refusal(input, from, to),
+        _ => None,
+    })
+}
+
 /// What the gesture in progress draws on top, in screen terms.
-fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: &Hits) -> Overlay {
+fn overlay(geo: &ScreenGeometry, preview: &Preview, refused: bool) -> Overlay {
     match preview {
-        Preview::Wire { from, at } => {
+        Preview::Wire { from, at, .. } => {
             let Some(start) = geo.port_dot(from) else {
                 return Overlay::None;
             };
-            // Only while the pointer is over the canvas (`hover` is empty
-            // otherwise), and never over a port that ignores drops (D2).
-            let refused = hover.port.is_some()
-                && geo
-                    .drop_port_at(*at, from)
-                    .is_some_and(|to| &to != from && !(input.accepts)(from, &to));
             Overlay::Wire {
                 from: start.pos,
                 side: from.side,

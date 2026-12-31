@@ -700,3 +700,29 @@ fn ng467_the_mouse_drags_from_the_out_list_to_the_right_column() {
         assert_eq!(outs, 2, "let go at {to:?}: {}", t.app.status);
     }
 }
+
+#[test]
+fn ng34_the_columns_say_why_a_wire_cant_end_on_them() {
+    let tab = tab();
+    let (g, columns) = (tab.graph(), tab.columns());
+    let step = format!("op:{}", tab.steps[0]);
+    let out = |port: &str| PortRef::new(&step, port, Side::Output);
+    let right = PortRef::new(COLUMNS, "out:mesh", Side::Input);
+    let left = PortRef::new(COLUMNS, "in:none", Side::Output);
+    let why = |from: &PortRef, to: &PortRef, lifted| columns.refusal(&g, (from, to), lifted);
+    let mesh = out(stack_level::MESH);
+    assert_eq!(why(&mesh, &right, false), None, "ends the stack there");
+    assert_eq!(why(&right, &mesh, false), None, "from the output too");
+    assert!(why(&right, &left, false).is_some(), "not on a column");
+    assert_eq!(why(&mesh, &right, true), None, "a lifted wire comes off");
+    assert!(why(&left, &right, false).is_some(), "column to column");
+    let same = PortRef::new(
+        format!("op:{}", tab.steps[1]),
+        stack_level::MESH,
+        Side::Output,
+    );
+    assert_eq!(
+        why(&mesh, &same, false).as_deref(),
+        Some(crate::node_canvas::canvas::SAME_SIDE)
+    );
+}

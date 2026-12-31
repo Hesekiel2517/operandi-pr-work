@@ -21,7 +21,7 @@
 //!
 //! Not built yet: the Gradient curve (WMF-11, left out of v1 per WMF-Q2),
 //! Polygon Bevel's Falloff Weight modes and zero-corner skip (WMF-20/21),
-//! Polygon Extrude (WMF-24) and Set Weight (WMF-25).
+//! and Polygon Extrude (WMF-24).
 use crate::mesh_stack_editor::OpRef;
 use crate::meshop_tool_chain::{ChainFalloff, FalloffItem, ToolChain, Weight, new_row};
 use crate::{Editor, Mesh, Result, Scene};
