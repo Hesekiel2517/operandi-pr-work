@@ -533,3 +533,48 @@ fn the_strip_and_the_scripts_tab_draw_and_run() {
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.macros.recorder.on);
 }
+
+/// MGP-20..26: picking by number.
+#[test]
+fn select_element_picks_by_number() {
+    let mut a = app();
+    let faces = |a: &Operandi| a.editor.scene.selection.faces.to_vec();
+    a.execute("Vertices");
+    a.execute("select.element 1 polygon set 2");
+    assert_eq!(faces(&a), [2], "{}", a.status);
+    assert_eq!(a.editor.scene.selection.mode, Mode::Vertex);
+    a.execute("select.element layer:1 type:1 mode:1 index:0");
+    assert_eq!(faces(&a), [2, 0], "{}", a.status);
+    a.execute("select.element 1 vertex set 3");
+    a.execute("select.element 1 polygon toggle 2");
+    assert_eq!(faces(&a), [0]);
+    let edge = a.editor.scene.active().unwrap().mesh.edges()[4];
+    a.execute(&format!("select.element 1 edge set {} {}", edge.1, edge.0));
+    assert_eq!(a.editor.scene.selection.edges.to_vec(), [edge]);
+    a.execute("select.element 1 edge remove 4");
+    assert!(a.editor.scene.selection.edges.is_empty());
+    // Nothing there: no error and no undo step.
+    let (before, steps) = (a.editor.scene.clone(), a.editor.history.undo.len());
+    for line in [
+        "0 polygon set 1",
+        "9 polygon set 1",
+        "-1 vertex set 0",
+        "1 polygon set 99",
+        "1 edge set 0 0",
+    ] {
+        a.execute(&format!("select.element {line}"));
+        assert!(
+            a.history.log.records.back().unwrap().ok,
+            "{line}: {}",
+            a.status
+        );
+    }
+    assert!(a.editor.scene == before && a.editor.history.undo.len() == steps);
+    for line in ["1 polygon", "1 face set 1", "1 polygon only 1"] {
+        a.execute(&format!("select.element {line}"));
+        assert!(!a.history.log.records.back().unwrap().ok, "{line}");
+    }
+    assert!(a.editor.scene == before);
+    a.execute("app.undo");
+    assert_eq!(a.editor.scene.selection.edges.to_vec(), [edge]);
+}

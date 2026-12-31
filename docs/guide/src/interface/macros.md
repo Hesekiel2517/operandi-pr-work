@@ -17,9 +17,14 @@ the bottom right of the window.
 **Undo** while you record takes the undone step out again. Starting a new
 recording empties the last one.
 
-Clicks that select points, edges, polygons or items aren't recorded yet, and
-neither are Element Move drags. Select first, then record. When a recording
-lacks something, the status line names it as you stop.
+What you select while you record is part of the recording: clicks, lassos,
+the selection mode and the items you pick. It is kept by number, so a replay
+picks polygon 5 again, wherever polygon 5 is on that mesh. To use a macro on
+any mesh, select first and record after that.
+
+Element Move drags aren't recorded yet, and neither are picks in **Materials**
+mode or of single UV points. When a recording lacks something, the status
+line names it as you stop.
 
 ## Replay it
 

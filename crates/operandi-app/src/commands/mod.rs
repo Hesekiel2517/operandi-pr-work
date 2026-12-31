@@ -47,6 +47,9 @@ pub(crate) mod macro_recorder;
 pub(crate) mod macro_run;
 #[cfg(test)]
 mod macro_run_tests;
+pub(crate) mod macro_selection;
+#[cfg(test)]
+pub(crate) mod macro_selection_tests;
 pub(crate) mod macro_store;
 pub(crate) mod macro_ui;
 #[cfg(test)]
