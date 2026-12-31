@@ -131,7 +131,7 @@ pub(super) fn is_texture(item: &RawItem) -> bool {
 
 /// Whether a layer outside the surface tree counts as a texture there: a
 /// type the converter knows, or a plug-in's. (Every scene has the plain
-/// environment and light materials.)
+/// light material.)
 pub(super) fn is_picture_or_pattern(item: &RawItem) -> bool {
     LAYER_TYPES.contains(&item.kind.as_str()) || (item.kind.contains('.') && is_texture(item))
 }
@@ -174,8 +174,9 @@ fn only_from_actions(kind: &str, channel: &str) -> bool {
 /// `item` with the values that count in the scene: the action list's (the
 /// edit action's first, then the scene's, then the setup's, LTL-141), then
 /// the built-in ones; the item record's numbers, choices and switches are
-/// ignored (LTL-01, LTL-100). A channel some render pass changes keeps the
-/// item record's, which has the active pass applied (LRP-08).
+/// ignored (LTL-01, LTL-100), a sky's only where they are marked (LEV-31).
+/// A channel some render pass changes keeps the item record's, which has
+/// the active pass applied (LRP-08).
 fn settled(item: &RawItem, extras: &Extras) -> RawItem {
     let actions = &extras.actions;
     let passes = pass_layers(extras);
@@ -198,7 +199,7 @@ fn settled(item: &RawItem, extras: &Extras) -> RawItem {
     let mut out = item.clone();
     let kind = item.kind.as_str();
     out.channels.retain(|name, _| {
-        !only_from_actions(kind, name)
+        !(only_from_actions(kind, name) || item.unset.contains(name))
             || in_pass(name)
             || listed.iter().any(|records| records.contains_key(name))
     });
@@ -284,6 +285,20 @@ pub(super) struct Made {
     locators: BTreeMap<u64, (Option<u32>, TextureLocator)>,
 }
 
+impl Made {
+    /// Layer `id` was left out after all.
+    pub(super) fn forget(&mut self, id: u64) {
+        self.locators.remove(&id);
+    }
+
+    /// Layer `id` is a picture on the sky, which lies as measured.
+    pub(super) fn on_the_sky(&mut self, id: u64) {
+        if let Some((_, settings)) = self.locators.get_mut(&id) {
+            settings.measured_sky = true;
+        }
+    }
+}
+
 impl Source {
     pub(super) fn new(
         items: &BTreeMap<u32, RawItem>,
@@ -291,7 +306,7 @@ impl Source {
         report: &mut Report,
         c: &mut Control<'_>,
     ) -> Result<Self> {
-        if !items.values().any(is_texture) {
+        if !items.values().any(|i| is_texture(i) || i.is_sky()) {
             return Ok(Self::default());
         }
         let mut source = Self {
@@ -303,11 +318,12 @@ impl Source {
         };
         for item in items.values() {
             let kind = item.kind.as_str();
-            if is_texture(item) || kind == LOCATOR || kind.starts_with(CLIP_PREFIX) {
+            let sky = item.is_sky();
+            if is_texture(item) || sky || kind == LOCATOR || kind.starts_with(CLIP_PREFIX) {
                 let values = settled(item, extras);
                 let mut converted = preset_item(&values, c)?;
                 converted.gradients = gradients(item, extras);
-                if is_texture(item) {
+                if is_texture(item) || sky {
                     source.settled.insert(item.id, values);
                 }
                 if kind == PICTURE {
@@ -336,6 +352,11 @@ impl Source {
     /// texture layer; any other item as it is.
     pub(super) fn settled<'a>(&'a self, item: &'a RawItem) -> &'a RawItem {
         self.settled.get(&item.id).unwrap_or(item)
+    }
+
+    /// Item `id` in the converter's form, with the values that count.
+    pub(super) fn converted(&self, id: u32) -> Option<&PresetItem> {
+        self.items.items.get(&id)
     }
 
     /// The clip's file name becomes the picture's full path: beside the
@@ -698,10 +719,12 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
     for image in &made.images.images {
         images.insert(image.id, scene.adopt_image(image).map_err(failed)?);
     }
-    let layers: Vec<(u64, String)> = scene
-        .shader_tree
-        .nodes
-        .iter()
+    let surfaces = scene.shader_tree.nodes.iter();
+    let skies = (scene.items.iter())
+        .filter_map(|i| i.environment.as_ref())
+        .flat_map(|e| &e.layers);
+    let layers: Vec<(u64, String)> = surfaces
+        .chain(skies)
         .filter(|n| matches!(n.kind, NodeKind::Texture(_)))
         .map(|n| (n.id, n.name.clone()))
         .collect();
@@ -718,6 +741,12 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
             continue;
         };
         if let Some(id) = file_item.and_then(|i| shared.get(&i)) {
+            if settings.measured_sky
+                && let Some(TextureItem::Locator(l)) =
+                    scene.item_mut(*id).and_then(|i| i.texture.as_mut())
+            {
+                l.measured_sky = true;
+            }
             locators.insert(*layer, *id);
             continue;
         }
@@ -734,14 +763,21 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
         locators.insert(*layer, id);
     }
     follow_parents(scene, &followed, &shared, report);
-    for node in &mut scene.shader_tree.nodes {
+    let mut connect = |node: &mut Node| {
         if let NodeKind::Texture(t) = &mut node.kind {
             t.locator = locators.get(&node.id).copied();
             if let TextureSource::ImageMap { image, .. } = &mut t.source {
                 *image = image.and_then(|i| images.get(&i).copied());
             }
         }
+    };
+    scene.shader_tree.nodes.iter_mut().for_each(&mut connect);
+    for item in &mut scene.items {
+        if let Some(environment) = item.environment.as_mut() {
+            environment.layers.iter_mut().for_each(&mut connect);
+        }
     }
+    super::environment_import::report_placing(scene, report);
     report.notes.push(format!(
         "{} texture layers imported into the Shader Tree",
         layers.len()

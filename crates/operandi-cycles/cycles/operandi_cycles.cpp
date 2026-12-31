@@ -2597,11 +2597,60 @@ ShaderOutput *environment_color(ShaderGraph *graph, const OcEnvironment &env)
   return pick->output("Result");
 }
 
+/* Direction `dir` on an angular map, as the direction Cycles' mirror ball
+ * reads the same pixel for (mirror-ball frame: -Y in the middle). There is
+ * no angular map in Cycles, and an Environment Texture node is what tells
+ * it how finely to sample the sky's light. The disc's radius is the angle t
+ * from the middle over pi; a mirror ball's is sin(angle / 2), so the angle
+ * to ask for is 2 asin(t / pi) (`angular_to_mirror_ball` in src/lib.rs is
+ * the same sum, tested there). */
+ShaderOutput *angular_to_mirror_ball(ShaderGraph *graph, ShaderOutput *dir)
+{
+  SeparateXYZNode *part = graph->create_node<SeparateXYZNode>();
+  graph->connect(dir, part->input("Vector"));
+  CombineXYZNode *flat = graph->create_node<CombineXYZNode>();
+  graph->connect(part->output("X"), flat->input("X"));
+  graph->connect(part->output("Z"), flat->input("Z"));
+  VectorMathNode *aside = graph->create_node<VectorMathNode>();
+  aside->set_math_type(NODE_VECTOR_MATH_LENGTH);
+  graph->connect(flat->output("Vector"), aside->input("Vector1"));
+
+  ShaderOutput *ahead = math(graph, NODE_MATH_MULTIPLY, part->output("Y"), -1.0f)
+                            ->output("Value");
+  MathNode *angle = graph->create_node<MathNode>();
+  angle->set_math_type(NODE_MATH_ARCTAN2);
+  graph->connect(aside->output("Value"), angle->input("Value1"));
+  graph->connect(ahead, angle->input("Value2"));
+  ShaderOutput *radius = math(graph, NODE_MATH_MULTIPLY, angle->output("Value"), M_1_PI_F)
+                             ->output("Value");
+  ShaderOutput *half = math(graph, NODE_MATH_ARCSINE, radius, 0.0f)->output("Value");
+  ShaderOutput *ask = math(graph, NODE_MATH_MULTIPLY, half, 2.0f)->output("Value");
+
+  /* Divide gives 0 for the middle itself, where `aside` is 0. */
+  MathNode *stretch = graph->create_node<MathNode>();
+  stretch->set_math_type(NODE_MATH_DIVIDE);
+  graph->connect(math(graph, NODE_MATH_SINE, ask, 0.0f)->output("Value"),
+                 stretch->input("Value1"));
+  graph->connect(aside->output("Value"), stretch->input("Value2"));
+  ShaderOutput *cosine = math(graph, NODE_MATH_COSINE, ask, 0.0f)->output("Value");
+  CombineXYZNode *out = graph->create_node<CombineXYZNode>();
+  for (const char *axis : {"X", "Z"}) {
+    MathNode *scaled = graph->create_node<MathNode>();
+    scaled->set_math_type(NODE_MATH_MULTIPLY);
+    graph->connect(part->output(axis), scaled->input("Value1"));
+    graph->connect(stretch->output("Value"), scaled->input("Value2"));
+    graph->connect(scaled->output("Value"), out->input(axis));
+  }
+  graph->connect(math(graph, NODE_MATH_MULTIPLY, cosine, -1.0f)->output("Value"),
+                 out->input("Y"));
+  return out->output("Vector");
+}
+
 /* An environment's whole colour (spec §5): the Environment Material over
  * black at its opacity (inverted if asked), then each texture layer mixed
  * over it, bottom first, with its Mix Color mode at its opacity. A
  * constant layer is one colour; an image layer is an Environment Texture
- * (equirectangular, or mirror ball for a Light Probe) read along the ray
+ * (equirectangular, mirror ball or angular map) read along the ray
  * direction taken into its frame by
  * to_image. nullptr for a plain Constant material with no layers (the
  * caller sets env.zenith). */
@@ -2652,7 +2701,7 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
     mix->set_fac(l.opacity);
     feed(mix, "A");
     ShaderOutput *layer = nullptr;
-    if (l.kind == 1 || l.kind == 2) {
+    if (l.kind >= 1 && l.kind <= 3) {
       if (geometry == nullptr) {
         geometry = graph->create_node<GeometryNode>();
       }
@@ -2668,9 +2717,11 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
       EnvironmentTextureNode *tex = graph->create_node<EnvironmentTextureNode>();
       tex->set_filename(ustring(l.image != nullptr ? l.image : ""));
       tex->set_colorspace(picture_colorspace(l.image, OC_IMAGE_SPACE_COLOUR));
-      tex->set_projection(l.kind == 2 ? NODE_ENVIRONMENT_MIRROR_BALL :
-                                        NODE_ENVIRONMENT_EQUIRECTANGULAR);
-      graph->connect(xyz->output("Vector"), tex->input("Vector"));
+      tex->set_projection(l.kind == 1 ? NODE_ENVIRONMENT_EQUIRECTANGULAR :
+                                        NODE_ENVIRONMENT_MIRROR_BALL);
+      ShaderOutput *along = xyz->output("Vector");
+      graph->connect(l.kind == 3 ? angular_to_mirror_ball(graph, along) : along,
+                     tex->input("Vector"));
       layer = tex->output("Color");
     }
     if (l.invert != 0) {

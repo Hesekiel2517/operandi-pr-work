@@ -444,6 +444,15 @@ impl<'a> DragValue<'a> {
         s.suffix.clear();
         s
     }
+    /// The field's unit by its suffix: " m" makes it a [`Self::distance`];
+    /// any other suffix is shown after the number, with up to `decimals`.
+    pub(crate) fn unit(self, suffix: &str, decimals: usize) -> Self {
+        if suffix == " m" {
+            self.distance()
+        } else {
+            self.max_decimals(decimals).suffix(suffix)
+        }
+    }
 }
 
 /// The text of a distance field, in metres ([`DragValue::distance`]).

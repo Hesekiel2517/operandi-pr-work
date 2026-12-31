@@ -473,7 +473,8 @@ pub struct WorldTexture {
     pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<[f32; 3]>,
-    /// `latlong` (equirectangular) or `mirror_ball` (light probe).
+    /// `latlong` (equirectangular), `mirror_ball` or `angular_map` (a disc,
+    /// the angle from its middle growing evenly to 180° at the rim).
     pub projection: String,
     /// World direction to the image's frame (+Y its pole, longitude 0
     /// toward +Z), row-major 3×3.

@@ -222,7 +222,7 @@ fn material_values(
     let (Some(&id), Some(item)) = (shaders.nodes.get(&modo), items.get(&modo)) else {
         return Ok(Vec::new());
     };
-    let Some(base) = shaders.tree.get(id) else {
+    let Some((tree, base)) = shaders.tree.as_ref().and_then(|t| Some((t, t.get(id)?))) else {
         return Ok(Vec::new());
     };
     let mut patched = shaders.source.settled(item).clone();
@@ -243,11 +243,11 @@ fn material_values(
         return Ok(Vec::new());
     };
     let before = Scene {
-        shader_tree: shaders.tree.clone().into(),
+        shader_tree: tree.clone().into(),
         ..Default::default()
     };
     let mut after = Scene {
-        shader_tree: shaders.tree.clone().into(),
+        shader_tree: tree.clone().into(),
         ..Default::default()
     };
     if let Some(slot) = after.shader_tree.nodes.iter_mut().find(|n| n.id == id) {
