@@ -1278,6 +1278,9 @@ pub enum Command {
         axis: usize,
         value: f64,
     },
+    /// Push the picked morph's points along their normals (`morph.push`,
+    /// MCG-01..05).
+    PushMorph(crate::scene_items::morph_push::MorphPush),
     /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
     /// active meshes: empty, or `value` on the selection's points, or on
     /// every point with nothing selected (new_map_points.rs; an RGB map
