@@ -713,18 +713,14 @@
         "icons": "both",
         "controls": [
           {
+            "command": "Offset Cut"
+          },
+          {
             "command": "Add Loop",
             "label": "Add Loop",
             "icon": "loop-cut",
             "noShortcut": true,
             "tooltip": "Add Loop · click an edge in the viewport (Ctrl: middle) · edge.addLoop"
-          },
-          {
-            "command": "Add Point",
-            "label": "Add Point",
-            "icon": "edge-add-point",
-            "noShortcut": true,
-            "tooltip": "Add Point · click an edge in the viewport (Ctrl: middle) · edge.addPoint"
           }
         ]
       }
@@ -735,8 +731,23 @@
         "icons": "both",
         "controls": [
           {
-            "command": "Edge Weight"
+            "command": "Add Point",
+            "label": "Add Point",
+            "icon": "edge-add-point",
+            "noShortcut": true,
+            "tooltip": "Add Point · click an edge in the viewport (Ctrl: middle) · edge.addPoint"
           },
+          {
+            "command": "Edge Weight"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
           {
             "form": {
               "style": "menu",
@@ -828,7 +839,8 @@
                 }
               ]
             },
-            "label": "Commands"
+            "label": "Commands",
+            "look": "centered"
           }
         ]
       }
