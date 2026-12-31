@@ -731,6 +731,8 @@ pub enum Command {
     CommandRegion(crate::command_regions::RegionEdit),
     /// The Deformers tab's Lattice window (`meshops::add_deformer`).
     AddLattice(crate::add_deformer::LatticeSetup),
+    /// The Deformers tab's Wrap: this mesh item is the cage.
+    AddMeshWrap(u64),
     Visibility(u64),
     /// Show or hide several items in one undo step (an eye sweep or Alt+click
     /// in a tree list, a group's eye; UIC-138). Locked items are left as

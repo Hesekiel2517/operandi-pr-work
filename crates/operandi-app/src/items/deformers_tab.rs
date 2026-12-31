@@ -1,5 +1,5 @@
-//! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..14): its commands'
-//! state, and the Lattice window. The buttons are plain form buttons
+//! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..15): its commands'
+//! state, and the Lattice and Wrap windows. The buttons are plain form buttons
 //! (`toolbox.setup.deformers.json`); core's `add_deformer.rs` does the work.
 use crate::command_handlers::{Commands, on_words};
 use crate::form::{Row, Unit};
@@ -8,6 +8,7 @@ use operandi_core::add_deformer::{LatticeSetup, MOST_DIVISIONS, TabDeformer};
 use operandi_core::command_runtime::CommandState;
 
 const LATTICE: &str = "deform.lattice.create";
+const WRAP: &str = "deform.wrap.create";
 
 /// The open Lattice window and the items its Parent to list names, after
 /// the mesh itself and (none).
@@ -45,7 +46,73 @@ fn line(v: &form::Values, parents: &[u64]) -> String {
     )
 }
 
+/// The open Wrap window and the meshes its Cage Mesh list names.
+pub(crate) struct WrapDialog {
+    form: form::Dialog,
+    cages: Vec<u64>,
+}
+
+impl WrapDialog {
+    /// The command line the window's values make.
+    fn line(&self) -> Option<String> {
+        let cage = self.cages.get(self.form.values.choice("cage"))?;
+        Some(format!("{WRAP} cage:{cage}"))
+    }
+}
+
 impl Operandi {
+    /// Opens the Wrap window; nothing is made before OK (DFT-10).
+    fn ask_wrap(&mut self) {
+        if self.wrap_dialog.is_some() {
+            return;
+        }
+        if self.has_modal() {
+            self.status = "Close the open dialog before Wrap".into();
+            return;
+        }
+        let cages = match self.editor.wrap_cages() {
+            Ok(cages) => cages,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let scene = &self.editor.scene;
+        let names: Vec<&str> = (cages.iter())
+            .filter_map(|&id| scene.item(id))
+            .map(|i| i.name.as_str())
+            .collect();
+        let rows = vec![
+            Row::choice("cage", "Cage Mesh", &names, 0)
+                .fresh()
+                .tip("A closed mesh around the selected one: moving its points bends the mesh"),
+        ];
+        let form = self.form_dialog("Wrap", rows);
+        self.wrap_dialog = Some(WrapDialog { form, cages });
+    }
+
+    /// The open Wrap window, once per frame.
+    pub(crate) fn show_wrap_dialog(&mut self, ctx: &Context) {
+        let Some(mut dialog) = self.wrap_dialog.take() else {
+            return;
+        };
+        match self.show_form(ctx, &mut dialog.form) {
+            form::Outcome::Cancel => self.status = "Wrap canceled; nothing changed".into(),
+            form::Outcome::Ok => {
+                self.remember_form(&dialog.form);
+                let made = match dialog.line() {
+                    Some(line) => self.execute_reporting(self.history.ui_source, &line),
+                    None => Err("Pick a Cage Mesh".into()),
+                };
+                if let Err(e) = made {
+                    dialog.form.error = Some(e);
+                    self.wrap_dialog = Some(dialog);
+                }
+            }
+            _ => self.wrap_dialog = Some(dialog),
+        }
+    }
+
     /// Opens the Lattice window; nothing is made before OK (DFT-10).
     fn ask_lattice(&mut self) {
         if self.lattice_dialog.is_some() {
@@ -128,6 +195,19 @@ pub(crate) fn register(r: &mut Commands) {
             a.headless_command(c.line);
         }
     });
+    on_words(r, &[WRAP], |a, c| {
+        if c.rest.trim().is_empty() {
+            a.ask_wrap();
+        } else {
+            a.headless_command(c.line);
+        }
+    });
+    r.answer(WRAP, |a, _| {
+        let mut state = CommandState::unless(a.editor.wrap_cages().err().as_deref());
+        state.on = a.wrap_dialog.is_some();
+        state
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     r.answer("item.addDeformer", |a, c| {
         let deformer = named(c.rest);
         let problem = deformer.and_then(|d| a.editor.add_deformer_problem(d));

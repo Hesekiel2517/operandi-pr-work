@@ -945,6 +945,8 @@ operandi_state! {
     assign_region_dialog: Option<items::controls_tab::AssignDialog>,
     /// Which meshes have command regions (command_region_view.rs).
     region_meshes: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
+    /// Its Wrap window.
+    wrap_dialog: Option<items::deformers_tab::WrapDialog>,
     /// The Rename tab's fields (rename_tab.rs).
     rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
@@ -3205,6 +3207,7 @@ impl Operandi {
             (self.mesh_cleanup_notice.is_some(), "Mesh Cleanup result"),
             (self.set_part.is_some(), "Set Part dialog"),
             (self.lattice_dialog.is_some(), "Lattice dialog"),
+            (self.wrap_dialog.is_some(), "Wrap dialog"),
             (
                 self.assign_region_dialog.is_some(),
                 "Assign Command Region dialog",
@@ -4051,6 +4054,7 @@ impl Operandi {
         self.scale_offset_dialog(ctx);
         self.show_lattice_dialog(ctx);
         self.show_assign_region_dialog(ctx);
+        self.show_wrap_dialog(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
