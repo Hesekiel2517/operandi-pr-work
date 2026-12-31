@@ -16,32 +16,38 @@
     {
       "command": "weightMap.addDeformer",
       "label": "Transform",
-      "tooltip": "Move, rotate and scale the mesh with an effector item; a selected weight map limits it · weightMap.addDeformer"
+      "tooltip": "Move, rotate and scale the mesh with an effector item; a selected weight map limits it · weightMap.addDeformer",
+      "icon": "deformer-transform"
     },
     {
       "command": "item.addDeformer rotation",
       "label": "Rotation",
-      "tooltip": "Turn the mesh with an effector item; a selected weight map limits it · item.addDeformer rotation"
+      "tooltip": "Turn the mesh with an effector item; a selected weight map limits it · item.addDeformer rotation",
+      "icon": "deformer-rotation"
     },
     {
       "command": "item.addDeformer deform.bend",
       "label": "Bend",
-      "tooltip": "Bend the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.bend"
+      "tooltip": "Bend the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.bend",
+      "icon": "deformer-bend"
     },
     {
       "command": "item.addDeformer deform.vortex",
       "label": "Twist",
-      "tooltip": "Twist the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.vortex"
+      "tooltip": "Twist the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.vortex",
+      "icon": "deformer-twist"
     },
     {
       "command": "item.addDeformer deform.magnet",
       "label": "Magnet",
-      "tooltip": "Pull the points near an effector item along with it; a selected weight map limits it · item.addDeformer deform.magnet"
+      "tooltip": "Pull the points near an effector item along with it; a selected weight map limits it · item.addDeformer deform.magnet",
+      "icon": "deformer-magnet"
     },
     {
       "command": "deform.lattice.create",
       "label": "Lattice…",
-      "tooltip": "Put a cage of control points around the mesh and shape it by moving them · deform.lattice.create"
+      "tooltip": "Put a cage of control points around the mesh and shape it by moving them · deform.lattice.create",
+      "icon": "deformer-lattice"
     },
     {
       "command": "deform.wrap.create",
@@ -51,12 +57,14 @@
     {
       "command": "item.addDeformer morphDeform",
       "label": "Morph",
-      "tooltip": "Blend in the picked morph map, with a Strength you can key · item.addDeformer morphDeform"
+      "tooltip": "Blend in the picked morph map, with a Strength you can key · item.addDeformer morphDeform",
+      "icon": "deformer-morph"
     },
     {
       "command": "operandi.mdd.attach",
       "label": "MDD File…",
-      "tooltip": "Play a point cache file on the mesh · operandi.mdd.attach"
+      "tooltip": "Play a point cache file on the mesh · operandi.mdd.attach",
+      "icon": "deformer-mdd-file"
     }
   ]
 }
