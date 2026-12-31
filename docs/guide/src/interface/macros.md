@@ -6,11 +6,12 @@ you work, then replay it, or keep it on a button or a key.
 
 ## Record a macro
 
-The recorder is the red circle at the right end of the **Command** line, at
+The recorder is the red ring at the right end of the **Command** line, at
 the bottom right of the window.
 
-1. Click the circle. Four buttons take its place.
-2. Click the circle again to start. It turns into a square while it records.
+1. Click the ring. Four buttons take its place.
+2. Click the ring again to start. The button lights up with a black square
+   while it records.
 3. Do the steps you want to repeat. An open tool is dropped first.
 4. Click the square to stop. The status line says how many lines it holds.
 

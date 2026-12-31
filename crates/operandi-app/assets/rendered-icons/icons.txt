@@ -370,6 +370,8 @@ live-deformers LiveDeformers
 lock-borders LockBorders
 lock-corners LockCorners
 loop-slice LoopSlice
+macro-options MacroOptions
+macro-replay MacroReplay
 mask-bake-falloff MaskBakeFalloff
 mask-clear MaskClear
 match-goal MatchGoal
@@ -520,6 +522,7 @@ scene Scene
 schematic Schematic
 screw Screw
 script-action ScriptAction
+script-editor ScriptEditor
 sculpt Sculpt
 sculpt-attenuate SculptAttenuate
 sculpt-carve SculptCarve
