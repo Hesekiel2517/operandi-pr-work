@@ -124,6 +124,9 @@ fn value_type(kind: &FieldKind) -> String {
              of its length, out a fraction (1 = 100%), shape Smooth, Linear or Stepped"
                 .into()
         }
+        FieldKind::MeshLayer => "string: none = the finished mesh, __base__ = without its \
+             steps, or <mesh item id>:<step id> = that mesh after that step"
+            .into(),
         FieldKind::Hidden => "not shown".into(),
     }
 }

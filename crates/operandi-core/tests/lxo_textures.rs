@@ -189,7 +189,7 @@ impl File {
         }
         (*b"CHAN", d)
     }
-    fn envelope(&mut self, index: u16, keys: &[(f32, f32)]) {
+    pub(super) fn envelope(&mut self, index: u16, keys: &[(f32, f32)]) {
         let mut d = index.to_be_bytes().to_vec();
         word(&mut d, 0);
         let list: Vec<Sub> = keys

@@ -118,6 +118,11 @@ by default. Two buttons at the top of the list change that:
   is drawn as a see-through ghost over the row you're working on. The
   ghost is only a picture: you can't pick on it.
 
+With **Hide** on, the steps above your row don't slow you down: while you
+drag, only the steps you see run, and the others catch up when you let go.
+If another mesh uses this one, in its Mesh Stack or as an instance, they
+all keep running so it follows too.
+
 How the ghost looks is set in **Preferences > Display > Ghosted Mesh
 Drawing**: **Drawing Style** (Shade, Wireframe or Hide; the Hide button
 is the same setting) and **Opacity** (14% to start). Its colour is

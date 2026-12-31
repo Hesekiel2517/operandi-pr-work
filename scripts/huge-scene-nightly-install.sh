@@ -37,9 +37,12 @@ cat >"$PLIST" <<EOF
     </array>
     <key>StartCalendarInterval</key>
     <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
-    <!-- Full speed, as the nightly test run: a throttled run's timings
-         would mean nothing. -->
-    <key>ProcessType</key><string>Standard</string>
+    <!-- Interactive: run as an app the person started would, with no
+         limits from launchd. "Standard" is launchd's default and still
+         holds the job back: the same test ran at priority 20 instead of
+         31, and the picture fills came out about 30% slower than by
+         hand (2026-12-30). A held-back run's timings mean nothing. -->
+    <key>ProcessType</key><string>Interactive</string>
     <key>StandardOutPath</key><string>$OUT/launchd.log</string>
     <key>StandardErrorPath</key><string>$OUT/launchd.log</string>
 </dict>

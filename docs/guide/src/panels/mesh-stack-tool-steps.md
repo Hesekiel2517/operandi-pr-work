@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.effector.mode, operandi.effector.setRest, array.clone.item, linear.clone.item, mirror.clone.item, radial.array.item, scatter.clone.item, edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, freeze.meshop.item, operandi.stash.meshop, deformer.stash, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, setvmap.grow, setvmap.jitter, setvmap.remap, setvmap.smooth, curveToBezier, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Grow Weight, Jitter Weight, Remap Weight, Smooth Weight, Curve To Bezier, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Stash, Part Tag ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: operandi.effector.mode, operandi.effector.setRest, array.clone.item, linear.clone.item, mirror.clone.item, radial.array.item, scatter.clone.item, edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, pmodel.meshmerge, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, freeze.meshop.item, operandi.stash.meshop, deformer.stash, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, setvmap.grow, setvmap.jitter, setvmap.remap, setvmap.smooth, curveToBezier, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Grow Weight, Jitter Weight, Remap Weight, Smooth Weight, Curve To Bezier, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Stash, Part Tag ; template: concept ; since: 0.1.2 -->
 # Tool steps in the Mesh Stack
 
 Many modeling tools can also be a step in a mesh's **Mesh Stack**, so you
@@ -25,6 +25,7 @@ numbers by dragging in a 3D view: see
 | **Hard Edge** | Edit | Edges | Marks the chosen edges hard (or, with **Hardness** set to **Soft**, soft) and rebuilds the vertex normals. **Mode: By Angle** takes only the chosen edges sharper than **Angle**. **Clear Other Hard Edges** softens the rest. |
 | **Hard Edge Convert** | Edit | Edges | Turns every chosen edge where the shading splits into a hard edge; other edges keep what they had. It can also remove the normal map and the smoothing groups (always for the whole mesh). |
 | **Freeze** | Edit | Polygons | Turns subdivision polygons, curves and patches into plain polygons part way up the stack, as [Freeze](../edit/freeze.md) does, at the mesh's own subdivision level, so the steps above work on the frozen shape. Meshes that **Merge Meshes** brought in come unsmoothed and use this mesh's level too, not their own, so raise it here for a finer cut. Turn a kind off (**Subdivs**, **Catmull-Clark**, **Curves**, **Bezier**, **B-Spline**, **Spline Patch**) to leave it as it is. **Freeze Curves As**, **Fixed Spans** and **Curve Refinement Angle** work as in the Freeze dialog. **Polyline**, **Text** and **Curve Fill** are greyed: lines are already straight, and the Text and Curve Fill steps already make polygons. With nothing to freeze the mesh passes through unchanged. |
+| **Merge Meshes** | Edit | Adds | Adds a copy of other meshes to this one, and follows them when they change. See [Merge Meshes step](#merge-meshes-step). |
 | **Stash** | Edit | Whole mesh | Keeps a copy of the mesh coming into it and passes that copy on. Press **Stash** in its **Stash** section (or right-click it on the [graph](mesh-stack-graph.md)) to store the mesh as it is now; **Holds** shows how many polygons it stored. While it holds one, you can change or turn off the steps below without the steps above it working again, which keeps a slow stack quick. **Update Stash** stores their new result; **Clear** forgets the copy, so the live mesh goes through. Turned off, it passes the live mesh and keeps its copy. The copy is saved with the scene. Unlike Freeze, nothing below it is removed. Scripts use `deformer.stash` (`clear:true` to clear). |
 | **Edge Slide** | Edge | Edges | Slides the chosen edges along their neighboring edges, as [Slide](../edit/slide.md), by **Percent** or by **Distance**. |
 | **Chamfer Edit** | Edge | Polygons | Reworks a chamfer or bevel made lower in the stack: pick its strip polygons, then change **Offset**, **Segments** and **Depth**. [Chamfer Edit](../polygon/more-tools.md) explains **Mode**, **Absolute Size** and **Swap Editing Side**. |
@@ -61,6 +62,31 @@ and removes nothing, so two loose pieces with one open border each join up.
 
 If you change **Selection Type** after picking, the old numbers don't fit any
 more: the step does nothing and says so. Select again and press **Set**.
+
+## Merge Meshes step
+
+**Merge Meshes** copies other meshes into this one. Change a source mesh and
+the result follows. Pick the meshes with **Add Source**. The list reads from
+the bottom up: **Source 0**, at the bottom, comes in first. A source you add
+becomes **Source 0** and moves the others up.
+
+- **A whole group**: pick the group in **Add Source**, where it ends in
+  "(group)", and turn on **Merge Hierarchy**. Its meshes come in the order
+  the group lists them, each followed by the meshes parented under it. Add a
+  mesh to the group later and it joins by itself. With **Merge Hierarchy**
+  off a group adds nothing, and the panel says so. If the mesh with the step
+  is in the group too, it is left out.
+- **Merge Hierarchy** also brings in the meshes parented under a source mesh.
+- **Mesh Layer**: which step of a source's own Mesh Stack to stop at.
+  **(none)** merges the finished mesh. **Base Mesh** merges every source as
+  it is without its steps. A step limits only the mesh it belongs to; the
+  other sources come in finished. The source itself doesn't change.
+- **Index** merges only some sources, by their number in the list. A group
+  counts as one. Adding a source changes the numbers, so check **Index**
+  afterwards.
+
+A mesh comes in once, even if it is both in a group and in the list. Then its
+place in the list counts. Hidden meshes are merged too.
 
 ## Clone steps
 

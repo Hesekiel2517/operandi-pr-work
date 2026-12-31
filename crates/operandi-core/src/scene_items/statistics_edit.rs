@@ -606,7 +606,7 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
     e.require_idle()?;
     let before = e.scene.clone();
     if let Row::ItemGroup(id) = row {
-        e.scene.groups.retain(|g| g.id != *id);
+        e.scene.delete_group(*id)?;
         return finish(e, before, format!("Delete {row} (Statistics)"));
     }
     let name = row

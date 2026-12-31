@@ -70,6 +70,11 @@ fn relink_step(op: &mut MeshOp, ids: &NewIds, selections: &NewIds) -> Result<()>
         if is_link && let Some(value) = values.get_mut(field.key.as_ref()) {
             relink_value(value, ids);
         }
+        if field.kind == FieldKind::MeshLayer
+            && let Some(value) = values.get_mut(field.key.as_ref())
+        {
+            crate::merge_sources::relink_layer(value, |old| ids.get(old));
+        }
     }
     Ok(())
 }
