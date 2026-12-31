@@ -1,9 +1,9 @@
 //! The Axis Drill step's Axis Auto, Select Sliced Edges and Front Face Only
 //! (booleans/BOOLEAN-TYPES.md BTY-21..25), through the Mesh Stack.
 use glam::{DVec3, EulerRot};
+use operandi_core::mesh_attributes::BOOLEAN_SEAM_KEY;
 use operandi_core::mesh_stack::OpStatus;
 use operandi_core::mesh_stack_editor::OpRef;
-use operandi_core::slicing::boolean_seam::BOOLEAN_SEAM_KEY;
 use operandi_core::*;
 use serde_json::{Value, json};
 

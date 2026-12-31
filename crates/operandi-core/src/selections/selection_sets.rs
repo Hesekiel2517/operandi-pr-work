@@ -57,7 +57,7 @@ pub(crate) fn clean_name(name: &str, what: &str) -> Result<String> {
 pub(crate) fn is_reserved_edge_key(key: &str) -> bool {
     crate::uv_seams::is_seam_key(key)
         || key == crate::hard_edge_map::HARD_EDGE_KEY
-        || key == crate::slicing::boolean_seam::BOOLEAN_SEAM_KEY
+        || key == crate::geometry::mesh_attributes::BOOLEAN_SEAM_KEY
 }
 
 /// Names of the sets of one kind on a mesh, sorted.

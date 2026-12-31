@@ -30,7 +30,7 @@
 //! Budget: at most `REDUCTION_FACE_BUDGET` source triangles. Each step scans
 //! every point and neighbour (O(F·d²) for point degree d), so a full reduction
 //! is O(F²·d²); faster queues are deferred with general shapes.
-use crate::slicing::boolean_seam::BOOLEAN_SEAM_KEY;
+use crate::geometry::mesh_attributes::BOOLEAN_SEAM_KEY;
 use crate::{Face, Mesh, MeshAttributes, PolygonRepresentation, Result, TypedMap};
 use glam::{DVec2, DVec3};
 use std::cmp::Ordering;
