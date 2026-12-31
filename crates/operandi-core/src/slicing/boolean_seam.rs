@@ -8,6 +8,7 @@
 //! removes edges carries it and files need no new version.
 use crate::topology::edge_key;
 use crate::{Command, Editor, Mesh, Mode, Result};
+use glam::DVec3;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,28 +35,68 @@ pub(crate) fn set_boolean_seam(mesh: &mut Mesh, edges: Edges) {
     }
 }
 
+/// What a Boolean started from, for finding the edges it made.
+pub(crate) struct Inputs<'a> {
+    /// The target and the drivers in one mesh.
+    pub(crate) mesh: &'a Mesh,
+    /// Each driver's polygons in it.
+    pub(crate) drivers: Vec<&'a [usize]>,
+    /// Points this near each other are one place.
+    pub(crate) tolerance: f64,
+}
+
 /// Where polygons from two different pieces of `inputs` meet in `result`,
 /// whose polygons come from the input polygons `sources`. Within one piece
-/// every edge was there before the cut.
-pub(crate) fn crossing_edges(result: &Mesh, sources: &[usize], inputs: &Mesh) -> Edges {
-    let mut piece_of = vec![0usize; inputs.faces.len()];
-    for (k, piece) in crate::item_merge::pieces(inputs).iter().enumerate() {
+/// every edge was there before the cut, and so was the one where two pieces
+/// of the same mesh already touched edge to edge (a letter's parts).
+pub(crate) fn crossing_edges(result: &Mesh, sources: &[usize], inputs: &Inputs<'_>) -> Edges {
+    let mut piece_of = vec![0usize; inputs.mesh.faces.len()];
+    for (k, piece) in crate::item_merge::pieces(inputs.mesh).iter().enumerate() {
         for &f in piece {
             piece_of[f] = k;
+        }
+    }
+    let mut mesh_of = vec![0usize; inputs.mesh.faces.len()];
+    for (k, faces) in inputs.drivers.iter().enumerate() {
+        for &f in *faces {
+            mesh_of[f] = k + 1;
         }
     }
     let mut first: BTreeMap<(u32, u32), usize> = BTreeMap::new();
     let mut crossing = Edges::new();
     for (face, &source) in result.faces.iter().zip(sources) {
-        let (v, piece) = (&face.vertices, piece_of[source]);
+        let v = &face.vertices;
         for i in 0..v.len() {
             let edge = edge_key(v[i], v[(i + 1) % v.len()]);
-            if *first.entry(edge).or_insert(piece) != piece {
+            let other = *first.entry(edge).or_insert(source);
+            if piece_of[other] == piece_of[source] {
+                continue;
+            }
+            let ends = [edge.0, edge.1].map(|p| result.vertices[p as usize]);
+            let touched = mesh_of[other] == mesh_of[source]
+                && inputs.has_edge(other, ends)
+                && inputs.has_edge(source, ends);
+            if !touched {
                 crossing.insert(edge);
             }
         }
     }
     crossing
+}
+
+impl Inputs<'_> {
+    /// Whether the line between `ends` lies on an edge of polygon `face`.
+    fn has_edge(&self, face: usize, ends: [DVec3; 2]) -> bool {
+        let v = &self.mesh.faces[face].vertices;
+        (0..v.len()).any(|i| {
+            let [a, b] = [v[i], v[(i + 1) % v.len()]].map(|p| self.mesh.vertices[p as usize]);
+            let along = b - a;
+            ends.iter().all(|&p| {
+                let t = (p - a).dot(along) / along.length_squared().max(f64::MIN_POSITIVE);
+                p.distance(a + along * t.clamp(0., 1.)) <= self.tolerance
+            })
+        })
+    }
 }
 
 /// `operandi.select.booleanSeam`: the selected meshes' seams replace, join
