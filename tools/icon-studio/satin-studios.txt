@@ -171,6 +171,13 @@ deform-flare satin-silver
 deform-shear satin-silver
 deform-taper satin-silver
 deform-twist satin-silver
+deformer-bend satin-charcoal
+deformer-lattice satin-charcoal
+deformer-magnet satin-charcoal
+deformer-morph satin-charcoal
+deformer-rotation satin-charcoal
+deformer-transform satin-charcoal
+deformer-twist satin-charcoal
 diagonal-redirect satin-silver
 dimensions satin-silver
 disable-ik satin-charcoal
