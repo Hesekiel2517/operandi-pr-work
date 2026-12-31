@@ -96,6 +96,9 @@ pub(crate) mod render_outputs_save_tests;
 pub(crate) mod render_passes_ui;
 #[cfg(test)]
 pub(crate) mod render_passes_ui_tests;
+pub(crate) mod render_rows;
+#[cfg(test)]
+pub(crate) mod render_rows_tests;
 pub(crate) mod render_selected;
 #[cfg(test)]
 pub(crate) mod render_selected_tests;

@@ -299,3 +299,36 @@ fn only_scenes_that_use_it_need_the_new_version() {
     key(&mut e, 0, a);
     assert!(version(&e.scene) >= ours);
 }
+
+/// Rec with a render setting and the camera changed at once: each joins
+/// once, and a camera its own keys moved doesn't join.
+#[test]
+fn rec_takes_the_camera_once_and_leaves_a_keyed_cut() {
+    let recorded = |keyed: bool| {
+        let (mut e, ids) = cameras();
+        ok(
+            &mut e,
+            "operandi.passGroup.create name:Looks channels:layer:0:denoise",
+        );
+        if keyed {
+            key(&mut e, 0, ids[0]);
+            key(&mut e, 10, ids[1]);
+            go(&mut e, 0);
+        }
+        let before = e.scene.clone();
+        if keyed {
+            go(&mut e, 10);
+        } else {
+            pick(&mut e, ids[1]);
+        }
+        assert_eq!(e.scene.render_camera(), Some(ids[1]));
+        e.scene.render.samples += 1;
+        let group = e.scene.render_passes.groups[0].id;
+        render_passes::record_changes(&before, &mut e.scene, group);
+        let joined = &e.scene.render_passes.groups[0].channels;
+        let count = |name: &str| joined.iter().filter(|a| a.name == name).count();
+        (count("renderCamera"), count("samples"))
+    };
+    assert_eq!(recorded(false), (1, 1));
+    assert_eq!(recorded(true), (0, 1));
+}

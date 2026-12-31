@@ -24,6 +24,7 @@
 //! step; picking the group the table shows is view state.
 use crate::channels::Target;
 use crate::render::render_camera_channel;
+use crate::render::render_channels::RENDER_LAYER;
 use crate::{Command, Editor, Result, Scene};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -128,7 +129,8 @@ impl ChannelAddr {
     pub fn exists(&self, scene: &Scene) -> bool {
         match self.target {
             AddrTarget::Item(id) => scene.item(id).is_some(),
-            _ if render_camera_channel::is_addr(self) => true,
+            // The Render item (render_channels.rs).
+            AddrTarget::Layer(RENDER_LAYER) => true,
             AddrTarget::Layer(id) => scene.render_shader_tree().get(id).is_some(),
             AddrTarget::Scene => true,
         }
@@ -140,9 +142,7 @@ impl ChannelAddr {
                 Some(i) => format!("{} › {}", i.name, self.name),
                 None => self.text(),
             },
-            AddrTarget::Layer(render_camera_channel::RENDER_LAYER) => {
-                format!("Render › {}", self.name)
-            }
+            AddrTarget::Layer(RENDER_LAYER) => format!("Render › {}", self.name),
             AddrTarget::Layer(id) => match scene.render_shader_tree().get(id) {
                 Some(n) => format!("{} › {}", n.name, self.name),
                 None => self.text(),
@@ -156,7 +156,7 @@ impl ChannelAddr {
             AddrTarget::Item(id) => scene
                 .item(id)
                 .map_or_else(|| format!("#{id}"), |i| i.name.clone()),
-            AddrTarget::Layer(render_camera_channel::RENDER_LAYER) => "Render".into(),
+            AddrTarget::Layer(RENDER_LAYER) => "Render".into(),
             AddrTarget::Layer(id) => scene
                 .render_shader_tree()
                 .get(id)
@@ -2134,6 +2134,7 @@ pub fn channel_names(scene: &Scene, target: Target) -> Vec<String> {
                 .iter()
                 .map(|s| (*s).to_owned()),
         ),
+        Target::Layer(RENDER_LAYER) => out.extend(scene.renderer_setting_names()),
         Target::Layer(_) => {
             for f in crate::channels::layer_fields(scene, target) {
                 if !out.contains(&f) {
@@ -2144,6 +2145,28 @@ pub fn channel_names(scene: &Scene, target: Target) -> Vec<String> {
         Target::Scene => {}
     }
     out
+}
+
+/// Rec: the Render item's settings that differ between `before` and
+/// `scene` and aren't in group `g` yet, with their old values.
+fn changed_render_settings(
+    before: &Scene,
+    scene: &Scene,
+    g: &PassGroup,
+) -> Vec<(ChannelAddr, Option<String>)> {
+    if before.render == scene.render {
+        return Vec::new();
+    }
+    channel_names(scene, Target::Layer(RENDER_LAYER))
+        .into_iter()
+        .map(|name| ChannelAddr::layer(RENDER_LAYER, &name))
+        // The render camera has its own rule (keys may have moved it).
+        .filter(|a| !g.channels.contains(a) && !render_camera_channel::is_addr(a))
+        .filter_map(|a| {
+            let (was, now) = (read(before, &a), read(scene, &a));
+            (was != now && now.is_some()).then_some((a, was))
+        })
+        .collect()
 }
 
 /// Rec: the channels that differ between `before` and `scene` join group
@@ -2205,6 +2228,7 @@ pub fn record_changes(before: &Scene, scene: &mut Scene, gid: u64) -> usize {
     {
         changed.push((camera, was));
     }
+    changed.extend(changed_render_settings(before, scene, g));
     if changed.is_empty() {
         return 0;
     }

@@ -27,6 +27,7 @@ pub mod photometry;
 pub mod physical_sun;
 pub mod post_effects;
 pub mod render_camera_channel;
+pub mod render_channels;
 pub mod render_outputs;
 pub mod render_passes;
 pub mod render_settings;

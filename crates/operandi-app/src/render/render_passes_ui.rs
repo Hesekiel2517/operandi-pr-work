@@ -445,11 +445,8 @@ impl Operandi {
         }
         drop(tree);
         let nothing_picked = owners.is_empty();
-        // The Render item: its render camera.
-        let render = Target::Layer(render_camera_channel::RENDER_LAYER);
-        if scene.render_camera().is_some() {
-            owners.push(("Render".into(), render));
-        }
+        let render = Target::Layer(operandi_core::render_channels::RENDER_LAYER);
+        owners.push(("Render".into(), render));
         owners.push(("Scene".into(), Target::Scene));
         if nothing_picked {
             ui.weak("Select items (or shader layers) to list their channels");

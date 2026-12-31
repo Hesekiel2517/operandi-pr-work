@@ -159,8 +159,8 @@ impl Operandi {
                 rows::scope(ui, "iv-processing", |ui| {
                     // UIC-117: greyed with the reason while a tool is live.
                     ui.scope(|ui| {
-                        bloom_section(ui, &mut s.post.bloom, &defaults.bloom, &mut note);
-                        glare_section(ui, &mut s.post.glare, &defaults.glare, &mut note);
+                        bloom_section(self, ui, &mut s.post.bloom, &defaults.bloom, &mut note);
+                        glare_section(self, ui, &mut s.post.glare, &defaults.glare, &mut note);
                     });
                     if other_output {
                         rows::note(
@@ -256,9 +256,16 @@ fn percent_row(
     note(r);
 }
 
-fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Response)) {
+fn bloom_section(
+    app: &Operandi,
+    ui: &mut Ui,
+    b: &mut Bloom,
+    d: &Bloom,
+    note: &mut impl FnMut(Response),
+) {
     rows::section(ui, "Bloom", false, |ui| {
         // UIC-115: a checkbox row has no left label.
+        app.render_row(&["bloom"]);
         note(check_d(
             ui,
             "Bloom",
@@ -271,6 +278,7 @@ fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Re
         ui.gated_ui(
             crate::unavailable::unless(b.enabled, "Bloom is off"),
             |ui| {
+                app.render_row(&["bloomThreshold"]);
                 note(number_keyed_d(
                     ui,
                     "Bloom Threshold",
@@ -282,6 +290,7 @@ fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Re
                     "Brightness where the glow starts. 1 is white; lights and \
                      sun glints are often far brighter",
                 ));
+                app.render_row(&["bloomIntensity"]);
                 percent_row(
                     ui,
                     "Bloom Intensity",
@@ -292,6 +301,7 @@ fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Re
                     "How much of the light over the threshold spreads into the glow",
                     note,
                 );
+                app.render_row(&["bloomRadius"]);
                 percent_row(
                     ui,
                     "Bloom Radius",
@@ -303,6 +313,7 @@ fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Re
                      it looks the same at any resolution",
                     note,
                 );
+                app.render_colour_row("bloomTint");
                 note(tint_row(
                     ui,
                     "Bloom Tint",
@@ -315,8 +326,15 @@ fn bloom_section(ui: &mut Ui, b: &mut Bloom, d: &Bloom, note: &mut impl FnMut(Re
     });
 }
 
-fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Response)) {
+fn glare_section(
+    app: &Operandi,
+    ui: &mut Ui,
+    g: &mut Glare,
+    d: &Glare,
+    note: &mut impl FnMut(Response),
+) {
     rows::section(ui, "Glare", false, |ui| {
+        app.render_row(&["glare"]);
         note(check_d(
             ui,
             "Glare",
@@ -328,6 +346,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
         ui.gated_ui(
             crate::unavailable::unless(g.enabled, "Glare is off"),
             |ui| {
+                app.render_row(&["glareThreshold"]);
                 note(number_keyed_d(
                     ui,
                     "Glare Threshold",
@@ -338,6 +357,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
                     0.0..=MAX_THRESHOLD,
                     "Brightness where streaks start. 1 is white",
                 ));
+                app.render_row(&["glareIntensity"]);
                 percent_row(
                     ui,
                     "Glare Intensity",
@@ -354,6 +374,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
                     .zip(&labels)
                     .map(|(n, l)| (*n, l.as_str()))
                     .collect();
+                app.render_row(&["glareStreaks"]);
                 note(choice_d(
                     ui,
                     "Streaks",
@@ -363,6 +384,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
                     "Rays around each bright point: 2 is one line through it, 4 a cross, \
                      6 and 8 stars",
                 ));
+                app.render_row(&["glareAngle"]);
                 note(number_keyed_d(
                     ui,
                     "Glare Angle",
@@ -373,6 +395,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
                     -360.0..=360.0,
                     "Turns the streaks. 0 ° puts the first ray to the right",
                 ));
+                app.render_row(&["glareLength"]);
                 percent_row(
                     ui,
                     "Glare Length",
@@ -383,6 +406,7 @@ fn glare_section(ui: &mut Ui, g: &mut Glare, d: &Glare, note: &mut impl FnMut(Re
                     "How far the streaks reach, as a share of the picture's width",
                     note,
                 );
+                app.render_colour_row("glareTint");
                 note(tint_row(
                     ui,
                     "Glare Tint",

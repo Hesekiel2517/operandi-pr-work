@@ -3657,7 +3657,7 @@ impl Operandi {
                         *c = "operandi.channel.copy".into();
                     }
                     "Paste Selection" if !self.editor.anim.channel_clipboard.is_empty() => {
-                        *c = "operandi.channel.paste".into();
+                        *c = self.channel_paste_line(ctx);
                     }
                     _ => {}
                 }
