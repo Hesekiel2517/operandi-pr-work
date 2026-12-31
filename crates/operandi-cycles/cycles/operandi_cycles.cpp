@@ -4923,6 +4923,11 @@ int render(OcSession &state,
         }
       };
       report_progress(0);
+      if (control->on_status != nullptr && session.progress.get_current_sample() <= 0) {
+        string status, substatus;
+        session.progress.get_status(status, substatus);
+        control->on_status(control->user, status.c_str());
+      }
       if (load_command(control) == OC_PAUSE) {
         report_progress(1);
         while (load_command(control) == OC_PAUSE) {

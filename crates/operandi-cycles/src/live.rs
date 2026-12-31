@@ -50,7 +50,7 @@ pub struct LiveProgress {
 
 /// The counts in Cycles' "12 / 80 render kernels loaded (...)" status
 /// (`MetalDevice::is_ready`); `None` for any other status.
-fn kernels_loaded(status: &str) -> Option<(u32, u32)> {
+pub(crate) fn kernels_loaded(status: &str) -> Option<(u32, u32)> {
     let (counts, _) = status.split_once(" render kernels loaded")?;
     let (loaded, total) = counts.split_once(" / ")?;
     Some((loaded.parse().ok()?, total.parse().ok()?))

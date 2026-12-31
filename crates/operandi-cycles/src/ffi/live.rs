@@ -42,6 +42,7 @@ impl RawLive {
             on_tile: None,
             on_device: None,
             on_live: Some(on_live),
+            on_status: None,
         });
         Ok(Self {
             raw,

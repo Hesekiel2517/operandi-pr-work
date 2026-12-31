@@ -86,8 +86,8 @@ extern "C" {
 /* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
  * thread now ends the render with a message; before, it closed the app
  * (patches/render-thread-errors.patch). Pictures are as in v53. */
-/* v57 (kernel count): OcControl.on_live's message carries Cycles' own status
- * text while OC_LIVE_RENDERING. (56 is taken by a pull request in progress.)
+/* v57 (kernel count): OcControl.on_status at its end, and on_live's message
+ * carries Cycles' own status text while OC_LIVE_RENDERING. (56 is taken by a pull request in progress.)
  * Pictures are as before. */
 #define OC_ABI_VERSION 57
 
@@ -1128,6 +1128,9 @@ typedef struct OcControl {
   void (*on_live)(void *user, uint64_t generation, const float *rgba, uint32_t width,
                   uint32_t height, uint32_t samples_done, uint32_t samples_total,
                   uint32_t state, const char *message);
+  /* Cycles' status text before the first sample (ABI 57), as on_live's
+   * message for the live viewport. Borrowed for the call. */
+  void (*on_status)(void *user, const char *status);
 } OcControl;
 
 /* OcControl.on_live states. */
