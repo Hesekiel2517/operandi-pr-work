@@ -1668,6 +1668,8 @@ mod state_query;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "step_switch.rs"]
+mod step_switch;
 #[path = "stitch.rs"]
 mod stitch;
 #[path = "straight_skeleton.rs"]
