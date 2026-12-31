@@ -101,12 +101,12 @@ fn an_unwired_input_holds_a_value_that_can_be_keyed() {
     let r = animation::ChannelKey::new(n, "in.r");
     assert_eq!(animation::read(&e.scene, &r), Some(2.));
     assert!(animation::keyable_channels(&e.scene, n).contains(&"in.r".into()));
-    ok(&mut e, "Undo");
-    ok(&mut e, "Undo");
-    ok(&mut e, "Undo");
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(animation::read(&e.scene, &r), Some(0.), "0 until it's set");
     for _ in 0..3 {
-        ok(&mut e, "Redo");
+        e.dispatch(Command::Redo).unwrap();
     }
     near(shown(&e, target, "pos.X"), 2.);
     let refused = line(
@@ -212,11 +212,11 @@ fn deleting_the_node_takes_its_wires_and_undo_brings_them_back() {
         &format!("operandi.graph.disconnect to:item:{target}.pos.Y"),
     );
     near(shown(&e, target, "pos.X"), 2.);
-    ok(&mut e, "Undo");
+    e.dispatch(Command::Undo).unwrap();
     ok(&mut e, &format!("operandi.rig.remove piece:{n}"));
     assert!(e.scene.animation.rig.pieces.is_empty(), "no loose links");
     near(shown(&e, target, "pos.X"), 0.);
-    ok(&mut e, "Undo");
+    e.dispatch(Command::Undo).unwrap();
     near(shown(&e, target, "pos.X"), 2.);
 }
 
@@ -252,8 +252,10 @@ fn it_saves_as_its_own_version_and_comes_back_whole() {
     let back = persistence::decode(&bytes).unwrap();
     assert!(back.animation.rig == e.scene.animation.rig);
     assert!(back.animation.rig.piece(n).is_some());
-    let mut reopened = Editor::default();
-    reopened.scene = back;
+    let reopened = Editor {
+        scene: back,
+        ..Default::default()
+    };
     near(shown(&reopened, target, "pos.X"), 2.);
     doc["version"] = (version - 1).into();
     let older = serde_json::to_vec(&doc).unwrap();

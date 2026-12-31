@@ -1514,18 +1514,26 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channel` (string, required): The channel to drive, item:name.
   - `target` (integer, required): Item that gets the user channel.
   - `name` (string): User channel name.
-- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.
+- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, expressionMulti, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output (outX, outY, outZ and outW on an Expression Multi, which drives channels through operandi.rig.linkAdd and takes no output); expr the expression (RG-60 syntax); exprX to exprW an Expression Multi's four; op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.
   - `kind` (string, required): Modifier kind.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
+  - `exprX` (string): Expression Multi: the formula of outX; empty clears it.
+  - `exprY` (string): Expression Multi: the formula of outY.
+  - `exprZ` (string): Expression Multi: the formula of outZ.
+  - `exprW` (string): Expression Multi: the formula of outW.
   - `op` (string): Operation of a Math, Math Multi or Logic.
   - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
-- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, op. Loops are refused.
+- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, exprX to exprW (Expression Multi), op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
+  - `exprX` (string): Expression Multi: the formula of outX; empty clears it.
+  - `exprY` (string): Expression Multi: the formula of outY.
+  - `exprZ` (string): Expression Multi: the formula of outZ.
+  - `exprW` (string): Expression Multi: the formula of outW.
   - `op` (string): Operation of a Math, Math Multi or Logic.
 - **`operandi.rig.bake`** — Bake items (default the selection) over the current range (or start..end frames): their evaluated transforms become keys on every frame and their rig pieces are disabled, not deleted. One undo step.
   - `items` (string): Item ids, comma separated.
@@ -1679,7 +1687,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `port` (integer, required): The port id.
 - **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands. On a Node Material's graph the answer names the new node's key.
   - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
-  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3).
+  - `kind` (string): A node kind (graph.kinds): math, expression, expressionMulti, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3).
   - `after` (string): On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them.
   - `place` (string): On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes).
   - `target` (string): The item a reference node shows: item:<id>.
@@ -1731,10 +1739,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `port` (string, required): The port, <node>.<port>: item:3.pos.X, or free:Noise.amplitude on a Node Material's graph.
   - `value` (any): The value: a number; on a Node Material's graph also {0.5,0.5,0.5}, true, false or text.
   - `reset` (boolean): On a Node Material's graph: put back the input's default instead of a value.
-- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node.
+- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node, exprX to exprW on an Expression Multi.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `node` (string, required): The node, piece:<id>.
-  - `name` (string, required): operation or expression.
+  - `name` (string, required): operation, expression, or exprX to exprW.
   - `value` (string, required): The operation (add, multiply...) or the formula.
 - **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
   - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, material:<group layer id> for a Material Group, or mtlx:<graph id> for a Node Material's graph.
