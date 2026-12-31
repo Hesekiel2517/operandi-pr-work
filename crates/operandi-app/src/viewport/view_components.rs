@@ -34,6 +34,8 @@ pub(super) struct ComponentOverlay<'a> {
     /// The symmetry half of the selected points, drawn dimmer.
     pub mirror_vertices: &'a std::collections::BTreeSet<u32>,
     pub hover_pos: Option<Pos2>,
+    /// The point or edge a click would pick under Element (ELP-15).
+    pub element_wire: Option<(u64, Component)>,
     /// Off during a playblast: nothing draws.
     pub hud: bool,
     /// The graphics card drew the simulated points (particle_gpu.rs).
@@ -67,12 +69,16 @@ impl Operandi {
             display_scene,
             surface,
             hover_pos,
+            element_wire,
             hud,
             ..
         } = *frame;
-        let hovered: Vec<(u64, Component)> = hover_pos
+        let mut hovered: Vec<(u64, Component)> = hover_pos
             .filter(|_| self.hovers_points_or_edges())
             .map_or_else(Vec::new, |p| self.rollover_hits(p, r, &surface()));
+        // The ordinary rollover is off while a tool is on, so this is the
+        // only mark then.
+        hovered.extend(element_wire);
         // Every shown active mesh draws its points and edges
         // (multi_active.rs).
         // A set, for the same reason as `active_ids` above.
@@ -214,8 +220,8 @@ impl Operandi {
         }
     }
 
-    /// Closest rollovers outside Edge mode: the edge under the pointer, on
-    /// top (Edge mode draws its own, `draw_edge_mode_edges`).
+    /// Closest rollovers or Element's pick (ELP-15) outside Edge mode: the
+    /// edge under the pointer, on top (Edge mode draws its own, `draw_edge_mode_edges`).
     fn draw_hovered_edge(
         &self,
         frame: &ComponentOverlay,

@@ -10,6 +10,8 @@ struct ProjectedView {
     triangles: Vec<gpu::Vertex>,
     edges: Vec<gpu::Vertex>,
     hover: Option<(u64, u32, f64)>,
+    /// The point or edge a click would pick under Element (ELP-15).
+    element_wire: Option<(u64, Component)>,
     polygon_rollovers: bool,
     mirror_vertices: BTreeSet<u32>,
     mirror_faces: BTreeSet<u32>,
@@ -426,6 +428,7 @@ impl Operandi {
                 resident,
                 mirror_vertices: &projected.mirror_vertices,
                 hover_pos: response.hover_pos(),
+                element_wire: projected.element_wire,
                 // TL-71: a playblast records the view without its overlays.
                 hud: !self.playblasting(),
                 points_drawn: resident_on && self.viewport_gpu.is_some(),
@@ -587,16 +590,19 @@ impl Operandi {
         let r = items.r;
         let faces = self.projected_faces(items);
         let clay = self.view_clay_marks(items.display_scene, hover_pos, r);
-        // AS-09 (#1844): under Element with a transform tool live, the
-        // rollover is the polygon a click would pick.
+        // AS-09, ELP-15: under Element with a transform tool live, the
+        // rollover is what a click would pick.
         let element_hover = self.element_hover_shows();
+        let element = (element_hover && clay.is_none())
+            .then(|| self.element_hover(hover_pos, r))
+            .flatten();
         let regions = (clay.is_none())
             .then(|| self.command_region_marks(items.display_scene, hover_pos, r))
             .flatten();
         let (hover, instancer) = if clay.is_some() || regions.as_ref().is_some_and(|r| r.1) {
             (None, None)
         } else if element_hover {
-            (self.element_hover(hover_pos, items.r), None)
+            (element.and_then(|e| e.polygon()), None)
         } else {
             self.view_hover(hover_pos, items)
         };
@@ -627,9 +633,10 @@ impl Operandi {
         let item_style = self.selection_preferences.item_highlight.style();
         let item_outline = self.selection_preferences.item_highlight.outline();
         // A live tool hides the selection rollover; Element's own shows.
-        let polygon_rollovers = polygon_rollovers
-            && self.editor.scene.selection.mode != Mode::Item
-            && (self.editor.session.live.is_none() || element_hover);
+        let polygon_rollovers = element_hover
+            || polygon_rollovers
+                && self.editor.scene.selection.mode != Mode::Item
+                && self.editor.session.live.is_none();
         let strips =
             clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
         let strips = match regions {
@@ -660,6 +667,7 @@ impl Operandi {
             triangles,
             edges,
             hover,
+            element_wire: element.and_then(|e| e.wire()),
             polygon_rollovers,
             mirror_vertices,
             mirror_faces,

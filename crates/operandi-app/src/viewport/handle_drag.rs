@@ -563,7 +563,16 @@ impl Operandi {
     /// empty space changes nothing and is not a refusal.
     pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
         let picked = self.element_pick_active(pos, r).and_then(|pick| {
-            operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
+            let scene = &self.editor.scene;
+            let mut frame =
+                operandi_core::element_frame(scene, pick.grab.item, pick.grab.element).ok()?;
+            // ELP-05: in Items mode the centre is the clicked place on the
+            // edge or polygon, not its middle.
+            let on_point = matches!(pick.grab.element, operandi_core::TweakElement::Vertex(_));
+            if scene.selection.mode == Mode::Item && !on_point {
+                frame.center = pick.at;
+            }
+            Some(frame)
         });
         let context = match picked {
             Some(frame) => self.editor.action_context.picked(frame),
