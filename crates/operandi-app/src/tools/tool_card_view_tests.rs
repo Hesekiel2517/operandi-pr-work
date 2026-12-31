@@ -62,7 +62,7 @@ fn old_no_handles(tool: Tool) -> bool {
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
-            // Bend++ draws its own box and handles (bend_box_view.rs).
+            // DForm draws its own box and handles (bend_box_view.rs).
             | Tool::BendBox
             | Tool::SymmetryTool
             // Vertex Color: its panel only.

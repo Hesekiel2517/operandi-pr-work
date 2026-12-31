@@ -17,6 +17,7 @@ mod diffuse;
 mod face_looks;
 mod graph_views;
 pub(crate) mod looked_up_colours;
+pub(crate) mod looked_up_distortion;
 pub(crate) mod looked_up_weights;
 mod picked_strokes;
 mod picture_reads;
@@ -75,7 +76,8 @@ pub struct WorldVertex {
 /// `weight` is its point's or polygon's number, and `distortion`'s alpha
 /// says which (`of_point`, `of_polygon`); the vertex stage looks the weight
 /// up (gpu/point_values.rs) and sets that alpha to 0, so it never shows as
-/// distortion.
+/// distortion. An edited mesh's corners hold no distortion colour either
+/// (`Tints::distortion_looked_up`), but their polygon's number.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -100,6 +102,9 @@ impl Tint {
     pub const POINT: u8 = 1;
     pub const POLYGON: u8 = 2;
     pub const OF_MAP: u8 = 2;
+    /// The same alpha when `distortion`'s colour is itself a polygon's number
+    /// (looked_up_distortion.rs), beside a weight the corner carries.
+    pub const OF_DISTORTION: u8 = 5;
     /// A corner whose weight the graphics card looks up for point `point`,
     /// on a polygon of colour `own`.
     fn of_point(point: u32, own: Color32) -> Tint {
@@ -217,6 +222,9 @@ pub struct Tints {
     /// The same for the `vertex_map` style's colours
     /// (`Resident::colours_looked_up`).
     pub colours_looked_up: Option<u64>,
+    /// The item whose corners name their polygons for the `distortion`
+    /// colours (`Resident::distortion_looked_up`).
+    pub distortion_looked_up: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
@@ -235,6 +243,13 @@ impl Tints {
             self.vertex_map = None;
         } else {
             self.colours_looked_up = None;
+        }
+        // A falloff's corners have no distortion colour (`numbered_tint`).
+        if self.falloff.is_some() || self.distortion_looked_up == Some(id) {
+            self.distortion = false;
+        }
+        if self.falloff.is_some() || self.distortion_looked_up != Some(id) {
+            self.distortion_looked_up = None;
         }
         self
     }
@@ -3636,6 +3651,8 @@ pub struct Resident {
     point_values: crate::gpu::point_values::PointValuesMemo,
     /// The Vertex Map style's colour per point last sent (`point_colours`).
     point_colours: crate::gpu::point_values::PointValuesMemo,
+    /// The UV distortion colour per polygon last sent (`distortion_colours`).
+    polygon_colours: crate::gpu::point_values::PointValuesMemo,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
     gpu_materials: Option<(u64, u64, Arc<GpuMaterials>)>,
@@ -5247,7 +5264,8 @@ impl Resident {
                 || VertexMap::of(old, Some(fill)) == VertexMap::of(&item.mesh, Some(fill))
         });
         // UV distortion is against the whole map's ratio, so any mesh
-        // change can recolour every polygon: rebuild.
+        // change can recolour every polygon: rebuild, where the corners
+        // carry the colours.
         if !weights_kept || !map_kept || (key.tints.distortion && entry.key.mesh != key.mesh) {
             return None;
         }
@@ -6386,6 +6404,8 @@ struct Source<'a> {
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
+    /// The card looks those up: corners name their polygon.
+    distortion_by_number: bool,
 }
 /// A `Source` input it either worked out itself (on the drawing thread,
 /// through the core's per-thread topology memo) or was lent by the
@@ -6616,13 +6636,14 @@ impl<'a> Source<'a> {
                 map.get(&v).copied().unwrap_or(0.)
             }))
         });
+        if self.distortion_by_number {
+            let distortion = looked_up_distortion::numbered(f);
+            return Tint { weight, distortion };
+        }
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
                 self.checker_map.as_deref().map_or_else(Vec::new, |map| {
-                    crate::uv_view::polygon_distortion(mesh, map)
-                        .into_iter()
-                        .map(|c| c.map_or([0; 4], Tint::colour))
-                        .collect()
+                    looked_up_distortion::polygon_colours(mesh, map)
                 })
             });
             all.get(f).copied().unwrap_or([0; 4])
@@ -6769,13 +6790,16 @@ impl<'a> Source<'a> {
             falloff: shown.falloff == Some(item.id),
             by_number: [shown.falloff, shown.looked_up].contains(&Some(item.id)),
             distortion: None,
+            distortion_by_number: shown.distortion_looked_up == Some(item.id),
         };
         source.checker = shown.checker;
         source.weights = shown
             .weights
             .as_ref()
             .and_then(|name| item.mesh.attributes.point_weights.get(name));
-        source.distortion = shown.distortion.then(std::cell::OnceCell::new);
+        // Not under a falloff, nor where the card looks the colours up.
+        source.distortion = (shown.distortion && !source.falloff && !source.distortion_by_number)
+            .then(std::cell::OnceCell::new);
         if full {
             if let Some(f) = lent.and_then(|l| l.full) {
                 source.face_normals = Some(Held::Lent(f.faces));
@@ -7727,7 +7751,7 @@ fn build(
     };
     let faces = polygons(item);
     let parallel =
-        patches.is_none() && faces >= PARALLEL_BUILD && !tints().distortion && all_cores();
+        patches.is_none() && faces >= PARALLEL_BUILD && source.distortion.is_none() && all_cores();
     if parallel {
         let ways = Ways { per_stroke, index };
         build_in_parallel(

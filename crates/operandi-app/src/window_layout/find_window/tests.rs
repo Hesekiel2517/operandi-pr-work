@@ -257,6 +257,18 @@ fn before_typing_it_offers_recent_commands_and_the_modes_own() {
     assert!(own.iter().all(|r| r.name != "Triple"), "listed once");
 }
 
+/// DForm was Bend++ (2026-12-31): both names find it, and "bend" still puts
+/// the tool called Bend first.
+#[test]
+fn an_older_name_finds_a_renamed_tool() {
+    let mut t = Test::opened(Mode::Polygon);
+    for (text, first) in [("dform", "DForm"), ("bend++", "DForm"), ("bend", "Bend")] {
+        t.search(text);
+        assert_eq!(t.section("Commands").rows[0].name, first, "{text}");
+        t.row("Commands", "DForm");
+    }
+}
+
 #[test]
 fn a_tool_that_finds_its_edges_itself_keeps_the_polygon_selection() {
     let mut t = two_polygons();

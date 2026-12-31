@@ -475,7 +475,7 @@ fn halve_edge(tri: &mut Tri, first: usize, a: u32, b: u32) {
 /// Triple accepts; the engine's own triangulator takes those. A four-sided
 /// polygon twisted till its sides cross still splits in two: whether the
 /// solid is sound with it is for the crossing check to say.
-fn triangles_of(points: &[DVec3]) -> Result<Vec<[usize; 3]>> {
+pub(crate) fn triangles_of(points: &[DVec3]) -> Result<Vec<[usize; 3]>> {
     crate::polygon_triple::triangulate_polygon(points, |_, _| false).or_else(|why| {
         crate::slicing::boolean_retry::engine_triangles(points)
             .or_else(|| crate::slicing::boolean_retry::twisted_quad(points))

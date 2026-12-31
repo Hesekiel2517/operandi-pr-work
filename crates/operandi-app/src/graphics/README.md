@@ -32,8 +32,11 @@ watching.
   point in a list of its own, which corners look up by their point's number
   (the falloff's shading, and the weight map being edited:
   `gpu_scene/looked_up_weights.rs`), and a second list with a colour per point
-  (the Vertex Map style: `gpu_scene/looked_up_colours.rs`). A display that only colours the mesh by its
-  points belongs here, so a change sends the list and builds nothing.
+  (the Vertex Map style: `gpu_scene/looked_up_colours.rs`), and a third with
+  a colour per polygon (UV distortion on the mesh being edited:
+  `gpu_scene/looked_up_distortion.rs`). A display that only colours the mesh
+  by its points or polygons belongs here, so a change sends the list and
+  builds nothing.
 - `gpu/selection_dots.rs`: selected polygons as dots over their own
   surface: the marks in the corners, the pattern and its colours
 - `gpu/wire_marks.rs`: the same dots in a Wireframe view, which draws no

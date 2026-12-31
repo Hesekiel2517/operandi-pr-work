@@ -199,6 +199,8 @@ impl Operandi {
             self.update_element_handle(axis, base, start, p, r);
         } else if axis == FREE_HANDLE {
             self.update_free_handle(base, start, p, tool, r);
+        } else if tool == Tool::Scale && axis == scale_haul::SCALE_HAUL {
+            self.update_scale_haul(base, start, p);
         } else if is_off_handle(axis) {
             self.update_off_handle(axis, base, start, p, tool, r);
         } else if is_plane_handle(axis) {
@@ -509,8 +511,7 @@ impl Operandi {
     /// goes onto the 5 mm step (RBQ-3); Screen's never snaps (AC-12),
     /// stays exact, and takes this view's axes with it (A-SCREEN).
     /// What was done before the press is kept as its own step, and the
-    /// same press drags from the new center like the center handle
-    /// (Scale: uniformly).
+    /// same press drags from the new center (`free_transform_drag`).
     pub(super) fn place_center_press(
         &mut self,
         tool: Tool,
@@ -566,7 +567,16 @@ impl Operandi {
     /// empty space changes nothing and is not a refusal.
     pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
         let picked = self.element_pick_active(pos, r).and_then(|pick| {
-            operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
+            let scene = &self.editor.scene;
+            let mut frame =
+                operandi_core::element_frame(scene, pick.grab.item, pick.grab.element).ok()?;
+            // ELP-05: in Items mode the centre is the clicked place on the
+            // edge or polygon, not its middle.
+            let on_point = matches!(pick.grab.element, operandi_core::TweakElement::Vertex(_));
+            if scene.selection.mode == Mode::Item && !on_point {
+                frame.center = pick.at;
+            }
+            Some(frame)
         });
         let context = match picked {
             Some(frame) => self.editor.action_context.picked(frame),
@@ -622,10 +632,10 @@ impl Operandi {
         }
     }
     /// Start a free drag of the live transform tool, as if its center
-    /// handle were grabbed (Scale: uniform scale).
+    /// handle were grabbed (Scale: `scale_haul.rs`, CSC-01).
     pub(super) fn free_transform_drag(&mut self, tool: Tool) -> input::GestureKind {
         let axis = if tool == Tool::Scale {
-            SCALE_UNIFORM_HANDLE
+            scale_haul::SCALE_HAUL
         } else {
             FREE_HANDLE
         };
