@@ -16,6 +16,7 @@ mod diffuse_tests;
 mod diffuse;
 mod face_looks;
 mod graph_views;
+pub(crate) mod looked_up_colours;
 pub(crate) mod looked_up_weights;
 mod picture_reads;
 pub(crate) mod triangle_counts;
@@ -209,6 +210,9 @@ pub struct Tints {
     /// its weights are being edited (`Resident::weights_looked_up`). The
     /// other items' corners carry their weights.
     pub looked_up: Option<u64>,
+    /// The same for the `vertex_map` style's colours
+    /// (`Resident::colours_looked_up`).
+    pub colours_looked_up: Option<u64>,
 }
 impl Tints {
     /// What item `id`'s geometry carries: the falloff tint only belongs
@@ -222,6 +226,11 @@ impl Tints {
             self.weights = None;
         } else {
             self.looked_up = None;
+        }
+        if self.colours_looked_up == Some(id) {
+            self.vertex_map = None;
+        } else {
+            self.colours_looked_up = None;
         }
         self
     }
@@ -3539,6 +3548,8 @@ pub struct Resident {
     painted_patches: Vec<(u64, PixelRect, Vec<u8>)>,
     /// The value per point last sent (`point_values`).
     point_values: crate::gpu::point_values::PointValuesMemo,
+    /// The Vertex Map style's colour per point last sent (`point_colours`).
+    point_colours: crate::gpu::point_values::PointValuesMemo,
     /// The last `gpu_materials` snapshot: from which looks and table
     /// version.
     gpu_materials: Option<(u64, u64, Arc<GpuMaterials>)>,
@@ -3914,6 +3925,20 @@ impl<'a> VertexMap<'a> {
 }
 /// A point with no value in the shown colour map (CLR-12).
 const UNSET_COLOR: Color32 = Color32::BLACK;
+
+/// The average of `colours`; black without any.
+fn average_colour(colours: impl ExactSizeIterator<Item = Color32>) -> Color32 {
+    let n = colours.len().max(1) as u32;
+    let sum = colours.fold([0u32; 3], |acc, m| {
+        [
+            acc[0] + u32::from(m.r()),
+            acc[1] + u32::from(m.g()),
+            acc[2] + u32::from(m.b()),
+        ]
+    });
+    let [r, g, b] = sum.map(|s| (s / n) as u8);
+    Color32::from_rgb(r, g, b)
+}
 
 fn rgb(r: f64, g: f64, b: f64) -> Color32 {
     let c = |x: f64| (x.clamp(0., 1.) * 255.).round() as u8;
@@ -6233,6 +6258,8 @@ struct Source<'a> {
     /// The polygon across each side (`plain_sides`).
     mates: Held<'a, operandi_core::topology_cache::SideMates>,
     map: VertexMap<'a>,
+    /// The card looks the map's colours up: corners name their points.
+    map_by_number: bool,
     /// Colours already folded, by polygon context.
     looked: std::cell::RefCell<HashMap<LookKey<'a>, Looked>>,
     /// Procedural surfaces' colour expressions, by polygon context.
@@ -6630,6 +6657,7 @@ impl<'a> Source<'a> {
                 None => Held::Shared(item.mesh.side_mates()),
             },
             map: VertexMap::of(&item.mesh, shown.vertex_map.as_ref()),
+            map_by_number: shown.colours_looked_up == Some(item.id),
             looked: Default::default(),
             patterned: Default::default(),
             programs: Default::default(),
@@ -6959,7 +6987,7 @@ impl<'a> Source<'a> {
             f,
             [
                 u32::from_le_bytes(base.to_array()),
-                u32::from_le_bytes(marked(self.average_map(f), look.mark).to_array()),
+                u32::from_le_bytes(self.map_colour(f, None, look.mark).to_array()),
                 if faceted { PATCH_FACETED } else { 0 },
                 look.program_id,
                 u32::from_le_bytes(shade.weight),
@@ -6997,7 +7025,7 @@ impl<'a> Source<'a> {
     ) {
         let mesh = &self.item.mesh;
         // Pieces show their cage polygon's average map color.
-        let map = marked(self.average_map(f), look.mark);
+        let map = self.map_colour(f, None, look.mark);
         // Pieces take their cage polygon's average weight (provisional).
         let shade = self.tint(f, None);
         // One buffer for every piece (a drag rewrites thousands).
@@ -7097,7 +7125,7 @@ impl<'a> Source<'a> {
                 (
                     points[c],
                     n,
-                    marked(self.map.color(mesh, f, c), look.mark),
+                    self.map_colour(f, Some(c), look.mark),
                     self.corner_colour(look, local, shading, uv, base),
                     vertex_uv,
                     self.tint(f, Some(vertices[c])),
@@ -7210,22 +7238,23 @@ impl<'a> Source<'a> {
         out
     }
 
-    fn average_map(&self, f: usize) -> Color32 {
+    /// The vertex-map colour of polygon `f`'s corner `c` (`None`: its
+    /// corners' average, for subdivided pieces and patches), with its alpha
+    /// as the shader's `mark`.
+    fn map_colour(&self, f: usize, c: Option<usize>, mark: u8) -> Color32 {
         let mesh = &self.item.mesh;
-        let n = mesh.faces[f].vertices.len().max(1);
-        let sum = (0..n).fold([0u32; 3], |acc, c| {
-            let m = self.map.color(mesh, f, c);
-            [
-                acc[0] + m.r() as u32,
-                acc[1] + m.g() as u32,
-                acc[2] + m.b() as u32,
-            ]
-        });
-        Color32::from_rgb(
-            (sum[0] / n as u32) as u8,
-            (sum[1] / n as u32) as u8,
-            (sum[2] / n as u32) as u8,
-        )
+        if self.map_by_number {
+            let point = c.map(|c| mesh.faces[f].vertices[c]);
+            return looked_up_colours::numbered(f, point, mark);
+        }
+        let colour = match c {
+            Some(c) => self.map.color(mesh, f, c),
+            None => {
+                let corners = 0..mesh.faces[f].vertices.len();
+                average_colour(corners.map(|c| self.map.color(mesh, f, c)))
+            }
+        };
+        marked(colour, mark)
     }
 
     /// Whether polygon `f`'s colour is a whole selected item's fill (Item

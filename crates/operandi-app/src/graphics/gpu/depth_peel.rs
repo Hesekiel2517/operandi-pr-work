@@ -608,7 +608,7 @@ impl ViewportGpu {
                     depth,
                     &self.reflection_placeholder,
                     &self.colour_lut,
-                    &self.point_list,
+                    &self.point_lists,
                 ),
             )
         });
