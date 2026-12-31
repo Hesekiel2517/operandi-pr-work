@@ -233,8 +233,9 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   input. Releasing on it opens a **channel menu** at the pointer:
   - a **search field** at the top, focused, filtering as you type;
   - the target's **unmapped** channels, grouped as in Properties, showing
-    only those whose type fits the wire (NG-22); the others are listed
-    faded with the reason;
+    only those whose type fits the wire (NG-22) and that would make no
+    loop with it (NG-185); the others are listed faded with the reason
+    (Sylvain, 2026-12-31). A nodegraph port's wire opens the same menu;
   - picking one maps it in that direction and connects the wire, in one
     undo step (`graph.map` plus `graph.connect`); Esc or a click outside
     cancels and nothing changes.

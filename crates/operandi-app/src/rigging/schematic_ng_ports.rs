@@ -26,6 +26,7 @@ use crate::*;
 use operandi_core::rigging::composed_ports;
 use operandi_core::rigging::graph_ports::{self, GraphPort};
 use operandi_core::rigging::schematic_elbows;
+use operandi_core::schematic_layout::ADD;
 use operandi_core::schematic_pages::{PageId, PageView};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -828,11 +829,33 @@ impl Operandi {
         view: &PageView,
         from: &PortRef,
         to: &PortRef,
+        pointer: Option<Pos2>,
         lines: &mut Vec<String>,
     ) -> bool {
         let Some((id, n)) = graph_ports::parse_key(&from.node.0) else {
             return false;
         };
+        // On a "+" its menu picks the input (NG-178), as for the wire of
+        // what the port carries.
+        if to.port == ADD {
+            let ports = graph_ports::ports(&self.editor.scene).iter();
+            let Some(source) = ports
+                .filter(|p| p.id == id)
+                .map(|p| (p.node.clone(), p.channel.clone()))
+                .next()
+            else {
+                return true;
+            };
+            let (node, channel) = (&source.0, &source.1);
+            let model = &view.schematic;
+            self.schematic_drop(model, node, channel, &to.node.0, ADD, pointer, lines);
+            let any = PortRef::new(&to.node.0, "{}", to.side);
+            let feed = self.schematic_port_feed_lines(page, view, id, Some(n), &any, [0., 0.]);
+            if let Some(pick) = &mut self.schematic.pick {
+                pick.port_lines = feed;
+            }
+            return true;
+        }
         let out = self.schematic_port_feed_lines(page, view, id, Some(n), to, [0., 0.]);
         lines.extend(out);
         true

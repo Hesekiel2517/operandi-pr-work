@@ -52,6 +52,15 @@ fn a_loop_through_a_link_names_both_channels_and_not_the_link() {
 }
 
 #[test]
+fn a_whole_vectors_wire_loops_when_one_of_its_parts_does() {
+    let s = scene(vec![link(11, (2, "pos.Y"), (3, "pos.Y"))]);
+    let why = refusal(&s, ("item:3", "pos"), ("item:2", "pos")).unwrap();
+    assert!(why.contains("pos.Y"), "{why}");
+    assert_eq!(refusal(&s, ("item:2", "pos"), ("item:3", "pos")), None);
+    assert_eq!(refusal(&s, ("item:3", "pos"), ("item:2", "rot")), None);
+}
+
+#[test]
 fn a_piece_that_is_off_closes_no_loop() {
     let mut p = math(None);
     p.values.insert("enable".into(), 0.);

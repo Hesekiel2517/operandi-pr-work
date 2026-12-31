@@ -985,7 +985,7 @@ impl Operandi {
                     };
                     // From a nodegraph port's giving instance: one more
                     // input fed from it (NG-189).
-                    if self.schematic_port_dropped(page, view, out, inp, lines) {
+                    if self.schematic_port_dropped(page, view, out, inp, at.1, lines) {
                         continue;
                     }
                     // Through group ports, or refused when it would skip

@@ -3,6 +3,7 @@
 //! refused before anything changes. The commands keep their own check
 //! (`rig_eval::would_loop`, RG-02).
 use super::rig_eval::{channel_piece, inputs, output};
+use super::rig_port_types::TRANSFORM_GROUPS;
 use crate::Scene;
 use crate::animation::ChannelKey;
 use std::collections::{HashMap, VecDeque};
@@ -58,8 +59,43 @@ fn feeds(scene: &Scene) -> HashMap<Stop, Vec<Stop>> {
 /// port) would make a loop, naming what it runs through. The wires it
 /// would replace don't matter: they end where this one does.
 pub fn refusal(scene: &Scene, from: (&str, &str), to: (&str, &str)) -> Option<String> {
-    let (from, to) = (stop(from.0, from.1)?, stop(to.0, to.1)?);
-    let feeds = feeds(scene);
+    Loops::new(scene).refusal(from, to)
+}
+
+/// The scene's wiring, to ask [`refusal`] about many wires at once.
+pub struct Loops<'a> {
+    scene: &'a Scene,
+    feeds: HashMap<Stop, Vec<Stop>>,
+}
+
+impl<'a> Loops<'a> {
+    pub fn new(scene: &'a Scene) -> Self {
+        let feeds = feeds(scene);
+        Self { scene, feeds }
+    }
+
+    /// As the free [`refusal`]. A whole vector's wire is its parts'.
+    pub fn refusal(&self, from: (&str, &str), to: (&str, &str)) -> Option<String> {
+        let whole = |port: &str| TRANSFORM_GROUPS.contains(&port);
+        if whole(from.1) && whole(to.1) {
+            return ["X", "Y", "Z"].iter().find_map(|part| {
+                let port = |p: &str| format!("{p}.{part}");
+                let (a, b) = (stop(from.0, &port(from.1))?, stop(to.0, &port(to.1))?);
+                way_round(self.scene, &self.feeds, a, b)
+            });
+        }
+        let (from, to) = (stop(from.0, from.1)?, stop(to.0, to.1)?);
+        way_round(self.scene, &self.feeds, from, to)
+    }
+}
+
+/// The way from input `to` round to output `from`, in words.
+fn way_round(
+    scene: &Scene,
+    feeds: &HashMap<Stop, Vec<Stop>>,
+    from: Stop,
+    to: Stop,
+) -> Option<String> {
     // The shortest way from the input round to the output.
     let mut came: HashMap<Stop, Option<Stop>> = HashMap::from([(to.clone(), None)]);
     let mut next = VecDeque::from([to]);

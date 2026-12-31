@@ -2,11 +2,13 @@
 //! the reason shows by the pointer; let go there, nothing changes and the
 //! reason stays. A step whose commands are refused changes nothing either.
 use super::schematic_canvas_tests::{FIRST_STEP, Rig, button};
+use super::schematic_channel_pick::{pick_lines, pick_rows};
 use super::schematic_replace_wire::check;
 use super::schematic_ui::connect_line;
 use crate::node_canvas::model::{PortRef, Side};
 use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Shape};
 use operandi_core::rigging::graph_ports;
+use operandi_core::schematic_layout::ADD;
 use operandi_core::schematic_pages::PageId;
 
 /// The rig, with the first item's Position X, which Math reads, also shown
@@ -139,4 +141,63 @@ fn ng34_a_refused_replacement_keeps_the_old_wire() {
     rig.s.a.schematic_run(ask.lines);
     assert_eq!(rig.s.a.editor.scene.animation.rig, before);
     assert_eq!(rig.s.a.editor.history.undo.len(), undo);
+}
+
+/// The refusal of row `name` in the open "+" menu.
+fn row(rig: &Rig, name: &str) -> Option<String> {
+    let pick = rig.s.a.schematic.pick.as_ref().expect("the menu is open");
+    let rows = pick_rows(&rig.s.a.editor.scene, pick);
+    let row = rows.into_iter().find(|r| r.name == name);
+    row.unwrap_or_else(|| panic!("no {name} row")).refused
+}
+
+/// Sylvain's QA, 2026-12-31: the list offered the channel Math reads, and
+/// refused it once picked.
+#[test]
+fn ng178_the_menu_greys_the_channels_that_would_loop() {
+    let mut rig = Rig::new();
+    let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    let view = rig.s.a.schematic_page(PageId::Saved(ws));
+    let (item, math) = (rig.item(0), rig.piece_key());
+    let mut lines = vec![];
+    let a = &mut rig.s.a;
+    a.schematic_drop(&view.schematic, &math, "out", &item, ADD, None, &mut lines);
+    assert!(lines.is_empty(), "{lines:?}");
+    let why = row(&rig, "pos.X").expect("Math reads it");
+    assert!(why.starts_with(LOOP), "{why}");
+    assert_eq!(row(&rig, "pos.Y"), None);
+}
+
+#[test]
+fn ng178_a_nodegraph_ports_wire_on_plus_picks_the_input_it_feeds() {
+    let mut rig = Rig::new();
+    let port = math_port(&mut rig);
+    let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    let page = PageId::Saved(ws);
+    let view = rig.s.a.schematic_page(page);
+    let first = PortRef::new(rig.item(2), "pos.Y", Side::Input);
+    let a = &mut rig.s.a;
+    let lines = a.schematic_port_feed_lines(page, &view, port, None, &first, [0., 0.]);
+    a.schematic_run(lines);
+    let ports = graph_ports::ports(&a.editor.scene);
+    let gives = ports[0].instances.iter().position(|i| !i.receiving);
+    let from = graph_ports::instance_key(port, gives.unwrap_or_else(|| panic!("{}", a.status)));
+    let view = rig.s.a.schematic_page(page);
+    let from = PortRef::new(from, "out", Side::Output);
+    let to = PortRef::new(rig.item(0), ADD, Side::Input);
+    let mut lines = vec![];
+    let a = &mut rig.s.a;
+    assert!(a.schematic_port_dropped(page, &view, &from, &to, None, &mut lines));
+    assert!(lines.is_empty(), "{lines:?}");
+    assert!(row(&rig, "pos.X").is_some_and(|w| w.starts_with(LOOP)));
+    assert_eq!(row(&rig, "pos.Z"), None);
+    let pick = rig.s.a.schematic.pick.take().unwrap();
+    let undo = rig.s.a.editor.history.undo.len();
+    rig.s.a.schematic_run(pick_lines(&pick, "pos.Z"));
+    let a = &rig.s.a;
+    let fed = format!("{}|pos.Z", to.node.0);
+    let ports = graph_ports::ports(&a.editor.scene);
+    let mut instances = ports[0].instances.iter();
+    assert!(instances.any(|i| i.feeds.contains(&fed)), "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), undo + 1, "one undo step");
 }

@@ -179,6 +179,9 @@ fn pick(g: &StackGraph, port: &PortRef, line: Option<String>, at: Pos2) -> Optio
         input,
         line,
         wire: None,
+        other: None,
+        whole: vec![],
+        port_lines: vec![],
         taken,
         matrix: false,
         at,
@@ -257,7 +260,11 @@ impl Operandi {
             return;
         };
         if let (Some(prefix), Some(line)) = (&plus.scope.prefix, &mut pick.line) {
-            *line = line.replace("{}", &format!("{prefix}{{}}"));
+            let scoped = format!("{prefix}{{}}");
+            *line = line.replace("{}", &scoped);
+            for l in &mut pick.port_lines {
+                *l = l.replace("{}", &scoped);
+            }
             pick.taken = plus.taken;
             pick.stack = Some(plus.scope);
         }
@@ -334,6 +341,16 @@ impl Operandi {
         };
         let at = self.schematic.stack.shell.pointer;
         self.schematic.pick = pick(g, plus, Some(line), at);
+        // What it may be wired to: by type, and without a loop.
+        if let (Some(pick), Some(n)) = (&mut self.schematic.pick, g.node(&other.node.0)) {
+            let port = match other.side {
+                Side::Input => n.input(&other.port),
+                Side::Output => n.output(&other.port),
+            };
+            pick.wire = port.map(|p| p.ty.clone());
+            let end = stack_values::port_channel(g, n, &other.port);
+            pick.other = end.map(|(item, channel)| (format!("item:{item}"), channel));
+        }
         true
     }
 

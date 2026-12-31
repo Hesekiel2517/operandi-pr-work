@@ -6,7 +6,7 @@
 //! undo, scripts and the bridge agree. Pan and zoom are the view's own,
 //! per page, for the session (SC-68). A floating window (UIC-183),
 //! hidden with the animation switch.
-use super::schematic_channel_pick::side_ports;
+use super::schematic_channel_pick::{side_ports, whole_wired};
 use crate::command_handlers::Commands;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
@@ -1180,6 +1180,9 @@ impl Operandi {
                             input,
                             line: Some(line),
                             wire,
+                            other: Some((other.to_owned(), other_port.to_owned())),
+                            whole: whole_wired(&self.editor.scene, node, input),
+                            port_lines: vec![],
                             taken: side_ports(model, node, input),
                             matrix,
                             at: pointer.unwrap_or_default(),
