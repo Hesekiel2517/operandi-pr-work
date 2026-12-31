@@ -48,6 +48,28 @@ fn picture(a: &Operandi) -> Vec<u8> {
     views.into_iter().next().unwrap().2
 }
 
+/// Whether two pictures are the same but for a rounding step (1/255) in a
+/// colour, which the other picture tests allow too. Prints how far apart
+/// they are, and the first of the worst pixels in both.
+fn same(now: &[u8], before: &[u8], what: &str) -> bool {
+    const ROUNDING: u8 = 1;
+    assert_eq!(now.len(), before.len(), "{what}");
+    let apart = || now.iter().zip(before).map(|(p, q)| p.abs_diff(*q));
+    let most = apart().max().unwrap_or(0);
+    if most > 0 {
+        let count = apart().filter(|d| *d > 0).count();
+        let worst = apart().position(|d| d == most).unwrap() / 4;
+        let pixel = |of: &[u8]| of[worst * 4..][..4].to_vec();
+        println!(
+            "{what}: {count} of {} bytes differ, by {most}/255 at most; pixel {worst} {:?}, was {:?}",
+            now.len(),
+            pixel(now),
+            pixel(before)
+        );
+    }
+    most <= ROUNDING
+}
+
 fn active(a: &Operandi) -> u64 {
     a.editor.scene.active().unwrap().id
 }
@@ -80,6 +102,7 @@ fn looked_up_weights_make_the_same_pictures() {
             a.editor.selected_weight_map = Some("Z".into());
         }),
     ];
+    let mut differ = Vec::new();
     for (name, setup) in scenes {
         let [now, before] = [false, true].map(|carried| {
             let state = crate::performance_tests::headless_gpu()?;
@@ -107,8 +130,13 @@ fn looked_up_weights_make_the_same_pictures() {
             println!("no graphics device");
             return;
         };
-        assert!(now == before, "{name}: the pictures differ");
+        for (now, before) in now.iter().zip(&before) {
+            if !same(now, before, name) {
+                differ.push(name);
+            }
+        }
     }
+    assert!(differ.is_empty(), "the pictures differ: {differ:?}");
 }
 
 /// The point of it: a weight brush's step, and another map, send the list
@@ -214,7 +242,8 @@ fn a_falloff_or_distortion_goes_first() {
     a.display.settings.drawing.distortion = true;
     frame(&mut a, &ctx);
     assert!(!looked_up(&a, id));
-    assert!(picture(&a) == weights, "weights win over distortion");
+    let what = "weights win over distortion";
+    assert!(same(&picture(&a), &weights, what), "{what}");
 }
 
 /// Whole-frame times while a weight map is painted on a big mesh, the way
