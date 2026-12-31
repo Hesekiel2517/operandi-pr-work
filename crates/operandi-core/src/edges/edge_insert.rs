@@ -814,7 +814,18 @@ impl crate::Editor {
     ) -> Result<()> {
         let before = self.scene.clone();
         let ids_before = self.identities.current.clone();
-        self.scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
+        let active = self.scene.active_mut().ok_or("Select a mesh")?;
+        // Points or polygons went: the numbers another mode's selection
+        // holds mean others now, or none ("Invalid component selection").
+        let fewer_points = mesh.vertices.len() < active.mesh.vertices.len();
+        let fewer_faces = mesh.faces.len() < active.mesh.faces.len();
+        active.mesh = mesh.into();
+        if fewer_points {
+            self.scene.selection.vertices.clear();
+        }
+        if fewer_faces {
+            self.scene.selection.faces.clear();
+        }
         let edges: BTreeSet<(u32, u32)> = self
             .scene
             .active()

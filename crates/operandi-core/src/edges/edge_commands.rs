@@ -1850,6 +1850,21 @@ fn unbevel(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)>
     if strips.is_empty() {
         return Err("Unbevel: select the two edge loops on either side of a bevel".into());
     }
+    // A bevel point joins one other point, across its own strip. Where it
+    // has more (rows side by side, or strips meeting at a corner), pairing
+    // the points up can't bring the edge back, and used to leave a wrong
+    // mesh. Which shape is right there is being measured.
+    let mut joined = BTreeSet::new();
+    if !cross
+        .iter()
+        .all(|&(a, b)| joined.insert(a) && joined.insert(b))
+    {
+        return Err(
+            "Unbevel can't take this bevel back yet: it has more than one row, or \
+             bevels that meet at a corner. Nothing changed"
+                .into(),
+        );
+    }
     let in_strip = |x: u32, y: u32| {
         strips.iter().any(|&f| {
             let vs = &mesh.faces[f].vertices;
