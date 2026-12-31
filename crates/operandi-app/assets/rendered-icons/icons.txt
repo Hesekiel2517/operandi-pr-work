@@ -188,6 +188,16 @@ deform-flare Flare
 deform-shear Shear
 deform-taper Taper
 deform-twist Twist
+deformer-bend DeformerBend
+deformer-bezier DeformerBezier
+deformer-lattice DeformerLattice
+deformer-magnet DeformerMagnet
+deformer-mdd-file DeformerMddFile
+deformer-morph DeformerMorph
+deformer-rotation DeformerRotation
+deformer-spline DeformerSpline
+deformer-transform DeformerTransform
+deformer-twist DeformerTwist
 diagonal-redirect DiagonalRedirect
 dimensions Dimensions
 disable-ik DisableIk
