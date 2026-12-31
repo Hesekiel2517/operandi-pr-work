@@ -120,9 +120,8 @@ impl TypedOp for EdgeSlideOp {
             1 => (self.percent, false),
             _ => return Err("Interpolation must be 0 (Distance) or 1 (Percent)".into()),
         };
-        // With a UV map named, the step slides in that map and the points
-        // stay, whether the mesh has the map or not (LMO-121). What it does
-        // to the UVs isn't measured, so they stay too (SL-Q19).
+        // With a UV map named the step changes nothing, whether the mesh has
+        // the map or not (LMO-121, ESC-30).
         if amount == 0. || !self.txuv_name.is_empty() {
             return Ok(ctx.input.clone());
         }

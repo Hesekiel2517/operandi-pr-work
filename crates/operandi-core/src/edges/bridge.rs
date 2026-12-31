@@ -449,9 +449,23 @@ fn plan_spans(m: &Mesh, sections: &[Section], p: &BridgeParameters) -> Result<Ve
     Ok(plans)
 }
 
-/// An end tangent shorter than this share of its column counts as zero: only
-/// rounding is left of it.
-const NO_DIRECTION: f64 = 1e-9;
+/// An end tangent shorter than this counts as zero, in the mesh's own units
+/// and before Tension (BZT-03).
+const NO_DIRECTION: f64 = 1e-10;
+/// Two sections' normals closer to parallel than this (the sine of the
+/// angle between them) face the same way or opposite ways.
+const SAME_FACING: f64 = 1e-9;
+
+/// [`derivatives`], but a column with no tangent at either end or at both
+/// runs straight (BZT-01, BZT-02).
+fn curved(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
+    let (m0, m1) = derivatives(d, u, v);
+    if m0.length().min(m1.length()) < NO_DIRECTION {
+        (d, d)
+    } else {
+        (m0, m1)
+    }
+}
 
 /// End tangents for the column from `av` (on section `a`) to `bv` (on `b`).
 fn column_tangents(
@@ -465,35 +479,21 @@ fn column_tangents(
     let d = m.vertices[bv as usize] - m.vertices[av as usize];
     Ok(match mode {
         BridgeMode::Linear => (d, d),
-        // Sections whose normals are both perpendicular to the span (for
-        // example two holes in one plane) give no curve tangent; arc out
-        // of the first along its normal and into the second instead.
+        // Two sections in one plane (two holes in a wall) give no column a
+        // tangent; arc out of the first along its normal and into the
+        // second instead. Sections at an angle run straight there (BZT-01).
         BridgeMode::Curve
-            if d.dot(a.normal).abs() <= 1e-9 * d.length()
+            if a.normal.cross(b.normal).length() <= SAME_FACING
+                && d.dot(a.normal).abs() <= 1e-9 * d.length()
                 && d.dot(b.normal).abs() <= 1e-9 * d.length() =>
         {
             (a.normal * d.length(), -b.normal * d.length())
         }
-        BridgeMode::Curve => {
-            let (m0, m1) = derivatives(d, a.normal, b.normal);
-            // A column that would arrive at the second section without a
-            // direction runs straight (measured: LXO-MESH-OPERATIONS
-            // `p4-bridge`). Without one at the first section, or in Smooth,
-            // isn't measured (docs/questions/bridge-step.md).
-            if m1.length() <= NO_DIRECTION * d.length() {
-                (d, d)
-            } else {
-                (m0, m1)
-            }
-        }
+        BridgeMode::Curve => curved(d, a.normal, b.normal),
         BridgeMode::Smooth => {
             let u = departure(m, a, av, d)?;
             let v = departure(m, b, bv, d)?;
-            if d.dot(u).abs() <= d.length() * 1e-14 && d.dot(v).abs() <= d.length() * 1e-14 {
-                (d, d)
-            } else {
-                derivatives(d, u, v)
-            }
+            curved(d, u, v)
         }
     })
 }
@@ -692,7 +692,9 @@ pub(crate) fn bridge_geometry_weighted(
     }
     carry_attributes(source, &mut out, &donors, &ownership, &remap);
     let kind = bridged_kind(source, selected.iter().map(|&f| f as usize));
-    set_new_kind(&mut out, donors.iter().flatten().count(), kind);
+    let first_new = donors.iter().flatten().count();
+    set_new_kind(&mut out, first_new, kind);
+    mark_flat_as_a_line(&mut out, first_new);
     out.validate()?;
     Ok(BridgeResult {
         mesh: out,
@@ -702,6 +704,17 @@ pub(crate) fn bridge_geometry_weighted(
             selected.iter().filter_map(|&f| remap[f as usize]).collect()
         },
     })
+}
+
+/// Two straight columns on one line have polygons without any width between
+/// them, which the reference keeps (`b6-3-curve-both`): mark those, from
+/// index `first_new` on, as meant.
+fn mark_flat_as_a_line(out: &mut Mesh, first_new: usize) {
+    for f in first_new..out.faces.len() {
+        if out.normal(f) == DVec3::ZERO {
+            out.attributes.degenerate_faces.insert(f as u32);
+        }
+    }
 }
 
 /// What a bridge's new polygons are (Jason, 2026-12-26): subdivision

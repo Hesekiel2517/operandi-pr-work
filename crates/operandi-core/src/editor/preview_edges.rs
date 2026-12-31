@@ -229,20 +229,21 @@ impl Editor {
         let edges = scene.selection.edges.clone();
         let item = scene.active().ok_or("Select a mesh for Slide")?;
         let weights = self.falloff_weights(scene, item.id)?;
-        let (mesh, after) = crate::edge_slide_extra(
+        let symmetry = self.active_symmetry();
+        let (mesh, after) = crate::edge_slide::edge_slide_ruled(
             &item.mesh,
             &edges,
             p.shift,
             p.edge_slide_distance,
             weights.as_deref(),
             &p.slide_extras,
+            crate::edge_slide::SideRule::with(symmetry),
         )?;
         let merged = mesh.vertices.len() != item.mesh.vertices.len();
         let mut mesh = mesh;
         if !merged {
             // SYM3-12: the slide direction is mirrored for the
             // partner side.
-            let symmetry = self.active_symmetry();
             let primary = self.symmetry_primary(scene);
             symmetry.mirror_moved(&item.mesh, &mut mesh, primary);
         }

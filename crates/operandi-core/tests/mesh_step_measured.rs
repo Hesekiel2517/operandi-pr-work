@@ -164,6 +164,89 @@ fn bridge_curve_with_a_twist_keeps_a_directionless_column_straight() {
     assert_eq!((m.vertices.len(), m.faces.len()), (16, 12));
     assert_eq!(shapes(&m), shapes(&bridged()));
 }
+
+/// Mode, the two squares' points, and some of the bridge's measured points.
+type BridgeCase = (u32, [[f64; 3]; 8], &'static [[f64; 3]]);
+
+/// A column runs straight when either end has no direction, in Curve (1)
+/// and Smooth (2) alike (BZT-01, scenes `b6-3-*`).
+#[test]
+fn bridge_columns_without_a_direction_run_straight() {
+    let cases: [BridgeCase; 3] = [
+        // No direction at the first square, for the two columns at x = 0.
+        (
+            1,
+            [
+                [0., 0., 0.],
+                [1., 1., 0.],
+                [1., 1., 1.],
+                [0., 0., 1.],
+                [1., 2., 0.],
+                [2., 2., 0.],
+                [2., 2., 1.],
+                [1., 2., 1.],
+            ],
+            &[
+                [0.33333, 0.66667, 0.],
+                [0.66667, 1.33333, 1.],
+                [1.32275, 1.06878, 0.],
+                [1.77249, 1.45503, 1.],
+            ],
+        ),
+        // At neither square; the polygon between those columns has no width.
+        (
+            1,
+            [
+                [0., 0., 0.],
+                [1., 0., 0.],
+                [1., 0., 1.],
+                [0., 0., 1.],
+                [0., 0., 3.5],
+                [1., 1., 3.5],
+                [1., 1., 4.5],
+                [0., 0., 4.5],
+            ],
+            &[
+                [0., 0., 1.16667],
+                [0., 0., 3.33333],
+                [1.03175, 0.41799, 0.90741],
+                [1.06349, 0.77249, 3.59259],
+            ],
+        ),
+        // Smooth, one square right above the other.
+        (
+            2,
+            [
+                [0., 0., 0.],
+                [1., 0., 0.],
+                [1., 0., 1.],
+                [0., 0., 1.],
+                [0., 2., 0.],
+                [1., 2., 0.],
+                [1., 2., 1.],
+                [0., 2., 1.],
+            ],
+            &[[0., 0.66667, 0.], [1., 1.33333, 1.]],
+        ),
+    ];
+    for (mode, points, expected) in cases {
+        let (mut e, id) = with_base(mesh(&points, &[&[0, 1, 2, 3], &[4, 7, 6, 5]]));
+        let op = add(
+            &mut e,
+            id,
+            "edge.bridge.item",
+            json!({ "selectionType": 1, "segments": 3, "mode": mode }),
+        );
+        only(&mut e, op, "0-1");
+        let m = ok(&e, id);
+        assert_eq!((m.vertices.len(), m.faces.len()), (16, 12));
+        for &p in expected {
+            let near = m.vertices.iter().any(|v| v.distance(p.into()) < 1e-4);
+            assert!(near, "mode {mode}: no point at {p:?}");
+        }
+    }
+}
+
 fn bridged() -> Mesh {
     mesh(
         &[

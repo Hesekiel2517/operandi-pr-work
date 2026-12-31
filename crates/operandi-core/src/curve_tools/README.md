@@ -19,6 +19,7 @@ the Solid Sketch tool session.
   Mesh Stack).
 - `curve_tool_samples.rs`: where Extrude and Bridge cut a selected curve
   into straight pieces (#1868).
+- `curve_walk.rs`: where the Mesh Stack's Freeze step cuts a curve.
 - `edges_to_curves.rs`: Edges To Curves (edges become Polyline, Spline,
   Bezier or B-Spline curves), shared by the command and its Mesh Stack op.
 - `patch.rs`, `patch_live.rs`: Draw Patch, and live patches that store
