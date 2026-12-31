@@ -471,9 +471,15 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-
 
 ## DForm
 
-`bend-plus-plus` is Bend's silver elbow with two raised ivory rings
-(maintainer's pick, 2026-12-30; UIC-22, UIC-23). Its installed renders came
-from the Gold & Ice studio, like the physics icons below.
+`bend-plus-plus` is DForm: a six-sided solid that bends, bulges and tapers
+along an ivory line with three square handles, ringed by silver guides
+(maintainer's pick, 2026-12-31; UIC-22, UIC-23, UIC-139). The slug keeps the
+tool's old name. The toolbox uses the satin silver scenes under `icons/`,
+the Mesh Stack the violet ones under `icons/mesh-stack/`. The 14 and 16
+point scenes show only the middle ring, so the shape stays clear.
+Rendered like Offset Cut: the archived model studio `ink-satin-silver` at
+1024 samples with `--small-aa --charcoal-outline` and `diagram normal`.
+For 14 and 28 px, render the stack's 14 point scene in list mode.
 
 ## Preset browser
 
