@@ -86,7 +86,10 @@ extern "C" {
 /* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
  * thread now ends the render with a message; before, it closed the app
  * (patches/render-thread-errors.patch). Pictures are as in v53. */
-#define OC_ABI_VERSION 55
+/* v57 (kernel count): OcControl.on_live's message carries Cycles' own status
+ * text while OC_LIVE_RENDERING. (56 is taken by a pull request in progress.)
+ * Pictures are as before. */
+#define OC_ABI_VERSION 57
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -1119,7 +1122,9 @@ typedef struct OcControl {
    * (Cycles' start resolution), to be stretched over it. Otherwise rgba
    * is NULL and samples_done / samples_total tell the progress; state
    * OC_LIVE_DONE means no more work until the next update, and
-   * OC_LIVE_FAILED comes with a message. */
+   * OC_LIVE_FAILED comes with a message. Before the first sample,
+   * OC_LIVE_RENDERING's message is Cycles' status text (ABI 57), e.g.
+   * "12 / 80 render kernels loaded (...)"; otherwise it is NULL. */
   void (*on_live)(void *user, uint64_t generation, const float *rgba, uint32_t width,
                   uint32_t height, uint32_t samples_done, uint32_t samples_total,
                   uint32_t state, const char *message);

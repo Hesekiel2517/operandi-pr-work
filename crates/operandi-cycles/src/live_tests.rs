@@ -173,3 +173,35 @@ fn live_settings_carry_the_denoise_start_sample() {
     s.denoise_options.start_sample = 4;
     assert_eq!(s.clone().denoise_options.start_sample, 4);
 }
+
+/// Prints the kernel counts of a live start on the graphics card. Run by hand
+/// on a Mac: only a start with new kernels takes long enough to count
+/// (docs/notes/2026-12-31-cycles-kernel-count.md).
+#[test]
+#[ignore]
+fn live_start_on_a_mac_counts_kernels() {
+    let mut s = settings(DVec3::new(0.0, 1.5, 4.0));
+    s.gpu = true;
+    let mut live = LiveSession::new();
+    let feed = live.feed();
+    live.update(&boxes(), &s, false).unwrap();
+    let start = Instant::now();
+    let mut counts = Vec::new();
+    loop {
+        let progress = feed.progress();
+        assert_eq!(progress.error, None);
+        if progress.kernels.is_some() && counts.last() != Some(&progress.kernels) {
+            println!("{:.1?} {:?}", start.elapsed(), progress.kernels);
+            counts.push(progress.kernels);
+        }
+        if progress.done {
+            break;
+        }
+        assert!(start.elapsed() < 5 * WAIT, "live render didn't converge");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("{:.1?} done", start.elapsed());
+    assert!(!counts.is_empty(), "no count arrived");
+    assert!(counts.is_sorted(), "the count only goes up");
+    assert_eq!(feed.progress().kernels, None);
+}

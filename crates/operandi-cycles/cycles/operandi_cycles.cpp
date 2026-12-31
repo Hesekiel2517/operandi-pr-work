@@ -5331,6 +5331,9 @@ void report_live_progress(OcLive &live)
     state = OC_LIVE_DONE;
   }
   const int done = session.progress.get_current_sample();
+  if (state == OC_LIVE_RENDERING && done <= 0) {
+    message = status;
+  }
   c->on_live(c->user,
              live.display->generations.current(session.progress),
              nullptr,
