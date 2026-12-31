@@ -24,7 +24,26 @@ Right-click **Symmetry**.
 | **Offset** | Moves the mirror along that direction. |
 | **Work Plane** | Mirrors across the [work plane](work-plane.md) instead of the mesh's own middle. |
 | **Topology** | Finds twins by how the mesh is connected, so sides that don't quite match still work. |
+| **Join at Center** | Points you drag stop at the mirror, and pairs that meet there become one point. Off to start with. |
 | **Show Asymmetries** | Marks points that have no twin with small yellow squares. |
+
+## Join the two halves
+
+1. Turn on **Join at Center**.
+2. Drag a border toward the mirror with **Move**, **Rotate**, **Scale**,
+   **Transform** or **Element Move**. The points stop at the mirror.
+3. Let go. Each pair that met there is now one point. One undo takes it all back.
+
+To get a point loose again, drag it back before you let go.
+
+- A pair joins only if both points started away from the mirror. Points that already sat
+  on it are left alone.
+- If joining would break the mesh, no pair joins and the status bar says so. This happens
+  when you push two rows of points flat against the mirror, or two closed boxes face to
+  face. Undo, and drag only the border.
+- A [morph](../panels/vertex-maps.md) can't join points, so there they only stop.
+- **Extrude**, **Edge Extend**, **Edge Slide**, **Vertex Slide** and **Bend** don't join.
+  The status bar tells you.
 
 ## Fix a mesh that isn't symmetrical
 

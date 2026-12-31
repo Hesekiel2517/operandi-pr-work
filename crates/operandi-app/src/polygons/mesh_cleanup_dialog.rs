@@ -351,17 +351,18 @@ mod callback_tests {
     }
     #[test]
     fn callback_apps_isolate_saved_window_zones() {
+        use crate::layouts_tests::{data_root, launch};
         use crate::window_pie::Zone;
 
-        let mut saved = app();
         let mut fresh = app();
-        let saved_root = saved.environment.paths().data_root();
+        let saved_root = data_root();
         assert_ne!(saved_root, fresh.environment.paths().data_root());
         std::fs::write(
             saved_root.join("window-zones.json"),
             r#"{"layouts":{"Model":{"right":{"open":true,"content":{"panel":"mesh_ops"}},"lower":{"open":true,"content":{"panel":"schematic"}}}}}"#,
         )
         .unwrap();
+        let mut saved = launch(&saved_root, &context());
 
         draw(&mut saved, &context(), SIZE, vec![]);
         draw(&mut fresh, &context(), SIZE, vec![]);

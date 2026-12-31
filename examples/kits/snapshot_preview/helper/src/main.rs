@@ -3,7 +3,12 @@
 //! docs/guide/src/kits/ors.md) and writes `combined.exr`, plus `depth.exr`
 //! and `normal.exr` when the snapshot asks for them.
 //!
+//!     snapshot-preview-helper list
 //!     snapshot-preview-helper render <snapshot folder> <output folder>
+//!
+//! `list` says what the renderer is called and which settings it has;
+//! Operandi draws them on the Render item. `render` gets the ones the
+//! scene changed in the snapshot's `render.renderer_settings`.
 //!
 //! It is a template, not a renderer: a brute-force ray cast of the
 //! triangles through the camera, each surface its flat OpenPBR base
@@ -17,13 +22,66 @@ use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() == 2 && args[1] == "list" {
+        println!("{LIST}");
+        return;
+    }
     if args.len() != 4 || args[1] != "render" {
-        eprintln!("usage: snapshot-preview-helper render <snapshot folder> <output folder>");
+        eprintln!("usage: snapshot-preview-helper list | render <snapshot folder> <output folder>");
         std::process::exit(2);
     }
     if let Err(e) = render(Path::new(&args[2]), Path::new(&args[3])) {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+/// The renderer and its settings, as Operandi reads them: a drop-down, a
+/// percentage that greys out unless the drop-down says Lit, and a whole
+/// number with a range in a tab of its own.
+const LIST: &str = r#"{"protocol": 2, "renderers": [
+ {"name": "preview", "label": "Snapshot Preview", "supported": true,
+  "outputs": ["combined", "depth", "normal"],
+  "settings": [
+   {"key": "mode", "label": "Shading Mode", "type": "string", "default": "lit",
+    "section": "Shading", "hint": "What the picture shows",
+    "choices": [{"value": "lit", "label": "Lit"},
+                {"value": "flat", "label": "Flat Colour"},
+                {"value": "normals", "label": "Normals"}]},
+   {"key": "ambient", "label": "Ambient Light", "type": "float", "default": 0.15,
+    "min": 0, "max": 1, "unit": "percent", "section": "Shading",
+    "hint": "How bright surfaces facing away from the light are",
+    "enabled_by": {"key": "mode", "is": ["lit"]}},
+   {"key": "block", "label": "Block Size", "type": "int", "default": 1,
+    "min": 1, "max": 64, "unit": "px", "tab": "Quality", "section": "Speed",
+    "hint": "Trace one ray per block of pixels. Higher is faster and coarser"}]}]}"#;
+
+/// The settings of [`LIST`]; what the scene didn't change is the default.
+struct Options {
+    mode: String,
+    ambient: f64,
+    block: usize,
+}
+
+impl Options {
+    fn read(settings: &Value) -> Self {
+        Self {
+            mode: settings["mode"].as_str().unwrap_or("lit").to_owned(),
+            ambient: settings["ambient"].as_f64().unwrap_or(0.15).clamp(0.0, 1.0),
+            block: settings["block"].as_u64().unwrap_or(1).clamp(1, 64) as usize,
+        }
+    }
+
+    /// The colour of a surface with `colour` and unit normal `n`.
+    fn shade(&self, colour: V3, n: V3, to_light: V3) -> V3 {
+        match self.mode.as_str() {
+            "flat" => colour,
+            "normals" => std::array::from_fn(|k| n[k] * 0.5 + 0.5),
+            _ => scale(
+                colour,
+                self.ambient + (1.0 - self.ambient) * dot(n, to_light).max(0.0),
+            ),
+        }
     }
 }
 
@@ -242,6 +300,7 @@ fn render(snapshot: &Path, output: &Path) -> Result<(), String> {
             Some(normalize(xform(&t).column(2)))
         })
         .unwrap_or(back);
+    let options = Options::read(&r["renderer_settings"]);
     println!("status: Gathering triangles");
     let tris = triangles(&scene, &bin)?;
     println!("note: {} triangles, ray cast without a BVH", tris.len());
@@ -256,6 +315,15 @@ fn render(snapshot: &Path, output: &Path) -> Result<(), String> {
             break;
         }
         for x in 0..w {
+            let i = y * w + x;
+            // A block is its first pixel's ray, copied.
+            let first = (y - y % options.block) * w + x - x % options.block;
+            if first != i {
+                combined.copy_within(first * 4..first * 4 + 4, i * 4);
+                normal.copy_within(first * 4..first * 4 + 4, i * 4);
+                depth[i] = depth[first];
+                continue;
+            }
             // Pixel centre in -1..1, +y up.
             let sx = ((x as f64 + 0.5) / w as f64 * 2.0 - 1.0) * aspect;
             let sy = 1.0 - (y as f64 + 0.5) / h as f64 * 2.0;
@@ -276,16 +344,15 @@ fn render(snapshot: &Path, output: &Path) -> Result<(), String> {
                 .iter()
                 .filter_map(|t| hit(t, origin, dir).map(|d| (d, t)))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            let i = y * w + x;
             if let Some((d, t)) = nearest {
                 let n = if dot(t.normal, dir) > 0.0 {
                     scale(t.normal, -1.0)
                 } else {
                     t.normal
                 };
-                let lambert = 0.15 + 0.85 * dot(n, to_light).max(0.0);
+                let shaded = options.shade(t.colour, n, to_light);
                 for k in 0..3 {
-                    combined[i * 4 + k] = (t.colour[k] * lambert) as f32;
+                    combined[i * 4 + k] = shaded[k] as f32;
                     normal[i * 4 + k] = n[k] as f32;
                 }
                 combined[i * 4 + 3] = 1.0;

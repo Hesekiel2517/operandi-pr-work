@@ -2,9 +2,11 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod board_add;
 pub(crate) mod graph_editor;
 #[cfg(test)]
 pub(crate) mod graph_editor_mouse_tests;
+pub(crate) mod material_columns;
 #[cfg(test)]
 pub(crate) mod material_graph_speed_tests;
 pub(crate) mod material_level;
@@ -34,6 +36,8 @@ pub(crate) mod node_view_open;
 pub(crate) mod node_view_open_tests;
 #[cfg(test)]
 pub(crate) mod node_view_panel_tests;
+pub(crate) mod schematic_add_key;
+pub(crate) mod schematic_banks;
 pub(crate) mod schematic_bar_widgets;
 pub(crate) mod schematic_editor;
 #[cfg(test)]
@@ -53,3 +57,4 @@ pub(crate) mod schematic_toolbar;
 pub(crate) mod schematic_toolbar_tests;
 #[cfg(test)]
 pub(crate) mod shader_layer_menu_tests;
+pub(crate) mod state_banner;

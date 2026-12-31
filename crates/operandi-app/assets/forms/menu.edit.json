@@ -59,22 +59,6 @@
       "command": "Unlock",
       "label": "Unlock",
       "shortcut": "Unlock"
-    },
-    {
-      "divider": ""
-    },
-    {
-      "command": "operandi.inputMap",
-      "label": "Input Map…"
-    },
-    {
-      "command": "Preferences",
-      "label": "Preferences…",
-      "shortcut": "Preferences"
-    },
-    {
-      "command": "Reset Preferences",
-      "label": "Reset Preferences…"
     }
   ]
 }

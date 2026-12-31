@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 19, 2026-12-28** (values edit on a Node Material's graph, a colour's row showing its swatch, NG-311c; **Draft 18, 2026-12-28**: a stack in its own tab shows its ports in two columns at the canvas's edges like a group, Result always on `mesh`, in place of the linked mesh and item nodes, NG-467; the same for material levels, ending in the material output, *proposed*, NG-272; **Draft 17, 2026-12-27**: a Mesh Stack level selects like the rig: Shift / Cmd click, box, lasso, moving a selection, Cut, Delete on several, NG-462a; **Draft 16, 2026-12-27**: tool presets select like the rig: click, Shift / Cmd click, box, lasso, moving a selection, Delete on several layers, NG-297; **Draft 15, 2026-12-27**: a selection or falloff node shows its settings in Properties, NG-287b; double-click never opens a stack, only the go-in mark does, NG-464, NG-465; a step value can be mapped on both sides, NG-17b; a step value's Properties / Channels menu maps it on its step, NG-288c; a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 22, 2026-12-29** (a Node Material graph's state over its canvas, with Make Unique, NG-311f; **Draft 21, 2026-12-29**: a stack's Result node isn't drawn: a step is wired straight to its `mesh` output, and wiring an earlier one there ends the stack at it, NG-467a; Turn Off / Turn On and Freeze All in the menus, NG-288; **Draft 20, 2026-12-29**: a Node Material level's ports in two columns, built, NG-272; **Draft 19, 2026-12-28**: values edit on a Node Material's graph, a colour's row showing its swatch, NG-311c; **Draft 18, 2026-12-28**: a stack in its own tab shows its ports in two columns at the canvas's edges like a group, Result always on `mesh`, in place of the linked mesh and item nodes, NG-467; the same for material levels, ending in the material output, NG-272; **Draft 17, 2026-12-27**: a Mesh Stack level selects like the rig: Shift / Cmd click, box, lasso, moving a selection, Cut, Delete on several, NG-462a; **Draft 16, 2026-12-27**: tool presets select like the rig: click, Shift / Cmd click, box, lasso, moving a selection, Delete on several layers, NG-297; **Draft 15, 2026-12-27**: a selection or falloff node shows its settings in Properties, NG-287b; double-click never opens a stack, only the go-in mark does, NG-464, NG-465; a step value can be mapped on both sides, NG-17b; a step value's Properties / Channels menu maps it on its step, NG-288c; a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -48,11 +48,15 @@ disagree, the specs win until we've talked.
   the same thing in each (a falloff in the Mesh and Tool domains). It
   then has one name, one set of ports and one look everywhere.
 - **NG-253** **Value nodes** (Math, Clamp, Expression, Linear Blend,
-  Switch) work only on value types (NG-21). They form **one shared set**
-  every domain offers, with the same names, settings and behaviour
-  (Sylvain, 2026-12-13, Q23), so a Mesh level computes a bevel width the way a
-  rig computes a channel. Each domain only decides how they're stored
-  and evaluated (on materials, saved as the matching MaterialX nodes).
+  Switch) work only on value types (NG-21). They form **one shared set**,
+  with the same names, settings and behaviour in every domain that offers
+  them (Sylvain, 2026-12-13, Q23), so a Mesh level computes a bevel width
+  the way a rig computes a channel. Each domain decides how they're stored
+  and evaluated (on materials, saved as the matching MaterialX nodes), and
+  **offers the ones it can save** (Sylvain, 2026-12-29): a domain with no
+  way to save one leaves it out of its Add list. Expression, for example,
+  isn't offered on materials, because no MaterialX node does the same
+  (NG-271).
 
 ## 2. Rigging
 
@@ -187,7 +191,7 @@ second view of that stack.
 |---|---|
 | **Level** | One per mesh item that has a Mesh Stack. |
 | **Accepted targets** | The level's mesh item; its stack steps; selection and falloff items; other mesh items a step reads. |
-| **Locked and reference nodes** | **Base Mesh** (the item's own mesh) and **Result** (what the 3D view, render and export show), both locked. **Linked items**: other meshes a step reads, each showing that item's result as a `mesh` output. |
+| **Locked and reference nodes** | **Base Mesh** (the item's own mesh), locked. What the 3D view, render and export show is the stack's `mesh` output, a port (NG-467a). **Linked items**: other meshes a step reads, each showing that item's result as a `mesh` output. |
 | **Stored nodes** | Steps (built-in and kits' op types: modelling, curve, UV, vertex map, deformers, tool pipe), selection items, falloff items. |
 | **Types** | `mesh`, `selection`, `falloff`, `curve` (NG-21a), plus value types for step values. |
 | **A wire in data** | Stack order (the main `mesh` wire), a step's Selection and Falloffs rows, a step's item links. A value wire is a rig link (NG-288b). |
@@ -196,8 +200,9 @@ second view of that stack.
 | **Other views** | The Mesh Stack list, Properties, the Items list (selections and falloffs are items). |
 | **Links** | The 3D view shows the result at the selected step. |
 
-- **NG-272** **A material level's ports in two columns** (*proposed*,
-  asked by Sylvain, 2026-12-27; needs the maintainer's OK). The same
+- **NG-272** **A material level's ports in two columns** (asked by
+  Sylvain, 2026-12-27; agreed by Jason as long as only the drawing
+  changes; built for Node Material graphs, 2026-12-29). The same
   columns as inside a rig group (NG-126) and a stack's tab (NG-467):
   - **A Material Group's level** ends on the right with the **material
     output**: the column takes the place of the locked Material Output
@@ -212,13 +217,23 @@ second view of that stack.
     the material output.
   - It is a drawing of what is there: nothing saved, written to MaterialX
     or rendered changes. An imported graph stays read only.
-  - It comes with step 3.6 (#2548), when material levels move onto the
-    shared level.
+  - **Gestures on a column** reach the end it stands for: a wire can be
+    drawn from or to a port, lifted off it, or let go beside the ports,
+    where it takes the first that fits (NG-181). A column isn't selected,
+    moved, deleted or arranged, and nothing is added under it.
+  - A node put into a wire that ends on a column (NG-458) goes beside the
+    wire's other end, and nothing moves. No node both takes and gives a
+    finished surface, so the wire into the material output takes none: the
+    reason shows by the pointer (Sylvain, 2026-12-29).
+  - An imported Blender graph with several output nodes keeps them as
+    nodes, since one port can't stand for two wires.
+  - A Material Group's own board gets its column when it moves onto the
+    shared level (step 3.6, #2548).
 - **NG-279** **Ports.** A step's values are channel ports (NG-16); its
   `mesh` input and output, and its `selection` and `falloff` inputs, are
   domain ports (NG-15) the stack stores in its own order and links.
 - **NG-280** **The main chain.** Every step has one `mesh` input and one
-  `mesh` output. The chain from Base Mesh to Result **is** the stack
+  `mesh` output. The chain from Base Mesh to its last step **is** the stack
   order: moving a step in the list moves it in the chain, and rewiring the
   chain reorders the list, in one undo step.
 - **NG-281** **Branches come from linked items.** A step that reads other
@@ -230,14 +245,14 @@ second view of that stack.
   **In the stack's own tab, a port in the left column replaces this node
   (NG-467; Sylvain, 2026-12-27).**
 - **NG-459** **Free layout** (Sylvain, 2026-12-19). Every node on a stack
-  level, **Base Mesh and Result included**, can be dragged anywhere. The
+  level, **Base Mesh included**, can be dragged anywhere. The
   places are saved with the stack as its layout (NG-40) and a move is one
   undo step, as on the rig (NG-141, NG-210). The level opens with the
   layout it was left in; a stack never laid out before is arranged once
   (NG-212c).
 - **NG-460** **The order comes from the wires only** (Sylvain, 2026-12-19;
   extends NG-280). The stack order is the chain of `mesh` wires from Base
-  Mesh to Result and nothing else: where a node sits never changes it.
+  Mesh on and nothing else: where a node sits never changes it.
   Each step on the chain shows its place as a number on its corner (the
   orange badge of page 03, NG-90b; Sylvain, 2026-12-21, mockup style),
   not in its title; the Mesh Stack list follows the wires.
@@ -267,14 +282,15 @@ second view of that stack.
   dragged alone does (NG-461). The Mesh Operations row follows the
   selection: the node clicked, else the row already picked while its node
   is still selected, else the first one selected. Delete takes the
-  selected wires and nodes in one undo step; Base Mesh, Result and the
-  wire into Result stay, and refuse only when nothing else is selected.
+  selected wires and nodes in one undo step; Base Mesh and the wire into
+  the stack's `mesh` output stay, and refuse only when nothing else is
+  selected.
   In a frame on a rig page nodes are still selected one at a time.
 - **NG-463** **Delete joins** (Sylvain, 2026-12-19). Deleting a step joins
   the steps on either side; deleting a selection or falloff node joins
-  the rows around it. Base Mesh and Result can't be deleted.
+  the rows around it. Base Mesh can't be deleted.
 - **NG-464** **Linked meshes on the level** (Sylvain, 2026-12-19; see
-  NG-281). Another mesh's Result comes in as a linked mesh node wired
+  NG-281). Another mesh's stack comes in as a linked mesh node wired
   into the step that reads it (Merge Meshes' sources, Boolean's driver).
   A linked mesh node feeds only those inputs, never the chain, and the
   wire from it takes **no node in between** (NG-458), with the reason
@@ -302,7 +318,7 @@ second view of that stack.
     constraint is a piece node that reads its targets' `world` on
     `target 1`… and writes its item's `world` through `out`, a locked
     wire (RG-72). **New** (*proposed*): a mesh with a stack also has a
-    **`mesh` output**, its Result, and a **`mesh` input for each step
+    **`mesh` output**, its stack's, and a **`mesh` input for each step
     field that reads another mesh**, named after the field (Merge
     Meshes' `sources`, Boolean's `driver`). A mesh read by another stack
     is wired on the rig from its `mesh` output into that input, so
@@ -325,8 +341,8 @@ second view of that stack.
     delete, insert into a link, arrange its picked nodes (NG-459..464).
     A mesh the stack reads comes in through its input port: the linked
     mesh node isn't drawn inside, and the bank's inner dot is wired to
-    the step that reads it. **Result feeds the `mesh` output's** inner
-    dot. The item's own channels (`pos`, `world`…) have only their outer
+    the step that reads it. **The step the stack ends at feeds the
+    `mesh` output's** inner dot (NG-467a). The item's own channels (`pos`, `world`…) have only their outer
     dot: nothing inside the stack uses them. Ports in a row (flow
     running down) are centred on the frame's middle.
   - **The frame's size**: the nodes inside plus the frame padding
@@ -392,9 +408,10 @@ second view of that stack.
     with nothing linked outside takes the port off the step (NG-288c).
     A wire that brings a link in takes elbows (NG-130c). Several meshes
     into one field are one port and one wire.
-  - **Result is always wired to the right column's `mesh` port.** That
-    port and its wire are always there, even when no other mesh reads
-    this one, and can't be cut or removed.
+  - **A step is always wired to the right column's `mesh` port**, or Base
+    Mesh (NG-467a). That port and its wire are always there, even when no
+    other mesh reads this one; the wire can be moved to another step, not
+    cut or removed.
   - A left column with no port is still drawn, as a group's bank is
     (NG-127e).
   - **The columns replace the item nodes** (Sylvain, 2026-12-27, Q61).
@@ -419,6 +436,39 @@ second view of that stack.
     output dropped on the right column becomes an output port of the
     stack (NG-288c). A port with nothing outside linked to it yet has a
     dashed wire.
+- **NG-467a** **The stack ends at the step wired to its `mesh` output**
+  (Sylvain, 2026-12-29). No Result node is drawn, in the stack's tab or in
+  its frame (NG-465): the chain's end is wired straight to the right
+  column's `mesh` port, or to the inner dot of the frame's `mesh` output.
+  - Wiring the `mesh` output of **another step there, or Base Mesh's**,
+    ends the stack at it, from either end of the wire. The steps after it
+    **keep their order, their wires, their settings and their places**, but
+    aren't evaluated. Wiring the last one turns them all on again. One
+    undo step, saved with the scene.
+  - Those steps are drawn dimmed, with a grey number, and so are the
+    selections and falloffs that feed only them, and the wires into them.
+    The Mesh Stack list dims them in their place and marks them "off".
+    Their eye shows off, and their own setting is kept.
+  - **Turning one of them on**, with its eye in the list or Turn On in its
+    menu, ends the stack at it: it runs, with the steps before it (Jason's
+    review, 2026-12-29).
+  - **A step added** in that wire, or on top of the stack, goes right after
+    the step wired to the output and becomes the end, before the ones that
+    are off. With none after it, no other node moves; in the tab the view
+    moves just enough that the right column doesn't cover the new node.
+    A step dropped on that wire (NG-461) goes there the same way. A step
+    added **after one that is off** is off too on the graph, where the end
+    is a wire people see and move. From the list's Add Operator it runs:
+    the stack ends at it (Sylvain, 2026-12-30).
+  - **Freeze** on a step that is off this way is refused, with the reason:
+    it doesn't run, so nothing of it would be baked.
+  - **Moving a step** along the chain, it runs or not as the steps around
+    its new place; the others don't change. Deleting or unplugging the step
+    wired to the output wires the one before it.
+  - The wire can't be cut or deleted, with the reason shown.
+  - Scripts keep the name `result` for the output
+    (`operandi.graph.connect … to:result.mesh`), or use
+    `operandi.meshStack.end item:<id> step:<step or base>`.
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right
@@ -477,7 +527,11 @@ second view of that stack.
   *Bake into Base Mesh* turns that step and every step before it into
   plain geometry in the Base Mesh, and removes them from the stack;
   later steps stay live and now start from the baked mesh. Baking the
-  last step flattens the whole stack. One undo step. It's the way back
+  last step flattens the whole stack. **Freeze All**, in Base Mesh's menu,
+  bakes every step that runs; the steps past the stack's end (NG-467a)
+  stay, still off (Sylvain, 2026-12-29). One undo step. A step's menu also
+  has **Turn Off** / **Turn On**, the list's eye: it takes every selected
+  step along when the step is one of them. It's the way back
   from procedural to direct modelling. *To check against what the Mesh
   Stack already offers before building it.*
 - **NG-288a** **Stash step** (*proposed*, Sylvain, 2026-12-13; a feature
@@ -590,7 +644,7 @@ planned with the same format. The graph builds one recipe.
   and a `tool` output and adds its layer; the chain runs from the tool
   node to the Preset node, in pipe order. Slots the recipe doesn't name
   keep the user's own layers when the preset runs, and the Preset node
-  lists them as "from the user".
+  lists them as "from the user", on as many lines as fit its width.
 - **NG-291** **Falloff layers take a falloff.** A falloff layer node has
   a `falloff` input, so the same falloff nodes as the Mesh domain
   (NG-252) set its shape.
@@ -640,11 +694,12 @@ planned with the same format. The graph builds one recipe.
   - **Move**: drop a layer node on a chain wire; it moves there in the
     pipe order, as a Mesh Stack step does (NG-461). The form's ↑ ↓ do
     the same.
-  - **Add**: right-click empty space for an Add menu of the slots the
-    recipe doesn't use yet; the layer goes at the end of the chain, just
+  - **Add**: right-click empty space, or press Tab, for the Add list every
+    graph has (NG-170; Sylvain, 2026-12-29), with the slots the recipe
+    doesn't use yet; the layer goes at the end of the chain, just
     before the Preset node. Right-click a chain wire, or press Tab with
     a chain wire selected, to put it into that wire. When every slot is
-    used the menu says so. The form's Add layer… is the same.
+    used, the reason shows by the pointer. The form's Add layer… is the same.
   - **Remove**: Delete removes the selected layers (a falloff layer's
     node too), as one undo step; their slots go back to the user
     (NG-290). The tool node and the Preset node are the chain's two ends
@@ -742,8 +797,8 @@ give the same result from the same values.
       Arrange (NG-311e). A graph nobody has arranged counts its nodes as one
       MaterialX cell wide. This changes the drawing only, until the next
       move saves it.
-    - A group's two ends keep their place on either side of its nodes. A
-      graph that can't be edited doesn't move.
+    - A group's two ends are the columns at the canvas's edges (NG-272).
+      A graph that can't be edited doesn't move.
   - **NG-311e** **Building a Node Material's graph** (#2726; Sylvain,
     2026-12-28). The gestures are the shared ones: wires (NG-180 to
     NG-185), adding (NG-170 to NG-173, NG-457, NG-458), Delete (NG-200)
@@ -762,6 +817,25 @@ give the same result from the same values.
     - The material output and a group's two ends can't be deleted.
     - Arrange runs left to right with the user's Gap (NG-212f), around the
       middle of where the nodes were. It has no pins yet.
+  - **NG-311f** **The graph's state** (#2727; Sylvain, 2026-12-29,
+    mockup `mockup/material-state-mockup.html`). Lines between the trail
+    and the canvas, each there only when it has something to say; a graph
+    that one layer uses, edits and renders has none.
+    - **Read only** (NG-83): "Read only." and why. Every node has a
+      padlock and every wire is dashed (NG-105). A refused edit lights the
+      line for a moment, as on a factory preset (NG-298).
+    - **Not rendering**: the first reason. **Show** selects and frames the
+      node. With several, **Next** goes to the following one (core names
+      one at a time on a MaterialX graph). Those nodes are red:
+      stripe, border and title. The reason also shows by the pointer over
+      the node and in the side panel while it is selected.
+    - **Used by N layers**, when more than one does. A click lists them;
+      picking one selects it in the Shader Tree. **Make Unique** gives the
+      layer selected there its own copy (`operandi.nodeMaterial.makeUnique`);
+      when that layer doesn't use the graph, it asks which one. A read-only
+      graph has no Make Unique: the copy would be read only too.
+    - The view and its tab **stay with the layer** when its graph changes:
+      Make Unique, its undo and its redo keep the same place and tab.
   - **NG-311a** **Going into a group on a Node Material graph** (plan
     3.2, first part; Sylvain, 2026-12-25). The graph stays read only.
     - A **group node** of an imported Blender graph, and each **MaterialX
@@ -773,11 +847,9 @@ give the same result from the same values.
       of them, by the names MaterialX saves (Sylvain, 2026-12-28; before,
       the names of the nodes inside).
     - **Going in** (double-click the go-in mark, NG-153) shows only the
-      group's nodes. A Blender group shows its own Group Input and Group
-      Output nodes; a nodegraph gets a **Group Input** and a **Group
-      Output** node, either side of its nodes, with the same port names
-      as its card. A group inside a group opens
-      the same way.
+      group's nodes. Its inputs and outputs are two columns at the
+      canvas's edges, with the same port names as its card (NG-272). A
+      group inside a group opens the same way.
     - The trail adds the group's name (`Scene › Wood › Grain › NG`);
       Ctrl+Up and the trail go back out (NG-153). Its level address is
       `mtlxgroup:<graph id>-<step>…` (NG-360).

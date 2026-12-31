@@ -164,6 +164,32 @@ fn a_drag_goes_on_to_its_release_and_a_mark_can_be_taken_hold_of() {
     assert!(kinds(&heard).is_empty());
 }
 
+/// LSW-33: it stays on across a layout switch, is told nothing and gets
+/// the next press.
+#[test]
+fn it_goes_on_after_a_layout_switch() {
+    let (mut rig, _kit, heard) = started("pin_layout", "");
+    let corner = rig.corner();
+    click(&mut rig, corner);
+    kinds(&heard);
+    let first = pins(&rig);
+    for name in ["UV", "Model"] {
+        rig.a.execute(&format!("layout.restore {name}"));
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        assert_eq!(rig.a.layouts.current, name, "{}", rig.a.status);
+        assert!(rig.a.editor.live_event_tool().is_some(), "{name}");
+    }
+    assert!(kinds(&heard).is_empty());
+    assert_eq!(pins(&rig), first);
+    let corner = rig.corner();
+    click(&mut rig, corner + vec2(40., 0.));
+    assert_eq!(kinds(&heard), [EventKind::Press, EventKind::Release]);
+    assert_eq!(pins(&rig).len(), 2);
+    rig.a.run(Command::Undo);
+    assert_eq!(pins(&rig), first);
+}
+
 #[test]
 fn a_press_ends_when_its_release_never_comes() {
     let (mut rig, _kit, heard) = started("pin_lost", "");

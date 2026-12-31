@@ -2,7 +2,8 @@
 # Kit views
 
 A kit view (API 2) is a pane in the layout, like the 3D view or the UV
-view. The person picks it from any view area's content arrow. It can dock,
+view. The person picks it from any view area's content arrow, or from a
+[viewport zone](../interface/windows-pie.md)'s buttons and **▾** list. It can dock,
 tab and tear off, and it saves with the layout. It shows one of two
 things:
 

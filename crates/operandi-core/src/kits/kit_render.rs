@@ -23,6 +23,7 @@
 //! `status:`, `picture:` lines) and exits 0 ([`run_frame`]).
 
 use super::helper_start::StartHelper;
+use super::renderer_setting::usable_buttons;
 use crate::Result;
 use crate::kit_folder::{FoundKit, KitState};
 use crate::kit_manifest::this_platform;
@@ -51,146 +52,10 @@ pub const KEEP_ENV: &str = "OPERANDI_KEEP_RENDER_SNAPSHOT";
 /// is for (the `name` its `list` gave), for kits whose helper lists them.
 pub const RENDERER_ENV: &str = "OPERANDI_KIT_RENDERER";
 
-/// What kind of value a renderer setting holds: the Render item shows a
-/// check box, a whole-number field, a number field or a text field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SettingKind {
-    Bool,
-    Int,
-    Float,
-    String,
-}
-
-/// A setting a kit renderer declares (`<helper> list`): shown as a row
-/// under the Renderer choice, saved in the scene when changed
-/// (`RenderSettings::renderer_settings`) and sent in the snapshot's
-/// `render.renderer_settings`.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct RendererSetting {
-    /// What the renderer calls it (`enableTinyPrimCulling`).
-    pub key: String,
-    /// The row's label.
-    pub label: String,
-    #[serde(rename = "type")]
-    pub kind: SettingKind,
-    pub default: SettingValue,
-    /// Optional presentation of this float and the next two as linear RGB.
-    #[serde(
-        default,
-        deserialize_with = "color_hint",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub color: Option<ColorHint>,
-}
-
-/// On the red setting, identify the green and blue settings by key.
-/// The three values still travel independently in commands, scenes and snapshots.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ColorHint {
-    pub label: String,
-    pub green: String,
-    pub blue: String,
-}
-
-// A malformed presentation hint must never hide a working number field.
-fn color_hint<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<ColorHint>, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(d)?;
-    Ok(serde_json::from_value(value).ok())
-}
-
-impl RendererSetting {
-    /// `value` as this setting's kind; `None` when it can't be one.
-    pub fn coerce(&self, value: &SettingValue) -> Option<SettingValue> {
-        match self.kind {
-            SettingKind::Bool => value.flag().map(SettingValue::Bool),
-            SettingKind::Int => value
-                .number()
-                .filter(|n| n.is_finite())
-                .map(|n| SettingValue::Int(n.round() as i64)),
-            SettingKind::Float => value
-                .number()
-                .filter(|n| n.is_finite())
-                .map(SettingValue::Float),
-            SettingKind::String => match value {
-                SettingValue::Text(t) => Some(SettingValue::Text(t.clone())),
-                other => Some(SettingValue::Text(other.to_string())),
-            },
-        }
-    }
-
-    /// Text typed for this setting (`true`, `16`, `0.5`, anything for a
-    /// text setting) as its value.
-    pub fn parse(&self, text: &str) -> Option<SettingValue> {
-        let t = text.trim();
-        let typed = match self.kind {
-            SettingKind::String => return Some(SettingValue::Text(text.to_owned())),
-            SettingKind::Bool => match t.to_ascii_lowercase().as_str() {
-                "true" | "on" | "yes" | "1" => SettingValue::Bool(true),
-                "false" | "off" | "no" | "0" => SettingValue::Bool(false),
-                _ => return None,
-            },
-            SettingKind::Int | SettingKind::Float => SettingValue::Float(t.parse().ok()?),
-        };
-        self.coerce(&typed)
-    }
-}
-
-/// The value a scene gives `renderer`'s `setting`: the one stored in its
-/// Render settings, else the renderer's default.
-pub fn setting_value(
-    settings: &crate::render_settings::RenderSettings,
-    renderer: &str,
-    setting: &RendererSetting,
-) -> SettingValue {
-    settings
-        .renderer_settings
-        .get(renderer)
-        .and_then(|values| values.get(&setting.key))
-        .and_then(|v| setting.coerce(v))
-        .unwrap_or_else(|| setting.default.clone())
-}
-
-/// Store `value` for `renderer`'s `setting` in `settings`, as the
-/// setting's kind. A value equal to the default is removed, so a scene
-/// keeps only what the user changed.
-pub fn set_setting_value(
-    settings: &mut crate::render_settings::RenderSettings,
-    renderer: &str,
-    setting: &RendererSetting,
-    value: &SettingValue,
-) -> Result<()> {
-    let value = setting
-        .coerce(value)
-        .ok_or_else(|| format!("{} takes {}", setting.label, setting.kind.describe()))?;
-    let values = settings
-        .renderer_settings
-        .entry(renderer.to_owned())
-        .or_default();
-    if value == setting.default {
-        values.remove(&setting.key);
-    } else {
-        values.insert(setting.key.clone(), value);
-    }
-    if values.is_empty() {
-        settings.renderer_settings.remove(renderer);
-    }
-    Ok(())
-}
-
-impl SettingKind {
-    /// What a value of this kind is, for messages.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Self::Bool => "true or false",
-            Self::Int => "a whole number",
-            Self::Float => "a number",
-            Self::String => "text",
-        }
-    }
-}
+pub use super::renderer_setting::{
+    ColorHint, EnabledBy, RendererButton, RendererSetting, SettingChoice, SettingKind,
+    SettingSection, sent_settings, set_setting_value, setting_value,
+};
 
 /// A renderer a turned-on kit adds.
 #[derive(Clone, Debug, PartialEq)]
@@ -202,6 +67,8 @@ pub struct KitRenderer {
     pub name: String,
     /// Settings it declares, in its order (renderers a helper lists).
     pub settings: Vec<RendererSetting>,
+    /// Buttons among them.
+    pub buttons: Vec<RendererButton>,
     /// Why it can't render on this computer although its helper is here
     /// (a listed renderer its helper says isn't supported).
     pub unavailable: Option<String>,
@@ -211,6 +78,17 @@ pub struct KitRenderer {
     pub label: String,
     /// What it makes, `combined` first (`RendererDecl::output_names`).
     pub outputs: Vec<String>,
+    /// The kit's command that renders a frame, for a renderer that has no
+    /// helper program (kit_render_job.rs).
+    pub command: Option<String>,
+    /// The kit's command that draws a live view, for a renderer without a
+    /// helper (kit_live_command.rs). `live` is on with it.
+    pub live_command: Option<String>,
+    /// Shared rows of the Render item it doesn't use ([`IGNORABLE_ROWS`]).
+    pub ignores: Vec<String>,
+    /// Each frame's render snapshot is written for it (`snapshot = "none"`
+    /// says no).
+    pub reads_snapshot: bool,
     /// The helper program; `None` when the kit has none for this computer.
     pub helper: Option<PathBuf>,
     pub timeout: Duration,
@@ -227,7 +105,21 @@ pub struct KitRenderer {
     pub renderer_displacement: bool,
 }
 
+/// The Render item's rows a renderer may say it doesn't use (`ignores`).
+pub const IGNORABLE_ROWS: &[&str] = &["samples"];
+
 impl KitRenderer {
+    /// Whether this frame is one somebody watches ([`PREVIEWS_ENV`]).
+    pub fn wants_previews(&self) -> bool {
+        let hint = self.env.iter().rev().find(|(key, _)| key == PREVIEWS_ENV);
+        hint.is_some_and(|(_, value)| value == "1")
+    }
+
+    /// Whether it says it doesn't use the Render item's `row`.
+    pub fn ignores(&self, row: &str) -> bool {
+        self.ignores.iter().any(|r| r == row)
+    }
+
     /// What the Renderer choice shows.
     pub fn choice_label(&self) -> String {
         if self.runnable() {
@@ -239,7 +131,7 @@ impl KitRenderer {
 
     /// Whether Render can run it here.
     pub fn runnable(&self) -> bool {
-        self.helper.is_some() && self.unavailable.is_none()
+        (self.helper.is_some() || self.command.is_some()) && self.unavailable.is_none()
     }
 
     /// The setting with `key`, if it declares one.
@@ -250,9 +142,18 @@ impl KitRenderer {
 
 static RENDERERS: RwLock<Vec<KitRenderer>> = RwLock::new(Vec::new());
 
-/// Replace the table of kit renderers.
-pub fn set_kit_renderers(renderers: Vec<KitRenderer>) {
-    *RENDERERS.write().unwrap_or_else(|e| e.into_inner()) = renderers;
+/// Replace the table of kit renderers. Choices a kit gave a setting while
+/// it runs stay while the setting does.
+pub fn set_kit_renderers(mut renderers: Vec<KitRenderer>) {
+    let mut table = RENDERERS.write().unwrap_or_else(|e| e.into_inner());
+    super::renderer_choices::keep(&mut renderers);
+    *table = renderers;
+}
+
+/// Changes the kit renderer `id` in the table; `None` when it isn't there.
+pub(super) fn change<R>(id: &str, change: impl FnOnce(&mut KitRenderer) -> R) -> Option<R> {
+    let mut table = RENDERERS.write().unwrap_or_else(|e| e.into_inner());
+    table.iter_mut().find(|r| r.id == id).map(change)
 }
 
 /// The kit renderers now in the table.
@@ -276,6 +177,26 @@ pub fn label_of(id: &str) -> String {
         return (*label).into();
     }
     renderer(id).map_or_else(|| id.to_owned(), |r| r.label)
+}
+
+/// What the Render item is called while `id` renders the scene: "Render"
+/// for a built-in renderer or one that isn't installed, else the kit
+/// renderer's own name ("Octane Renderer").
+pub fn render_item_name(id: &str) -> String {
+    const NAME: &str = "Render";
+    let Some(label) = renderer(id).map(|r| r.label) else {
+        return NAME.into();
+    };
+    let label = label.trim();
+    let named = label
+        .rsplit(' ')
+        .next()
+        .is_some_and(|last| ["render", "renderer"].contains(&last.to_lowercase().as_str()));
+    if named {
+        label.to_owned()
+    } else {
+        format!("{label} Renderer")
+    }
 }
 
 /// One entry of the Renderer choice.
@@ -341,7 +262,7 @@ pub fn check(id: &str) -> Result<()> {
             "This scene renders with {id}, from a kit that isn't installed or is turned off. Turn the kit on, or pick another renderer."
         ));
     };
-    if r.helper.is_none() {
+    if r.helper.is_none() && r.command.is_none() {
         return Err(format!("{} has no helper for {}", r.label, this_platform()));
     }
     if let Some(why) = &r.unavailable {
@@ -391,16 +312,22 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                     }
                 }
             };
+            let settings = decl.declared_settings();
             let declared = KitRenderer {
                 id: full,
                 name: decl.name.clone(),
-                settings: Vec::new(),
+                buttons: usable_buttons(decl.buttons.clone(), &settings),
+                settings,
                 unavailable: None,
                 kit_id: id.clone(),
                 kit_name: manifest.kit.name.clone(),
                 kit_dir: found.dir.clone(),
                 label: decl.label.clone(),
                 outputs: decl.output_names(),
+                command: decl.command.clone(),
+                live_command: decl.live_command.clone(),
+                ignores: decl.ignores.clone(),
+                reads_snapshot: decl.snapshot != "none",
                 helper,
                 timeout: Duration::from_secs(decl.timeout_seconds),
                 cancel_grace: Duration::from_secs(decl.cancel_grace_seconds),
@@ -410,7 +337,7 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                 } else {
                     Vec::new()
                 },
-                live: decl.live,
+                live: decl.live || decl.live_command.is_some(),
                 renderer_displacement: false,
             };
             if !decl.discover || declared.helper.is_none() {
@@ -419,7 +346,15 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
             }
             match discover(&declared) {
                 Ok(listed) => {
-                    for r in listed {
+                    for mut r in listed {
+                        // The manifest's lines were checked with it.
+                        r.buttons.retain(|b| {
+                            let what = format!("its helper's button \"{}\"", b.label);
+                            let checked = manifest.check_line(&b.command, &what);
+                            let bad = checked.map_err(|why| format!("Kit {id}: {why}"));
+                            report.problems.extend(bad.clone().err());
+                            bad.is_ok()
+                        });
                         if report.renderers.iter().any(|o| o.id == r.id) {
                             report
                                 .problems
@@ -439,6 +374,10 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
     }
     report
 }
+
+/// On list, the host can request intermediate pictures per frame. On
+/// render, the interactive Render window would like to receive them.
+pub const PREVIEWS_ENV: &str = "OPERANDI_RENDER_PREVIEWS";
 
 /// The list file a helper's `list` is kept in, in the kit's cache folder.
 const LIST_CACHE: &str = "renderers-list.json";
@@ -460,8 +399,14 @@ struct Listed {
     /// left out rather than refusing the list.
     #[serde(default)]
     settings: Vec<serde_json::Value>,
+    /// Read as the settings are.
+    #[serde(default)]
+    buttons: Vec<serde_json::Value>,
     #[serde(default)]
     outputs: Vec<String>,
+    /// Words this Operandi doesn't know do nothing.
+    #[serde(default)]
+    ignores: Vec<String>,
 }
 fn listed_supported() -> bool {
     true
@@ -487,7 +432,12 @@ fn list_fingerprint(r: &KitRenderer, helper: &Path) -> String {
             format!("{}:{t}", m.len())
         })
     };
-    let mut parts = vec![stamp(helper).unwrap_or_default()];
+    // Helpers may choose a different settings default when the host
+    // can ask for intermediate pictures only on interactive renders.
+    let mut parts = vec![
+        format!("{PREVIEWS_ENV}=1"),
+        stamp(helper).unwrap_or_default(),
+    ];
     for folder in ["usd-plugins", "plugins"] {
         if let Some(s) = stamp(&r.kit_dir.join(folder)) {
             parts.push(format!("{folder}={s}"));
@@ -541,6 +491,7 @@ fn run_list(declared: &KitRenderer, helper: &Path) -> Result<String> {
         .current_dir(&declared.kit_dir)
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
         .env("OPERANDI_KIT_DIR", &declared.kit_dir)
+        .env(PREVIEWS_ENV, "1")
         .env("OPERANDI_KIT_CACHE", &declared.cache_dir)
         .envs(declared.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
@@ -597,30 +548,26 @@ fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
                 outputs.push(o);
             }
         }
-        let mut settings: Vec<RendererSetting> = Vec::new();
-        for s in l.settings {
-            let Ok(s) = serde_json::from_value::<RendererSetting>(s) else {
-                continue;
-            };
-            let Some(default) = s.coerce(&s.default) else {
-                continue;
-            };
-            if s.key.trim().is_empty() || settings.iter().any(|o| o.key == s.key) {
-                continue;
-            }
-            settings.push(RendererSetting { default, ..s });
-        }
+        let settings = super::renderer_setting::from_list(l.settings);
+        let buttons = l.buttons.into_iter();
+        let buttons = buttons.filter_map(|b| serde_json::from_value(b).ok());
         out.push(KitRenderer {
             id,
             name: l.name,
             renderer_displacement: l.renderer_displacement,
             label: l.label,
+            buttons: usable_buttons(buttons.collect(), &settings),
             settings,
             unavailable: (!l.supported).then(|| {
                 l.reason
                     .unwrap_or_else(|| "its helper says it isn't supported here".into())
             }),
             outputs,
+            ignores: if l.ignores.is_empty() {
+                declared.ignores.clone()
+            } else {
+                l.ignores
+            },
             ..declared.clone()
         });
     }
@@ -759,6 +706,8 @@ pub fn run_frame(
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
         .env("OPERANDI_KIT_DIR", &renderer.kit_dir)
         .env("OPERANDI_RENDER_FRAME", frame.to_string())
+        // The interactive job overrides this in its own helper environment.
+        .env(PREVIEWS_ENV, "0")
         .env("OPERANDI_KIT_CACHE", &renderer.cache_dir)
         .env(RENDERER_ENV, &renderer.name)
         .envs(renderer.env.iter().map(|(k, v)| (k, v)))
@@ -831,10 +780,6 @@ pub fn run_frame(
     let stderr = std::fs::read_to_string(&err_log).unwrap_or_default();
     let _ = std::fs::remove_file(&err_log);
     let cancelled = cancel_at.is_some();
-    let combined = ["combined.exr", "combined.png"]
-        .iter()
-        .map(|f| output.join(f))
-        .find(|p| p.is_file());
     let failed = match status {
         Some(s) if !s.success() => Some(
             s.code()
@@ -851,11 +796,26 @@ pub fn run_frame(
             format!("{who}: the helper failed ({code}):\n{tail}")
         });
     }
+    pictures_of(who, output, outputs, notes, cancelled)
+}
+
+/// What a frame left in `output`, whoever rendered it.
+pub(super) fn pictures_of(
+    who: &str,
+    output: &Path,
+    outputs: &[String],
+    notes: Vec<String>,
+    cancelled: bool,
+) -> Result<FrameRun> {
+    let combined = ["combined.exr", "combined.png"]
+        .iter()
+        .map(|f| output.join(f))
+        .find(|p| p.is_file());
     let Some(combined) = combined else {
         return Err(if cancelled {
             format!("{who}: cancelled before anything was rendered")
         } else {
-            format!("{who}: the helper finished but wrote no combined picture")
+            format!("{who}: it finished but wrote no combined picture")
         });
     };
     let mut written = Vec::new();

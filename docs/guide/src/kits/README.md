@@ -45,6 +45,7 @@ tutorial closest to what you want.
 | Another renderer | `[[renderer]]` | 3 | [Renderers](renderers.md) |
 | A Hydra renderer plug-in | `[hydra]` | 3 | [kit.toml reference](manifest.md#hydra) |
 | A modeling tool with drags, handles and Tool Properties | `[[tool]]` | 4 | [Modeling tools](tools.md) |
+| The same tool in Rust, C or C++, for speed | `[runtime.native]` | 4 | [Rust](rust-tools.md), [C and C++](native-tools.md) |
 | A falloff, with handles, for tools and the Mesh Stack | `[[falloff]]` | 4 | [Falloffs](falloffs.md) |
 | A channel driver, an item that draws itself, a tool that reacts to every click | a worker | 4 | [API 4 worker kits](api4-contract.md) |
 
@@ -66,7 +67,8 @@ Knowing this before you start saves an afternoon:
   [Python reference](../scripting/python-reference.md));
 - add compiled plug-ins to Operandi itself. Compiled code goes in a helper
   program, or in the kit's own library for a
-  [tool or Mesh Stack step](native-tools.md).
+  [tool or Mesh Stack step](native-tools.md), also
+  [in Rust](rust-tools.md).
 
 ## Looking things up
 
@@ -91,12 +93,14 @@ Knowing this before you start saves an afternoon:
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
-| [`native_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/native_demo) | Two modeling tools written in C (API 4). |
+| [`native_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/native_demo) | Three modeling tools written in C, one that hears clicks (API 4). |
+| [`rust_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/rust_demo) | The same three tools written in Rust (API 4). |
 | [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
 | [`box_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
 | [`random_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
 | [`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
+| [`dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render) | A renderer without a helper program: Python renders each frame. Start here to drive a renderer that runs on its own (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 
 ## Licence for your kit

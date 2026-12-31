@@ -453,3 +453,76 @@ fn dissolve_image_exports_inverted_opacity_shader_without_a_direct_map() {
         "{shader}"
     );
 }
+
+/// Add Layer's kit sub-menu: materials first, node kinds in the folders
+/// of the kit's own Kits menu, without the folders they all share.
+#[test]
+fn add_layer_lists_materials_then_nodes_in_the_kits_folders() {
+    use operandi_core::kits::kit_material_menu::kit_layer_menus;
+    let m = KitManifest::parse(
+        r#"
+[kit]
+id = "studio"
+name = "Studio Renderer"
+version = "0.1.0"
+api_version = 3
+licence = "GPL-3.0-or-later"
+
+[[material]]
+name = "paint"
+label = "Car Paint"
+[[material]]
+name = "image"
+label = "Image"
+output = "studio.texture"
+[[material]]
+name = "clouds"
+label = "Clouds"
+output = "studio.texture"
+[[material]]
+name = "tiles"
+label = "Tiles"
+output = "studio.texture"
+[[material]]
+name = "hidden"
+label = "Not in the Menu"
+output = "studio.texture"
+
+[[menu]]
+path = "Studio/Add Material/Paint"
+command = "operandi.shader.create studio.paint"
+[[menu]]
+path = "Studio/Add Node/Image"
+command = "operandi.shader.create studio.image"
+[[menu]]
+path = "Studio/Add Node/Noise/Clouds"
+command = "operandi.shader.create type:studio.clouds"
+[[menu]]
+path = "Studio/Add Node/Pattern/Tiles"
+command = "operandi.shader.create studio.tiles"
+"#,
+    )
+    .unwrap();
+    let menus = kit_layer_menus(&KitMaterialKind::of_kit("studio", &m));
+    assert_eq!(menus.len(), 1);
+    let menu = &menus[0];
+    let labels = |list: &[operandi_core::kits::kit_material_menu::KitLayerEntry]| {
+        list.iter().map(|e| e.label.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(menu.name, "Studio Renderer");
+    assert_eq!(labels(&menu.materials), ["Car Paint"]);
+    assert_eq!(labels(&menu.nodes), ["Image", "Not in the Menu"]);
+    let folders: Vec<_> = menu
+        .folders
+        .iter()
+        .map(|(name, list)| (name.as_str(), labels(list)))
+        .collect();
+    assert_eq!(
+        folders,
+        [
+            ("Noise", vec!["Clouds".to_owned()]),
+            ("Pattern", vec!["Tiles".to_owned()])
+        ]
+    );
+    assert_eq!(menu.entries().count(), 5, "nothing is left out");
+}

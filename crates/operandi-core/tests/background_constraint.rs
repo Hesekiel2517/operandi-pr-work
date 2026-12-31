@@ -103,7 +103,10 @@ fn on(e: &mut Editor, c: BackgroundConstraint) {
     e.dispatch(Command::BackgroundConstraint(Some(c))).unwrap();
 }
 fn move_by(e: &mut Editor, delta: DVec3) {
-    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    // Picking a tool that is already on would put it away.
+    if e.session.live.as_ref().is_none_or(|l| l.tool != Tool::Move) {
+        e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    }
     e.dispatch(Command::Preview(Parameters {
         delta,
         ..e.session.live.as_ref().unwrap().params.clone()
@@ -775,4 +778,122 @@ fn mc07_front_centre_lands_on_the_level_2_surface() {
         (p - DVec3::new(0., 0., want)).length() < 1e-4,
         "{p} vs {want}"
     );
+}
+
+/// A 2 m square at height `z`, facing +Z.
+fn square_at(z: f64) -> Mesh {
+    let mut m = quad();
+    for v in m.vertices.iter_mut() {
+        v.z = z;
+    }
+    m
+}
+fn vector(offset: f64, double_sided: bool) -> BackgroundConstraint {
+    BackgroundConstraint {
+        mode: GeometryConstraint::Vector,
+        offset,
+        double_sided,
+        ..Default::default()
+    }
+}
+fn from(start: DVec3) -> [DVec3; 3] {
+    [start, DVec3::new(5., 5., 5.), DVec3::new(6., 5., 5.)]
+}
+
+/// CTO-10 (#2913): the background counts only once the move reaches it. A
+/// target further on, or behind the start, leaves the point alone.
+#[test]
+fn vector_waits_until_the_move_reaches_the_background() {
+    let (mut e, _, fg) = scene(square_at(0.), from(DVec3::new(0.3, 0.2, 1.)));
+    pick(&mut e, fg, 0);
+    on(&mut e, vector(0.2, false));
+    move_by(&mut e, DVec3::new(0., 0., -0.9));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.1));
+    move_by(&mut e, DVec3::new(0., 0., 0.5));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 1.5));
+    // Past it: on the surface, plus the Offset.
+    move_by(&mut e, DVec3::new(0., 0., -1.5));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.2));
+}
+
+/// CTO-10: of two layers the move crosses, the first one stops the point.
+#[test]
+fn vector_lands_on_the_first_layer_it_meets() {
+    let mut layers = square_at(0.);
+    layers.vertices.extend(square_at(-1.).vertices.iter());
+    layers.faces.push(face(vec![4, 5, 6, 7]));
+    let (mut e, _, fg) = scene(layers, from(DVec3::new(0.3, 0.2, 1.)));
+    pick(&mut e, fg, 0);
+    on(&mut e, vector(0., false));
+    move_by(&mut e, DVec3::new(0., 0., -2.1));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.));
+}
+
+/// CTO-02: from behind, the Offset still goes out of the front.
+#[test]
+fn offset_goes_out_of_the_front_from_behind_too() {
+    let behind = DVec3::new(0.3, 0.2, -1.);
+    let (mut e, _, fg) = scene(square_at(0.), from(behind));
+    pick(&mut e, fg, 0);
+    on(&mut e, vector(0.2, true));
+    move_by(&mut e, DVec3::new(0., 0., 1.5));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.2));
+    e.dispatch(Command::Cancel).unwrap();
+    on(
+        &mut e,
+        BackgroundConstraint {
+            mode: GeometryConstraint::Point,
+            ..vector(0.2, false)
+        },
+    );
+    move_by(&mut e, DVec3::new(0., 0., 0.5));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.2));
+    // CTO-13: single-sided, Vector goes straight through the back.
+    e.dispatch(Command::Cancel).unwrap();
+    on(&mut e, vector(0.2, false));
+    move_by(&mut e, DVec3::new(0., 0., 1.5));
+    close(point(&e, fg, 0), DVec3::new(0.3, 0.2, 0.5));
+}
+
+/// CTO-03: on a bent four-sided polygon the Offset follows the triangle
+/// landed on, so it stands square to one of the two, not to their average.
+#[test]
+fn offset_follows_the_triangle_not_the_whole_polygon() {
+    let mut bent = square_at(0.);
+    bent.vertices[2].z = 0.5;
+    let corners = bent.vertices.clone();
+    let landed = |offset: f64| {
+        let (mut e, _, fg) = scene(bent.clone(), from(DVec3::new(0.5, 0.4, 2.)));
+        pick(&mut e, fg, 0);
+        on(&mut e, vector(offset, false));
+        move_by(&mut e, DVec3::new(0., 0., -4.));
+        point(&e, fg, 0)
+    };
+    let step = (landed(0.1) - landed(0.)) / 0.1;
+    let normal = |[a, b, c]: [usize; 3]| {
+        (corners[b] - corners[a])
+            .cross(corners[c] - corners[a])
+            .normalize()
+    };
+    // Every triangle either way of splitting it can give.
+    let own = [[0, 1, 2], [0, 2, 3], [0, 1, 3], [1, 2, 3]].map(normal);
+    assert!(
+        own.iter().any(|n| (*n - step).length() < 1e-9),
+        "{step} is no triangle's own direction"
+    );
+}
+
+/// A point already resting on the background isn't let through it by the
+/// next move (BG-Q13 keeps this as it was).
+#[test]
+fn a_point_resting_on_the_background_does_not_sink_through() {
+    let (mut e, _, fg) = scene(sphere(), from(DVec3::new(0.31, 0.22, 3.)));
+    pick(&mut e, fg, 0);
+    on(&mut e, vector(0., false));
+    move_by(&mut e, DVec3::new(0., 0., -2.9));
+    e.dispatch(Command::Drop).unwrap();
+    let rest = point(&e, fg, 0);
+    pick(&mut e, fg, 0);
+    move_by(&mut e, DVec3::new(0.01, 0.02, -0.5));
+    close(point(&e, fg, 0), rest);
 }

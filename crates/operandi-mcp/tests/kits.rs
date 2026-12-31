@@ -276,3 +276,98 @@ fn timers_go_on_between_requests_and_the_kit_stops_with_the_session() {
     assert!(child.wait().unwrap().success());
     assert!(data.0.join("stopped").exists());
 }
+
+/// A data folder with the example kit `dot_render` in it, which renders by a
+/// command. `code` replaces its Python; `on` turns it on.
+fn dots(tag: &str, code: Option<&str>, on: bool) -> Data {
+    let root = std::env::temp_dir().join(format!("operandi-mcp-dots-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits/dot_render");
+    let kit = root.join("Kits/dot_render");
+    let python = "python/dot_render/__init__.py";
+    std::fs::create_dir_all(kit.join("python/dot_render")).unwrap();
+    for file in ["kit.toml", python] {
+        std::fs::copy(from.join(file), kit.join(file)).unwrap();
+    }
+    if let Some(code) = code {
+        std::fs::write(kit.join(python), code).unwrap();
+    }
+    let mut state = KitState::default();
+    if on {
+        state.enabled.insert("dot_render".into());
+    }
+    state.write(&root.join("kits.toml")).unwrap();
+    Data(root)
+}
+
+fn render(path: &Path, renderer: &str) -> Value {
+    json!({"tool": "render", "arguments": {
+        "path": path, "renderer": renderer, "width": 64, "height": 48, "include_image": false,
+    }})
+}
+
+/// How many pixels of the 64 x 48 picture at `path` are lit.
+fn lit(path: &Path) -> usize {
+    let file = BufReader::new(std::fs::File::open(path).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((info.width, info.height), (64, 48));
+    pixels.chunks(4).filter(|p| p[0] > 0).count()
+}
+
+#[test]
+fn a_renderer_that_runs_a_command_renders_without_a_window() {
+    let data = dots("render", None, true);
+    let (small, big) = (data.0.join("small.png"), data.0.join("big.png"));
+    let (lines, stderr) = recipe(
+        &data.0,
+        json!([
+            {"tool": "primitive_add", "arguments": {"shape": "cube"}},
+            render(&small, "dot_render.dots"),
+            command("operandi.render.rendererSetting",
+                json!({"renderer": "dot_render.dots", "key": "size", "value": 9})),
+            render(&big, "dot_render.dots"),
+        ]),
+    );
+    let all = format!("{lines:#?}\n{stderr}");
+    assert_eq!(lines.len(), 4, "{all}");
+    assert!(lines.iter().all(|l| l["ok"] == true), "{all}");
+    assert_eq!(lines[1]["result"]["renderer"], "dot_render.dots", "{all}");
+    let notes = lines[1]["result"]["notes"].to_string();
+    assert!(notes.contains("Drew 8 dots"), "{all}");
+    let few = lit(&small);
+    assert!((9..=8 * 9).contains(&few), "eight dots of 3 x 3: {few}");
+    assert!(lit(&big) > few * 4, "the bigger dots of the setting");
+}
+
+#[test]
+fn a_render_says_why_the_kits_command_failed() {
+    let scene = json!({"tool": "primitive_add", "arguments": {"shape": "cube"}});
+    let last = |data: &Data| {
+        let steps = json!([scene, render(&data.0.join("a.png"), "dot_render.dots")]);
+        let (lines, stderr) = recipe(&data.0, steps);
+        let error = lines[1]["error"].as_str().unwrap_or_default().to_owned();
+        (error, stderr)
+    };
+    let raises = "import operandi\ndef renderFrame(job):\n    \
+                  raise operandi.CommandError('Dots is out of ink')\n";
+    let (error, _) = last(&dots("raise", Some(raises), true));
+    assert_eq!(error, "Dots: Dots is out of ink");
+    // Its Python doesn't start: the reason is on stderr.
+    let (error, stderr) = last(&dots(
+        "broken",
+        Some("raise ValueError('no licence')"),
+        true,
+    ));
+    assert!(
+        error.contains("Dots needs its kit's Python running"),
+        "{error}"
+    );
+    assert!(stderr.contains("no licence"), "{stderr}");
+    let (error, _) = last(&dots("off", None, false));
+    assert!(
+        error.contains("No renderer dot_render.dots here"),
+        "{error}"
+    );
+}

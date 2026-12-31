@@ -39,6 +39,9 @@ pub enum SelectRequest {
     ConditionalLoop(ConditionalLoopOptions),
     /// Taz' conditional selection kits (select_conditional.rs).
     Conditional(crate::select_conditional::ConditionalSelect),
+    /// Polygons by smoothing group, on every selected mesh
+    /// (smoothing_groups.rs).
+    SmoothingGroup(crate::smoothing_groups::GroupSelect),
 }
 impl SelectRequest {
     pub fn label(&self) -> &'static str {
@@ -51,6 +54,7 @@ impl SelectRequest {
             Self::CoplanarPolygons { .. } => "Coplanar Polygons",
             Self::ConditionalLoop(_) => "Conditional Loop",
             Self::Conditional(c) => c.label(),
+            Self::SmoothingGroup(_) => "Select by Smoothing Group",
         }
     }
 }
@@ -633,6 +637,9 @@ impl crate::Editor {
     /// Run `request` on the active mesh: one undo step that changes only
     /// the selection. Symmetry adds the mirrored elements.
     pub(crate) fn select_tool(&mut self, request: SelectRequest) -> Result<()> {
+        if let SelectRequest::SmoothingGroup(group) = &request {
+            return self.select_smoothing_group(group);
+        }
         self.require_idle()?;
         let label = request.label();
         let picked = picked_for(&self.scene, &request)?;
@@ -677,6 +684,13 @@ pub fn picked_for(scene: &Scene, request: &SelectRequest) -> Result<Picked> {
     }
     Ok(match request {
         SelectRequest::Conditional(c) => crate::select_conditional::picked(scene, c)?,
+        SelectRequest::SmoothingGroup(g) => Picked {
+            faces: Some(crate::smoothing_groups::faces_in_group(
+                mesh, &g.label, g.exact,
+            )),
+            mode: Some(Mode::Polygon),
+            ..Default::default()
+        },
         SelectRequest::ShortestPath => shortest_path(mesh, s)?,
         SelectRequest::PathToLast => {
             let mut probe = s.clone();

@@ -7,7 +7,7 @@ under the views (docs/qa/NODE_VIEW_PANEL_GUI_QA.md).
 
 1. **Layer boxes.** The window shows Base Material, a locked "Base
    Material Mix" (padlock) and Material Output, wired left to right. The
-   side panel says "Right-click to add nodes".
+   side panel says "Tab or right-click to add nodes".
 2. **Add (NE-02).** Right-click empty canvas > Add > Texture > Noise: a
    Noise box appears where you clicked, dimmed (feeds nothing, NE-14). The
    Shader Tree shows "Nodes (1)" in italics at the bottom of the group

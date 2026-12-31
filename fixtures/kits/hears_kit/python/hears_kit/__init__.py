@@ -6,7 +6,7 @@ subs = {}
 def start(kit):
     for kind in ("item_added", "item_changed", "item_removed", "scene_saved",
                  "scene_loaded", "tool_changed", "selection_changed",
-                 "settings_changed"):
+                 "settings_changed", "render_settings_changed"):
         subs[kind] = operandi.on(kind, heard.append)
     operandi.on("item_added", tries_to_edit)
 

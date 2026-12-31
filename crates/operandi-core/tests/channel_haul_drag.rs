@@ -12,6 +12,7 @@ const PER_PX: f64 = 0.01;
 const SMOOTH: HaulRate = HaulRate {
     per_px: PER_PX,
     whole: false,
+    percent: None,
 };
 
 fn rate(_: &Scene, _: &ChannelKey) -> HaulRate {
@@ -221,6 +222,7 @@ fn whole_rates_round() {
     let whole = |_: &Scene, _: &ChannelKey| HaulRate {
         per_px: 0.1,
         whole: true,
+        percent: None,
     };
     assert!(e.channel_haul_press(Button::Left, [0., 0.], &whole));
     e.channel_haul_motion([24., 0.], 1., &operandi_core::haul::Feel::EVEN);
@@ -259,4 +261,36 @@ fn speed_probe() {
         let commit = start.elapsed();
         println!("{n:>5} channels: {frame:?} per preview frame, {commit:?} release");
     }
+}
+
+/// PF-12: Ctrl lands percentages on multiples of the step at full speed,
+/// while the other channels of the same drag keep their slower speed.
+#[test]
+fn percentages_snap_and_the_rest_slow_down() {
+    let (mut e, x, y) = hauling();
+    let start = 0.374;
+    animation::write(&mut e.scene, &x, start).unwrap();
+    ok(
+        &mut e,
+        &format!(
+            "operandi.channel.haulAssign channels:{} button:left axis:sideways",
+            y.text()
+        ),
+    );
+    let percent_key = x.clone();
+    let rates = move |_: &Scene, key: &ChannelKey| HaulRate {
+        per_px: 0.005,
+        whole: false,
+        percent: (*key == percent_key).then_some(0.01),
+    };
+    assert!(e.channel_haul_press(Button::Left, [0., 0.], &rates));
+    e.channel_haul_snap_percents(Some(5.));
+    e.channel_haul_motion([10., 0.], 0.1, &operandi_core::haul::Feel::EVEN);
+    // 37.4 % + 5 % is nearest 40 %.
+    assert!((value(&e, &x) - 0.4).abs() < 1e-9);
+    assert!((value(&e, &y) - 0.005).abs() < 1e-9);
+    // Ctrl let go: the exact travel carries on.
+    e.channel_haul_snap_percents(None);
+    e.channel_haul_motion([12., 0.], 1., &operandi_core::haul::Feel::EVEN);
+    assert!((value(&e, &x) - 0.434).abs() < 1e-9);
 }

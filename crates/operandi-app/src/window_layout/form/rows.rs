@@ -25,7 +25,8 @@
 use super::layout::{self, panel::*};
 use super::status::ChannelStatus;
 use super::widgets::{self, Fields};
-use super::{Row, Unit, Value};
+use super::{Kind, Row, Unit, Value};
+use crate::link_mode::LinkMode;
 use crate::theme;
 use crate::unavailable::Gate;
 use eframe::egui::{
@@ -41,9 +42,9 @@ struct Scope {
     id: Id,
     last: f32,
     measured: f32,
-    /// A channel row was drawn in it this frame (#133: Cmd+C/V over it
-    /// copy and paste channels).
-    channels: bool,
+    /// The first channel of the first channel row drawn in it this frame
+    /// (#133: Cmd+C/V over it copy and paste channels).
+    channels: Option<String>,
 }
 
 #[derive(Default)]
@@ -94,8 +95,8 @@ struct State {
     /// #133: a drag over the labels that selects the rows it spans.
     sweep: Option<Sweep>,
     /// #133: the pass in which the pointer was last over a scope with
-    /// channel rows.
-    over_channels_pass: Option<u64>,
+    /// channel rows, and the first channel of those rows.
+    over_channels: Option<(u64, String)>,
     /// Panel presets: while `Some`, every keyable row drawn adds its
     /// channels here (`capture_channels`).
     capture: Option<Vec<String>>,
@@ -126,6 +127,9 @@ pub(crate) struct AnimRow {
     pub channels: Vec<String>,
     /// Its label is selected for `S` (UIC-119).
     pub selected: bool,
+    /// Its light while keyed, driven or driving; `None` for a static
+    /// channel, whose light the row works out from its default.
+    pub light: Option<ChannelStatus>,
     /// Its haul cell at the row's left edge (UIC-326), when its channels
     /// are numbers.
     pub haul: Option<crate::anim::properties_haul::RowHaul>,
@@ -207,8 +211,18 @@ fn request(line: String) {
 /// #133: whether the pointer was over a panel scope showing channel rows
 /// this frame or the last (so Cmd+C / Cmd+V there copy and paste channels).
 pub(crate) fn pointer_over_channels(ctx: &egui::Context) -> bool {
+    channel_under_pointer(ctx).is_some()
+}
+
+/// #133: the first channel of the panel scope the pointer is over: whose
+/// channels that panel shows.
+pub(crate) fn channel_under_pointer(ctx: &egui::Context) -> Option<String> {
     let now = ctx.cumulative_pass_nr();
-    STATE.with(|s| s.borrow().over_channels_pass.is_some_and(|p| p + 1 >= now))
+    STATE.with(|s| {
+        let s = s.borrow();
+        let (pass, first) = s.over_channels.as_ref()?;
+        (pass + 1 >= now).then(|| first.clone())
+    })
 }
 
 /// #133: the rows from the Shift-click anchor to `to`, in the order last
@@ -249,7 +263,7 @@ fn note_channel_row(ui: &Ui, first: &str, selected: bool) {
             s.selected_rows.insert(first.to_owned());
         }
         if let Some(scope) = s.scopes.last_mut() {
-            scope.channels = true;
+            scope.channels.get_or_insert_with(|| first.to_owned());
         }
     });
 }
@@ -364,6 +378,8 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
         ui.id().with(("anim-light", circle.y as i32)),
         Sense::click(),
     );
+    #[cfg(test)]
+    crate::ui_inventory::row_rect(&format!("light {first}"), light.rect);
     if light.clicked() {
         request(format!("operandi.key.toggle channels:{list}"));
     }
@@ -602,7 +618,7 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
             id: key,
             last,
             measured: 0.,
-            channels: false,
+            channels: None,
         })
     });
     let shown = ui.scope(|ui| {
@@ -621,11 +637,11 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
     let measured = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let scope = s.scopes.pop();
-        if hovered && scope.as_ref().is_some_and(|f| f.channels) {
-            s.over_channels_pass = Some(pass);
+        if hovered && let Some(first) = scope.as_ref().and_then(|f| f.channels.clone()) {
+            s.over_channels = Some((pass, first.clone()));
             // A nested scope's channels count for the one around it.
             if let Some(outer) = s.scopes.last_mut() {
-                outer.channels = true;
+                outer.channels.get_or_insert(first);
             }
         }
         scope.map_or(0., |f| f.measured)
@@ -676,6 +692,12 @@ fn take_status() -> Option<ChannelStatus> {
         if s.plain > 0 {
             s.status = None;
             return None;
+        }
+        // The `*_d` rows set a light by their default after the channel
+        // was given: a keyed or driven channel's own light wins.
+        if let Some(light) = s.anim.as_ref().and_then(|a| a.light) {
+            s.status = None;
+            return Some(light);
         }
         let mixed = crate::value_display::is_mixed();
         s.status.take().map(|status| {
@@ -1103,8 +1125,14 @@ pub(crate) fn field(
 /// A checkbox row: no left label, the box at the field column's start and
 /// its text to the right (UIC-115). Clicking either toggles it.
 pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
+    check_with_key(ui, label, label, value)
+}
+
+/// A checkbox with its own key when several rows have the same label (two
+/// falloffs' Use World Transforms).
+pub(crate) fn check_with_key(ui: &mut Ui, key: &str, label: &str, value: &mut bool) -> Response {
     let (rects, _) = frame(ui, None, "");
-    let row = Row::check(label, label, false);
+    let row = Row::check(key, label, false);
     let mut v = Value::Bool(*value);
     let (mixed, layers) = crate::value_display::take_mixed_layers();
     let mut response = field(ui, rects.field, &row, &mut v, mixed);
@@ -1327,20 +1355,75 @@ pub(crate) fn number_keyed_d<T: egui::emath::Numeric>(
     range: std::ops::RangeInclusive<T>,
     tip: &str,
 ) -> Response {
+    let row = Row::number(key, label, unit, default.to_f64()).tip(tip);
+    number_row(ui, row, value, default, range).0
+}
+
+/// `number_d` for a row of a linked group (UIC-56): its field leaves room
+/// for the link button, which the group's first row draws, given the link
+/// as `button`. A click on it picks the next link; its tooltip calls a row
+/// of the group a "field". The caller spreads the edit
+/// ([`linked_edit_mode`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn linked_number_d<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    default: T,
+    unit: Unit,
+    range: std::ops::RangeInclusive<T>,
+    tip: &str,
+    button: Option<&mut LinkMode>,
+) -> Response {
+    let mut row = Row::number(label, label, unit, default.to_f64()).tip(tip);
+    row.linked = true;
+    let (response, field) = number_row(ui, row, value, default, range);
+    if let Some(mode) = button {
+        let rect = widgets::link_cell(field);
+        let id = ui.id().with(("row-link", label));
+        let link = ui.interact(rect, id, Sense::click());
+        #[cfg(test)]
+        crate::ui_inventory::row_rect(&format!("{label} link"), rect);
+        crate::link_mode::paint(ui, &link, *mode);
+        let tip = mode.tip_for("field");
+        if link.on_hover_text(tip).clicked() {
+            *mode = mode.next();
+        }
+    }
+    response
+}
+
+/// The link an edit made this frame in a linked group spreads with: the
+/// group's own `mode`, unless Enter came with modifiers (UIC-57).
+pub(crate) fn linked_edit_mode(ui: &Ui, mode: LinkMode) -> LinkMode {
+    ui.input(|i| match i.key_pressed(egui::Key::Enter) {
+        true => LinkMode::for_enter(i.modifiers, mode),
+        false => mode,
+    })
+}
+
+/// A number row (its unit, label and tooltip in `row`); also gives its
+/// field's rect.
+fn number_row<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    mut row: Row,
+    value: &mut T,
+    default: T,
+    range: std::ops::RangeInclusive<T>,
+) -> (Response, Rect) {
     status(value.to_f64() != default.to_f64());
     set_extra(super::range_labels::extra(
         range.start().to_f64(),
         range.end().to_f64(),
     ));
-    let (rects, label_response) = frame(ui, Some(label), tip);
-    let unit = if T::INTEGRAL && unit == Unit::Scalar {
-        Unit::Count
-    } else {
-        unit
-    };
-    let row = Row::number(key, label, unit, default.to_f64())
-        .range(range.start().to_f64(), range.end().to_f64())
-        .tip(tip);
+    let (rects, label_response) = frame(ui, Some(&row.label), &row.tooltip);
+    if let Kind::Number { unit, .. } = &mut row.kind
+        && T::INTEGRAL
+        && *unit == Unit::Scalar
+    {
+        *unit = Unit::Count;
+    }
+    let row = row.range(range.start().to_f64(), range.end().to_f64());
     let mut v = Value::Number(value.to_f64());
     let mut response = field(ui, rects.field, &row, &mut v, false);
     // The field's text box is placed with `ui.put`, which leaves the
@@ -1360,7 +1443,7 @@ pub(crate) fn number_keyed_d<T: egui::emath::Numeric>(
         response.mark_changed();
     }
     let _ = label_response;
-    response
+    (response, rects.field)
 }
 
 /// A dropdown row (UIC-113) with its status circle against `default` and

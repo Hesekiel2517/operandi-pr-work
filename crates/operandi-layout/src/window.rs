@@ -193,14 +193,13 @@ impl Frame {
             Frame::Panel(slot) | Frame::DockTab(slot) => change(slot),
         }
     }
-    /// Fractions rounded to four places, so a layout read back from the
-    /// window compares equal to the file it came from (LAY-41).
-    fn rounded(&mut self) {
-        let round = |f: &mut f32| *f = (*f * 10000.).round() / 10000.;
+
+    /// Change every share of a split or grid, in file order.
+    fn each_share_mut(&mut self, change: &mut impl FnMut(&mut f32)) {
         match self {
             Frame::Split { children, .. } => children.iter_mut().for_each(|p| {
-                round(&mut p.fraction);
-                p.frame.rounded();
+                change(&mut p.fraction);
+                p.frame.each_share_mut(change);
             }),
             Frame::Grid {
                 column_fractions,
@@ -208,14 +207,23 @@ impl Frame {
                 children,
                 ..
             } => {
-                column_fractions.iter_mut().for_each(round);
-                row_fractions.iter_mut().for_each(round);
-                children.iter_mut().for_each(Frame::rounded);
+                column_fractions.iter_mut().for_each(&mut *change);
+                row_fractions.iter_mut().for_each(&mut *change);
+                children.iter_mut().for_each(|f| f.each_share_mut(change));
             }
-            Frame::ViewArea { frame } | Frame::DockPanel { frame, .. } => frame.rounded(),
-            Frame::DockTabs { children, .. } => children.iter_mut().for_each(Frame::rounded),
+            Frame::ViewArea { frame } | Frame::DockPanel { frame, .. } => {
+                frame.each_share_mut(change)
+            }
+            Frame::DockTabs { children, .. } => {
+                children.iter_mut().for_each(|f| f.each_share_mut(change))
+            }
             Frame::Tabs { .. } | Frame::Panel(_) | Frame::DockTab(_) => {}
         }
+    }
+    /// Fractions rounded to four places, so a layout read back from the
+    /// window compares equal to the file it came from (LAY-41).
+    fn rounded(&mut self) {
+        self.each_share_mut(&mut |f| *f = (*f * 10000.).round() / 10000.);
     }
 }
 
@@ -266,6 +274,29 @@ pub struct WindowLayout {
     /// The toolbox selection when it differs from the open command (UIC-195).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolbox: Option<ToolboxState>,
+    /// The timeline strip when it isn't as the open command leaves it
+    /// (UIC-195, UIC-199); hidden for a layout without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<TimelineState>,
+    /// The sides collapsed to a line at the window's edge (UIC-195). Files
+    /// without it open with nothing collapsed.
+    #[serde(default, skip_serializing_if = "CollapsedSides::is_none")]
+    pub collapsed: CollapsedSides,
+    /// The built-in viewport looks draw every mesh shaded in this layout,
+    /// not the ones being worked on alone (Animate; Jason, 2026-12-30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shade_every_mesh: bool,
+    /// On a copy of a shipped layout: it was made because its arrangement
+    /// changed, so it goes once the arrangement is the shipped one again.
+    /// Copies from before 2026-12-30, when looking around made one too,
+    /// lack it and stay as they are (LSW-63).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_arrangement: bool,
+    /// The panels docked inside the 3D view, by zone ("left", "right",
+    /// "lower"): the zones that aren't closed on their starting content.
+    /// The frame tree never holds them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub zones: BTreeMap<String, ZoneState>,
     /// Set when this file is a palette (layouts stage 6, LAY-50): the
     /// frame is the palette's contents, shown in its own floating window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +330,67 @@ pub struct ToolboxState {
     pub uv_tab: bool,
 }
 
+/// The full-width timeline strip in one layout.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimelineState {
+    pub open: bool,
+    /// In points.
+    pub height: f32,
+}
+
+/// A viewport zone of one layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZoneState {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open: bool,
+    /// The panel or view it shows, by registry name. A name this build
+    /// lacks stays in the file (LAY-49).
+    pub show: String,
+}
+
+/// The slot settings that say how a panel is looked through, not where it
+/// sits: a view's camera and display, and the Items list's filter.
+const LOOK_KEYS: [&str; 3] = ["camera", "display", "filter"];
+
+/// What a layout remembers of its panels apart from the arrangement
+/// (LSW-63): each slot's kind and look settings, in file order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayoutLooks {
+    slots: Vec<SlotLook>,
+    /// What the closed viewport zones show once opened.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    closed_zones: BTreeMap<String, ZoneState>,
+    /// The panels' shares of the main window, when only the window's size
+    /// changed them (the tool bar and the panels' minimums are in points).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shares: Option<Vec<f32>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct SlotLook {
+    kind: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    settings: Value,
+}
+
+/// Which sides of a layout are collapsed to a line at the window's edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollapsedSides {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub left: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub right: bool,
+    /// The panel row under the views.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bottom: bool,
+}
+
+impl CollapsedSides {
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// What makes a layout file a palette (LAY-50, LAY-51).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PaletteInfo {
@@ -310,6 +402,16 @@ pub struct PaletteInfo {
     /// floating window now stays above the main window (UIC-189).
     #[serde(default, skip_serializing_if = "is_false")]
     pub on_top: bool,
+}
+
+impl LayoutLooks {
+    /// These, with the panels looked through as in `doc`.
+    pub fn with_views_of(&self, doc: &WindowLayout) -> Self {
+        Self {
+            shares: self.shares.clone(),
+            ..doc.looks()
+        }
+    }
 }
 
 impl WindowLayout {
@@ -336,6 +438,7 @@ impl WindowLayout {
     /// The same layout with fractions rounded, for comparing.
     pub fn canonical(&self) -> Self {
         let mut out = self.clone();
+        out.own_arrangement = false;
         out.frame.rounded();
         for w in &mut out.windows {
             w.frame.rounded();
@@ -347,6 +450,130 @@ impl WindowLayout {
     /// kept only once it differs from the shipped one).
     pub fn same_as(&self, other: &Self) -> bool {
         self.canonical() == other.canonical()
+    }
+
+    fn each_slot_mut(&mut self, change: &mut impl FnMut(&mut Slot)) {
+        self.frame.each_slot_mut(change);
+        for window in &mut self.windows {
+            window.frame.each_slot_mut(change);
+        }
+    }
+
+    /// Take the look settings out of every slot, leaving the arrangement.
+    fn take_looks(&mut self) -> LayoutLooks {
+        let mut looks = Vec::new();
+        self.each_slot_mut(&mut |slot| {
+            let mut look = serde_json::Map::new();
+            if let Value::Object(settings) = &mut slot.settings {
+                for key in LOOK_KEYS {
+                    if let Some(value) = settings.remove(key).filter(|v| !v.is_null()) {
+                        look.insert(key.into(), value);
+                    }
+                }
+                if settings.is_empty() {
+                    slot.settings = Value::Null;
+                }
+            }
+            looks.push(SlotLook {
+                kind: slot.kind.clone(),
+                settings: if look.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Object(look)
+                },
+            });
+        });
+        let closed_zones = std::mem::take(&mut self.zones);
+        let (open, closed_zones) = closed_zones.into_iter().partition(|(_, zone)| zone.open);
+        self.zones = open;
+        LayoutLooks {
+            slots: looks,
+            shares: None,
+            closed_zones,
+        }
+    }
+
+    /// How this layout's panels are looked through.
+    pub fn looks(&self) -> LayoutLooks {
+        self.clone().take_looks()
+    }
+
+    /// This layout with `looks` in place of its own, or `None` when they
+    /// are another arrangement's (the shipped layout changed since).
+    pub fn with_looks(&self, looks: &LayoutLooks) -> Option<Self> {
+        let mut out = self.clone();
+        let own = out.take_looks();
+        let kinds = |looks: &LayoutLooks| -> Vec<String> {
+            looks.slots.iter().map(|l| l.kind.clone()).collect()
+        };
+        if kinds(&own) != kinds(looks) {
+            return None;
+        }
+        if let Some(shares) = &looks.shares {
+            if out.shares().len() != shares.len() {
+                return None;
+            }
+            let mut shares = shares.iter();
+            let mut take = |f: &mut f32| *f = shares.next().copied().unwrap_or(*f);
+            out.frame.each_share_mut(&mut take);
+        }
+        for (zone, state) in &looks.closed_zones {
+            out.zones
+                .entry(zone.clone())
+                .or_insert_with(|| state.clone());
+        }
+        let mut looks = looks.slots.iter();
+        out.each_slot_mut(&mut |slot| {
+            let Some(Value::Object(look)) = looks.next().map(|l| &l.settings) else {
+                return;
+            };
+            for key in LOOK_KEYS {
+                if let Some(value) = look.get(key) {
+                    slot.settings[key] = value.clone();
+                }
+            }
+        });
+        Some(out)
+    }
+
+    /// Whether two layouts arrange the window the same way, however their
+    /// views are turned (LSW-63: looking around isn't an edit).
+    pub fn same_arrangement(&self, other: &Self) -> bool {
+        let (mut a, mut b) = (self.clone(), other.clone());
+        a.take_looks();
+        b.take_looks();
+        a.same_as(&b)
+    }
+
+    /// Every split's shares of the main window, rounded, in file order.
+    fn shares(&self) -> Vec<f32> {
+        let mut out = Vec::new();
+        let mut frame = self.canonical().frame;
+        frame.each_share_mut(&mut |f| out.push(*f));
+        out
+    }
+
+    /// The looks to remember when `shipped` is this arrangement in a window
+    /// of another size, or `None` when more than the shares differs.
+    /// `by_window`: the shares just followed the window's size. Otherwise
+    /// they must be the ones already in `known`.
+    pub fn looks_in_another_size(
+        &self,
+        shipped: &Self,
+        by_window: bool,
+        known: Option<&LayoutLooks>,
+    ) -> Option<LayoutLooks> {
+        let shares = Some(self.shares());
+        if !by_window && known.is_none_or(|looks| looks.shares != shares) {
+            return None;
+        }
+        let (mut a, mut b) = (self.clone(), shipped.clone());
+        a.frame.each_share_mut(&mut |f| *f = 0.);
+        b.frame.each_share_mut(&mut |f| *f = 0.);
+        a.same_arrangement(&b).then(|| LayoutLooks {
+            shares,
+            ..self.looks()
+        })
     }
 }
 
@@ -908,6 +1135,11 @@ mod tests {
             windows: Vec::new(),
             palette: None,
             toolbox: None,
+            timeline: None,
+            collapsed: CollapsedSides::default(),
+            shade_every_mesh: false,
+            own_arrangement: false,
+            zones: BTreeMap::new(),
             mode_bar_bottom: false,
             toolbar_mode: None,
             compact_buttons: None,
@@ -1054,6 +1286,11 @@ mod tests {
             windows: Vec::new(),
             palette: None,
             toolbox: None,
+            timeline: None,
+            collapsed: CollapsedSides::default(),
+            shade_every_mesh: false,
+            own_arrangement: false,
+            zones: BTreeMap::new(),
         };
         assert!(mk(0.169_44).same_as(&mk(0.169_444_4)));
         assert!(!mk(0.2).same_as(&mk(0.3)));

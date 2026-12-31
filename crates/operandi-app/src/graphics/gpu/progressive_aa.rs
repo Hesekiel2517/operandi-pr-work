@@ -381,14 +381,14 @@ impl ViewportGpu {
 }
 
 /// A centred first sample, then a low-discrepancy subpixel sequence in clip
-/// units. Store it in the two otherwise unused camera uniform lanes.
+/// units, on top of the picture's own offset (`camera_uniform`).
 fn jitter(camera: &mut [f32; 24], size: [u32; 2], sample: u8) {
     if sample <= 1 {
         return;
     }
     let index = u32::from(sample - 1);
-    camera[7] = (radical_inverse(index, 2) - 0.5) * 2. / size[0] as f32;
-    camera[11] = (radical_inverse(index, 3) - 0.5) * 2. / size[1] as f32;
+    camera[7] += (radical_inverse(index, 2) - 0.5) * 2. / size[0] as f32;
+    camera[11] += (radical_inverse(index, 3) - 0.5) * 2. / size[1] as f32;
 }
 
 fn radical_inverse(mut index: u32, base: u32) -> f32 {

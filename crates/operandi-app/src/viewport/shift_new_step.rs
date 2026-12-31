@@ -45,19 +45,6 @@ impl Operandi {
         if !self.run_ok(Command::Continue) {
             return input::GestureKind::Blocked;
         }
-        // A fresh Extrude makes its zero-distance extrusion on the press,
-        // as its first press does (DT-Q10).
-        let fresh_extrude = tool == Tool::Extrude
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|l| !l.applied)
-            && !self.editor.i2_active();
-        if fresh_extrude && !self.start_fresh_extrude() {
-            return input::GestureKind::Blocked;
-        }
         let handle = handle.unwrap_or(match tool {
             // DT-10 (measured on Polygon Bevel): its new step hauls faster.
             Tool::Bevel => OFF_HANDLE_NEW_STEP,

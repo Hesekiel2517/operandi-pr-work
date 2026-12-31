@@ -34,6 +34,15 @@ _Static_assert(offsetof(OpMeshCall, seconds) == 56, "call seconds offset");
 _Static_assert(offsetof(OpMeshCall, action_center) == 64, "call action center offset");
 _Static_assert(offsetof(OpMeshCall, symmetry) == 160, "call symmetry offset");
 _Static_assert(sizeof(OpMeshCall) == 192, "call size");
+_Static_assert(offsetof(OpToolEventCall, kind) == 16, "event kind offset");
+_Static_assert(offsetof(OpToolEventCall, position) == 32, "event position offset");
+_Static_assert(offsetof(OpToolEventCall, hit_item) == 152, "event hit offset");
+_Static_assert(offsetof(OpToolEventCall, ray_origin) == 168, "event ray offset");
+_Static_assert(offsetof(OpToolEventCall, handle) == 232, "event handle offset");
+_Static_assert(offsetof(OpToolEventCall, world) == 264, "event world offset");
+_Static_assert(offsetof(OpToolEventCall, state) == 392, "event state offset");
+_Static_assert(sizeof(OpToolEventCall) == 408, "event size");
+_Static_assert(sizeof(OpToolStepHeader) == 24, "step header size");
 #endif
 
 #include "operandi_mesh_packet.h"

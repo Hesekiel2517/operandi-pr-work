@@ -95,6 +95,15 @@ fn api4_abi_short_prefix_never_reads_a_missing_slot() {
         assert_eq!(offset_of!(MeshCall, action_center), 64);
         assert_eq!(offset_of!(MeshCall, symmetry), 160);
         assert_eq!(size_of::<MeshCall>(), 192);
+        assert_eq!(offset_of!(ToolEventCall, kind), 16);
+        assert_eq!(offset_of!(ToolEventCall, position), 32);
+        assert_eq!(offset_of!(ToolEventCall, hit_item), 152);
+        assert_eq!(offset_of!(ToolEventCall, ray_origin), 168);
+        assert_eq!(offset_of!(ToolEventCall, handle), 232);
+        assert_eq!(offset_of!(ToolEventCall, world), 264);
+        assert_eq!(offset_of!(ToolEventCall, state), 392);
+        assert_eq!(size_of::<ToolEventCall>(), 408);
+        assert_eq!(size_of::<ToolStepHeader>(), 24);
     }
 
     let short = TableHeader {

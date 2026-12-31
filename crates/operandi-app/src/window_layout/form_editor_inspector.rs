@@ -29,12 +29,14 @@ const TITLE_ARROW: f32 = 16.;
 
 /// The selection modes When It Shows offers: the button and its
 /// `operandi.mode.is` word, in the mode bar's order.
-const MODES: [(&str, &str); 5] = [
+const MODES: [(&str, &str); 7] = [
     ("Vertices", "vertex"),
     ("Edges", "edge"),
     ("Polygons", "polygon"),
     ("Items", "item"),
     ("Materials", "material"),
+    ("Center", "center"),
+    ("Pivot", "pivot"),
 ];
 
 /// The command a mode condition runs.
@@ -664,9 +666,14 @@ mod tests {
             "in the mode bar's order"
         );
         assert_eq!(
-            mode_words("operandi.mode.is center"),
+            mode_words("operandi.mode.is pivot center"),
+            Some(vec!["center", "pivot"]),
+            "the two frame modes come last"
+        );
+        assert_eq!(
+            mode_words("operandi.mode.is uv"),
             None,
-            "not one of the five"
+            "not a selection mode"
         );
         assert_eq!(mode_words("Drop Weld"), None, "another condition");
         assert_eq!(

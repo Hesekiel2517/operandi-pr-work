@@ -225,16 +225,18 @@ impl crate::Operandi {
         }
         display
     }
-    /// At launch, after the layout opened: every 3D view starts on the
-    /// new-view look (Performance, or the user's own "Default for 3D Viewport"),
-    /// whatever look its layout was saved with (Jason 2026-12-20: a heavy
-    /// scene must never open straight into Lux). Switching layouts later
-    /// in the session still brings their saved looks.
+    /// At launch, after the layout opened: every 3D view starts in the
+    /// new-view Shading Style (Performance, or the one in the user's own
+    /// "Default for 3D Viewport"), whatever its layout was saved with
+    /// (Jason 2026-12-20: a heavy scene must never open straight into Lux).
+    /// The other Viewport Properties the user changed stay (#3054).
+    /// Switching layouts later in the session still brings their saved looks.
     pub(crate) fn start_views_on_new_look(&mut self) {
         let fresh = self.new_view_display();
-        self.display = fresh.clone();
+        let presets = self.viewport_presets();
+        self.display = self.display.at_launch(&fresh, &presets);
         for display in self.displays.values_mut() {
-            *display = fresh.clone();
+            *display = display.at_launch(&fresh, &presets);
         }
     }
     /// Hand what core reads (new names, Backdrop sizing) and the new-view

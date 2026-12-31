@@ -1531,6 +1531,84 @@ fn duplicate_tab_instance_rows_grey_and_run() {
     assert_eq!(a.editor.scene.instance_source(copy), Some(other));
 }
 
+// Propagate kit port: the two buttons under Instances grey until the
+// selection has a source picked last and something to work on, then run
+// their commands as one undo step each.
+#[test]
+fn duplicate_tab_propagate_and_replace_rows_grey_and_run() {
+    let ctx = Context::default();
+    let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+    let why = |a: &Operandi, line: &str| a.line_state(line).unwrap().unavailable;
+    let source = a.editor.scene.items[0].id;
+    a.run(Command::NewMesh);
+    let target = a.editor.scene.selection.item.unwrap();
+    a.run(Command::SelectItem(Some(source)));
+    for line in ["item.propagate", "item.replaceWithInstance"] {
+        assert!(why(&a, line).is_some(), "{line} with only a source");
+    }
+    // The first id is the item picked last: the source.
+    a.run(Command::SelectItems(vec![source, target]));
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "item.propagate", Modifiers::NONE);
+    let copy = a.editor.scene.selection.item.unwrap();
+    assert_eq!(a.editor.scene.instance_source(copy), Some(source));
+    a.execute("undo");
+    assert!(a.editor.scene.item(copy).is_none());
+    a.run(Command::SelectItems(vec![source, target]));
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "item.replaceWithInstance", Modifiers::NONE);
+    assert!(a.editor.scene.item(target).is_none(), "{}", a.status);
+    let made = a.editor.scene.selection.item.unwrap();
+    assert_eq!(a.editor.scene.instance_source(made), Some(source));
+}
+
+/// PKT-Q10: a mesh's Keep Copies in Place row shows once it has an instance,
+/// and a click sets it as one undo step.
+#[test]
+fn keep_copies_in_place_shows_on_a_mesh_with_instances() {
+    let ctx = Context::default();
+    let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+    let source = a.editor.scene.items[0].id;
+    let row = |a: &mut Operandi, events: Vec<egui::Event>| {
+        let item = a.editor.scene.item(source).unwrap().clone();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240., 120.))),
+            events,
+            ..Default::default()
+        };
+        let mut rect = Rect::NOTHING;
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                rect = ui.scope(|ui| a.keep_copies_row(ui, &item)).response.rect;
+            });
+        });
+        rect
+    };
+    assert_eq!(row(&mut a, vec![]).height(), 0., "no instances, no row");
+    a.run(Command::NewMesh);
+    let target = a.editor.scene.selection.item.unwrap();
+    a.run(Command::SelectItems(vec![source, target]));
+    a.execute("item.replaceWithInstance");
+    let steps = a.editor.history.undo.len();
+    let at = row(&mut a, vec![]).center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    row(&mut a, vec![egui::Event::PointerMoved(at), press(true)]);
+    row(&mut a, vec![press(false)]);
+    let on = |a: &Operandi| {
+        let item = a.editor.scene.item(source).unwrap();
+        item.common.keep_copies_in_place
+    };
+    assert!(on(&a), "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.execute("undo");
+    assert!(!on(&a));
+}
+
 // UIC-160/223: the Create buttons use the ordinary command and show its active state.
 #[test]
 fn create_tab_primitives_start_with_automatic_action_center() {
@@ -1678,5 +1756,27 @@ fn brush_vertex_maps_use_dedicated_art_in_both_themes() {
                 "{slug} at {px}px"
             );
         }
+    }
+}
+
+/// #1907: Instance sits with Duplicate on the Duplicate tab and brings the
+/// children; held Alt, it leaves them out.
+#[test]
+fn duplicate_tab_instance_button_brings_children_and_alt_leaves_them() {
+    let ctx = Context::default();
+    for (modifiers, new_items) in [(Modifiers::NONE, 2), (Modifiers::ALT, 1)] {
+        let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+        let parent = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let child = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(child).unwrap().parent = Some(parent);
+        a.run(Command::SelectItem(Some(parent)));
+        draw(&mut a, &ctx, TALL, vec![]);
+        let before = a.editor.scene.items.len();
+        click_tall(&mut a, &ctx, "Instance", modifiers);
+        let scene = &a.editor.scene;
+        assert_eq!(scene.items.len(), before + new_items, "{}", a.status);
+        let copy = scene.selection.item.unwrap();
+        assert_eq!(scene.instance_source(copy), Some(parent));
     }
 }

@@ -1693,6 +1693,7 @@ impl Operandi {
         let Some(settings) = item.camera.clone() else {
             return;
         };
+        self.camera.pan_zoom_for(id);
         let navigated = self
             .camera
             .synced
@@ -1748,6 +1749,7 @@ impl Operandi {
         // Perspective or Orthographic view. The camera's own roll (a turn
         // about its Z axis) shows, as in the Preview and the render (#943).
         c.set_orientation(toward, frame.up);
+        c.pan_zoom_from_item(picture, r);
         c.synced = Some(c.placement());
         c.settling = None;
     }
@@ -1761,6 +1763,11 @@ impl Operandi {
     fn navigation_settled(&mut self) -> bool {
         let now = std::time::Instant::now();
         let placement = self.camera.placement();
+        // Game Navigation writes the whole walk when it ends (GNV-20).
+        if self.game_navigation.on {
+            self.camera.settling = Some((placement, now));
+            return false;
+        }
         if self.pointer_held || self.navigation.is_some() {
             // Already settled: the release writes at once.
             let past = now.checked_sub(SETTLE).unwrap_or(now);
@@ -1789,6 +1796,8 @@ impl Operandi {
     /// now: before Undo or Redo (which would otherwise act on the step
     /// before it) and on leaving the view.
     pub(crate) fn flush_camera_view(&mut self) {
+        // So does a move made in the Preview's picture.
+        self.flush_preview_view();
         if self.camera.settling.is_none() || self.pointer_held || self.navigation.is_some() {
             return;
         }
@@ -1868,8 +1877,14 @@ impl Operandi {
     }
 
     /// Where the render picture sits in this Camera view of `r`, with
-    /// Film Offset applied. `None` outside Camera view.
+    /// Film Offset and 2D Pan/Zoom applied. `None` outside Camera view.
     pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
+        let whole = self.whole_camera_picture(r)?;
+        Some(self.camera.pan_zoom.shown_picture(whole))
+    }
+
+    /// The same without 2D Pan/Zoom: the whole picture, fitted in `r`.
+    pub(crate) fn whole_camera_picture(&self, r: Rect) -> Option<Rect> {
         let id = self.through_camera().filter(|_| self.camera.through)?;
         let scene = &self.editor.scene;
         let settings = scene.item(id)?.camera.as_ref()?;
@@ -1929,6 +1944,7 @@ impl Operandi {
     pub(crate) fn frame_opened_document(&mut self) {
         // What the view last matched belongs to the document it replaced.
         self.camera.settling = None;
+        self.camera.drop_pan_zoom();
         if self.camera.looks_through() {
             self.camera.synced = None;
             if self.through_light().is_some()
@@ -1944,6 +1960,7 @@ impl Operandi {
     /// Back to an ordinary Perspective view from Camera or Light view.
     pub(crate) fn leave_camera_view(&mut self) {
         self.flush_camera_view();
+        self.camera.drop_pan_zoom();
         if self.camera.looks_through() {
             match self.camera.own_view.take() {
                 // Back where the view was before it looked through the item.
@@ -2079,8 +2096,9 @@ impl Operandi {
     }
 
     /// A number control shown in `scale` units (1000 for mm, 100 for %,
-    /// degrees for angles via `to_shown`). One undo step when the drag or
-    /// typing ends.
+    /// degrees for angles via `to_shown`). A " m" row is a distance: it reads
+    /// and shows the user's units. One undo step when the drag or typing
+    /// ends.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn locator_number(
         &mut self,
@@ -2103,6 +2121,8 @@ impl Operandi {
         if drafting {
             crate::form::rows::mixed(false);
         }
+        // Metres drag as slowly as the other distance fields do.
+        let speed = if suffix == " m" { 0.01 } else { 0.1 };
         let response = ui
             .horizontal(|ui| {
                 crate::option_row::label(ui, label);
@@ -2110,9 +2130,8 @@ impl Operandi {
                     ui.add(
                         crate::numeric_tab::DragValue::new(&mut shown)
                             .range(range)
-                            .speed(0.1)
-                            .max_decimals(3)
-                            .suffix(suffix),
+                            .speed(speed)
+                            .unit(suffix, 3),
                     )
                 })
             })

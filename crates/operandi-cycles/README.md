@@ -32,6 +32,7 @@ from the shader tree) and streams progressive renders back.
 - `src/section_cut.rs`: Section Cuts taken out of those meshes, and their
   cut faces, before any renderer gets them.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.
+- `src/quit.rs`: stops the running renders when the app quits.
 - `src/volumes.rs`: smoke, fire and VDB Volumes as Cycles volumes (OpenVDB
   files read by OpenVDB in the library, or dense voxels from memory);
   `examples/fire_probe.rs` simulates a flame and renders it.
@@ -54,6 +55,15 @@ do.
   (a struct, enum value or function) and bump `OC_ABI_VERSION` there and
   in `src/lib.rs`, then rerun `scripts/build-cycles.sh`. The app compares
   versions and struct sizes before its first render.
+- **Never leave `main` while a render runs.** The system then frees locks
+  and graphics card programs the render thread still uses, and the app
+  crashes on its way out. Call `quit::stop_renders` first. Renders through
+  `ffi::render` are counted there by themselves; a live session stops when
+  it is dropped.
+- **An error thrown on Cycles' own thread** ends the render with a message
+  (`cycles/patches/render-thread-errors.patch`). When Cycles is updated,
+  keep that patch: without it such an error closes the app.
+  `render_error_tests.rs` checks it.
 - **Baking has limits set by Cycles.** It bakes one object per render, so
   `bake.rs` runs one render per object that shows. Position and Normal
   passes stop the pixel and get renders of their own. The Background pass,

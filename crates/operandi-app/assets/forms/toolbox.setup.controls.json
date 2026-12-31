@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "toolbox.setup.controls",
+  "label": "Controls",
+  "exported": true,
+  "controls": [
+    {
+      "divider": "Command Regions",
+      "id": "controls-regions"
+    },
+    {
+      "command": "cmdRegions.disable",
+      "label": "Disable Command Regions",
+      "tooltip": "Clicks on a command region are ordinary clicks · cmdRegions.disable"
+    },
+    {
+      "command": "gesture.enable",
+      "label": "Command Region Tool",
+      "tooltip": "On, a click on a region does only what the region does; off, it selects the mesh as well · gesture.enable"
+    },
+    {
+      "command": "poly.pcrAssign",
+      "label": "Assign Command Region…",
+      "tooltip": "Make the selected polygons a region that selects an item and runs a command when clicked · poly.pcrAssign"
+    },
+    {
+      "widget": "controls.region"
+    },
+    {
+      "divider": "Select Region",
+      "id": "controls-select"
+    },
+    {
+      "widget": "controls.selectByName"
+    },
+    {
+      "command": "poly.pcrSelect set",
+      "label": "Set",
+      "tooltip": "Select only the regions the selected polygons are in · poly.pcrSelect"
+    },
+    {
+      "command": "poly.pcrSelect add",
+      "label": "Add",
+      "tooltip": "Grow the selection to the whole regions it touches · poly.pcrSelect"
+    },
+    {
+      "command": "poly.pcrSelect remove",
+      "label": "Remove",
+      "tooltip": "Take the regions the selection touches out of it · poly.pcrSelect"
+    },
+    {
+      "command": "poly.pcrSelect toggle",
+      "label": "Toggle",
+      "tooltip": "Turn each polygon of the touched regions on or off · poly.pcrSelect"
+    },
+    {
+      "divider": "Region Polygons",
+      "id": "controls-polygons"
+    },
+    {
+      "command": "poly.pcrAdd",
+      "label": "Add to Command Region",
+      "tooltip": "The selected polygons join the region some of them are in · poly.pcrAdd"
+    },
+    {
+      "widget": "controls.clearByName"
+    },
+    {
+      "command": "poly.pcrClear",
+      "label": "Clear",
+      "tooltip": "Take the selected polygons out of their region · poly.pcrClear"
+    }
+  ]
+}

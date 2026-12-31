@@ -11,7 +11,7 @@
 //! untouched, so Restore brings back the splits exactly. It is the same
 //! view enlarged: its camera and display settings are never copied.
 use crate::unavailable::Gate;
-use crate::view::view_lock;
+use crate::view::{pan_zoom_2d, view_lock};
 use crate::view_display::TransparencyMode;
 use crate::*;
 
@@ -728,6 +728,8 @@ pub fn hovered_view_action(action: &str) -> bool {
         || action.eq_ignore_ascii_case(TOGGLE_TRANSPARENCY)
         || action.eq_ignore_ascii_case(TOGGLE_ANALYSIS)
         || action.eq_ignore_ascii_case(view_lock::COMMAND)
+        || action.eq_ignore_ascii_case(pan_zoom_2d::COMMAND)
+        || action.eq_ignore_ascii_case(pan_zoom_2d::RESET)
 }
 
 /// Pies whose entries change one view: opened by key over a view, they

@@ -150,11 +150,8 @@ impl Editor {
             return Err("Drop or Cancel the active tool or selection before using Pen".into());
         }
         self.scene.validate()?;
-        if self.scene.workplane.fixed
-            || self.action_context != ActionContext::default()
-            || self.spatial_falloff.is_some()
-        {
-            return Err("Pen needs the work plane off, the default action center, and no falloff, constraints or snapping".into());
+        if self.scene.workplane.fixed || self.action_context != ActionContext::default() {
+            return Err("Pen needs the work plane off, the default action center, and no constraints or snapping".into());
         }
         if self.scene.selection.mode == Mode::Item {
             return Err("Pen works in Vertex, Edge or Polygon mode".into());

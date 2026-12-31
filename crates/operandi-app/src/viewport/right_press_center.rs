@@ -10,6 +10,10 @@
 //! (RB-01). With a Linear or Radial falloff the right drag shapes the
 //! falloff instead (RB-08, RB-09). Navigation bindings are checked before
 //! any of this (RB-11), and Alt is always navigation (`input::navigation`).
+//!
+//! Tools that build on the selection (Extrude, the bevels and so on) already
+//! show their handles, so a right-click changes nothing there and opens no
+//! menu (RCT-02..04). Bend and Taper take it as a left click (RCT-06).
 use super::*;
 use glam::DMat4;
 use operandi_core::{CenterMode, CenterPress, Symmetry};
@@ -35,6 +39,9 @@ pub(crate) enum RightFalloffDrag {
 /// right click) leaves the falloff as it was, since core refuses a Linear
 /// falloff whose Start and End meet (provisional, RB-Q01).
 const MIN_LINEAR_LENGTH: f64 = 1e-9;
+
+/// The Deform tab's Taper row, which is the Scale tool with a falloff.
+const TAPER_PRESET: &str = "xfrm.taper";
 
 impl Operandi {
     /// A right press (no navigation binding, no Alt) with a live tool,
@@ -79,8 +86,12 @@ impl Operandi {
         modifiers: egui::Modifiers,
     ) -> Option<input::GestureKind> {
         let tool = self.editor.session.live.as_ref()?.tool;
+        // RCT-06: Bend answers on the release (`right_click_placed_tool`).
+        if tool == Tool::Bend && modifiers.is_none() {
+            return Some(input::GestureKind::Blocked);
+        }
         // #1778: Extend's combined handles also use the picked Element
-        // frame (UIC-320), including while it is waiting for its first click.
+        // frame (UIC-320), before and after its first drag.
         let extend_pick =
             tool == Tool::EdgeExtend && self.editor.action_context.press() == CenterPress::Pick;
         if modifiers.shift || !(tool.transforms_items() || extend_pick) {
@@ -88,6 +99,26 @@ impl Operandi {
         }
         self.right_place_center(tool, pos, r);
         Some(input::GestureKind::Blocked)
+    }
+
+    /// RCT-01, RCT-06: a right-click that doesn't move does what a left
+    /// click does for Bend and Taper, whose centre comes from the click: it
+    /// starts the waiting tool there, and moves a live Bend's centre (a live
+    /// Taper's goes there on the press, RB-02). Only these two are measured
+    /// (RCT-Q01). A right drag stays what it was.
+    pub(super) fn right_click_placed_tool(&mut self, pos: Pos2, r: Rect) {
+        let Some(tool) = self.editor.session.live.as_ref().map(|l| l.tool) else {
+            return;
+        };
+        let preset = self.editor.session.preset.as_ref();
+        let taper = preset.is_some_and(|p| p.tool == tool && p.id == TAPER_PRESET);
+        if self.editor.is_armed() {
+            if tool == Tool::Bend || taper {
+                self.start_armed_tool(pos, r);
+            }
+        } else if tool == Tool::Bend {
+            self.begin_bend(pos, r);
+        }
     }
 
     /// RB-02: the left press's placement for the Action Center in force,

@@ -10,6 +10,8 @@ drag), mesh instances and Replicators.
   grid, circle).
 - `duplicate_items.rs`, `duplicate_copier.rs`: the item copier (a new item
   per copy, or an instance).
+- `mirror_slice.rs`: Mirror's Slice at Plane: cuts what is copied along the
+  plane and drops the far part, for the tool and the Mesh Stack step.
 - `duplicate_sweep.rs`: Lathe (Circle placer + Sweep copier).
 - `duplicate_transform.rs`: the Transform buttons (Transform Array,
   Radial Array, Scatter).
@@ -23,6 +25,8 @@ drag), mesh instances and Replicators.
   and render expansion path.
 - `replica_carry.rs`: where an Instancer's own transform puts its copies,
   and what carries the kept ones along while it is dragged in the view.
+- `replica_center.rs`: an Instancer's Keep Copies in Place, for when
+  their mesh's center moves (off: the copies move against it).
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
   removal before placement; `array_generator.rs`: the Array Generator's
   grid, circle and line.
@@ -42,10 +46,13 @@ drag), mesh instances and Replicators.
 - `onion_shapes.rs`: the shapes of an actor's onion skins
   (`anim/actors/onion.rs` picks their times).
 - `radial.rs`: analytic face primitives used by the radial tools.
+- `propagate_item.rs`, `propagate_children.rs`, `replace_with_instance.rs`:
+  Propagate and Replace with Instance, the Duplicate tab's last two
+  Instances buttons (ported from the h3d_propagate_tools kit, MIT).
 
 ## Testing
 
-- `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
+- `tests/duplicate_tools.rs`, `mirror_slice.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
   `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`,
   `point_attributes.rs`, `point_stream.rs`.

@@ -52,12 +52,15 @@ These choose what comes back:
 | `time=2.5` | Reads the scene at that many seconds, without moving the timeline. |
 | `transforms=True` | Only where the camera, lights and meshes are. Small enough to ask for many times a second. |
 | `matrices="none"` | Leaves out the position of every scattered copy. |
+| `job="4"` | The scene as it was when that render started. A kit that [renders with a command](renderers.md#render-with-a-command) gets it from `job.scene_snapshot()`. |
 
 ## Follow scene changes from a render bridge
 
 Use `operandi.scene_snapshot(transforms=True)` in Python or run
 `operandi.scene.snapshot transforms:true` to read the document's camera,
-lights and mesh transforms during a move. This mode always reads the
+lights and mesh transforms during a move. Items moved by a channel link, a
+constraint or an expression are where the rig puts them, as in the full
+answer. This mode always reads the
 current document and ignores `time`, `geometry`, `matrices` and `lxo`.
 For a bridge that follows the 3D view, `operandi.view_camera()` also includes the `camera` item ID
 while you look through a scene camera. Its eye follows the view during

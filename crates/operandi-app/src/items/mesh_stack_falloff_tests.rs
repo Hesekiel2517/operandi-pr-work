@@ -383,3 +383,53 @@ fn a_first_falloff_keeps_its_step_open_and_gives_the_group_an_arrow() {
     press(&mut a, step);
     assert_eq!(arrow(&a), None, "the step's own arrow still folds it all");
 }
+
+/// #2939: the Y and Z rows of a falloff's two vectors (Start and End, or
+/// Center and Size) are separate fields: typing in one changes only it.
+#[test]
+fn each_falloff_vector_field_edits_only_its_own_channel() {
+    use super::mesh_stack_tests::{TALL, type_into};
+    const TYPED: f64 = 3.25;
+    for kind in ["linear", "radial", "cylinder"] {
+        let (mut a, ctx, op) = stacked();
+        a.run_command_line(&format!("meshop.falloffAdd type:{kind}"));
+        let falloff = rows(&a, op)[0].0;
+        a.pick_op_falloff(op, falloff);
+        let values = |a: &Operandi| -> Vec<glam::DVec3> {
+            let item = a.editor.scene.item(falloff).unwrap();
+            let mut first = item.falloff.as_ref().unwrap().layers.first;
+            crate::mesh_stack_falloff_ui::handle_vectors(&mut first)
+                .into_iter()
+                .map(|(_, _, v)| *v)
+                .collect()
+        };
+        let labels = match kind {
+            "linear" => ["Start X", "End X"],
+            _ => ["Center X", "Size X"],
+        };
+        draw(&mut a, &ctx, TALL, vec![]);
+        crate::ui_inventory::take_rects();
+        draw(&mut a, &ctx, TALL, vec![]);
+        let rects = crate::ui_inventory::take_rects();
+        let tops = labels.map(|l| rects[l].center());
+        // Three rows from one vector's X to the next one's.
+        let row = (tops[1].y - tops[0].y) / 3.;
+        for (vector, top) in tops.into_iter().enumerate() {
+            for axis in 0..3 {
+                let mut expected = values(&a);
+                let typed = TYPED + (vector * 3 + axis) as f64;
+                expected[vector][axis] = typed;
+                let at = top + vec2(0., row * axis as f32);
+                type_into(&mut a, &ctx, at, &typed.to_string());
+                for (now, want) in values(&a).iter().zip(&expected) {
+                    assert!(
+                        now.abs_diff_eq(*want, 1e-6),
+                        "{kind} {} axis {axis}: {:?}, not {expected:?}",
+                        labels[vector],
+                        values(&a)
+                    );
+                }
+            }
+        }
+    }
+}

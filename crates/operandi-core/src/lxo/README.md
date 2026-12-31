@@ -22,7 +22,11 @@ Export writes the minimal "LXE" profile Operandi reads back.
   layers.
 - `actor_import.rs`: actors, their actions, drivers and onion skinning
   (spec actors-actions, AF-01..13).
-- `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `mesh_stack_import.rs`: Mesh Operations as Mesh Stack steps (spec
+  lxo-mesh-operations, LMO-xx) in the order of the file's list, with the
+  Morph Influences (`morph_influence_import.rs`) in their place between them. `mesh_op_words.rs` has how the file writes
+  their choices. Open: docs/questions/lxo-mesh-operations.md.
+- `channel_set_import.rs`: channel sets (spec lxo-channel-sets) and key sets.
 - `dynamics_import.rs`: Modo's dynamics setup (rigid bodies, the
   solver, Hinge/Point/Spring constraints, forces) as Operandi physics
   items and body blocks; what has no equivalent is listed in the report.
@@ -63,6 +67,10 @@ Export writes the minimal "LXE" profile Operandi reads back.
   shared with presets. `place` adds locators and pictures once the scene
   exists. Settings whose stored form isn't measured are in its `*_UNREAD`
   tables and get counted (docs/questions/lxo-texture-layers.md).
+- `environment_import.rs`: environments with their material and the layers
+  above it, through the same converter (spec lxo-environments, LEV-xx;
+  docs/questions/lxo-environments.md). Their pictures are placed by
+  `render/sky_placement.rs`.
 - `preset_items.rs`: `.lxp` presets for the material converter.
 - `metadata.rs`, `q001.rs`, `wire.rs`: small fixed byte profiles.
 

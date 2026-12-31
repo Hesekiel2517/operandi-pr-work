@@ -33,7 +33,27 @@ view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
-Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo. An open tool is dropped when you switch.
+Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo.
+
+### With a tool on
+
+Clicking a mode's button finishes what the tool has made and keeps the tool
+on. Its handles go, and nothing changes until you use it again: the next click
+in the view brings the handles back, and the next drag starts a new result on
+what the new mode has selected.
+
+- In **Edges**, **Vertices** or **Polygons** with nothing selected, most
+  tools work on the whole mesh.
+- In **Items**, **Move**, **Rotate** and **Scale** change the whole item,
+  **Bevel** works on every polygon and **Edge Bevel** on every edge.
+- **Cube** and **Pen** start a second shape in the same mesh.
+- **Smooth** works once more on the kept result at the next click.
+
+**Undo** takes back the new result first, then the mode change, then the
+earlier result.
+
+A tool that can't work in the new mode is dropped. The mode keys always drop
+the tool.
 
 ### Pick meshes from the keyboard
 
@@ -42,8 +62,8 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, set **Space Bar** to **Drop Tool and
-Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+To switch modes with the space bar, put **Select Next Mode** on **Space** in
+**System > Input Map…** and give **Mini Properties** another key. Then:
 
 - **With a tool on**, a tap of **Space** drops the tool. The selection and
   the selection mode stay as they are.
@@ -55,18 +75,23 @@ Change Mode** in **Edit > Preferences > Input**, under **Keys**:
 - Holding **Space** still opens the
   [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
 
-**Space Bar** starts as **Mini Properties**: a tap shows or hides
-[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
-follows the **Mini Properties** key if you move it to another one.
+**Select Next Mode** drops a tool first on any key you give it.
 
-You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+The first time **Space** opens
+[Mini Properties](../panels/tool-properties.md#mini-properties), a note at the
+bottom of the view offers to set the keys for you:
 
-The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
-
-- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Ctrl+Shift+Space**) and saves the Input Map.
+- **Use Space for Modes** puts **Select Next Mode** on **Space** and moves
+  **Mini Properties** to **Q**, which **Drop** no longer needs. If you use
+  **Q** for something else, your key stays and **Mini Properties** moves to
+  **Ctrl+Shift+Space** instead.
 - **Keep Mini Properties** leaves the keys as they are.
 
-The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
+The note goes by itself after a few seconds and doesn't come back. Change the keys later in **System > Input Map…**.
+
+If you had set **Space Bar** to **Drop Tool and Change Mode** in
+**Preferences**, Operandi moves your keys the same way the first time it
+starts, and a note says what changed.
 
 Before you click, what a click would pick lights up under the pointer. In
 **Items** mode the whole item lights up.

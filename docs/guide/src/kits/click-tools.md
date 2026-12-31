@@ -51,6 +51,11 @@ is a bigger example. It puts studs on the surface you click, and you can
 drag them by the marks it draws. Run its `package.py` to make a folder you
 can install.
 
+This page shows Python. The function can also be
+[in Rust](rust-tools.md#tools-that-react-to-clicks) or
+[in C or C++](native-tools.md#tools-that-react-to-clicks). What it hears,
+what it answers and how undo works are the same.
+
 ## The `[[tool]]` table
 
 `id`, `label`, `hint`, `modes`, `layers`, `time` and `[[tool.field]]` are as

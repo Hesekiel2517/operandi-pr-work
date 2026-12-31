@@ -56,10 +56,17 @@ fi
 git -C "$SRC" fetch --quiet origin "$CYCLES_COMMIT" 2>/dev/null || true
 git -C "$SRC" -c advice.detachedHead=false checkout --quiet "$CYCLES_COMMIT"
 # Operandi's few changes to Cycles, applied once on top of the pinned commit
-# (skipped when already there). Each patch says what it is for.
+# (skipped when already there). Each patch says what it is for. When a patch
+# has changed since this checkout was patched, its files go back to the
+# pinned commit first, so no two patches may touch the same file.
 for patch in crates/operandi-cycles/cycles/patches/*.patch; do
     [ -e "$patch" ] || continue
     if ! (cd "$SRC" && git apply --reverse --check -p1 "$HERE/$patch") 2>/dev/null; then
+        if ! (cd "$SRC" && git apply --check -p1 "$HERE/$patch") 2>/dev/null; then
+            (cd "$SRC" && git apply --numstat -p1 "$HERE/$patch") | cut -f3 | while read -r file; do
+                git -C "$SRC" checkout --quiet "$CYCLES_COMMIT" -- "$file"
+            done
+        fi
         (cd "$SRC" && git apply -p1 "$HERE/$patch")
     fi
 done

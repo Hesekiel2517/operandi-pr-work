@@ -142,7 +142,7 @@ impl Operandi {
                 }
             });
         if let Err(e) = result {
-            self.status = format!("{name}: {e}");
+            self.refuse(&format!("{name}: {e}"));
         }
     }
 

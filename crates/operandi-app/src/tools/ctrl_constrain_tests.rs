@@ -917,3 +917,512 @@ fn hm04_a_preset_that_orbits_with_middle_wins() {
     rig.frame(vec![middle(corner + vec2(30., 10.), false)]);
     assert_eq!(point5(&rig), moved, "orbit, no repeat");
 }
+
+// ---- FSD (Jason and Greg, 2026-12-29): with a falloff on, the drags of one
+// ---- tool session add up to one total, worked out from the original points.
+
+/// Move's Y arrow.
+const UP_HANDLE: usize = 1;
+/// Half the way back down the first drag.
+const HALF_BACK: Vec2 = vec2(0., 30.);
+const UP: Vec2 = vec2(0., -60.);
+/// Pointer positions are single precision.
+const CLOSE: f64 = 1e-5;
+
+/// Full weight along the bottom of the grid, none along its top.
+fn ramp() -> operandi_core::Falloff {
+    const TOP: DVec3 = DVec3::new(0., 3., 0.);
+    operandi_core::LinearFalloff {
+        start: DVec3::ZERO,
+        end: TOP,
+        ..Default::default()
+    }
+    .into()
+}
+
+/// Jason's pictures: a radial falloff in the middle of a flat grid.
+fn dome() -> operandi_core::Falloff {
+    const MIDDLE: DVec3 = DVec3::new(1.5, 1.5, 0.);
+    const REACH: DVec3 = DVec3::splat(2.);
+    operandi_core::RadialFalloff {
+        center: MIDDLE,
+        size: REACH,
+        ..Default::default()
+    }
+    .into()
+}
+
+impl Rig {
+    fn with_linear_falloff() -> Self {
+        Self::with_falloff(Tool::Move, ramp())
+    }
+    fn with_falloff(tool: Tool, falloff: operandi_core::Falloff) -> Self {
+        let mut rig = Self::new();
+        rig.a.run(Command::Selection(SelectionOperation::All));
+        rig.a.run(Command::SpatialFalloff(Some(falloff)));
+        rig.activate(tool);
+        rig
+    }
+    fn drag_handle(&mut self, id: usize, by: Vec2) {
+        let tip = self.handle_tip(id);
+        self.drag(tip, by, Modifiers::NONE);
+    }
+    /// The mesh is what one application of `total` to the untouched grid
+    /// gives (FSD-02).
+    fn assert_one_total(&self, tool: Tool, total: &Parameters, what: &str) {
+        let falloff = self.a.editor.spatial_falloff.expect("a falloff is on");
+        let mut once = Self::with_falloff(tool, falloff);
+        assert!(once.a.run_ok(Command::Preview(total.clone())), "{what}");
+        self.assert_points(&once.points(), what);
+    }
+    /// Empty space with room for the handle that lands there.
+    fn beside(&self) -> Pos2 {
+        self.a.viewport_rect.left_center() + vec2(120., 0.)
+    }
+    fn click(&mut self, at: Pos2) {
+        self.drag_path(at, &[Vec2::ZERO], Modifiers::NONE);
+    }
+    fn drag_up_handle(&mut self, by: Vec2) {
+        let tip = self.handle_tip(UP_HANDLE);
+        self.drag(tip, by, Modifiers::NONE);
+    }
+    fn assert_points(&self, want: &[DVec3], what: &str) {
+        for (i, (got, want)) in self.points().iter().zip(want).enumerate() {
+            assert!(
+                got.distance(*want) < CLOSE,
+                "{what}: point {i} at {got}, not {want} ({})",
+                self.a.status
+            );
+        }
+    }
+}
+
+#[test]
+fn fsd_dragging_back_with_a_falloff_returns_to_the_start() {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    let falloff = rig.a.editor.spatial_falloff;
+    rig.drag_up_handle(UP);
+    let total = rig.held().delta;
+    let up = rig.points();
+    let Some(operandi_core::Falloff::Linear(ramp)) = falloff else {
+        panic!("the linear falloff is on");
+    };
+    let placed = |total: DVec3| -> Vec<DVec3> {
+        start.iter().map(|p| *p + total * ramp.weight(*p)).collect()
+    };
+    assert!(total.y > 0.1);
+    rig.assert_points(&placed(total), "up");
+
+    rig.drag_up_handle(HALF_BACK);
+    let half = rig.held().delta;
+    assert!((half.y - total.y / 2.).abs() < CLOSE, "{half} of {total}");
+    rig.assert_points(&placed(half), "half back");
+
+    rig.drag_up_handle(HALF_BACK);
+    assert!(rig.held().delta.length() < CLOSE);
+    rig.assert_points(&start, "back");
+    assert_eq!(rig.a.editor.spatial_falloff, falloff, "FSD-05");
+
+    rig.a.run(Command::Undo);
+    rig.assert_points(&placed(half), "one Undo per drag");
+    rig.a.run(Command::Undo);
+    rig.assert_points(&up, "second Undo");
+    rig.a.run(Command::Redo);
+    rig.assert_points(&placed(half), "Redo");
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back after Redo");
+}
+
+#[test]
+fn fsd_a_still_click_on_the_handle_changes_nothing() {
+    let mut rig = Rig::with_linear_falloff();
+    rig.drag_up_handle(UP);
+    let up = rig.points();
+    let steps = rig.a.editor.session.tweaks.undo_steps();
+    let tip = rig.handle_tip(UP_HANDLE);
+    rig.drag_path(tip, &[Vec2::ZERO], Modifiers::NONE);
+    rig.assert_points(&up, "FSD-04");
+    assert_eq!(rig.a.editor.session.tweaks.undo_steps(), steps);
+    rig.drag_up_handle(-UP);
+    assert!(rig.held().delta.length() < CLOSE, "the total is kept");
+}
+
+#[test]
+fn fsd_drop_after_several_drags_is_one_step() {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    rig.drag_up_handle(HALF_BACK);
+    let done = rig.points();
+    let before = rig.a.editor.history.undo.len();
+    rig.a.run(Command::Drop);
+    rig.assert_points(&done, "Drop");
+    assert_eq!(rig.a.editor.history.undo.len(), before + 1);
+    rig.a.run(Command::Undo);
+    rig.assert_points(&start, "Undo of the dropped tool");
+}
+
+#[test]
+fn fsd_a_radial_falloff_adds_up_too() {
+    let mut rig = Rig::with_falloff(Tool::Move, dome());
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    assert!(rig.points()[5].distance(start[5]) > 0.05);
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_one_total(Tool::Move, &rig.held(), "half back");
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back");
+}
+
+#[test]
+fn fsd_a_second_axis_is_held_together_with_the_first() {
+    const SIDE: Vec2 = vec2(50., 0.);
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    let up = rig.held().delta.y;
+    rig.drag_handle(0, SIDE);
+    let both = rig.held();
+    assert!(both.delta.x > 0.1 && (both.delta.y - up).abs() < CLOSE);
+    rig.assert_one_total(Tool::Move, &both, "both axes");
+    rig.drag_handle(0, -SIDE);
+    rig.drag_up_handle(-UP);
+    rig.assert_points(&start, "both back");
+}
+
+#[test]
+fn fsd_rotate_scale_and_transform_work_from_the_original_points() {
+    // Transform's Z ring follows its three arrows; Rotate's is its third.
+    for (tool, handle) in [
+        (Tool::Rotate, 2),
+        (Tool::Scale, crate::viewport::SCALE_UNIFORM_HANDLE),
+        (Tool::Transform, 5),
+    ] {
+        const DRAG: Vec2 = vec2(24., -30.);
+        let mut rig = Rig::with_falloff(tool, ramp());
+        let start = rig.points();
+        rig.drag_handle(handle, DRAG);
+        let first = rig.points();
+        assert!(first[0].distance(start[0]) > 0.01, "{tool:?} did something");
+        let one = rig.held();
+        rig.drag_handle(handle, DRAG);
+        let two = rig.held();
+        assert_ne!(
+            (one.delta, one.rotation_delta),
+            (two.delta, two.rotation_delta),
+            "{tool:?} goes on from the first drag"
+        );
+        rig.assert_one_total(tool, &two, &format!("{tool:?} twice"));
+        rig.a.run(Command::Undo);
+        rig.assert_points(&first, "one Undo per drag");
+    }
+}
+
+#[test]
+fn fsd_transform_holds_its_move_and_turn_together() {
+    const RING_Z: usize = 5;
+    const TURN: Vec2 = vec2(24., -30.);
+    let mut rig = Rig::with_falloff(Tool::Transform, ramp());
+    rig.drag_up_handle(UP);
+    let moved = rig.held().delta;
+    rig.drag_handle(RING_Z, TURN);
+    let both = rig.held();
+    assert!((both.delta - moved).length() < CLOSE);
+    assert!(both.rotation_delta.z.abs() > 1.);
+    rig.assert_one_total(Tool::Transform, &both, "move and turn");
+}
+
+#[test]
+fn fsd_editing_the_falloff_keeps_the_total() {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    let total = rig.held();
+    let mut edited = ramp();
+    *edited.shape_mut().unwrap() = operandi_core::FalloffShape::Smooth;
+    rig.a.run(Command::SpatialFalloff(Some(edited)));
+    rig.frame(vec![]);
+    rig.assert_one_total(Tool::Move, &total, "FSD-10 follows the shape");
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_one_total(Tool::Move, &rig.held(), "half back");
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back");
+}
+
+const RESET_FALLOFF: &str = "Reset Falloff";
+
+/// Dragged to the right twice and half back once, so the falloff's own fit
+/// differs before and after: the grid is 3 m across, then wider.
+fn dragged_sideways() -> (Rig, Vec<DVec3>) {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    for by in [60., 60., -30.] {
+        rig.drag_handle(0, vec2(by, 0.));
+    }
+    (rig, start)
+}
+
+fn right_side(points: &[DVec3]) -> f64 {
+    points.iter().map(|p| p.x).fold(f64::MIN, f64::max)
+}
+
+fn full_weight_at(rig: &Rig) -> f64 {
+    match rig.a.editor.spatial_falloff {
+        Some(operandi_core::Falloff::Linear(f)) => f.start.x,
+        other => panic!("{other:?}, {}", rig.a.status),
+    }
+}
+
+/// FRS-14/22 with several drags in one total: fitted to the points the first
+/// one began at, the total kept, and one Undo back.
+#[test]
+fn fsd_resetting_the_falloff_keeps_the_total() {
+    let (mut rig, start) = dragged_sideways();
+    let (total, dragged) = (rig.held(), rig.points());
+    let placed = rig.a.editor.spatial_falloff;
+    assert!(right_side(&dragged) > right_side(&start) + 0.1);
+    rig.a.execute(RESET_FALLOFF);
+    assert!((full_weight_at(&rig) - right_side(&start)).abs() < CLOSE);
+    rig.assert_one_total(Tool::Move, &total, "after the reset");
+
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.spatial_falloff, placed);
+    rig.assert_points(&dragged, "one Undo");
+    rig.a.run(Command::Redo);
+
+    rig.drag_handle(0, vec2(-90., 0.));
+    assert!(rig.held().delta.length() < CLOSE);
+    rig.assert_points(&start, "back");
+}
+
+/// FSD-20 then a reset: the drags before the empty click are done, so the
+/// mesh stays and the falloff is fitted to it as it is now.
+#[test]
+fn fsd_resetting_the_falloff_after_the_total_ended_leaves_the_mesh() {
+    let (mut rig, start) = dragged_sideways();
+    let dragged = rig.points();
+    let beside = rig.beside();
+    rig.click(beside);
+    rig.a.execute(RESET_FALLOFF);
+    rig.assert_points(&dragged, "the mesh stays");
+    assert!(right_side(&dragged) > right_side(&start) + 0.1);
+    assert!((full_weight_at(&rig) - right_side(&dragged)).abs() < CLOSE);
+}
+
+#[test]
+fn fsd_editing_the_curve_graph_keeps_the_total() {
+    use crate::window_layout::falloff_curve_ui::Edit;
+    use operandi_core::deformers::falloff_curve::FalloffCurve;
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    let total = rig.held();
+    for middle in [0.8, 0.3] {
+        let ctx = rig.ctx.clone();
+        let curve = FalloffCurve::new(&[[0., 1.], [0.5, middle], [1., 0.]]).unwrap();
+        rig.a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(curve));
+        rig.frame(vec![]);
+        rig.assert_one_total(Tool::Move, &total, "the graph edit is live");
+    }
+    let saved = rig.a.editor.scene.tool_curve_stack.clone();
+    assert!(saved.is_some());
+    rig.drag_up_handle(HALF_BACK);
+    assert_eq!(
+        rig.a.editor.scene.tool_curve_stack, saved,
+        "newest curve saved"
+    );
+    rig.assert_one_total(Tool::Move, &rig.held(), "half back");
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.scene.tool_curve_stack, saved, "after Undo");
+    rig.assert_one_total(Tool::Move, &total, "Undo");
+    rig.a.run(Command::Redo);
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back");
+    assert_eq!(rig.a.editor.scene.tool_curve_stack, saved, "still saved");
+}
+
+#[test]
+fn fsd_what_ends_the_total() {
+    type End = fn(&mut Rig);
+    let ends: [(&str, End); 5] = [
+        ("empty click", |rig| {
+            let beside = rig.beside();
+            rig.click(beside);
+        }),
+        ("empty click, Selection", |rig| {
+            let context = operandi_core::ActionContext {
+                center: operandi_core::CenterMode::Selection,
+                ..rig.a.editor.action_context
+            };
+            rig.a.run(Command::ActionContext(context));
+            let beside = rig.beside();
+            rig.click(beside);
+        }),
+        ("drop and pick again", |rig| {
+            rig.a.run(Command::Drop);
+            rig.activate(Tool::Move);
+        }),
+        ("another tool and back", |rig| {
+            rig.activate(Tool::Rotate);
+            rig.activate(Tool::Move);
+        }),
+        ("a new selection", |rig| {
+            for _ in 0..2 {
+                rig.a.run(Command::Selection(SelectionOperation::Invert));
+                rig.frame(vec![]);
+            }
+        }),
+    ];
+    for (what, end) in ends {
+        let mut rig = Rig::with_linear_falloff();
+        rig.drag_up_handle(UP);
+        let up = rig.points();
+        let first = rig.held().delta.y;
+        end(&mut rig);
+        rig.frame(vec![]);
+        rig.assert_points(&up, what);
+        let falloff = rig.a.editor.spatial_falloff;
+        // The mesh stays put under a falloff edit now, too.
+        let mut edited = ramp();
+        *edited.shape_mut().unwrap() = operandi_core::FalloffShape::Smooth;
+        rig.a.run(Command::SpatialFalloff(Some(edited)));
+        rig.assert_points(&up, what);
+        rig.a.run(Command::SpatialFalloff(falloff));
+        rig.assert_points(&up, what);
+
+        rig.drag_up_handle(HALF_BACK);
+        let fresh = rig.held().delta.y;
+        assert!(fresh < 0. && first > 0., "{what}: {fresh} starts at 0");
+        let Some(operandi_core::Falloff::Linear(field)) = falloff else {
+            panic!("{what}: the falloff is still on");
+        };
+        let want: Vec<_> = up
+            .iter()
+            .map(|p| *p + DVec3::Y * fresh * field.weight(*p))
+            .collect();
+        rig.assert_points(&want, what);
+    }
+}
+
+#[test]
+fn fsd_switching_the_falloff_off_leaves_the_mesh() {
+    let mut rig = Rig::with_linear_falloff();
+    rig.drag_up_handle(UP);
+    let up = rig.points();
+    rig.a.run(Command::SpatialFalloff(None));
+    rig.frame(vec![]);
+    rig.assert_points(&up, "FSD-23");
+    rig.drag_up_handle(HALF_BACK);
+    let down = rig.held().delta;
+    let want: Vec<_> = up.iter().map(|p| *p + down).collect();
+    rig.assert_points(&want, "everything moves alike");
+}
+
+#[test]
+fn fsd_undo_of_an_off_handle_drag_shows_no_old_total() {
+    let mut rig = Rig::with_linear_falloff();
+    let beside = rig.beside();
+    rig.drag(beside, UP, Modifiers::NONE);
+    let up = rig.points();
+    rig.drag(beside, UP, Modifiers::NONE);
+    rig.a.run(Command::Undo);
+    rig.assert_points(&up, "the second drag is undone");
+    assert!(rig.a.editor.transform_field_params().is_none(), "FSD-33");
+    rig.drag_up_handle(-UP);
+    assert!(rig.held().delta.length() > 0.01, "a new amount, from 0");
+}
+
+#[test]
+fn fsd_undo_past_an_ended_step_shows_no_old_total() {
+    let mut rig = Rig::with_linear_falloff();
+    rig.drag_up_handle(UP);
+    let up = rig.points();
+    let beside = rig.beside();
+    rig.click(beside);
+    rig.drag_up_handle(HALF_BACK);
+    rig.a.run(Command::Undo);
+    rig.assert_points(&up, "the second drag is undone");
+    assert!(rig.a.editor.transform_field_params().is_none(), "FSD-33");
+    assert!(rig.a.editor.session.live.is_some(), "the tool stays on");
+}
+
+#[test]
+fn fsd_push_adds_up() {
+    let mut rig = Rig::with_falloff(Tool::Push, ramp());
+    let start = rig.points();
+    let beside = rig.beside();
+    rig.drag(beside, UP, Modifiers::NONE);
+    assert!(rig.points()[0].distance(start[0]) > 0.01);
+    rig.drag(beside, -UP, Modifiers::NONE);
+    rig.assert_points(&start, "Push back");
+}
+
+#[test]
+fn fsd_off_the_handle_starts_fresh_and_the_handle_goes_on_from_it() {
+    let mut rig = Rig::with_linear_falloff();
+    let beside = rig.beside();
+    rig.drag(beside, UP, Modifiers::NONE);
+    let first = rig.held().delta;
+    let up = rig.points();
+    rig.drag(beside, UP, Modifiers::NONE);
+    assert!(
+        (rig.held().delta - first).length() < CLOSE,
+        "FSD-27: from 0"
+    );
+    assert_ne!(rig.points(), up);
+    rig.drag_up_handle(-UP);
+    rig.assert_points(&up, "FSD-28: the handle takes back the last one");
+    rig.a.run(Command::Undo);
+    rig.a.run(Command::Undo);
+    rig.assert_points(&up, "one Undo per drag");
+}
+
+/// FSD-08: the Z ring, then the X ring, then Z again.
+/// Each ring turns about its fixed axis, on top of the turn so far.
+#[test]
+fn fsd_a_second_ring_turns_about_its_first_direction() {
+    use glam::DQuat;
+    const TURN_Z: Vec2 = vec2(24., -30.);
+    const TURN_X: Vec2 = vec2(10., -25.);
+    let turn = |d: DVec3| {
+        let [x, y, z] = d.to_array().map(f64::to_radians);
+        DQuat::from_euler(glam::EulerRot::XYZ, x, y, z)
+    };
+    let mut rig = Rig::with_falloff(Tool::Rotate, ramp());
+    // From an angle, so every ring can be dragged.
+    rig.a.camera.view = View::Perspective;
+    rig.frame(vec![]);
+    let start = rig.points();
+    rig.drag_handle(2, TURN_Z);
+    let first = rig.held().delta;
+    assert!(first.z.abs() > 1. && first.x == 0. && first.y == 0.);
+    rig.drag_handle(0, TURN_X);
+    let second = turn(rig.held().delta) * turn(first).inverse();
+    let (axis, angle) = second.to_axis_angle();
+    assert!(angle.to_degrees() > 1.);
+    assert!(axis.x.abs() > 1. - 1e-9, "about fixed X: {axis}");
+    rig.drag_handle(2, TURN_Z);
+    rig.assert_one_total(Tool::Rotate, &rig.held(), "three turns, one total");
+    for _ in 0..3 {
+        rig.a.run(Command::Undo);
+    }
+    rig.assert_points(&start, "three Undos");
+}
+
+#[test]
+fn fsd_a_second_scale_axis_keeps_its_own_total() {
+    const WIDER: Vec2 = vec2(38., 0.);
+    const TALLER: Vec2 = vec2(0., -34.);
+    let mut rig = Rig::with_falloff(Tool::Scale, ramp());
+    let start = rig.points();
+    rig.drag_handle(0, WIDER);
+    let x = rig.held().delta.x;
+    rig.drag_handle(1, TALLER);
+    let both = rig.held();
+    assert!(both.delta.x == x && x > 1. && both.delta.y > 1.);
+    rig.assert_one_total(Tool::Scale, &both, "two axes");
+    rig.drag_handle(0, -WIDER);
+    rig.drag_handle(1, -TALLER);
+    rig.assert_points(&start, "both back");
+}

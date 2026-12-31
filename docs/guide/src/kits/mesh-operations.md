@@ -126,7 +126,8 @@ def inflate(mesh, values, context):
     ...
 ```
 
-The function can also be compiled: see [tools in C or C++](native-tools.md).
+The function can also be compiled: see [tools in Rust](rust-tools.md) and
+[tools in C or C++](native-tools.md).
 
 `context.time` is the scene time in seconds, or `None` without
 `time = true`. A step that takes longer than 10 seconds is stopped; a mesh

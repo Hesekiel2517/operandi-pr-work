@@ -189,10 +189,12 @@ fn the_curve_follows_a_dragged_key_before_it_is_let_go() {
     let to = p + vec2(0., -60.);
     press_and_move(&mut a, &ctx, p, to, 6);
     let during = drawn_curve(&a, &y);
+    a.editor.curve_preview_aside();
     assert_eq!(
         a.editor.scene.animation.channels[&y].curve, before,
         "not kept yet"
     );
+    a.editor.curve_preview_back();
     let rate = a.editor.scene.time.rate;
     let mid = animation::at_frames(rate, 12.);
     let key = during.key_at(mid).expect("the key stays at frame 12");
@@ -426,10 +428,12 @@ fn speed_previews_a_linked_drag_including_hidden_position_channels() {
     assert_ne!(during, before);
     let hidden = drawn_curve(&a, &x);
     assert_eq!(hidden.keys[1].value, 20.);
+    a.editor.curve_preview_aside();
     assert_ne!(
         hidden.keys[1].time,
         a.editor.scene.animation.channels[&x].curve.keys[1].time
     );
+    a.editor.curve_preview_back();
     draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
     assert_eq!(a.editor.scene.animation.channels[&x].curve, hidden);
     assert_eq!(speed_line(&mut a, &ctx), during);
@@ -662,4 +666,76 @@ fn fits_go_by_the_keys_in_the_shown_time_range() {
     // No key showing: the values stay as they are.
     let empty = [200., 300., -50., 50.];
     near(fit(empty, Modifiers::NONE, Key::F), empty);
+}
+
+/// Asked for by a tester: the item in the 3D view follows a dragged key
+/// and a dragged handle, not only the curve in the graph. Let go, the
+/// scene is what was shown, as one undo step.
+#[test]
+fn the_item_follows_a_dragged_key_and_handle() {
+    for (handle, frame) in [(false, 12.), (true, 6.)] {
+        let (mut a, ctx, y) = bounce_app();
+        a.execute(&format!("operandi.time.set frame:{frame}"));
+        let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+        click(&mut a, &ctx, p);
+        let from = if handle {
+            a.graph_handle_screen_pos(&y, 12., true).unwrap()
+        } else {
+            p
+        };
+        let height = |a: &Operandi| a.editor.scene.world_matrix(y.item).unwrap().w_axis.y;
+        let before = height(&a);
+        let steps = a.editor.history.undo.len();
+        let mut last = before;
+        draw(&mut a, &ctx, vec![Event::PointerMoved(from)]);
+        draw(&mut a, &ctx, vec![pointer(from, true, Modifiers::NONE)]);
+        let to = from + vec2(0., -60.);
+        for k in 1..=3 {
+            let at = from + (to - from) * (k as f32 / 3.);
+            // On a slow machine it may skip a frame (drag_pace.rs).
+            a.graph.drag_pace = Default::default();
+            draw(&mut a, &ctx, vec![Event::PointerMoved(at)]);
+            assert!(
+                (height(&a) - last).abs() > 1e-3,
+                "handle {handle}, move {k}"
+            );
+            last = height(&a);
+        }
+        assert!(animation::pending(&a.editor.scene).is_empty());
+        assert_eq!(a.editor.history.undo.len(), steps);
+        draw(&mut a, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+        assert!(
+            (height(&a) - last).abs() < 1e-12,
+            "the drop keeps what showed"
+        );
+        assert_eq!(a.editor.history.undo.len(), steps + 1);
+        a.run(Command::Undo);
+        assert!((height(&a) - before).abs() < 1e-12);
+    }
+}
+
+/// Esc, and the graph's window or panel closing mid-drag, put the item back.
+#[test]
+fn an_abandoned_curve_drag_puts_the_item_back() {
+    for closed in [false, true] {
+        let (mut a, ctx, y) = bounce_app();
+        a.execute("operandi.time.set frame:12");
+        let p = a.graph_key_screen_pos(&y, 12.).unwrap();
+        click(&mut a, &ctx, p);
+        let before = a.editor.scene.clone();
+        let steps = a.editor.history.undo.len();
+        press_and_move(&mut a, &ctx, p, p + vec2(0., -60.), 3);
+        assert!(a.editor.scene != before);
+        if closed {
+            // The first look finds the graph that drew; the next finds none.
+            a.end_lost_curve_drag();
+            assert!(a.editor.curve_preview_held());
+            a.end_lost_curve_drag();
+        } else {
+            draw(&mut a, &ctx, vec![crate::tests::key(Key::Escape)]);
+        }
+        assert!(!a.editor.curve_preview_held());
+        assert!(a.editor.scene == before);
+        assert_eq!(a.editor.history.undo.len(), steps);
+    }
 }

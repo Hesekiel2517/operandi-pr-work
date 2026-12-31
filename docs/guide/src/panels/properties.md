@@ -40,6 +40,12 @@ Other kinds of item (cameras, lights, the render item) show their own
 pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
 
+Lengths on lights and cameras (an area light's **Width** and **Height**,
+a camera's **Focus Distance**, and so on) show in your **Distance Units**
+and take a unit when you type one: **2 cm**, **15 mm**. A number with no
+unit is in your **Default Unit** ([Preferences](preferences.md)). A lens's
+**Focal Length** and the film's sizes are always in millimeters.
+
 While you drag a light's number (a spot's **Cone Angle** or **Soft
 Edge**, an area light's **Width**, and so on), the light's shape and
 handles in the 3D view follow the drag, and so does the view's own
@@ -106,7 +112,8 @@ Simulations blur too. A simulated body follows its simulated frames through the 
   puts the old value back.
 - **Nudge a value**: drag the small arrows at a field's right end to
   change it as you drag (**Shift** coarser, **Option** finer; a percentage
-  snaps to whole percents with **Control** and to tens with **Shift**), or click
+  lands on multiples of 5% with **Control**, and in Tool Properties on
+  tens with **Shift**), or click
   them to step it once: the right arrow up, the left arrow down. A click
   steps a distance by 10 cm, an angle by 5°, a percentage by 5% and a
   plain number by 0.1; whole numbers step by one. Hold **Shift** to step

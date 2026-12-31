@@ -23,6 +23,18 @@ its copies with it, about the Instancer's own position. Moving the mesh
 whose points it uses moves them too; a group that holds both moves them
 once. The **Prototype**'s own position doesn't matter.
 
+Each copy sits on its point by the Prototype's center. Moving or turning
+that center (**Center** mode, **Center to Bounding Box**, **Center to
+Pivot**) leaves the Prototype where it is and moves or turns the copies the
+other way, so the new center sits on each point. To stand stones on a
+surface by their bottoms, for example, use **Center to Bounding Box** with
+its bottom side.
+
+To change the center without disturbing copies you have already placed, turn
+on **Keep Copies in Place** on the Instancer tab first. It is off to start
+with. Turning it off again puts the copies on their points by the center as
+it is then, in one undo step.
+
 To colour an Instancer's copies, select the Instancer and open **Display** in
 Properties. Click **Add Draw Options**, set **Wireframe** to **User**, and
 choose **Wireframe Color**. The colour applies to both shaded copies' wires

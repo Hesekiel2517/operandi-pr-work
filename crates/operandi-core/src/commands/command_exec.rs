@@ -9,6 +9,7 @@
 //! fractions 0–1 (1 = 100 %). "absolute" means the value replaces the
 //! current one; "offset" means it is added.
 use crate::command_names;
+use crate::smoothing_groups::{GroupSelect, GroupSelectMode, SmoothingLabelEdit, typed};
 use crate::{
     Command, EdgeCommand, EdgeSplitOptions, Editor, MaterialAssignment, Mode, PartAssignment,
     Symmetry, UseSetMode, VertexCommand,
@@ -448,8 +449,9 @@ pub fn command_for(
     given: &str,
     given_args: &Map<String, Value>,
 ) -> Result<Option<Command>> {
-    // A held Channel Haul drag is cancelled before anything else runs.
-    e.cancel_channel_haul_drag();
+    // A held Channel Haul or curve drag is cancelled before anything else
+    // runs.
+    e.cancel_animation_drags();
     let (name, resolved) = resolve_command(given, given_args);
     // The registry decides what runs without a window (L6), and with what.
     let Some(headless) = crate::command_registry::find(&name).and_then(|e| e.json) else {
@@ -808,6 +810,31 @@ fn built_in_item_edits(
     Ok(Some(cmd))
 }
 
+/// `poly.smgp smgp mode`: single letters on or off the target polygons
+/// (SMG-21). In mode set the text replaces the label, but an empty one
+/// changes nothing, unlike `poly.setSmooth`. The `set` argument does
+/// nothing, as measured.
+fn smoothing_letters(e: &Editor, a: &Map<String, Value>) -> Result<Option<Command>> {
+    let letters = typed(req_str(a, "smgp")?);
+    Ok(Some(Command::SmoothingLabel(
+        match opt_str(a, "mode")?.unwrap_or("toggle") {
+            "toggle" if e.scene.smoothing_targets_have(&letters) => {
+                SmoothingLabelEdit::Remove(letters)
+            }
+            "toggle" => SmoothingLabelEdit::Add(letters),
+            "set" if letters.is_empty() => return Ok(None),
+            "set" => SmoothingLabelEdit::Replace(letters),
+            "add" => SmoothingLabelEdit::Add(letters),
+            "remove" => SmoothingLabelEdit::Remove(letters),
+            other => {
+                return Err(format!(
+                    "mode must be set, add, remove or toggle, not {other}"
+                ));
+            }
+        },
+    )))
+}
+
 /// `built_in`, continued: polygon and curve commands, vertex map transfer, parts, UV unwrap and pack, hide.
 fn built_in_polygons_and_uvs(
     e: &mut Editor,
@@ -894,6 +921,10 @@ fn built_in_polygons_and_uvs(
             name: req_str(a, "name")?.into(),
             expected: None,
         }),
+        "poly.setSmooth" => {
+            Command::SmoothingLabel(SmoothingLabelEdit::Replace(typed(req_str(a, "name")?)))
+        }
+        "poly.smgp" => return smoothing_letters(e, a),
         "uv.unwrap" => Command::UvUnwrap(crate::uv_tools::unwrap_args(
             a,
             e.presets.get::<crate::uv_tools::UvUnwrapPreset>(),
@@ -938,6 +969,9 @@ fn built_in_uv_maps_and_solids(
         }
         "operandi.uv.align" => {
             Command::UvIsland(crate::uv_edit::align_args(a, &e.uv_island_memory)?)
+        }
+        "operandi.uvMap.select" if !a.contains_key("name") => {
+            Command::UvMap(crate::uv_maps::UvMapEdit::LetGo)
         }
         "operandi.uvMap.select" => Command::UvMap(crate::uv_maps::UvMapEdit::Select(
             req_str(a, "name")?.into(),
@@ -1005,6 +1039,7 @@ fn built_in_uv_maps_and_solids(
                     .unwrap_or_default(),
                 item: opt_u64(a, "item")?,
                 children: opt_bool(a, "children")?.unwrap_or(false),
+                close_holes: opt_bool(a, "closeHoles")?.unwrap_or(false),
             })
         }
         "poly.solidDrill" | "poly.drill" => {
@@ -1075,6 +1110,23 @@ fn built_in_sets_and_edges(
             Some(true) => None,
             _ => a.get("name").and_then(Value::as_str).map(str::to_owned),
         }),
+        "select.smgp" => Command::SelectTool(crate::select_tools::SelectRequest::SmoothingGroup(
+            GroupSelect {
+                mode: match opt_str(a, "mode")?.unwrap_or("set") {
+                    "set" => GroupSelectMode::Set,
+                    "add" => GroupSelectMode::Add,
+                    "remove" => GroupSelectMode::Remove,
+                    "expand" => GroupSelectMode::Expand,
+                    other => {
+                        return Err(format!(
+                            "mode must be set, add, remove or expand, not {other}"
+                        ));
+                    }
+                },
+                label: opt_str(a, "smgp")?.unwrap_or_default().to_owned(),
+                exact: opt_bool(a, "exact")?.unwrap_or(false),
+            },
+        )),
         "select.convertGroup" => Command::CreateSelectionSetGroup {
             name: req_str(a, "name")?.into(),
             sets: match a.get("sets") {
@@ -1214,6 +1266,8 @@ fn built_in_vertices(
                 Some(other) => return Err(format!("Unknown symmetry axis {other}")),
             },
             offset: a.get("offset").map(num).transpose()?.unwrap_or(0.),
+            // JC-02: left out, it stays as it was.
+            join_at_center: opt_bool(a, "join_at_center")?.unwrap_or(e.symmetry.join_at_center),
             // Arbitrary axis, Work Plane and Topology came later (SYM-B2-07..09).
             ..Symmetry::OFF
         }),
@@ -1290,9 +1344,7 @@ fn built_in_lights_and_images(
                 Some(id) => id,
                 None => active(e)?,
             },
-            // The scene keeps the path, so it can't depend on the folder
-            // this run started in.
-            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+            path: req_str(a, "filename")?.to_owned(),
         },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
@@ -1303,12 +1355,7 @@ fn built_in_lights_and_images(
             let image = if want.eq_ignore_ascii_case("none") {
                 None
             } else {
-                let i = e
-                    .scene
-                    .images
-                    .iter()
-                    .find(|i| i.name == want || i.path == want)
-                    .ok_or(format!("No scene image {want}"))?;
+                let i = e.scene.image_called(want)?;
                 Some((i.pick_text(), i.width, i.height))
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
@@ -1334,6 +1381,13 @@ fn built_in_lights_and_images(
         "operandi.shader.create" => Command::AddKitMaterial {
             kind: req_str(a, "type")?.into(),
             selected: opt_u64(a, "layer")?,
+            at: {
+                let number = |k: &str| a.get(k).and_then(Value::as_f64);
+                match (number("x"), number("y")) {
+                    (None, None) => None,
+                    (x, y) => Some([x.unwrap_or(0.), y.unwrap_or(0.)]),
+                }
+            },
         },
         "texture.delete" => {
             use crate::shader_tree::NodeKind;
@@ -1560,7 +1614,7 @@ fn built_in_maps_and_scene(
                         .ok_or("value must be a number")?,
                 ),
             };
-            // A value fills every point; init alone fills with 0 (VM-03).
+            // Init alone starts at 0 (VM-03).
             let value = match (opt_bool(a, "init")?, value) {
                 (Some(false), _) => None,
                 (Some(true), v) => Some(v.unwrap_or(0.)),
@@ -2122,6 +2176,7 @@ fn kit_answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
         .or_else(|| crate::command_query::answer(e, name, a))
         // The Shader Tree's layers.
         .or_else(|| crate::materials::shader_tree_query::answer(e, name, a))
+        .or_else(|| crate::materials::image_query::answer(e, name, a))
         // The evaluated scene for bridges to outside renderers (kit API 2).
         .or_else(|| crate::scene_snapshot::answer(e, name, a))
         // Items' worlds, lenses and lights over a frame range (exporters).

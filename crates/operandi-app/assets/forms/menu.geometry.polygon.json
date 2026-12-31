@@ -44,6 +44,11 @@
       "shortcut": "Set Part"
     },
     {
+      "command": "Set Smoothing Group",
+      "label": "Set Smoothing Group...",
+      "shortcut": "Set Smoothing Group"
+    },
+    {
       "command": "Auto Part by Distance...",
       "label": "Auto Part by Distance...",
       "shortcut": "Auto Part by Distance..."

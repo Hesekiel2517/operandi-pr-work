@@ -6,7 +6,37 @@
 //! so they can't go below one refresh period; "work" is the time spent
 //! building each frame on the CPU.
 use crate::*;
+use operandi_core::EditorColor;
 use std::time::Instant;
+
+/// The speed bar under the numbers: one block for every 6 frames a second,
+/// all of them at 60, one display refresh on most screens.
+const SPEED_BLOCKS: usize = 10;
+const FPS_PER_BLOCK: f64 = 6.;
+/// From how many frames a second the bar is orange, yellow and green; red
+/// below. Our own limits: 15 is where a drag stops feeling attached to the
+/// pointer, 30 is smooth enough to work with, and 50 is a 60 Hz screen
+/// with a frame missed now and then.
+const ORANGE_FPS: f64 = 15.;
+const YELLOW_FPS: f64 = 30.;
+const GREEN_FPS: f64 = 50.;
+/// A block's size and the gap after it, in points.
+const BLOCK: Vec2 = vec2(10., 6.);
+const BLOCK_GAP: f32 = 2.;
+
+fn speed_color(fps: f64) -> EditorColor {
+    match fps {
+        f if f >= GREEN_FPS => EditorColor::Green,
+        f if f >= YELLOW_FPS => EditorColor::Yellow,
+        f if f >= ORANGE_FPS => EditorColor::Orange,
+        _ => EditorColor::Red,
+    }
+}
+
+/// How many of the bar's blocks are lit: at least one, so the bar shows.
+fn lit_blocks(fps: f64) -> usize {
+    ((fps / FPS_PER_BLOCK).round() as usize).clamp(1, SPEED_BLOCKS)
+}
 
 /// Rolling timings of the last frames.
 #[derive(Default)]
@@ -132,18 +162,67 @@ impl FrameStats {
             mb(peak_upload),
         )
     }
-    /// "16.7 ms · 60 fps · work 4.2 ms" over the last frames.
-    pub fn label(&self) -> String {
-        if self.recent.is_empty() {
-            return "Measuring…".into();
-        }
+    /// The last frames' average interval and work, in ms.
+    fn averages(&self) -> Option<(f64, f64)> {
         let n = self.recent.len() as f64;
         let interval = self.recent.iter().map(|r| r.0).sum::<f64>() / n;
         let work = self.recent.iter().map(|r| r.1).sum::<f64>() / n;
-        format!(
-            "{interval:.1} ms · {:.0} fps · work {work:.1} ms",
-            1000. / interval.max(1e-3)
-        )
+        (!self.recent.is_empty()).then_some((interval, work))
+    }
+    /// Frames a second over the last frames.
+    fn fps(&self) -> Option<f64> {
+        self.averages()
+            .map(|(interval, _)| 1000. / interval.max(1e-3))
+    }
+    /// "16.7 ms · 60 fps · work 4.2 ms" over the last frames.
+    pub fn label(&self) -> String {
+        let (Some((interval, work)), Some(fps)) = (self.averages(), self.fps()) else {
+            return "Measuring…".into();
+        };
+        format!("{interval:.1} ms · {fps:.0} fps · work {work:.1} ms")
+    }
+    /// The readout in a view's top right corner: the numbers, the speed bar
+    /// and what was rebuilt. Only the bar takes the speed's colour: the
+    /// numbers stay as readable as any text over the view.
+    pub fn draw(&self, painter: &Painter, corner: Pos2) {
+        let text = |at: Pos2, words: String| {
+            painter.text(
+                at,
+                Align2::RIGHT_TOP,
+                words,
+                FontId::monospace(12.),
+                theme::text(),
+            )
+        };
+        let numbers = text(corner, self.label());
+        let bar = pos2(corner.x, numbers.bottom() + BLOCK_GAP);
+        if let Some(fps) = self.fps() {
+            draw_speed_bar(painter, bar, fps);
+        }
+        text(
+            bar + vec2(0., BLOCK.y + 2. * BLOCK_GAP),
+            self.rebuilds_label(),
+        );
+    }
+}
+
+/// The speed bar, its right end at `corner`.
+fn draw_speed_bar(painter: &Painter, corner: Pos2, fps: f64) {
+    let lit = lit_blocks(fps);
+    let fill = theme::editor_color(speed_color(fps));
+    let step = BLOCK.x + BLOCK_GAP;
+    let left = corner.x - step * SPEED_BLOCKS as f32 + BLOCK_GAP;
+    for i in 0..SPEED_BLOCKS {
+        let block = Rect::from_min_size(pos2(left + step * i as f32, corner.y), BLOCK);
+        if i < lit {
+            painter.rect_filled(block, 1., fill);
+        }
+        painter.rect_stroke(
+            block,
+            1.,
+            Stroke::new(1.0f32, theme::text().gamma_multiply(0.5)),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -678,6 +757,26 @@ mod tests {
             assert!(json["dragging_frames"].as_u64().unwrap() >= 8, "{json}");
             let _ = std::fs::remove_file(report);
         }
+    }
+
+    /// The bar's colour and length follow the frames a second in the text.
+    #[test]
+    fn the_speed_bar_goes_from_red_to_green() {
+        let at = |ms: f64| {
+            let mut stats = FrameStats::default();
+            stats.recent.push_back((ms, 1.));
+            let fps = stats.fps().unwrap();
+            (speed_color(fps), lit_blocks(fps))
+        };
+        assert_eq!(at(500.), (EditorColor::Red, 1));
+        assert_eq!(at(80.), (EditorColor::Red, 2));
+        assert_eq!(at(50.), (EditorColor::Orange, 3));
+        assert_eq!(at(25.), (EditorColor::Yellow, 7));
+        assert_eq!(at(1000. / 60.), (EditorColor::Green, 10));
+        assert_eq!(at(1000. / 120.), (EditorColor::Green, 10));
+        // Nothing measured yet: no bar.
+        assert_eq!(FrameStats::default().fps(), None);
+        assert_eq!(FrameStats::default().label(), "Measuring…");
     }
 
     /// Frame Time counts what each of the last frames rebuilt, from the

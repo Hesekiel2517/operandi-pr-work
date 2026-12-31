@@ -1997,10 +1997,11 @@ impl Stroke {
     /// The press, at `dab` (the surface under the pointer). Grab brushes
     /// capture there, and Emboss raises the patch a little (SF-25); a
     /// per-sample brush acts once (SF-15: the press counts as one pass);
-    /// a dab brush does nothing until the pointer has travelled one dab
-    /// spacing (SF-03, SF-04).
+    /// a Vertex Map Tool acts there too, so a click changes the points
+    /// under it (#2981); a sculpting dab brush does nothing until the
+    /// pointer has travelled one dab spacing (SF-03, SF-04).
     pub fn press(&mut self, dab: Dab) {
-        if self.is_grab() || self.per_sample() {
+        if self.is_grab() || self.per_sample() || self.acting.is_vertex_map() {
             self.dab(dab);
             if self.acting == SculptBrush::Emboss && self.grab_started {
                 let ctrl = if self.setup.ctrl { -1. } else { 1. };

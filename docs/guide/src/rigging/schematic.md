@@ -11,7 +11,7 @@ The Schematic is one editor for every kind of box and wire in a scene. It shows 
 
 - **Scene**: the rig, on its workspaces (below).
 - **A Material Group**: its layers as a board. Window > Panels > Node View (**Ctrl+Shift+N**) and **Show as Nodes** in the Shader Tree open a group here, in the docked Schematic panel; with no Schematic in the layout, one docks under the views. Press **Ctrl+Shift+N** again to close it while it shows a material.
-- **A node graph**: the graph inside a Node Material layer. Double-click the layer, or click **Show Graph** in its Properties or right-click menu, to open it here. You can change its values (see [Values in a material graph](#values-in-a-material-graph)) move its nodes, and add, wire and delete them (see [Building a material graph](#building-a-material-graph)). Select its nodes as on the rig (click, **Shift**- or **Cmd**-click, a box or a lasso) and frame them with **Fit All** and **Fit Selected**. A node shows the inputs that are wired or set in the graph; select one node to see and change all its values on the right, with the ones left at their default listed under **Defaults**. A group in it (a group node of an imported graph, or a MaterialX nodegraph) shows as one closed group card, with ▸ before its name and a double outline. Click its go-in mark to see only its nodes, with **Group Input** and **Group Output** nodes for the wires that cross its edge; the trail adds the group's name.
+- **A node graph**: the graph inside a Node Material layer. Double-click the layer, or click **Show Graph** in its Properties or right-click menu, to open it here. You can change its values (see [Values in a material graph](#values-in-a-material-graph)) move its nodes, and add, wire and delete them (see [Building a material graph](#building-a-material-graph)). Select its nodes as on the rig (click, **Shift**- or **Cmd**-click, a box or a lasso) and frame them with **Fit All** and **Fit Selected**. A node shows the inputs that are wired or set in the graph; select one node to see and change all its values on the right, with the ones left at their default listed under **Defaults**. A group in it (a group node of an imported graph, or a MaterialX nodegraph) shows as one closed group card, with ▸ before its name and a double outline. Click its go-in mark to see only its nodes, with the group's inputs in a column at the left edge of the canvas and its outputs in one at the right edge; the trail adds the group's name. At the top of a graph, the right column is the material output. The columns stay in place as you pan.
 
 Material levels use the same cards as the rig: a dark page, grey cards with a coloured stripe down their left end for the kind of node (textures, layers, maths, the material output; a node the renderer can't show is red), and a type icon on each port that takes wires (a colour, a number, a vector, a shader…). Wires take the colour of what they carry and have an arrow that points the way the value flows. A row that takes no wire, such as a mix's blend mode, keeps a plain hollow dot. On a Node Material graph every port is a plain orange dot, since its ports have no types yet. The stripe colours on material levels are provisional.
 - **A group on the rig**: only the nodes inside it (see [Groups](#groups)).
@@ -159,7 +159,7 @@ Zoomed out below 60%, values are plain text. Compact nodes have no value column:
 
 ## Values in a material graph
 
-The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it.
+The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it (see [Layers that share a graph](#layers-that-share-a-graph)).
 
 - Drag or type a number, click a checkbox or type a text, as on the rig. A drag is one undo step, and **Esc** while you drag puts the old value back.
 - A colour shows as a swatch. Click it to open the color picker.
@@ -167,24 +167,34 @@ The nodes of a Node Material's graph show their values in the same way, and the 
 - An input with a wire shows no value.
 - Select one node to see all its values on the right, those left at their default too. Give one of these a value and it shows on the node. To put the default back, right-click its name there and choose **Reset to Default**.
 
-Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. Only when a value you add makes a node wider do the nodes to its right move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
+Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. Only when a value you add makes a node wider do the nodes to its right move over to make room.
 
 ## Building a material graph
 
 On a Node Material's graph:
 
-- **Wire** two nodes by dragging from a port to another, in either direction. If a port can't take the wire, the wire turns red over it and the reason shows by the pointer. Drop the wire on a node instead of a port and it goes into the first input that fits.
+- **Wire** two nodes by dragging from a port to another, in either direction. If a port can't take the wire, the wire turns red over it and the reason shows by the pointer. Drop the wire on a node instead of a port and it goes into the first input that fits. The ports in the two columns at the canvas's edges are wired the same way.
 - **Inputs a node doesn't show**: point at the node and use its **+ IN** button. Drop a wire on it to choose the input from a list, or click it to add an input to the node with its default value. Inputs that don't fit are grey; point at one to see why.
 - **Replace a wire**: drop another on the same input. **Replace Wire** asks first.
 - **Move or remove a wire**: drag it off its input, then drop it on another input, or on empty space to disconnect it. You can also click a wire and press **Delete**, or cut across several with a middle-drag or **Cut** in the toolbar. The input goes back to its own value.
 - **Add a node**: right-click empty space, or press **Tab** with the pointer over the graph, and pick one in **Add Node**. It isn't wired to anything.
-- **Add a node on a wire**: right-click the wire, or select it and press **Tab**. The node goes between the two ends, and nodes to the right move over if there isn't enough room. Drop a new wire on empty space to add a node at its end. Both list only the nodes that fit.
-- **Delete** removes the selected nodes and wires. The material output and a group's two ends always stay.
+- **Add a node on a wire**: right-click the wire, or select it and press **Tab**. The node goes between the two ends, and nodes to the right move over if there isn't enough room. Drop a new wire on empty space to add a node at its end. Both list only the nodes that fit. If none does, as on the wire into the material's output, the reason shows by the pointer.
+- **Delete** removes the selected nodes and wires. The columns at the canvas's edges always stay.
 - **Arrange** in the toolbar lays out the selected nodes, or all of them if none is selected, from left to right. The space between them is the **Gap** set in **Preferences > Node Graph**.
 
-Each of these is one undo step. A graph that can't be edited says why in the panel on the right.
+Each of these is one undo step. A graph that can't be edited says why on a line above it.
 
-Some imported graphs can only be looked at: the panel on the right says why.
+## Layers that share a graph
+
+Several Node Material layers can use one graph: duplicating a layer does that. A line above the graph then says **Used by 3 layers**, and an edit changes them all.
+
+- Click **Used by 3 layers** to see which ones. Pick one to select it in the Shader Tree.
+- **Make Unique** gives the layer selected in the Shader Tree its own copy of the graph, so editing it leaves the others alone. The layer looks the same and keeps its own values, and the Schematic shows the copy in the same tab. If the selected layer doesn't use this graph, **Make Unique ▾** asks which layer gets the copy. It is one undo step.
+
+## When a graph can't be edited or doesn't render
+
+- **Read only**: some imported graphs can only be looked at. A line above the graph says why, the nodes have a padlock and the wires are dashed. The line lights up when you try to change something.
+- **Not rendering**: a node the renderer can't show is red, and a line above the graph names it. **Show** selects it and brings it into view. When the line knows of several, **Next** goes to the next one; otherwise it names the next once you've fixed the first. Point at a red node to read why.
 
 ## Live values
 
@@ -339,7 +349,11 @@ The material is still saved as standard MaterialX, so other MaterialX tools read
 
 ## Kit nodes (Material Groups)
 
-A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it from the kit's menu), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it with **Add Layer ▾** or from the kit's menu, or on the board as below), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+
+To add one on the board, press **Tab** with the pointer over it, or right-click empty space and choose **Add Node…**. The browser lists the built-in nodes under **Nodes** and each kit under its own name, and its search covers all of them. Entries from a kit show the kit's name at the right end of the row, and their boxes show it above the box, unless the name already says it (**Octane Noise**). The new node lands where the pointer was. **Add** in the right-click menu has the same kit entries as sub-menus.
+
+A kit's nodes belong to a Material Group's board. The graph inside a **Node Material** layer is MaterialX, which Cycles renders, so **Add Node** there doesn't list them.
 
 Kit nodes don't change what Cycles and the 3D view show. You can sort them into Folders inside the Material Group in the Shader Tree; they stay on the board. See [Kit materials](../kits/materials.md#kit-nodes-and-ports) for how a kit declares them.
 

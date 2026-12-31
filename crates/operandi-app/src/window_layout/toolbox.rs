@@ -2,6 +2,10 @@
 //! an extensible four-column primitive grid. No scene/model state is owned here.
 use crate::*;
 
+/// The key in `toolbox_rects` of the Compensation checkbox every Setup tab
+/// shows (the one in Hierarchy goes by its label).
+pub(crate) const SHARED_COMPENSATION: &str = "Shared Compensation";
+
 /// D-08, UIC-197: the set selects toolbox forms independently of docking.
 /// Picking a set never changes the layout (Jason, 2026-11-23): no view
 /// opens, closes or moves.
@@ -95,16 +99,17 @@ impl ToolSet {
                 Category::VertexMaps,
                 Category::PaintUtilities,
             ],
-            // Deformers, Controls and Rename Properties are left out until
-            // commands exist to fill them.
             Self::Setup => [
                 Category::Setup,
                 Category::Constraints,
                 Category::InverseKinematics,
                 Category::Weighting,
+                Category::Deformers,
+                Category::Controls,
             ]
             .into_iter()
             .chain(rig)
+            .chain([Category::Rename])
             .collect(),
             Self::Animation => vec![Category::Animation],
             Self::Workbench => vec![Category::Workbench],
@@ -191,6 +196,9 @@ pub(crate) fn form_for(shown: Category) -> &'static str {
         Category::Constraints => forms::CONSTRAINTS_FORM,
         Category::InverseKinematics => forms::IK_FORM,
         Category::Weighting => forms::WEIGHTING_FORM,
+        Category::Deformers => forms::DEFORMERS_FORM,
+        Category::Controls => forms::CONTROLS_FORM,
+        Category::Rename => forms::RENAME_FORM,
         Category::GameVertexMap => forms::GAME_VERTEX_MAP_FORM,
         Category::Baking => forms::BAKING_FORM,
         Category::Animation => forms::ANIMATION_FORM,
@@ -306,6 +314,12 @@ pub(crate) enum Category {
     Constraints,
     InverseKinematics,
     Weighting,
+    /// Adds deformers to the selected meshes (deformers_tab.rs).
+    Deformers,
+    /// Command regions (controls_tab.rs, CONTROLS.md).
+    Controls,
+    /// Renames the selected items (rename_tab.rs, RENAME.md).
+    Rename,
     /// The Game set's Vertex Map and Baking tabs (`toolbox.game.*.json`).
     GameVertexMap,
     Baking,
@@ -322,7 +336,7 @@ pub(crate) enum Category {
     User(u8),
 }
 impl Category {
-    pub(crate) const ALL: [Self; 24] = [
+    pub(crate) const ALL: [Self; 27] = [
         Self::Create,
         Self::Select,
         Self::Deform,
@@ -344,6 +358,9 @@ impl Category {
         Self::Constraints,
         Self::InverseKinematics,
         Self::Weighting,
+        Self::Deformers,
+        Self::Controls,
+        Self::Rename,
         Self::GameVertexMap,
         Self::Baking,
         Self::Animation,
@@ -374,6 +391,9 @@ impl Category {
             Self::Constraints => "Constraints",
             Self::InverseKinematics => "Inverse Kinematics",
             Self::Weighting => "Weighting",
+            Self::Deformers => "Deformers",
+            Self::Controls => "Controls",
+            Self::Rename => "Rename",
             Self::GameVertexMap => "Vertex Map",
             Self::Baking => "Baking",
             Self::Animation => "Animation",
@@ -1199,6 +1219,7 @@ impl Operandi {
     /// bar's full width. As the bar narrows (Sylvain, 2026-12-02) the four
     /// wrap two to a row and the two commands stack; narrower than two
     /// icon cells they hide, as in Compact (their keys still work).
+    /// The Setup set adds Compensation under them.
     /// Returns the rows' rect, or `None` when hidden.
     fn shared_rows(&mut self, ui: &mut Ui, area: Rect) -> Option<Rect> {
         let spacing = 2.;
@@ -1234,10 +1255,33 @@ impl Operandi {
                 } else {
                     draw(ui);
                 }
+                if self.layouts.tool_set == ToolSet::Setup {
+                    self.compensation_check(ui);
+                }
             })
             .response
             .rect;
         Some(rect)
+    }
+
+    /// Setup's Compensation checkbox, in view whichever Setup tab is open
+    /// (#938, iKnut; Jason's OK 2026-12-30, TMB-28).
+    fn compensation_check(&mut self, ui: &mut Ui) {
+        let mut on = self.editor.rig_compensation;
+        let check = ui
+            .scope(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                ui.checkbox(&mut on, "Compensation")
+            })
+            .inner;
+        self.toolbox_rects
+            .insert(SHARED_COMPENSATION.into(), check.rect);
+        if check.clicked() && !self.has_modal() {
+            self.execute(&format!("operandi.rig.compensation on:{on}"));
+        }
+        check.on_hover_text(
+            "Compensation · items stay where they are when you parent, unparent or constrain them",
+        );
     }
 
     fn mesh_cleanup_button(&mut self, ui: &mut Ui, width: f32) {

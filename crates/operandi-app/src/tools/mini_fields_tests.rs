@@ -199,6 +199,7 @@ fn panel_tools() -> Vec<(String, Box<Operandi>)> {
     let utilities = [
         Utility::Tack(Default::default()),
         Utility::RetopoSketch,
+        Utility::MorphPush(Default::default()),
         Utility::MeshPaint(Default::default()),
         Utility::PasteTool(Default::default()),
     ];

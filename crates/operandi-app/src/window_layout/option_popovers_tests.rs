@@ -295,3 +295,35 @@ fn symmetry_commands_run_from_the_panel() {
     assert_eq!(a.editor.symmetry.axis, Some(0));
     assert!(a.option_popovers.state(Symmetry).is_some());
 }
+
+/// JC-01: Join at Center sits right under Topology, off to start with, and
+/// a click turns it on only once Symmetry has an axis.
+#[test]
+fn join_at_center_needs_an_axis() {
+    let (mut a, ctx) = app();
+    open_pinned(&mut a, Symmetry, AT);
+    assert!(!a.editor.symmetry.join_at_center);
+    let place = |a: &mut Operandi, label: &str| {
+        draw(a, &ctx, SIZE, vec![]);
+        let out = draw(a, &ctx, SIZE, vec![]);
+        let panel = area(&ctx, Symmetry);
+        let mut rows = texts(&out).into_iter();
+        rows.find(|(t, at)| t == label && panel.contains(*at))
+            .unwrap()
+            .1
+    };
+    let at = place(&mut a, "Join at Center");
+    let topology = place(&mut a, "Topology");
+    assert!(at.y > topology.y, "{at:?} {topology:?}");
+    click(&mut a, &ctx, at + vec2(4., 4.));
+    assert!(!a.editor.symmetry.join_at_center, "grey with Axis off");
+
+    a.run(Command::Symmetry(operandi_core::Symmetry {
+        axis: Some(0),
+        ..operandi_core::Symmetry::OFF
+    }));
+    let at = place(&mut a, "Join at Center");
+    click(&mut a, &ctx, at + vec2(4., 4.));
+    assert!(a.editor.symmetry.join_at_center);
+    assert_eq!(a.editor.symmetry.axis, Some(0));
+}

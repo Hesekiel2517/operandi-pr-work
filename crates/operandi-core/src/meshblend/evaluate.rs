@@ -226,12 +226,8 @@ struct Prepared {
     tri: Tri,
 }
 
-/// The MeshBlend result for `recipe` from `inputs` (see the module
-/// comment). Errors only when the engine itself fails; bad sources become
-/// notes.
-pub fn evaluate(recipe: &Recipe, inputs: &[Input]) -> Result<Blend> {
-    recipe.check()?;
-    let mut notes = Vec::new();
+/// The switched-on sources that can take part; the others become notes.
+fn prepare(recipe: &Recipe, inputs: &[Input], notes: &mut Vec<Note>) -> Vec<Prepared> {
     let mut prepared = Vec::new();
     for s in recipe.sources.iter().filter(|s| s.enabled) {
         let Some(input) = inputs.iter().find(|i| i.item == s.item) else {
@@ -275,6 +271,16 @@ pub fn evaluate(recipe: &Recipe, inputs: &[Input]) -> Result<Blend> {
             tri,
         });
     }
+    prepared
+}
+
+/// The MeshBlend result for `recipe` from `inputs` (see the module
+/// comment). Errors only when the engine itself fails; bad sources become
+/// notes.
+pub fn evaluate(recipe: &Recipe, inputs: &[Input]) -> Result<Blend> {
+    recipe.check()?;
+    let mut notes = Vec::new();
+    let mut prepared = prepare(recipe, inputs, &mut notes);
     // ST-09: canonical order.
     prepared.sort_by_cached_key(|p| (content_hash(&p.surface, p.role), p.item));
 
@@ -338,7 +344,7 @@ pub fn evaluate(recipe: &Recipe, inputs: &[Input]) -> Result<Blend> {
         if branches.is_empty() {
             return Ok(out);
         }
-        let all = manifold_csg::Manifold::batch_union(&branches);
+        let all = manifold3d::Manifold::batch_union(&branches);
         all.status()
             .map_err(|e| format!("the engine failed: {e}"))?;
         let gl = all.to_meshgl64();

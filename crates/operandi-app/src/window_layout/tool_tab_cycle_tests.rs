@@ -95,11 +95,11 @@ fn a_hidden_tab_is_skipped() {
     // T5: the Setup set hides Rig while the animation switch is off.
     let ctx = Context::default();
     theme::install(&ctx);
-    for (animation, after) in [(false, Category::Setup), (true, Category::Rig)] {
+    for (animation, after) in [(false, Category::Rename), (true, Category::Rig)] {
         crate::anim_switch::set_for_test(animation);
         let mut a = box_app();
         a.execute("operandi.toolbox.set setup");
-        a.category = Category::Weighting;
+        a.category = Category::Controls;
         for _ in 0..2 {
             keys(&mut a, &ctx, vec![]);
         }

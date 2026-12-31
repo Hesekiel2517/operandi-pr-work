@@ -473,6 +473,8 @@ impl Operandi {
             attached: true,
             project_paths_answer: None,
             kits: self.kit_pythons.workers.calls(),
+            // A render from here goes the app's own way.
+            rendering_kits: Default::default(),
         };
         let response = protocol::handle(&mut bridge, &message);
         self.editor = bridge.editor;
@@ -1337,6 +1339,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::Channels => "channels",
         PanelKind::CommandHistory => "command_history",
         PanelKind::VertexNormalTools => "vertex_normal_tools",
+        PanelKind::SmoothingGroups => "smoothing_groups",
         PanelKind::Statistics => "statistics",
         PanelKind::RenderPasses => "render_passes",
         PanelKind::BakeItems => "bake_items",
