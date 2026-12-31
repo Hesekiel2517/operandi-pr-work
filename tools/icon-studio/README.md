@@ -120,13 +120,17 @@ between points silver and omit hidden edges and rendering triangulation.
 Render at 512 samples without an exterior outline. Both themes use the
 same PNGs and the theme supplies the active button color (UIC-23).
 
-`edge-offset-cut` is a placeholder until its new design is ready: a gold seam
-with a strip of ice blue quads on each side.
-Its scene carries the shipped silver and ink shades, so it is its own studio:
+Offset Cut and Boolean use the Gold & Ice studio (UIC-22, UIC-23, UIC-139).
+Use the archived model studio `ink-satin-silver` at 1024 samples with
+`--small-aa --charcoal-outline` for these two icons.
 
-```sh
-target/qa/operandi-icon-studio render tools/icon-studio/icons/edge-offset-cut.opscene --studio tools/icon-studio/icons/edge-offset-cut.opscene --no-outline --samples 512 --out development/icon-studio
-```
+- `edge-offset-cut` shows the new strip around a hole in a silver sphere.
+  The Edge toolbox uses the ice blue scenes under `icons/`. The violet
+  Mesh Stack scenes live under `icons/mesh-stack/` with the same filename.
+  Both use `diagram normal` and their own 16, 20 and 24 point sources.
+  For 14 and 28 px, render the stack's 14 point scene in list mode.
+- `poly-boolean` uses `solid normal`. The sphere meets the box along a
+  modeled edge so the studio draws the join in the same ink as the box.
 
 ### Edit toolbox
 
