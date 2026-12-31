@@ -80,6 +80,8 @@ pub(crate) mod render_bake_items;
 #[cfg(test)]
 pub(crate) mod render_bake_items_tests;
 #[cfg(test)]
+mod render_camera_channel_tests;
+#[cfg(test)]
 pub(crate) mod render_camera_highlight_tests;
 pub(crate) mod render_item_command;
 #[cfg(test)]

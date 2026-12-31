@@ -1139,6 +1139,11 @@ pub fn pose_values(
             (k.clone(), rest.unwrap_or(*v))
         }));
     }
+    // A pass that stores the render camera wins over its keys.
+    if crate::render::render_camera_channel::held_by_pass(scene) {
+        let camera = crate::render::render_camera_channel::key();
+        out.retain(|(k, _)| *k != camera);
+    }
     out
 }
 
@@ -1180,20 +1185,27 @@ pub fn evaluate_at(scene: &Scene, time: Tick) -> std::borrow::Cow<'_, Scene> {
 /// (TK-40/41).
 pub fn pending(scene: &Scene) -> Vec<ChannelKey> {
     let now = scene.time.current;
+    let held = held_by_pass(scene);
     scene
         .animation
         .channels
         .iter()
-        .filter(|(_, c)| !c.curve.is_empty())
+        .filter(|(k, c)| !c.curve.is_empty() && held.as_ref() != Some(*k))
         .filter(|(k, c)| read(scene, k).is_some_and(|v| differs(v, c.curve.value_at(now))))
         .map(|(k, _)| k.clone())
         .collect()
 }
 
+/// The render camera's channel while a pass sets it: not an edit.
+fn held_by_pass(scene: &Scene) -> Option<ChannelKey> {
+    use crate::render::render_camera_channel as camera;
+    camera::held_by_pass(scene).then(camera::key)
+}
+
 /// Whether channel `key` holds a pending edit.
 pub fn is_pending(scene: &Scene, key: &ChannelKey) -> bool {
     // Setup mode edits the setup values directly: nothing is pending.
-    if scene.animation.setup {
+    if scene.animation.setup || held_by_pass(scene).as_ref() == Some(key) {
         return false;
     }
     scene.animation.channels.get(key).is_some_and(|c| {
@@ -1664,7 +1676,13 @@ impl crate::Editor {
         }
         let now = self.scene.time.current;
         let update = self.scene.animation.settings.auto_update_keys;
+        use crate::render::render_camera_channel as camera;
+        let to_pass = camera::edits_go_to_pass(&self.scene).then(camera::key);
         for (k, old, new) in changed_channels(before, &self.scene, mode == AutoKey::All) {
+            // `render_passes::sync` puts this edit into the active pass.
+            if to_pass.as_ref() == Some(&k) {
+                continue;
+            }
             let stepped = is_stepped(&self.scene, &k);
             let anim = &mut self.scene.animation;
             match mode {

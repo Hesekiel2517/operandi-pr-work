@@ -27,6 +27,7 @@ mod morph_influence_import;
 mod phase1;
 pub mod preset_items;
 mod q001;
+mod render_camera_import;
 mod render_pass_import;
 mod render_settings_import;
 mod rig_import;

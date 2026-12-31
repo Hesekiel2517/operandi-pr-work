@@ -1407,6 +1407,8 @@ mod ready_to_edit;
 mod reference_item;
 #[path = "render_add_output.rs"]
 mod render_add_output;
+#[path = "render_camera_channel.rs"]
+mod render_camera_channel;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]

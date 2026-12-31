@@ -15,6 +15,15 @@ Open the panel with **Render › Render Passes**.
 
 More channels can join later: select them and choose **⋯ › Add Selected Channels**. **⋯ › Remove Selected Channels** takes them out again, and so does a channel label's right-click menu.
 
+## A camera per pass
+
+1. Open **Channels ▾ › Render** and tick **renderCamera**.
+2. In the table, click the camera's name in a pass's column and pick another.
+
+A pass that stores a camera renders through it, also when the render camera
+has keys. A pass that stores none follows the scene. An entered
+[shot](shots.md) with a camera of its own is over both.
+
 ## The List view
 
 **List** at the top of the Render Passes panel shows every pass group as a list, without values: each group with its **Passes**, **Items** and **Channels** under it. Use it to see at a glance what a group is made of, and to fill it: drag items from the Items list or the 3D view, or channel labels from Properties or the Channels panel, onto a group. **Passes** shows the table with the values again.

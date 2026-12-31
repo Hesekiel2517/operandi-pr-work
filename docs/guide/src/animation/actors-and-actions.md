@@ -19,6 +19,13 @@ All three are in a row under the timeline. It shows in the **Animate** layout, a
 
 An action keeps only what you change in it. Anything else shows the animation you made with **(none)** picked, or the setup pose.
 
+## Give each action its own camera
+
+1. Click **Render** at the top of the Shader Tree and click the label
+   **Render Camera** in **Properties**, so the channel is selected.
+2. Add it to the actor with **Actors > Add Selected Channels**.
+3. With an action picked, set or key **Render Camera**. It stays in that action.
+
 ## Switch actions
 
 Pick one in the list next to **Actions**. **(none)** shows the animation outside every action.

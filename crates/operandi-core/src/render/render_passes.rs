@@ -23,6 +23,7 @@
 //! Saved with the scene (native version 73). Every change is one undo
 //! step; picking the group the table shows is view state.
 use crate::channels::Target;
+use crate::render::render_camera_channel;
 use crate::{Command, Editor, Result, Scene};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -127,6 +128,7 @@ impl ChannelAddr {
     pub fn exists(&self, scene: &Scene) -> bool {
         match self.target {
             AddrTarget::Item(id) => scene.item(id).is_some(),
+            _ if render_camera_channel::is_addr(self) => true,
             AddrTarget::Layer(id) => scene.render_shader_tree().get(id).is_some(),
             AddrTarget::Scene => true,
         }
@@ -138,6 +140,9 @@ impl ChannelAddr {
                 Some(i) => format!("{} › {}", i.name, self.name),
                 None => self.text(),
             },
+            AddrTarget::Layer(render_camera_channel::RENDER_LAYER) => {
+                format!("Render › {}", self.name)
+            }
             AddrTarget::Layer(id) => match scene.render_shader_tree().get(id) {
                 Some(n) => format!("{} › {}", n.name, self.name),
                 None => self.text(),
@@ -151,6 +156,7 @@ impl ChannelAddr {
             AddrTarget::Item(id) => scene
                 .item(id)
                 .map_or_else(|| format!("#{id}"), |i| i.name.clone()),
+            AddrTarget::Layer(render_camera_channel::RENDER_LAYER) => "Render".into(),
             AddrTarget::Layer(id) => scene
                 .render_shader_tree()
                 .get(id)
@@ -179,6 +185,10 @@ pub fn read(scene: &Scene, a: &ChannelAddr) -> Option<String> {
     if !a.exists(scene) {
         return None;
     }
+    // Its own value, not an entered shot's camera.
+    if render_camera_channel::is_addr(a) {
+        return render_camera_channel::read(scene).map(number_text);
+    }
     if let Ok(v) = crate::channels::get(scene, a.channel_target(), &a.name) {
         return Some(v);
     }
@@ -205,6 +215,11 @@ pub fn carriable(scene: &Scene, a: &ChannelAddr) -> bool {
 fn write(e: &mut Editor, a: &ChannelAddr, value: &str) -> Result<()> {
     if !a.exists(&e.scene) {
         return Err(format!("{} no longer exists", a.text()));
+    }
+    if render_camera_channel::is_addr(a) {
+        let id: u64 = (value.trim().parse())
+            .map_err(|_| format!("{} takes a camera's item id, not \"{value}\"", a.text()))?;
+        return render_camera_channel::write(&mut e.scene, id as f64);
     }
     let target = a.channel_target();
     match crate::channels::command_for(&e.scene, target, &a.name, value) {
@@ -610,6 +625,13 @@ pub fn sync(scene: &mut Scene) {
                 saved.insert(a.clone(), live);
                 continue;
             };
+            // The keys moved it, no one edited it.
+            if render_camera_channel::is_addr(a)
+                && !p.values.contains_key(a)
+                && render_camera_channel::shows_keys(scene)
+            {
+                continue;
+            }
             let expected = p.values.get(a).cloned().unwrap_or(base);
             if live != expected {
                 p.values.insert(a.clone(), live);
@@ -666,6 +688,7 @@ fn restore_base(e: &mut Editor, gid: u64) -> Result<()> {
             let _ = write(e, &a, &v);
         }
     }
+    render_camera_channel::play(&mut e.scene);
     Ok(())
 }
 
@@ -2172,6 +2195,16 @@ pub fn record_changes(before: &Scene, scene: &mut Scene, gid: u64) -> usize {
     }
     drop(old_tree);
     drop(new_tree);
+    // The render camera, unless its keys moved it.
+    let camera = render_camera_channel::addr();
+    let was = read(before, &camera);
+    if !g.channels.contains(&camera)
+        && was.is_some()
+        && was != read(scene, &camera)
+        && !render_camera_channel::shows_keys(scene)
+    {
+        changed.push((camera, was));
+    }
     if changed.is_empty() {
         return 0;
     }

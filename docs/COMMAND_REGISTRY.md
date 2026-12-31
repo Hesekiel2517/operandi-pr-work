@@ -363,6 +363,8 @@ Wired so far:
   `standard`, `aces-cg`, `aces-studio` or a config file path; RP-01,
   `render/ocio_config.rs`) is the scene's OCIO config, one undo step,
   saved at native v138 when not standard; `$OCIO` still wins for the view.
+- **The Render item (`layer:0`):** `renderCamera` (a camera item's id;
+  keyable, always stepped; `render/render_camera_channel.rs`).
 - **Every item:** `rotOrder` (enum XYZ|ZXY; Item Transform > Rotation
   Order runs it).
 - **Lights (every Light Properties value):** also `falloff`, `spread`,

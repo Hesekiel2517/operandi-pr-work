@@ -18,6 +18,7 @@
 //! Posing writes values with no undo step, like the item channels
 //! (animation.rs).
 use crate::channels::{self, ChannelType, ChannelValue, Target};
+use crate::render::render_camera_channel as render_camera;
 use crate::shader_tree::{Channel, Node, NodeId, ShaderTreeEdit};
 use crate::{Command, Result, Scene};
 
@@ -25,8 +26,9 @@ use crate::{Command, Result, Scene};
 pub const LAYER_KEY: u64 = 1 << 52;
 
 /// The Render item's channel key owner: layer 0, which no Shader Tree
-/// node ever uses (`ShaderTree` validation refuses id 0). Only user
-/// channels live under it (RS-T10, the Render item's User Channels tab).
+/// node ever uses (`ShaderTree` validation refuses id 0). It holds the
+/// render camera (render_camera_channel.rs) and user channels (RS-T10, the
+/// Render item's User Channels tab).
 pub const RENDER_ITEM_KEY: u64 = LAYER_KEY;
 
 /// The `item` of a layer `id`'s channel keys.
@@ -99,8 +101,16 @@ fn table_value(value: ChannelValue, part: Option<usize>) -> Option<f64> {
     }
 }
 
+/// Whether this is the Render item's render camera channel.
+fn is_render_camera(id: NodeId, name: &str) -> bool {
+    id == render_camera::RENDER_LAYER && name == render_camera::NAME
+}
+
 /// The value layer `id`'s channel `name` holds now.
 pub fn read(scene: &Scene, id: NodeId, name: &str) -> Option<f64> {
+    if is_render_camera(id, name) {
+        return render_camera::read(scene);
+    }
     let (base, part) = split(name);
     let target = Target::Layer(id);
     if let Some(c) = channels::find(scene, target, base) {
@@ -116,6 +126,9 @@ pub fn read(scene: &Scene, id: NodeId, name: &str) -> Option<f64> {
 /// Whether layer `id`'s channel `name` can hold keys: a number, on/off,
 /// choice or colour component whose setter posing can apply.
 pub fn keyable(scene: &Scene, id: NodeId, name: &str) -> bool {
+    if is_render_camera(id, name) {
+        return render_camera::read(scene).is_some();
+    }
     let (base, part) = split(name);
     let target = Target::Layer(id);
     if let Some(c) = channels::find(scene, target, base) {
@@ -136,6 +149,9 @@ pub fn keyable(scene: &Scene, id: NodeId, name: &str) -> bool {
 
 /// Choice and on/off channels step (TK-14).
 pub fn is_stepped(scene: &Scene, id: NodeId, name: &str) -> bool {
+    if is_render_camera(id, name) {
+        return true;
+    }
     let (base, _) = split(name);
     if let Some(c) = channels::find(scene, Target::Layer(id), base) {
         return matches!(
@@ -196,6 +212,9 @@ pub fn row_names(label: &str, colour: bool) -> Vec<String> {
 pub fn write(scene: &mut Scene, id: NodeId, name: &str, value: f64) -> Result<()> {
     if !value.is_finite() {
         return Err("Not a number".into());
+    }
+    if is_render_camera(id, name) {
+        return render_camera::write(scene, value);
     }
     let (base, part) = split(name);
     let target = Target::Layer(id);
@@ -372,6 +391,9 @@ pub fn wired(scene: &Scene, id: NodeId, name: &str) -> bool {
 
 /// The layer's name, for channel lists.
 pub fn label(scene: &Scene, id: NodeId) -> Option<String> {
+    if id == render_camera::RENDER_LAYER {
+        return Some("Render".into());
+    }
     node(scene, id).map(|n| n.name)
 }
 
