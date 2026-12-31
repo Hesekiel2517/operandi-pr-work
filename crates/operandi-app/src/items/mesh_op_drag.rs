@@ -152,7 +152,7 @@ impl Operandi {
         Some(Numbers {
             home: Home::Step(op),
             fields: def.fields().to_vec(),
-            values: kind.values(),
+            values: def.shown(kind.values()),
             def,
         })
     }

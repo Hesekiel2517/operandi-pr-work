@@ -108,8 +108,11 @@ fn a_link_turns_the_step_on_and_off_and_leaves_its_own_switch() {
     assert_eq!(s.faces(), 0, "off");
     s.locator_at(1.);
     assert_eq!(s.faces(), 6, "on");
-    s.locator_at(0.);
-    assert_eq!(s.faces(), 0, "off again");
+    // RNB-30, 31: on above 0, however small, and off below.
+    for (x, faces) in [(0.000001, 6), (0.4, 6), (-0.4, 0), (-2., 0), (0., 0)] {
+        s.locator_at(x);
+        assert_eq!(s.faces(), faces, "driven by {x}");
+    }
     assert!(s.own());
     let driven = step_switch::driven_steps(&s.e, s.mesh);
     assert_eq!(driven.into_iter().collect::<Vec<_>>(), [(s.op, false)]);
@@ -129,8 +132,12 @@ fn a_modifier_can_drive_it_too() {
     assert_eq!(s.faces(), 0);
     s.e.dispatch(Command::Undo).unwrap();
     assert_eq!(s.faces(), 6);
-    ok(&mut s.e, &line("2 - 1"));
-    assert_eq!(s.faces(), 6);
+    // RNB-31: through a node, a number below 0 turns it on too.
+    for expr in ["2 - 1", "0.1", "0 - 0.4"] {
+        ok(&mut s.e, &line(expr));
+        assert_eq!(s.faces(), 6, "{expr}");
+        s.e.dispatch(Command::Undo).unwrap();
+    }
 }
 
 #[test]

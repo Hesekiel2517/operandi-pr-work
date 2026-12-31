@@ -176,7 +176,7 @@ fn write_value(
     }
     let old = slot(&values, key);
     if old.is_none() && key == SWITCH && part.is_none() {
-        op.enabled = value >= 0.5;
+        op.enabled = value > 0.;
         return Ok(());
     }
     let old = old.ok_or_else(|| format!("Operation {id} has no value {key}"))?;

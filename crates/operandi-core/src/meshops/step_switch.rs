@@ -2,8 +2,11 @@
 //! its mesh, `op<id>.enabled`, so links, modifiers and keys can turn a step
 //! on and off as they drive its values (meshop_channels.rs).
 //!
-//! It is a switch like the ones among a step's values: 1 is on, 0 is off,
-//! and a number that drives it counts as on from 0.5. It is the step's own
+//! 1 is on and 0 is off. A number that drives it is on above 0, however
+//! small (RNB-30), not from 0.5 as a step's other on/off values are. Below
+//! 0 it's off, but on when a rig node gives the number (RNB-31). It was
+//! measured on one operation and is one rule for all here (RNB-36, ours).
+//! It is the step's own
 //! switch and nothing else: an unplugged step, or one past the end of the
 //! stack, still doesn't run. A step with a value of its own called
 //! `enabled` (a Python Mesh Op's channel) keeps that name for its value.
@@ -31,6 +34,20 @@ pub fn is_switch(scene: &Scene, item: u64, name: &str) -> bool {
 pub fn is_driven(scene: &Scene, item: u64, op: u64) -> bool {
     let name = channel(op, SWITCH);
     crate::rig::driven_by(scene, item, &name).is_some() && is_switch(scene, item, &name)
+}
+
+/// What channel piece `p` gives `out` when it works out to `v`: a rig node
+/// turns a step's switch on with any number but 0 (RNB-31).
+pub(crate) fn rig_value(scene: &Scene, p: &crate::rig::Piece, out: &ChannelKey, v: f64) -> f64 {
+    let from_node = p.kind != "link"
+        || p.targets.first().is_some_and(|&item| {
+            let driver = p.names.get("driver").map(|c| ChannelKey::new(item, c));
+            driver.is_some_and(|k| crate::rig::is_modifier_output(scene, &k))
+        });
+    if from_node && is_switch(scene, out.item, &out.channel) {
+        return f64::from(u8::from(v != 0.));
+    }
+    v
 }
 
 /// The steps of `item` whose switch something drives, each with whether it

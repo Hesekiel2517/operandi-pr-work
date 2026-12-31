@@ -2865,6 +2865,12 @@ impl Operandi {
     /// Makes `scene`, read from `path`, the open document.
     fn open_loaded(&mut self, path: PathBuf, scene: Scene) {
         self.make_room_for_document();
+        self.fill_document(path, scene);
+        self.status = "Scene opened".into();
+        self.frame_opened_document();
+    }
+    /// The edited tab, just emptied, takes `scene`, read from `path`.
+    fn fill_document(&mut self, path: PathBuf, scene: Scene) {
         self.editor = Editor {
             bevel_states: self.editor.bevel_states.clone(),
             bevel_state: self.editor.bevel_state.clone(),
@@ -2889,8 +2895,11 @@ impl Operandi {
             .active()
             .map(|i| i.name.clone())
             .unwrap_or_default();
-        self.status = "Scene opened".into();
-        self.frame_opened_document();
+    }
+    fn file_dialogs(&mut self, ctx: &Context) {
+        self.revert_confirmation(ctx);
+        self.file_error_dialog(ctx);
+        self.missing_audio_dialog(ctx);
     }
     fn file_error_dialog(&mut self, ctx: &Context) {
         let Some(error) = self.file_error.clone() else {
@@ -3208,6 +3217,7 @@ impl Operandi {
             (self.project_dialog.is_some(), "project dialog"),
             (self.pending.is_some(), "unsaved changes question"),
             (self.scenes.confirm_close_all, "Close All question"),
+            (self.scenes.confirm_revert, "Revert question"),
             (self.scenes.confirm_delete_children, "Delete question"),
             (
                 self.scenes.confirm_last_mesh.is_some(),
@@ -4049,8 +4059,7 @@ impl Operandi {
         self.vertex_dialog_window(ctx);
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
-        self.file_error_dialog(ctx);
-        self.missing_audio_dialog(ctx);
+        self.file_dialogs(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);

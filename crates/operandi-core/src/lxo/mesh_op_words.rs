@@ -71,6 +71,7 @@ const WORDS: &[Words] = &[
     ("region", &[], "normalized nearest udim manual tiles polygonTag"),
     ("relaxmode", &[], "spring lscm adaptive abf"),
     ("scalePivot", &[], "center top bottom left right front back"),
+    ("select", &["xfrm.push.item"], "averaged selection normalmap"),
     ("seam", &[], "select seamvmap pickvmap"),
     ("searchMode", &[], "closest x y z vector curve"),
     ("sepa", &[], "entire polygon island"),

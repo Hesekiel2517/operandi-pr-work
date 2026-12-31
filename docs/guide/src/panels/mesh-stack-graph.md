@@ -352,8 +352,9 @@ set an Array's count.
   works out first, then the stack: move the locator and the step follows
   it. The value saved in the step stays as it was; Properties shows it.
 - **Drive the step's on/off switch:** pick **enabled** from **+ IN**. A
-  value of 0.5 or more turns the step on, less turns it off. While it's
-  driven, the eye in the Mesh Stack panel is dimmed and shows whether the
+  value above 0 turns the step on, however small; 0 turns it off. Below 0
+  it's off, except when a rig node (Math, Expression) gives the number:
+  then only 0 is off. While it's driven, the eye in the Mesh Stack panel is dimmed and shows whether the
   step is on now; clicking it does nothing but tell you why. Take the wire
   off and the step goes back to its own setting. You can also key it, in
   the **Channels** list: it switches at the key, with no blend between.

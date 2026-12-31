@@ -163,6 +163,7 @@ fn the_selection_menu_keeps_its_order() {
         "Select by Polygon Tag",
         "Select Coplanar Polygons",
         "Select by Hard Edges",
+        "Select by Boolean Seam",
         "Select Vertex Map Value",
         "Select by Falloff",
         "Select Conditional Loop",

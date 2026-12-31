@@ -13,9 +13,10 @@
   name. `deformer.enable` is refused while something drives the switch.
   New `.feature`: `step_switch_channel`, only when the switch is keyed,
   wired, a port, locked or in a render pass group.
+- A driven switch is on above 0 (RNB-30); a rig node's number below 0 is on
+  too (RNB-31, `step_switch::rig_value`). One rule for every operation.
 - Tests: `tests/step_switch.rs`, and
   `a_driven_switch_shows_what_runs_and_its_eye_is_refused` in the app.
-- Not built: links from an LXO file into a step (#3110 brings in keys and
-  settings, not links); a skin's eye in the Items list still shows its own
+- Not built: links from an LXO file into a step (they're listed, not made); a skin's eye in the Items list still shows its own
   switch when it's driven (clicking it is refused with the reason). Open:
-  MSW-Q01. Not hand-checked.
+  MSW-Q02, Q03. Not hand-checked.
