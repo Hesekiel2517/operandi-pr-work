@@ -1,8 +1,8 @@
 {
-  "title": "{key:Mini Properties} does two jobs",
-  "text": "Tap it for Mini Properties: the settings of your tool or item. Hold it for the Dynamic Toolbox, click a tool, and let go.",
+  "title": "Tap for settings, hold for tools",
+  "text": "Tap {key:Mini Properties} for Mini Properties: the settings of your tool or item. Hold Space for the Dynamic Toolbox, click a tool, and let go.",
   "keys": [
     { "before": "Tap", "action": "Mini Properties", "at": [150, 30] },
-    { "before": "Hold", "action": "Mini Properties", "at": [450, 30], "down": true }
+    { "before": "Hold", "fixed": "Space", "at": [450, 30], "down": true }
   ]
 }

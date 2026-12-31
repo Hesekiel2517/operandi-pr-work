@@ -41,7 +41,8 @@ use crate::panel_dot::LayoutLocks;
 use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
-    DockPanel, EMPTY, Frame, Pane, Slot, ToolboxState, UV_VIEW, VIEW_3D, WindowLayout,
+    CollapsedSides, DockPanel, EMPTY, Frame, LayoutLooks, Pane, Slot, TimelineState, ToolboxState,
+    UV_VIEW, VIEW_3D, WindowLayout, ZoneState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -175,6 +176,39 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
     }
 }
 
+/// Each view's camera and look, or UV navigation, as its slot saved them.
+#[allow(clippy::type_complexity)]
+fn view_states(
+    slots: &BTreeMap<u32, Slot>,
+) -> (
+    BTreeMap<u32, Camera>,
+    BTreeMap<u32, view_display::ViewDisplay>,
+    BTreeMap<u32, uv_view::UvView>,
+) {
+    let mut cameras = BTreeMap::new();
+    let mut displays = BTreeMap::new();
+    let mut uv_views = BTreeMap::new();
+    for (&key, slot) in slots {
+        if slot.kind == UV_VIEW {
+            uv_views.insert(key, uv_view_from_slot(slot));
+        } else if slot.kind == VIEW_3D {
+            cameras.insert(key, camera_from_slot(slot));
+            if let Ok(settings) =
+                serde_json::from_value::<view_display::Settings>(slot.settings["display"].clone())
+            {
+                displays.insert(
+                    key,
+                    view_display::ViewDisplay {
+                        settings,
+                        applied: None,
+                    },
+                );
+            }
+        }
+    }
+    (cameras, displays, uv_views)
+}
+
 /// At launch a saved 3D view opens at the default look for its type, not
 /// where it was left (view_home.rs).
 pub(super) fn views_open_at_home(frame: &mut Frame) {
@@ -187,6 +221,13 @@ pub(super) fn views_open_at_home(frame: &mut Frame) {
             slot.settings["camera"] = value;
         }
     });
+}
+
+fn layout_opens_at_home(doc: &mut WindowLayout) {
+    views_open_at_home(&mut doc.frame);
+    for window in &mut doc.windows {
+        views_open_at_home(&mut window.frame);
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -217,6 +258,9 @@ pub(super) struct Entry {
     pub shipped: Option<WindowLayout>,
     /// The user's copy (a changed shipped layout, or their own).
     pub user: Option<WindowLayout>,
+    /// Without a copy: how the views were left, when that isn't as shipped
+    /// (LSW-63). Kept in layout-views.json, apart from the arrangement.
+    pub looks: Option<LayoutLooks>,
 }
 
 impl Entry {
@@ -227,8 +271,58 @@ impl Entry {
             .or(self.shipped.as_ref())
             .expect("an entry has a file")
     }
+    /// `doc`, with the views as they were left.
+    pub fn doc_as_left(&self) -> WindowLayout {
+        let doc = self.doc();
+        self.looks
+            .as_ref()
+            .filter(|_| self.user.is_none())
+            .and_then(|looks| doc.with_looks(looks))
+            .unwrap_or_else(|| doc.clone())
+    }
+    /// Remember `doc` as how this layout is now. A shipped one gets a copy
+    /// of its own only for another arrangement, never for turned views
+    /// (LAY-41, LSW-63), so changes to the shipped layout still reach
+    /// everyone who only looked around in it.
+    ///
+    /// `by_window`: the window has just been resized, or this layout just
+    /// opened in it, so other panel shares are the window's doing.
+    pub fn remember(&mut self, mut doc: WindowLayout, by_window: bool) {
+        let known = self.looks.take();
+        let Some(shipped) = &self.shipped else {
+            self.user = Some(doc);
+            return;
+        };
+        // An older build's copy stays until it is the shipped one, views
+        // and all: whether looking around made it can't be told.
+        let older_copy = self.user.as_ref().is_some_and(|u| !u.own_arrangement);
+        let as_shipped = if older_copy {
+            shipped.same_as(&doc)
+        } else {
+            shipped.same_arrangement(&doc)
+        };
+        if as_shipped {
+            self.looks = Some(doc.looks()).filter(|looks| *looks != shipped.looks());
+            self.user = None;
+        } else if self.user.is_none()
+            && let Some(looks) = doc.looks_in_another_size(shipped, by_window, known.as_ref())
+        {
+            self.looks = Some(looks);
+        } else {
+            doc.own_arrangement = !older_copy;
+            self.user = Some(doc);
+        }
+    }
     pub fn name(&self) -> &str {
         &self.doc().name
+    }
+    /// Whether its built-in looks shade every mesh. A copy the user saved
+    /// before the shipped layout did follows the shipped one.
+    fn shades_every_mesh(&self) -> bool {
+        [&self.user, &self.shipped]
+            .into_iter()
+            .flatten()
+            .any(|doc| doc.shade_every_mesh)
     }
 }
 
@@ -246,6 +340,12 @@ pub(super) struct Live {
     category: toolbox::Category,
     tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip (UIC-195), and as the open command left it.
+    timeline: TimelineState,
+    timeline_default: TimelineState,
+    collapsed: CollapsedSides,
+    zones: BTreeMap<String, ZoneState>,
+    zone_homes: crate::window_pie::ZoneHomes,
     uv_tab: bool,
     side: (f32, f32),
     tool_split: f32,
@@ -267,6 +367,8 @@ pub(super) struct Live {
 /// Layout switching and dock state.
 #[derive(Clone)]
 pub(super) struct Layouts {
+    /// The opening layout's own command is running.
+    pub(crate) opening: bool,
     /// Every layout, by switcher order then name.
     pub list: Vec<Entry>,
     /// The layout showing.
@@ -317,6 +419,8 @@ pub(super) struct Layouts {
     pub uv_tab: bool,
     pub tool_set: ToolSet,
     toolbox_default: ToolboxSelection,
+    /// The timeline strip as the open command left it.
+    pub(super) timeline_default: TimelineState,
     /// The side columns' widths as fractions of the window width.
     pub side: (f32, f32),
     /// `side` waits to be applied to the panels next frame.
@@ -326,6 +430,11 @@ pub(super) struct Layouts {
     /// The current layout's last written text, and the state file's.
     saved: String,
     state_saved: String,
+    /// The window's size the panels were last laid out in, and how many
+    /// frames they may still take to fit it: until then their shares are
+    /// the window's doing, not an edit (LSW-63).
+    laid_size: Option<Vec2>,
+    settling: u8,
     #[cfg(test)]
     pub tool_set_rects: Vec<(toolbox::ToolSet, Rect)>,
     /// The in-window menu bar's row last frame (tests).
@@ -354,7 +463,8 @@ pub(super) struct Layouts {
     pub top_collapsed: bool,
     /// The docked side bars are collapsed to a line at their window edge
     /// (Jason 2026-11-18: a double-click on the resize line). Their width
-    /// stays in the panel state, so they reopen at it.
+    /// stays in the panel state, so they reopen at it. Each layout has its
+    /// own (UIC-195, UIC-198).
     pub left_collapsed: bool,
     pub right_collapsed: bool,
     /// The bottom panel row under the views is collapsed to a line at the
@@ -380,6 +490,9 @@ pub(super) struct Layouts {
     pub dialog: Option<crate::layouts_edit::Dialog>,
     /// The quick layout switcher, while it is open (UIC-18).
     pub switcher: Option<crate::layouts_edit::Switcher>,
+    /// The open layout's viewport zones, as its file has them
+    /// (window_pie.rs).
+    pub(crate) zones: BTreeMap<String, ZoneState>,
     /// The saved pieces (LAY-72): shipped ones first, then the user's.
     pub pieces: Vec<crate::layouts_edit::Piece>,
     /// The piece each panel of the window shows, by view or panel key.
@@ -415,11 +528,13 @@ struct StateFile {
     // tabs.
     #[serde(default, skip_serializing_if = "is_false")]
     top_bar_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    // The collapsed sides were app-wide until 2026-12-30. Read once, for
+    // the layout they were last seen in; its file keeps them now.
+    #[serde(default, skip_serializing)]
     left_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing)]
     right_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing)]
     bottom_collapsed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mru: Vec<String>,
@@ -434,13 +549,29 @@ struct StateFile {
     /// since Jason, 2026-12-14. A file without it gets that move once.
     #[serde(default, skip_serializing_if = "is_false")]
     mode_bar_top_default: bool,
+    /// Set once the zones of window-zones.json moved into the layouts'
+    /// own files (2026-12-30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    zones_in_layouts: bool,
 }
+
+/// layout-views.json: how each shipped layout's views were left, for those
+/// without a copy of their own (LSW-63).
+#[derive(Deserialize, Serialize)]
+struct ViewsFile {
+    version: u32,
+    layouts: BTreeMap<String, LayoutLooks>,
+}
+const VIEWS_VERSION: u32 = 1;
+
+/// How many frames the panels may take to fit a new window size.
+const SETTLE_FRAMES: u8 = 2;
 
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
-fn read_layout(text: &str) -> Result<WindowLayout> {
+pub(super) fn read_layout(text: &str) -> Result<WindowLayout> {
     let mut doc = WindowLayout::from_json(text)?;
     dock::migrate(&mut doc.frame);
     Ok(doc)
@@ -468,6 +599,21 @@ impl Layouts {
     }
     pub fn set_collapsed(&mut self, bar: crate::collapse_line::Bar, on: bool) {
         *self.collapsed_mut(bar) = on;
+    }
+    /// The open layout's collapsed sides.
+    fn collapsed_sides(&self) -> CollapsedSides {
+        CollapsedSides {
+            left: self.left_collapsed,
+            right: self.right_collapsed,
+            bottom: self.bottom_collapsed,
+        }
+    }
+    fn set_collapsed_sides(&mut self, sides: CollapsedSides) {
+        self.left_collapsed = sides.left;
+        self.right_collapsed = sides.right;
+        self.bottom_collapsed = sides.bottom;
+        // A width meant for a side the last layout reopened.
+        self.side_reopen = None;
     }
 }
 
@@ -500,6 +646,7 @@ impl Layouts {
                 list.push(Entry {
                     shipped: Some(doc),
                     user: None,
+                    looks: None,
                 });
             }
         }
@@ -526,6 +673,7 @@ impl Layouts {
                     None => list.push(Entry {
                         shipped: None,
                         user: Some(doc),
+                        looks: None,
                     }),
                 }
             }
@@ -572,7 +720,9 @@ impl Layouts {
             confirm_reset_keys: false,
             uv_tab: false,
             tool_set: ToolSet::Model,
+            opening: false,
             toolbox_default: MODEL_TOOLS,
+            timeline_default: crate::timeline::Timeline::hidden(),
             side: (
                 layout::LEFT_DEFAULT / window_state::DEFAULT_SIZE[0],
                 layout::RIGHT_DEFAULT / window_state::DEFAULT_SIZE[0],
@@ -581,6 +731,8 @@ impl Layouts {
             migrating: false,
             saved: String::new(),
             state_saved: String::new(),
+            laid_size: None,
+            settling: 0,
             #[cfg(test)]
             tool_set_rects: Vec::new(),
             #[cfg(test)]
@@ -605,6 +757,7 @@ impl Layouts {
             default_locks: LayoutLocks::default(),
             dialog: None,
             switcher: None,
+            zones: BTreeMap::new(),
             pieces: Vec::new(),
             piece_of: BTreeMap::new(),
             group_piece: None,
@@ -616,6 +769,12 @@ impl Layouts {
         self.list
             .iter()
             .find(|e| e.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Whether the open layout's built-in viewport looks shade every mesh.
+    pub(crate) fn shades_every_mesh(&self) -> bool {
+        self.find(&self.current)
+            .is_some_and(Entry::shades_every_mesh)
     }
 
     pub(super) fn find_mut(&mut self, name: &str) -> Option<&mut Entry> {
@@ -729,6 +888,63 @@ impl Operandi {
     pub(super) fn layout_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.layouts_folder().join(file_name(name)))
     }
+    fn layout_views_path(&self) -> PathBuf {
+        self.environment
+            .paths()
+            .data_root()
+            .join("layout-views.json")
+    }
+
+    /// At launch: how the views were left in the layouts without a copy of
+    /// their own. Those a new version arranges otherwise start as shipped.
+    fn load_layout_views(&mut self) {
+        let Some(file) = std::fs::read_to_string(self.layout_views_path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<ViewsFile>(&t).ok())
+            .filter(|f| f.version == VIEWS_VERSION)
+        else {
+            return;
+        };
+        for entry in &mut self.layouts.list {
+            let (Some(shipped), None) = (&entry.shipped, &entry.user) else {
+                continue;
+            };
+            let Some(mut doc) = file
+                .layouts
+                .get(&shipped.name)
+                .and_then(|looks| shipped.with_looks(looks))
+            else {
+                continue;
+            };
+            layout_opens_at_home(&mut doc);
+            let looks = file.layouts[&shipped.name].with_views_of(&doc);
+            entry.looks = Some(looks).filter(|looks| *looks != shipped.looks());
+        }
+    }
+
+    /// Write layout-views.json from the list.
+    pub(super) fn write_layout_views(&self) {
+        let file = ViewsFile {
+            version: VIEWS_VERSION,
+            layouts: self
+                .layouts
+                .list
+                .iter()
+                .filter_map(|e| Some((e.name().to_owned(), e.looks.clone()?)))
+                .collect(),
+        };
+        let path = self.layout_views_path();
+        if file.layouts.is_empty() && !path.exists() {
+            return;
+        }
+        let temp = path.with_extension("json.tmp");
+        if let Ok(text) = serde_json::to_string_pretty(&file)
+            && std::fs::write(&temp, text).is_ok()
+        {
+            let _ = std::fs::rename(&temp, &path);
+        }
+    }
+
     fn layouts_state_path(&self) -> PathBuf {
         self.environment.paths().data_root().join("layouts.json")
     }
@@ -740,11 +956,9 @@ impl Operandi {
         let folder = self.layouts_folder();
         self.layouts = Layouts::read(&shipped(), Some(&folder));
         for doc in self.layouts.list.iter_mut().filter_map(|e| e.user.as_mut()) {
-            views_open_at_home(&mut doc.frame);
-            for window in &mut doc.windows {
-                views_open_at_home(&mut window.frame);
-            }
+            layout_opens_at_home(doc);
         }
+        self.load_layout_views();
         // The toolbox forms' user copies sit in the same Layouts folder
         // (LAY-87).
         let forms = crate::toolbox_form::shipped_store(Some(&folder));
@@ -762,6 +976,9 @@ impl Operandi {
         if !state.as_ref().is_some_and(|s| s.mode_bar_top_default) {
             self.move_saved_mode_bars_up(&folder);
         }
+        if !state.as_ref().is_some_and(|s| s.zones_in_layouts) {
+            self.adopt_old_zones();
+        }
         if let Some(state) = &state {
             self.layouts.apply_state_order(&state.order);
             if let Some(stars) = &state.stars {
@@ -772,9 +989,6 @@ impl Operandi {
             }
             self.layouts.starred_only = state.starred_only;
             self.layouts.top_collapsed = state.top_bar_collapsed;
-            self.layouts.left_collapsed = state.left_collapsed;
-            self.layouts.right_collapsed = state.right_collapsed;
-            self.layouts.bottom_collapsed = state.bottom_collapsed;
             self.layouts.mru = state
                 .mru
                 .iter()
@@ -796,6 +1010,11 @@ impl Operandi {
         // layout is chosen.
         match state {
             Some(state) => {
+                let old_sides = CollapsedSides {
+                    left: state.left_collapsed,
+                    right: state.right_collapsed,
+                    bottom: state.bottom_collapsed,
+                };
                 let name = state
                     .current
                     .filter(|n| self.layouts.find(n).is_some())
@@ -803,6 +1022,9 @@ impl Operandi {
                 let status = self.status.clone();
                 self.open_layout_file(&name);
                 self.status = status;
+                if !old_sides.is_none() {
+                    self.layouts.set_collapsed_sides(old_sides);
+                }
                 let current = self.layouts.current.clone();
                 self.layouts.note_shown(&current);
             }
@@ -933,12 +1155,18 @@ impl Operandi {
         let scrolling = ctx.input(|i| {
             i.smooth_scroll_delta != egui::Vec2::ZERO || i.raw_scroll_delta != egui::Vec2::ZERO
         });
-        if self.navigation.is_some() || scrolling {
+        if self.navigation.is_some() || scrolling || self.timeline.resizing() {
             ctx.request_repaint();
             return;
         }
         self.note_torn_windows();
+        let size = ctx.content_rect().size();
+        if self.layouts.laid_size != Some(size) {
+            self.layouts.laid_size = Some(size);
+            self.layouts.settling = SETTLE_FRAMES;
+        }
         self.write_current_layout();
+        self.layouts.settling = self.layouts.settling.saturating_sub(1);
     }
 
     /// The next write compares against nothing (writes the file).
@@ -965,13 +1193,14 @@ impl Operandi {
         };
         let snapshot = doc.canonical().to_json();
         if snapshot != self.layouts.saved {
+            let by_window = self.layouts.settling > 0;
             let name = self.layouts.current.clone();
             let path = self.layout_file(&name);
             if let Some(entry) = self.layouts.find_mut(&name) {
-                let same = entry.shipped.as_ref().is_some_and(|s| s.same_as(&doc));
-                entry.user = (!same).then(|| doc.clone());
+                entry.remember(doc, by_window);
+                let copy = entry.user.as_ref().map(WindowLayout::to_json);
                 if let Some(path) = path {
-                    if same {
+                    if copy.is_none() {
                         // A file we cannot read may belong to a newer
                         // build. Only remove a recognized copy of this layout.
                         if std::fs::read_to_string(&path)
@@ -985,12 +1214,13 @@ impl Operandi {
                         && std::fs::create_dir_all(folder).is_ok()
                     {
                         let temp = path.with_extension("json.tmp");
-                        if std::fs::write(&temp, doc.to_json()).is_ok() {
+                        if std::fs::write(&temp, copy.unwrap_or_default()).is_ok() {
                             let _ = std::fs::rename(&temp, &path);
                         }
                     }
                 }
             }
+            self.write_layout_views();
             self.layouts.saved = snapshot;
         }
         self.write_layouts_state();
@@ -1011,14 +1241,15 @@ impl Operandi {
             ),
             starred_only: l.starred_only,
             top_bar_collapsed: l.top_collapsed,
-            left_collapsed: l.left_collapsed,
-            right_collapsed: l.right_collapsed,
-            bottom_collapsed: l.bottom_collapsed,
+            left_collapsed: false,
+            right_collapsed: false,
+            bottom_collapsed: false,
             mru: l.mru.clone(),
             locks: l.locks.clone(),
             tab_order: l.tab_order.clone(),
             user_tabs: l.user_tabs.clone(),
             mode_bar_top_default: true,
+            zones_in_layouts: true,
         })
         .unwrap_or_default();
         if state != self.layouts.state_saved {
@@ -1115,9 +1346,12 @@ impl Operandi {
             tab: self.tab_key(tab),
             uv_tab,
         });
+        let timeline = self.timeline.state();
+        let timeline = (timeline != self.layouts.timeline_default).then_some(timeline);
         let mut views = self.views.clone();
-        // Viewport zones are kept per layout on their own (window_pie.rs).
+        // The zones have their own entry; the frame is without them.
         self.strip_zones(&mut views);
+        let (upper, lower) = self.groups_without_zones();
         views.windows.retain(|w| !self.app_wide_window(w));
         let tabs = |group: &PanelGroup| Frame::Tabs {
             tabs: group
@@ -1147,14 +1381,17 @@ impl Operandi {
                         });
                         Frame::Panel(slot)
                     }
-                    DockPanel::Items => tabs(&self.upper_frame),
-                    DockPanel::Properties => tabs(&self.lower_frame),
+                    DockPanel::Items => tabs(&upper),
+                    DockPanel::Properties => tabs(&lower),
                 },
             );
             return Some(WindowLayout {
                 frame,
                 windows,
                 toolbox,
+                timeline,
+                collapsed: self.layouts.collapsed_sides(),
+                zones: self.layouts.zones.clone(),
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1178,12 +1415,15 @@ impl Operandi {
         columns.tool_props.fraction = self.tool_split;
         columns.upper.fraction = self.scene_fraction;
         columns.lower.fraction = 1. - self.scene_fraction;
-        columns.upper.frame = tabs(&self.upper_frame);
-        columns.lower.frame = tabs(&self.lower_frame);
+        columns.upper.frame = tabs(&upper);
+        columns.lower.frame = tabs(&lower);
         Some(WindowLayout {
             frame,
             windows,
             toolbox,
+            timeline,
+            collapsed: self.layouts.collapsed_sides(),
+            zones: self.layouts.zones.clone(),
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1205,6 +1445,21 @@ impl Operandi {
                 _ => None,
             })
             .max()
+    }
+
+    /// Put an edited copy of the open layout on the window, without its
+    /// open command: the toolbox tab and the timeline stay as they are.
+    pub(super) fn apply_edited_layout(
+        &mut self,
+        mut doc: WindowLayout,
+    ) -> std::result::Result<(), String> {
+        doc.open_command = None;
+        doc.timeline = Some(self.timeline.state());
+        // The file keeps its open command, so it still compares with that.
+        let default = self.layouts.timeline_default;
+        let result = self.apply_layout_doc(&doc);
+        self.layouts.timeline_default = default;
+        result
     }
 
     /// Put a layout file on the window: everything is checked before
@@ -1299,27 +1554,7 @@ impl Operandi {
             .find(|s| kind_named(&s.kind) == Some(PanelKind::Items))
             .and_then(|s| serde_json::from_value::<ListFilter>(s.settings["filter"].clone()).ok())
             .unwrap_or_default();
-        let mut cameras = BTreeMap::new();
-        let mut displays = BTreeMap::new();
-        let mut uv_views = BTreeMap::new();
-        for (&key, slot) in &built.slots {
-            if slot.kind == UV_VIEW {
-                uv_views.insert(key, uv_view_from_slot(slot));
-            } else if slot.kind == VIEW_3D {
-                cameras.insert(key, camera_from_slot(slot));
-                if let Ok(settings) = serde_json::from_value::<view_display::Settings>(
-                    slot.settings["display"].clone(),
-                ) {
-                    displays.insert(
-                        key,
-                        view_display::ViewDisplay {
-                            settings,
-                            applied: None,
-                        },
-                    );
-                }
-            }
-        }
+        let (cameras, displays, uv_views) = view_states(&built.slots);
         // The window's views are replaced: their state goes with them.
         for key in self.views.views() {
             self.cameras.remove(&key);
@@ -1359,6 +1594,13 @@ impl Operandi {
             uv_tab: false,
             tool_set: ToolSet::Model,
             toolbox_default: MODEL_TOOLS,
+            // Hidden unless this layout shows it: the last one's doesn't
+            // stay (UIC-195).
+            timeline: crate::timeline::Timeline::hidden(),
+            timeline_default: crate::timeline::Timeline::hidden(),
+            collapsed: doc.collapsed,
+            zones: doc.zones.clone(),
+            zone_homes: Default::default(),
             side,
             tool_split: tool_split.clamp(0., 1.),
             scene_fraction: scene_fraction.clamp(0.25, 0.65),
@@ -1375,13 +1617,26 @@ impl Operandi {
             ),
         });
         self.note_layout_windows();
+        self.open_layout_tools(doc);
+        Ok(())
+    }
+
+    /// The end of `apply_layout_doc`: the layout's open command, then the
+    /// toolbox tab it was left on.
+    fn open_layout_tools(&mut self, doc: &WindowLayout) {
         if let Some(line) = doc.open_command.as_deref().map(str::trim)
             && !line.is_empty()
         {
             // UIC-221: an unknown line only reports its error.
+            self.layouts.opening = true;
             self.execute(line);
+            self.layouts.opening = false;
         }
         self.layouts.toolbox_default = self.toolbox_selection();
+        self.layouts.timeline_default = self.timeline.state();
+        if let Some(saved) = doc.timeline {
+            self.timeline.set_state(saved);
+        }
         if let Some(saved) = &doc.toolbox
             && let Some(set) = ToolSet::named(&saved.set)
             && let Some(tab) = Category::named(&saved.tab)
@@ -1395,7 +1650,6 @@ impl Operandi {
             };
             self.layouts.uv_tab = saved.uv_tab;
         }
-        Ok(())
     }
 
     fn toolbox_selection(&self) -> ToolboxSelection {
@@ -1425,6 +1679,11 @@ impl Operandi {
             uv_tab: self.layouts.uv_tab,
             tool_set: self.layouts.tool_set,
             toolbox_default: self.layouts.toolbox_default,
+            timeline: self.timeline.state(),
+            timeline_default: self.layouts.timeline_default,
+            collapsed: self.layouts.collapsed_sides(),
+            zones: self.layouts.zones.clone(),
+            zone_homes: self.window_pie.take_homes(),
             side: self.layouts.side,
             tool_split: self.tool_split,
             scene_fraction: self.scene_fraction,
@@ -1457,6 +1716,11 @@ impl Operandi {
         self.layouts.uv_tab = live.uv_tab;
         self.layouts.tool_set = live.tool_set;
         self.layouts.toolbox_default = live.toolbox_default;
+        self.timeline.set_state(live.timeline);
+        self.layouts.timeline_default = live.timeline_default;
+        self.layouts.set_collapsed_sides(live.collapsed);
+        self.layouts.zones = live.zones;
+        self.window_pie.open_layout_zones(live.zone_homes);
         self.layouts.side = live.side;
         self.layouts.side_pending = true;
         self.tool_split = live.tool_split;
@@ -1471,6 +1735,7 @@ impl Operandi {
         self.layouts.bar_buttons = live.bar_buttons;
         // The new tree has its mode's width already (toolbar_mode.rs).
         self.toolbar.laid_mode = None;
+        self.layouts.laid_size = None;
         let view = if self.views.views().contains(&live.active_view) {
             live.active_view
         } else {
@@ -1519,9 +1784,14 @@ impl Operandi {
         };
         self.layouts.current = entry.name().to_owned();
         self.layouts.saved.clear();
-        for doc in [entry.user.as_ref(), entry.shipped.as_ref()]
-            .into_iter()
-            .flatten()
+        let as_left = entry.user.is_none().then(|| entry.doc_as_left());
+        for doc in [
+            entry.user.as_ref(),
+            as_left.as_ref(),
+            entry.shipped.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
         {
             match self.apply_layout_doc(doc) {
                 Ok(()) => {
@@ -1567,29 +1837,27 @@ impl Operandi {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
-                self.status = format!("layout.restore: {e}");
+                self.refuse(&format!("layout.restore: {e}"));
                 return;
             }
         };
         let name = match operandi_core::command_args::bind("layout.restore", &args, &["name"]) {
             Ok(b) => b[0].map(str::to_owned),
             Err(e) => {
-                self.status = e.to_string();
+                self.refuse(&e.to_string());
                 return;
             }
         };
         match name {
             Some(name) => {
                 if let Err(e) = self.restore_layout(&name) {
-                    self.status = e;
+                    self.refuse(&e);
                 }
             }
-            None => {
-                self.status = format!(
-                    "layout.restore needs a layout name: {}",
-                    self.layouts.names().join(", ")
-                )
-            }
+            None => self.refuse(&format!(
+                "layout.restore needs a layout name: {}",
+                self.layouts.names().join(", ")
+            )),
         }
     }
 
@@ -1609,17 +1877,7 @@ impl Operandi {
         if self.pointer_held || self.editor.session.tweak_held {
             return Err("Finish the drag before switching layouts".into());
         }
-        // UIC-195/198: transform tools stay active between completed drags,
-        // so switching the window arrangement can keep their session intact.
-        if self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_some_and(|live| !live.tool.is_transform())
-        {
-            return Err("Drop the tool before switching layouts".into());
-        }
+        // The tool that is on stays on and hears nothing of it (LSW-25, 33).
         // The layout being left keeps its file up to date, then its state.
         self.note_torn_windows();
         self.write_current_layout();
@@ -1662,6 +1920,42 @@ impl Operandi {
         self.apply_layout_locks();
         self.write_layouts_state();
         Ok(())
+    }
+
+    /// Put `doc`, a layout someone shared, on the open layout. That one
+    /// keeps its name, its place in the list and its star, and its own keys
+    /// when `doc` has none.
+    pub(super) fn replace_open_layout(
+        &mut self,
+        mut doc: WindowLayout,
+    ) -> std::result::Result<(), String> {
+        if self.editor.session.live.is_some() || self.pointer_held {
+            return Err("drop the tool first".into());
+        }
+        self.note_torn_windows();
+        let name = self.layouts.current.clone();
+        let entry = self.layouts.find_mut(&name).ok_or("no layout is showing")?;
+        let before = entry.clone();
+        let own = before.doc();
+        doc.name = own.name.clone();
+        doc.order = own.order;
+        doc.starred = own.starred;
+        if doc.keys.is_empty() {
+            doc.keys = own.keys.clone();
+        }
+        entry.remember(doc.clone(), false);
+        // Floating windows go with the app, as on a switch (LAY-52).
+        let carried = self.take_floating();
+        let result = self.apply_layout_doc(&doc);
+        self.put_back_floating(carried);
+        if result.is_err()
+            && let Some(entry) = self.layouts.find_mut(&name)
+        {
+            *entry = before;
+        }
+        self.layouts.saved.clear();
+        self.refresh_bindings();
+        result
     }
 
     /// Put `name` back to its shipped arrangement (UIC-15, asked first by
@@ -1725,7 +2019,9 @@ impl Operandi {
         }
         if let Some(entry) = self.layouts.find_mut(&name) {
             entry.user = None;
+            entry.looks = None;
         }
+        self.write_layout_views();
         self.layouts.saved.clear();
         let kept = !clear_keys && !keys.is_empty();
         if kept {

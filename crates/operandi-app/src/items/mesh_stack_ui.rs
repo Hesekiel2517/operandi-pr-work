@@ -948,6 +948,7 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
         ],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 /// An op type's icon in the Add browser: its direct tool's icon from the
@@ -1015,6 +1016,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
+        // Bend's, until Bend++ has a violet Mesh Stack picture.
+        "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
         "deform.rotate.item" => "rotate",
@@ -1027,8 +1030,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
-        "deform.cage.item" => "cage-deformer",
-        "deform.spline.item" => "curve",
+        "deform.cage.item" | "deform.meshWrap.item" => "cage-deformer",
+        "deform.spline.item" | "deform.splineNodes.item" | "deform.bezierNodes.item" => "curve",
         "deform.bezier.item" => "bezier-curve",
         "deform.curveConstraint.item" => "curve-extrude",
         "uv.create.item" | "uvtransform" => "uv-project",
@@ -1453,6 +1456,13 @@ impl Operandi {
         } else {
             name
         };
+        // NG-467a: past the step the stack ends at, in its place but off.
+        let past_end = op.past_end && !op.unplugged;
+        let suffix = match suffix {
+            Some(s) if past_end => Some(format!("{s} · off")),
+            None if past_end => Some("· off".to_owned()),
+            s => s,
+        };
         let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, name, 2);
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
@@ -1473,7 +1483,7 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.style.dimmed = !op.enabled || op.unplugged;
+        row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
             row.tip = Some(format!("Failed, passed through: {reason}"));
@@ -1493,11 +1503,17 @@ impl Operandi {
                 "Unplugged: kept, not evaluated. Wire it into the chain on the Mesh Stack graph"
                     .into(),
             );
+        } else if past_end {
+            row.tip = Some(
+                "After the step wired to the stack's mesh output: kept, not evaluated. \
+                 Click its eye to turn it on, with the steps before it"
+                    .into(),
+            );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {
             row.tip = Some("Works on its Select by Index".into());
         }
         row.cells[0] = Cell::Toggle {
-            on: op.enabled,
+            on: op.eye(),
             tip: "On or off".into(),
             dimmed: false,
         };
@@ -1691,7 +1707,7 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.enabled);
+                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.eye());
                 self.run(Command::MeshOpEnable {
                     op: OpRef { item, op },
                     on: !on,
@@ -1810,6 +1826,8 @@ impl Operandi {
             }
         };
         if matches!(key, OpKey::Op(..)) {
+            // MSH-19: picking it again turns its drags back on.
+            self.mesh_op_drag_off = None;
             self.mesh_stack_falloff = None;
             self.mesh_stack_toggled.selection = None;
         }
@@ -2125,17 +2143,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        let values = kind.values();
-        let mut group = None;
-        def.fields()
-            .iter()
-            .filter(|f| is_number_field(&f.kind))
-            .filter_map(|f| {
-                let label = crate::tool_form::label_alone(&f.label, &mut group);
-                let value = values.get(&*f.key)?.as_f64()?;
-                Some(StripNumber::new(&f.key, label, value))
-            })
-            .collect()
+        field_numbers(def.fields(), &kind.values())
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2155,41 +2163,14 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let (values, defaults) = (kind.values(), def.defaults());
-        let mut changes = serde_json::Map::new();
-        let mut dragged = false;
-        for n in self
-            .step_numbers(r)
-            .iter()
-            .filter(|n| keys.contains(&n.key))
-        {
-            let fields = def.fields();
-            let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
-                continue;
-            };
-            let value = values.get(&n.key).cloned().unwrap_or_default();
-            let default = defaults.get(&n.key).cloned().unwrap_or_default();
-            let row = FieldRow {
-                key: &n.key,
-                label: &n.label,
-                value: &value,
-                default: &default,
-                tip: "",
-            };
-            let size = vec2(width, crate::option_row::ROW_HEIGHT);
-            let why = def.field_unavailable(&n.key, &values);
-            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
-                    crate::form::captions::with(ui, |ui| {
-                        let drawn = ui.gated_ui(why.as_deref(), |ui| {
-                            plain_field_row(ui, &f.kind, &row, &mut changes)
-                        });
-                        dragged |= drawn.inner.dragged();
-                    });
-                });
-            });
-        }
+        let (changes, dragged) = strip_rows(
+            ui,
+            def.fields(),
+            (&kind.values(), &def.defaults()),
+            |key, values| def.field_unavailable(key, values),
+            keys,
+            width,
+        );
         let edits = OpEdits {
             changes,
             dragged,
@@ -2233,8 +2214,8 @@ impl Operandi {
                 Vec::new()
             };
         // Font rows list the computer's fonts (#161); read only when asked.
-        let font_names: Vec<String> = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
-            operandi_core::typeop_fonts::font_names()
+        let font_names = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
+            step_font_names(def.id())
         } else {
             Vec::new()
         };
@@ -2285,6 +2266,21 @@ impl Operandi {
                  operation it should shape, and delete this step.",
             );
         }
+        if def_id == operandi_core::meshop_bend_box::BEND_BOX_ID {
+            let op = OpRef {
+                item: item.id,
+                op: op_id,
+            };
+            if let Err(why) = crate::deformers::bend_box_step_panel::section(
+                ui,
+                &self.editor,
+                op,
+                values,
+                changes,
+            ) {
+                self.status = why;
+            }
+        }
         if def_id == operandi_core::meshop_wrap::WRAP_ID
             && let Some(e) = wrap_section(ui, &self.editor.scene, values, item.id, op_id, changes)
         {
@@ -2314,9 +2310,16 @@ impl Operandi {
             meshes.extend(result.as_ref().map(|e| &*e.mesh));
             crate::items::deformer_influence_ui::section(ui, &meshes, values, changes);
         }
-        if def_id == operandi_core::meshop_cage::CAGE_ID
-            && let Some(e) =
-                crate::cage_ui::section(ui, &self.editor.scene, values, item.id, op_id, changes)
+        if let Some(bind) = crate::cage_ui::binder(def_id)
+            && let Some(e) = crate::cage_ui::section(
+                ui,
+                &self.editor.scene,
+                values,
+                item.id,
+                op_id,
+                bind,
+                changes,
+            )
         {
             self.status = e;
         }
@@ -2472,6 +2475,71 @@ pub(crate) fn is_number_field(kind: &FieldKind) -> bool {
     )
 }
 
+/// The number fields among `fields` with their `values`, named as they
+/// stand alone, for the value strip.
+pub(crate) fn field_numbers(
+    fields: &[operandi_core::meshop_types::Field],
+    values: &serde_json::Value,
+) -> Vec<StripNumber> {
+    let mut group = None;
+    fields
+        .iter()
+        .filter(|f| is_number_field(&f.kind))
+        .filter_map(|f| {
+            let label = crate::tool_form::label_alone(&f.label, &mut group);
+            let value = values.get(&*f.key)?.as_f64()?;
+            Some(StripNumber::new(&f.key, label, value))
+        })
+        .collect()
+}
+
+/// The value strip's boxes for number fields `keys` of a step or its
+/// effector, each `width` wide. Returns what was changed and whether a box
+/// was dragged. `with` is the values and their defaults.
+pub(crate) fn strip_rows(
+    ui: &mut Ui,
+    fields: &[operandi_core::meshop_types::Field],
+    with: (&serde_json::Value, &serde_json::Value),
+    why: impl Fn(&str, &serde_json::Value) -> Option<String>,
+    keys: &[String],
+    width: f32,
+) -> (serde_json::Map<String, serde_json::Value>, bool) {
+    let (values, defaults) = with;
+    let mut changes = serde_json::Map::new();
+    let mut dragged = false;
+    for n in field_numbers(fields, values) {
+        if !keys.contains(&n.key) {
+            continue;
+        }
+        let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
+            continue;
+        };
+        let value = values.get(&n.key).cloned().unwrap_or_default();
+        let default = defaults.get(&n.key).cloned().unwrap_or_default();
+        let row = FieldRow {
+            key: &n.key,
+            label: &n.label,
+            value: &value,
+            default: &default,
+            tip: "",
+        };
+        let size = vec2(width, crate::option_row::ROW_HEIGHT);
+        let why = why(&n.key, values);
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
+                crate::form::captions::with(ui, |ui| {
+                    let drawn = ui.gated_ui(why.as_deref(), |ui| {
+                        plain_field_row(ui, &f.kind, &row, &mut changes)
+                    });
+                    dragged |= drawn.inner.dragged();
+                });
+            });
+        });
+    }
+    (changes, dragged)
+}
+
 /// One row of an op's form, drawn by its field kind.
 fn op_field_row(
     ui: &mut Ui,
@@ -2612,17 +2680,13 @@ fn linked_field_row(
             }
             r | b
         }
-        // #161: the fonts the computer has, filtered
-        // as you type (UIC-42); empty = the default.
+        // #161, #2408: the fonts the computer has, filtered as you type
+        // (UIC-42).
         FieldKind::Font => {
             let mut name = value.as_str().unwrap_or_default().to_string();
             let d = default.as_str().unwrap_or_default().to_string();
             let current = name.clone();
-            let mut options: Vec<(String, &str)> = vec![(String::new(), "(default)")];
-            options.extend(font_names.iter().map(|n| (n.clone(), n.as_str())));
-            if !current.is_empty() && !font_names.contains(&current) {
-                options.push((current.clone(), current.as_str()));
-            }
+            let options = font_options(font_names, &current, &d);
             let r = rows::choice_d(ui, label, &mut name, &d, &options, tip);
             if r.changed() {
                 changes.insert(key.into(), name.into());
@@ -2653,6 +2717,32 @@ fn linked_field_row(
         FieldKind::Hidden => ui.label(""),
         _ => ui.label(""),
     }
+}
+
+/// The fonts step type `id` can draw: Rich Text ships faces of its own.
+fn step_font_names(id: &str) -> Vec<String> {
+    if id == operandi_core::typeop_op::RICH_TEXT_ID {
+        operandi_core::typeop_fonts::font_names()
+    } else {
+        operandi_core::text::font_names()
+    }
+}
+
+/// A Font row's list: "(default)" where the step's default is no name at
+/// all, then `names`, then `current` when this computer hasn't got it.
+fn font_options<'a>(
+    names: &'a [String],
+    current: &'a str,
+    default: &str,
+) -> Vec<(String, &'a str)> {
+    let unnamed =
+        (default.is_empty() || current.is_empty()).then_some((String::new(), "(default)"));
+    let missing = !current.is_empty() && !names.iter().any(|n| n == current);
+    unnamed
+        .into_iter()
+        .chain(names.iter().map(|n| (n.clone(), n.as_str())))
+        .chain(missing.then(|| (current.to_owned(), current)))
+        .collect()
 }
 
 /// Keys along a path (Curve Sweep's Scale and Twist): the row says how many
@@ -2865,5 +2955,38 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod font_row_tests {
+    use super::*;
+
+    /// #2408: the Text step lists the Text tool's fonts, and only fonts it
+    /// can draw (Rich Text's own faces aren't among them).
+    #[test]
+    fn the_text_step_lists_the_text_tools_fonts() {
+        use operandi_core::text::DEFAULT_FONT;
+        let names = step_font_names("prim.text.item");
+        assert_eq!(names, operandi_core::text::font_names());
+        assert!(names.iter().any(|n| n == DEFAULT_FONT));
+        let rich = step_font_names(operandi_core::typeop_op::RICH_TEXT_ID);
+        assert!(rich.len() > names.len());
+    }
+
+    #[test]
+    fn a_font_row_offers_default_only_when_no_name_is_the_default() {
+        let names = vec!["A".to_owned(), "B".to_owned()];
+        let shown = |current, default| -> Vec<&str> {
+            font_options(&names, current, default)
+                .iter()
+                .map(|(_, n)| *n)
+                .collect()
+        };
+        assert_eq!(shown("", ""), ["(default)", "A", "B"]);
+        assert_eq!(shown("A", "A"), ["A", "B"]);
+        assert_eq!(shown("", "A"), ["(default)", "A", "B"]);
+        // A font from another computer stays on the step.
+        assert_eq!(shown("C", "A"), ["A", "B", "C"]);
     }
 }

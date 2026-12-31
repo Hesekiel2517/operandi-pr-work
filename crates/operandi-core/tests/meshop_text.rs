@@ -66,3 +66,23 @@ fn text_op_split_keeps_the_same_polygons() {
     add(&mut e, id, "prim.text.item", json!({ "text": "ab c" }));
     assert_eq!(ok(&e, id), by_char);
 }
+
+#[test]
+fn text_op_font_is_a_font_field_and_empty_means_the_default() {
+    // #2408: the step lists fonts by name; an empty name is the default.
+    use operandi_core::meshop_types::{FieldKind, op_def};
+    let def = op_def("prim.text.item").unwrap();
+    let font = def.fields().iter().find(|f| &*f.key == "font").unwrap();
+    assert_eq!(font.kind, FieldKind::Font);
+    let (mut e, id) = with_base(cube());
+    add(
+        &mut e,
+        id,
+        "prim.text.item",
+        json!({ "text": "Hi", "font": "" }),
+    );
+    let empty = ok(&e, id);
+    let (mut e, id) = with_base(cube());
+    add(&mut e, id, "prim.text.item", json!({ "text": "Hi" }));
+    assert_eq!(empty, ok(&e, id));
+}

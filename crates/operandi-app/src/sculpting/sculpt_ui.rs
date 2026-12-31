@@ -1218,10 +1218,7 @@ impl Operandi {
         ui.checkbox(&mut draft.init, "Init Value");
         use crate::unavailable::Gate;
         ui.gated_ui(
-            crate::unavailable::unless(
-                draft.init,
-                "Turn on Init Value to give every point a value",
-            ),
+            crate::unavailable::unless(draft.init, "Turn on Init Value to give points a value"),
             |ui| {
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Value");
@@ -1678,7 +1675,8 @@ impl Operandi {
             self.sculpt_nozzle(first, live.nozzle.0, 0, 0.)
         };
         // SF-03: a press lays no dab (grab brushes capture, per-sample
-        // brushes act once); the first dab lands one spacing along.
+        // brushes and Vertex Map Tools act once); the first dab lands one
+        // spacing along.
         live.stroke.press(first);
         if live.stroke.is_grab() && !live.stroke.grabbed() {
             self.status = format!("{}: nothing under the brush to grab", title(brush));

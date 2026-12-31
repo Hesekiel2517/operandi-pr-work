@@ -46,7 +46,11 @@ pub(crate) mod layout_keys;
 #[cfg(test)]
 pub(crate) mod layout_keys_tests;
 #[cfg(test)]
+mod layout_memory_tests;
+#[cfg(test)]
 pub(crate) mod layout_tests;
+#[cfg(test)]
+mod layout_tool_tests;
 pub(crate) mod layouts_edit;
 #[cfg(test)]
 pub(crate) mod layouts_edit_tests;
@@ -170,6 +174,9 @@ pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
 pub(crate) mod workspace;
+pub(crate) mod zone_kit_views;
+#[cfg(test)]
+pub(crate) mod zone_kit_views_tests;
 pub(crate) mod zone_menu;
 pub(crate) mod zone_toggles;
 #[cfg(test)]

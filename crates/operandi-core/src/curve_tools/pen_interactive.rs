@@ -606,8 +606,10 @@ impl Editor {
             return Err("Finish the current task before Pen".into());
         }
         self.scene.validate()?;
-        if self.scene.selection.mode != Mode::Polygon || self.spatial_falloff.is_some() {
-            return Err("Pen requires Polygon mode without a falloff".into());
+        // LSW-32, 35: it draws in the selected mesh in every mode with a
+        // button of its own.
+        if self.scene.selection.mode.edits_item_frame() {
+            return Err("Pen doesn't work in Center and Pivot modes".into());
         }
         let item = self
             .scene

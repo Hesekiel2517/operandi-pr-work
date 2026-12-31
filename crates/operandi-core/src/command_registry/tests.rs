@@ -107,22 +107,70 @@ fn map_names() -> BTreeSet<String> {
 /// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
 /// the three select.item* instance commands by instance-select-2026-12-21
 /// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
-/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62).
+/// the macro.* commands and script.mapKey by ui-architecture-2026-11-16
+/// (MAC-10, MAC-30, MAC-40, HIS-23, HIS-40), select.element by MAC-12b;
+/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
+/// the rename.* commands by COMMANDS 2026-12-30;
+/// item.addDeformer, weightMap.addDeformer and the deform.*.create commands by DEFORMERS 2026-12-30;
+/// the poly.pcr*, item.pcr*, cmdRegions.disable and gesture.enable commands by CONTROLS 2026-12-30;
+/// morph.push by COMMANDS 2026-12-30;
+/// the smoothing group commands by COMMANDS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
     "transform.freeze",
     "layout.restore",
+    "cmdRegions.disable",
     "cmds.batch",
     "cmds.undoTo",
+    "deform.bezier.create",
+    "deform.crvConst.create",
+    "deform.lattice.create",
+    "deform.spline.create",
+    "deform.wrap.create",
+    "gesture.enable",
     "hardedge.select",
     "hardedge.set",
     "history.clear",
     "history.max",
     "history.resultsMax",
+    "attr.formWorkbenchAddRecordedMacro",
+    "item.addDeformer",
+    "item.pcrClear",
+    "item.pcrSelect",
+    "macro.createFromHistory",
+    "macro.record",
+    "macro.recordUICommands",
+    "macro.replayRecorded",
+    "macro.run",
+    "macro.runFile",
+    "macro.saveRecorded",
+    "macro.storeRecorded",
+    "morph.push",
+    "poly.pcrAdd",
+    "poly.pcrAssign",
+    "poly.pcrClear",
+    "poly.pcrColor",
+    "poly.pcrCommand",
+    "poly.pcrItemToSelect",
+    "poly.pcrName",
+    "poly.pcrSelect",
+    "poly.setSmooth",
+    "poly.smgp",
+    "rename.addNumericSuffix",
+    "rename.addPrefixSuffix",
+    "rename.removeWhitespace",
+    "rename.rename",
+    "rename.searchAndReplace",
+    "rename.stripCharacters",
+    "rename.toLower",
+    "rename.toUpper",
+    "script.mapKey",
+    "select.element",
     "select.itemInstances",
     "select.itemSource",
     "select.itemSourceSelected",
+    "select.smgp",
     "stitchPtGen.addBBall",
     "stitchPtGen.addCross",
     "stitchPtGen.addDouble",
@@ -135,6 +183,7 @@ const RECORDED: &[&str] = &[
     "stitchPtGen.remDouble",
     "stitchPtGen.remEyes",
     "stitchPtGen.remV",
+    "weightMap.addDeformer",
 ];
 
 /// UIC-165: every command is a Modo name (or a phrase whose Modo

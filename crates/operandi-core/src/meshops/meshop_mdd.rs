@@ -470,7 +470,7 @@ fn attach_with_options(
             .get_or_insert_with(Default::default);
         op = stack.next_id;
         stack.next_id = op.checked_add(1).ok_or("Mesh Stack row limit reached")?;
-        stack.ops.push(MeshOp {
+        stack.push_on_top(MeshOp {
             name: None,
             id: op,
             enabled: true,
@@ -482,6 +482,7 @@ fn attach_with_options(
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         });
         remember_clip(cached);
         Ok(true)

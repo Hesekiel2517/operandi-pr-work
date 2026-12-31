@@ -11,7 +11,7 @@ mode, on the Model layout.
 1. [ ] Model and UV look and behave as in the main QA build: same
        toolbox, same tooltips (hover Move: `[W]`), W/E/R start
        Move/Rotate/Scale in both layouts.
-2. [ ] Edit > Input Map…: a new **Keys for: Global** choice at the top;
+2. [ ] System > Input Map…: a new **Keys for: Global** choice at the top;
        every row as before, no ◆ or ◇ marks anywhere.
 
 ## Set a key for one layout

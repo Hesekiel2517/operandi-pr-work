@@ -30,6 +30,7 @@ use operandi_core::render_snapshot::{
 };
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, NodeUse, Principled};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::Tiling;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -379,11 +380,7 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
         denoise: settings.denoise,
         adaptive_threshold: f64::from(settings.adaptive_threshold),
         max_radiance: r.max_radiance,
-        renderer_settings: r
-            .renderer_settings
-            .get(&r.renderer)
-            .cloned()
-            .unwrap_or_default(),
+        renderer_settings: operandi_core::kit_render::sent_settings(r),
     }
 }
 
@@ -470,10 +467,10 @@ fn world_layer(w: &EnvironmentLayer, images: &mut Images) -> WorldLayer {
                     kind: kind.into(),
                     image,
                     colour,
-                    projection: if t.light_probe {
-                        "mirror_ball"
-                    } else {
-                        "latlong"
+                    projection: match t.reading {
+                        SkyReading::LatLong => "latlong",
+                        SkyReading::MirrorBall => "mirror_ball",
+                        SkyReading::AngularMap => "angular_map",
                     }
                     .into(),
                     to_image: mat3_rows(t.to_image),
@@ -583,6 +580,7 @@ fn material(
             approximate: false,
             network: None,
             network_notes: Vec::new(),
+            light_links: None,
             materialx_text: None,
         };
     };
@@ -679,6 +677,19 @@ fn material(
         materialx_text: Some(operandi_core::materialx::tree::write(p, scene, &mx_name)),
         id,
         name: mx_name,
+        light_links: super::ShaderLightRule::of(&p.shader, scene)
+            .link
+            .map(|(mode, items)| {
+                use operandi_core::camera_light::LinkMode;
+                ors::LightLinks {
+                    mode: match mode {
+                        LinkMode::Include => "include",
+                        LinkMode::Exclude => "exclude",
+                    }
+                    .into(),
+                    items,
+                }
+            }),
         openpbr,
         approximate,
         network,

@@ -56,6 +56,9 @@ pub(crate) mod fixed_grid_overlay_tests;
 pub(crate) mod fixed_view_tests;
 #[cfg(test)]
 pub(crate) mod frame_selection_tests;
+pub(crate) mod game_navigation;
+#[cfg(test)]
+pub(crate) mod game_navigation_tests;
 #[cfg(test)]
 pub(crate) mod gizmo_grab_tests;
 pub(crate) mod handle_ids;
@@ -65,6 +68,7 @@ pub(crate) mod handle_tips_tests;
 pub(crate) mod haul_view;
 #[cfg(test)]
 mod item_move_parent_scale_tests;
+pub(crate) mod morph_cage_look;
 pub(crate) mod orbit_selected;
 pub(crate) mod orbit_throw;
 #[cfg(test)]
@@ -84,12 +88,15 @@ pub(crate) mod preset_pie_menu;
 pub(crate) mod preset_switch;
 #[cfg(test)]
 pub(crate) mod preset_switch_tests;
+pub(crate) mod primitive_slice_handles;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]
 pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;
 pub(crate) mod slice_view;
+#[cfg(test)]
+mod small_object_zoom_tests;
 pub(crate) mod snap_kinds;
 #[cfg(test)]
 pub(crate) mod snap_mesh_stack_tests;

@@ -60,18 +60,20 @@ fn action_text(layer: &super::actions::Layer, id: u32) -> Option<&str> {
         })
 }
 
-/// An item's eye (`visible`): the scene action's value wins over the setup
-/// action's and the item's own (Modo keeps an eye switched in Animate mode
-/// there; LXA-01 layer order). A mesh instance that sets none has its
-/// source's: Modo shares the channels an instance doesn't change (a hidden
-/// source hides its untouched instances, as the reference renders them).
+/// An item's eye (`visible`): the edit action's value wins over the scene
+/// action's, the setup action's and the item's own (LTL-160; Modo keeps an
+/// eye switched in Animate mode in the scene action). A mesh instance that
+/// sets none has its source's: Modo shares the channels an instance doesn't
+/// change (a hidden source hides its untouched instances, as the reference
+/// renders them).
 pub(super) fn eye<'a>(
     id: u32,
     items: &'a BTreeMap<u32, RawItem>,
     extras: &'a Extras,
 ) -> Option<&'a str> {
     let eye_of = |id: u32| {
-        action_text(&extras.actions.scene, id)
+        action_text(&extras.actions.edit, id)
+            .or_else(|| action_text(&extras.actions.scene, id))
             .or_else(|| action_text(&extras.actions.setup, id))
             .or_else(|| items.get(&id).and_then(|i| text(i, "visible")))
     };
@@ -86,22 +88,6 @@ pub(super) fn eye<'a>(
             })
             .flatten()
     })
-}
-
-/// The render camera: the render item's first camera link (graph
-/// shadeLoc), when that camera was imported (provisional: a render pass
-/// can choose another one; a pass's camera isn't read yet).
-pub(super) fn render_camera(items: &BTreeMap<u32, RawItem>, scene: &Scene) -> Option<u64> {
-    items
-        .values()
-        .find(|i| i.kind == "polyRender")
-        .and_then(|r| {
-            r.links.iter().find(|(graph, target, _)| {
-                graph == "shadeLoc" && items.get(target).is_some_and(|i| i.kind == "camera")
-            })
-        })
-        .map(|(_, target, _)| u64::from(*target) + 1)
-        .filter(|id| scene.items.iter().any(|i| i.id == *id))
 }
 
 /// What Operandi has no item or setting for, kept for kits (kept.rs).

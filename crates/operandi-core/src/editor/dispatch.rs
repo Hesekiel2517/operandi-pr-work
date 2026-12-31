@@ -304,6 +304,9 @@ impl Editor {
         {
             return self.mesh_stack_place(item, place, forget);
         }
+        if let Command::MeshStackEnd { item, op } = cmd {
+            return self.mesh_stack_end(item, op);
+        }
         if let Command::MeshStackUnplug { op, on } = cmd {
             return self.meshop_unplug(op, on);
         }

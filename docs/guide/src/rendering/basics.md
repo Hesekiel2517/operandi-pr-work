@@ -23,6 +23,10 @@ can also [render in the 3D view](cycles-viewport.md).
 Leave **Preview** open when the picture finishes. The next edit that affects
 the picture starts a new render automatically, unless you paused **Preview**.
 
+Drag in the picture to turn the camera you are looking through, hold **Shift** to pan,
+or scroll to zoom. The camera itself moves, so a 3D view looking through it moves too.
+**Undo** puts it back. To frame a shot and then leave it alone, click the padlock.
+
 ## Set the size
 
 1. Open the [Shader Tree](../panels/shader-tree.md) and click **Render**.
@@ -49,6 +53,10 @@ sky. If yours lost them, choose **Item > Create Environment**.
 3. Click **OK**.
 
 You get one numbered picture per frame. Join them into a movie in a video editor.
+
+A camera or light moved by a link, a constraint or an expression renders where
+that puts it on each frame. The same goes for its other linked settings, such as
+**Focal Length** and a light's **Intensity**.
 
 ## Render only part of it
 

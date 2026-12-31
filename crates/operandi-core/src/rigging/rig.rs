@@ -1042,6 +1042,19 @@ pub fn modifier_values(
     v.map(|v| (OUT, v)).into_iter().collect()
 }
 
+/// Whether a formula in the scene uses a function or operator added after
+/// the first set.
+pub(crate) fn has_added_functions(scene: &crate::Scene) -> bool {
+    scene.animation.rig.pieces.iter().any(|p| {
+        super::formula_node::formulas(p)
+            .into_iter()
+            .any(|(_, text)| {
+                crate::rig_expression::Expr::parse(text)
+                    .is_ok_and(|expr| expr.uses_added_functions())
+            })
+    })
+}
+
 /// RG-63: every item's world and local transform as read-only channels
 /// (`world.pos.X`, `local.rot.Y`...), so a link or modifier can follow an
 /// item without a script. Worlds are the document's (before the rig), so

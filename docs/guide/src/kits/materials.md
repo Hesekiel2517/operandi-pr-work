@@ -6,8 +6,15 @@ renderer draws and Cycles doesn't know. Once the kit is on:
 
 - `operandi.shader.create <kit id>.<name>` adds one to the Shader Tree, placed
   as Add Layer places a Material: inside the selected Material Group
-  (give it with `layer:<id>`), else at the top. A kit usually offers it
-  as a Kits menu entry (`[[menu]]` with that command).
+  (give it with `layer:<id>`), else at the top. `x:` and `y:` place it on
+  its Material Group's board.
+- **Add Layer ▾** in the Shader Tree has a sub-menu per kit with every
+  `[[material]]` in it, and so does **Add** on the material board. Nodes
+  (`output`) are under **Nodes**. You don't declare anything for this.
+  To sort many nodes, give the kit `[[menu]]` entries that run
+  `operandi.shader.create`: a node whose entry is
+  `Studio/Add Node/Noise/Clouds` goes in a **Noise** folder. Folders that
+  all the node entries share (`Studio/Add Node`) are left out.
 - It is a Material layer like any other: Material Groups and their
   masks, Enable, Opacity, order, copy, paste and delete all work as
   usual, and it saves and undoes with the scene.

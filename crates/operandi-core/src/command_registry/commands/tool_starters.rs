@@ -180,6 +180,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Mesh Paint Instancer", Tools, "Turns Mesh Paint Instancer on or off: Mesh Paint adding its copies to one Instancer per source mesh (missing-tools-g8 RP-7, MPR-02).")
         .aliases(&["Mesh Paint Replica"]).operandi().ui(),
+    action("Morph Push", Tools, "Turns Morph Push on or off: drag left or right in the view to push the picked morph along the mesh's normals.")
+        .operandi().ui(),
     action("Retopo Sketch", Tools, "Turns Retopo Sketch on or off: drag across a background mesh to draw a guide curve on it.")
         .operandi().ui(),
     action("Axis Rotate", Tools, "Starts Axis Rotate: Rotate about the work plane's normal only.")
@@ -224,6 +226,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set Flare on").tool(),
     action("Bend", Tools, "Starts Bend: curls the selection into an arc along its spine.")
         .modo("tool.set Bend on").tool(),
+    action("Bend++", Tools, "Starts Bend++: bends the selection in a box fitted to it, with a handle for how much and one for which way.")
+        .modo("tool.set operandi.bendBox on").operandi().tool(),
     action(
         "Symmetry Tool",
         Tools,

@@ -44,11 +44,10 @@ pub const SLOTS: [Slot; 6] = [
     },
 ];
 
-/// The values `factory` drives with `slot` (at most one per slot).
+/// The values `factory` drives with `slot`.
 fn factory_values(factory: Option<&Row>, slot: Slot) -> Vec<String> {
     factory
-        .and_then(|r| r.pair(slot.button).get(slot.axis))
-        .map(|k| vec![k.to_owned()])
+        .map(|r| r.pair(slot.button).get(slot.axis).to_vec())
         .unwrap_or_default()
 }
 
@@ -190,8 +189,8 @@ mod tests {
             left: Default::default(),
             middle: Default::default(),
             right: super::super::Pair {
-                sideways: Some("bevel_segments".into()),
-                up: None,
+                sideways: vec!["bevel_segments".into()],
+                up: Vec::new(),
             },
         }
     }

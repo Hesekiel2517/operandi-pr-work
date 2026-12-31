@@ -888,3 +888,65 @@ fn double_clicking_the_scene_name_starts_a_rename() {
         a.status
     );
 }
+
+fn linear_falloff() -> Falloff {
+    Falloff::Linear(operandi_core::LinearFalloff {
+        start: glam::DVec3::X,
+        ..Default::default()
+    })
+}
+
+/// File > New and File > Open start with no falloff, and leave the one that
+/// was on with the scene it was on in (found 2026-12-29).
+#[test]
+fn a_new_scene_leaves_the_falloff_on_in_the_first_one() {
+    let mut a = crate::tests::box_app();
+    let falloff = linear_falloff();
+    a.run(Command::SpatialFalloff(Some(falloff)));
+    let radial = Falloff::Radial(operandi_core::RadialFalloff::default());
+    let added = vec![(radial, operandi_core::MixMode::Multiply)];
+    a.run(Command::AddedFalloffs(added.clone()));
+    a.new_scene_tab();
+    assert_eq!(a.editor.spatial_falloff, None, "a new scene starts clean");
+    assert!(a.switch_scene(0));
+    assert_eq!(a.editor.spatial_falloff, Some(falloff));
+    assert_eq!(a.editor.added_falloffs, added);
+    a.make_room_for_document();
+    a.editor = Editor::default();
+    assert!(a.switch_scene(0));
+    assert_eq!(a.editor.spatial_falloff, Some(falloff));
+}
+
+/// A falloff turned on in the new scene follows the person back, as between
+/// any two scenes.
+#[test]
+fn a_falloff_picked_in_the_new_scene_still_follows() {
+    let mut a = crate::tests::box_app();
+    a.run(Command::SpatialFalloff(Some(linear_falloff())));
+    a.new_scene_tab();
+    let radial = Falloff::Radial(operandi_core::RadialFalloff::default());
+    a.run(Command::SpatialFalloff(Some(radial)));
+    assert!(a.switch_scene(0));
+    assert_eq!(a.editor.spatial_falloff, Some(radial));
+}
+
+/// A scene with a saved Curve brings its own falloff; the other scene has
+/// its own again on return.
+#[test]
+fn a_scene_with_a_curve_leaves_the_other_scenes_falloff_alone() {
+    use operandi_core::deformers::falloff_curve::FalloffCurve;
+    let mut a = crate::tests::box_app();
+    a.new_scene_tab();
+    a.run(Command::SpatialFalloff(Some(linear_falloff())));
+    let curve = a.editor.tool_curve_command(0, FalloffCurve::default());
+    a.run(curve.expect("a curve"));
+    let curved = a.editor.spatial_falloff;
+    a.switch_scene(0);
+    a.run(Command::SpatialFalloff(Some(linear_falloff())));
+    for _ in 0..2 {
+        a.switch_scene(1);
+        assert_eq!(a.editor.spatial_falloff, curved);
+        a.switch_scene(0);
+        assert_eq!(a.editor.spatial_falloff, Some(linear_falloff()));
+    }
+}

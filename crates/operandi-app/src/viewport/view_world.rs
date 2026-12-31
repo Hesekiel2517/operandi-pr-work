@@ -91,6 +91,8 @@ pub(super) struct WorldFrame<'a> {
     pub radii: [f32; 2],
     /// Kit items' own drawings and their stroke lists.
     pub kit_draws: &'a mut dyn KitItemDrawings,
+    /// The meshes that show as a morph cage in this view.
+    pub cage: &'a std::cell::RefCell<super::morph_cage::MorphCage>,
 }
 
 /// What a 3D view asks of kit items that draw themselves
@@ -126,6 +128,8 @@ struct ItemPass {
     remembered: Option<u64>,
     /// Every selected item (N09).
     item_picked: std::collections::HashSet<u64>,
+    /// The view's morph cages, given back to `WorldFrame::cage` at the end.
+    cage: super::morph_cage::MorphCage,
 }
 
 use gpu_scene::Picked as PickedFill;
@@ -179,19 +183,28 @@ impl<'a> WorldFrame<'a> {
         }
         self.park_unshown();
         let mut draw = self.start_draw(selection.mode);
-        let pass = self.begin_items(&draw);
+        let mut pass = self.begin_items(&draw);
         self.add_items(&mut draw, selection, &pass);
         self.add_hovered_member(&mut draw);
         self.add_box_copies();
         self.add_instanced(&mut draw, &pass);
         // Image layers the items' polygons asked for, drawn per pixel.
         draw.materials = self.resident_cache.gpu_materials();
+        draw.point_values = self.point_values();
         draw.replica_boxes = self.marked_boxes(draw.outline);
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.add_kit_drawings(&mut draw, &pass);
         super::kit_event_tool::add_tested(self.editor, self.camera, self.r, &mut draw);
+        pass.cage.add_to_world(
+            self.display,
+            self.display_scene,
+            self.subdivision_cache,
+            self.orbit_items,
+            &mut draw,
+        );
+        self.cage.replace(pass.cage);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring
@@ -200,6 +213,16 @@ impl<'a> WorldFrame<'a> {
             self.ctx.request_repaint();
         }
         draw
+    }
+
+    /// The falloff's weights as the list its item's corners look up.
+    fn point_values(&mut self) -> Option<crate::gpu::point_values::PointValues> {
+        let falloff = crate::gpu_scene::falloff();
+        let shown = falloff.as_ref().and_then(|tint| {
+            let item = self.display_scene.item(tint.item)?;
+            Some((tint, self.placed(item, glam::DMat4::IDENTITY).0))
+        });
+        self.resident_cache.point_values(shown)
     }
 
     /// `item` as this frame draws it: a mesh a component transform moves
@@ -331,8 +354,10 @@ impl<'a> WorldFrame<'a> {
             xray_edges: Vec::new(),
             outline: selections_drawn && self.display.settings.drawing.selected_outline,
             materials: None,
+            point_values: None,
             env_picture: None,
             whole_selected: Default::default(),
+            whole_dots: self.editor.scene.selection.mode == Mode::Polygon,
             whole_rollover: Default::default(),
             outlined: Default::default(),
             outlined_rollover: Default::default(),
@@ -415,6 +440,9 @@ impl<'a> WorldFrame<'a> {
         let all_flat = self.mesh_items_preferences.defer_smoothing
             && self.navigation.is_some()
             && self.editor.session.live.is_some();
+        if let Some(gpu) = self.viewport_gpu.as_ref() {
+            self.resident_cache.set_image_slots(gpu.image_slots());
+        }
         self.resident_cache.sync_materials(display_scene, all_flat);
         // While a tool or drag is live, an item whose placement alone
         // changed reuses its cached geometry through a matrix on the
@@ -507,7 +535,10 @@ impl<'a> WorldFrame<'a> {
             .filter_map(|&id| display_scene.item_index(id))
             .collect();
         active_items.sort_unstable();
+        let mut cage = self.cage.take();
+        cage.refresh(self.editor, self.display, display_scene);
         ItemPass {
+            cage,
             live,
             active_items,
             ready_ids,
@@ -682,7 +713,7 @@ impl<'a> WorldFrame<'a> {
             && let Some(matrix) = self.orbit_items.matrix(scene, id)
         {
             let group = crate::gpu::LookGroup::Inactive;
-            self.add_item_rollovers(draw, group, item, matrix, &None);
+            self.add_item_rollovers(draw, group, item, matrix, &None, false);
         }
     }
 
@@ -719,7 +750,19 @@ impl<'a> WorldFrame<'a> {
             if self.draws_stand_in(draw, item, matrix, pass) {
                 continue;
             }
-            let (item, matrix) = self.placed(item, matrix);
+            // MCG-08: of a morph cage this is the unmorphed mesh, which is a
+            // picture only (MCG-14): the pointer and polygon selection
+            // work on `live_item`.
+            let live_item = item;
+            let caged = pass.cage.base(item.id);
+            let (item, matrix) = match caged {
+                Some(base) => (base, matrix),
+                None => self.placed(item, matrix),
+            };
+            let surfaces = match caged {
+                Some(_) => pass.cage.surfaces(),
+                None => self.subdivision_cache,
+            };
             // VP-04/05: every selected mesh item is active, and
             // the last selected one while nothing is.
             let group = if selected.contains(&item.id) || remembered == Some(item.id) {
@@ -737,14 +780,10 @@ impl<'a> WorldFrame<'a> {
                 .viewport_gpu
                 .as_ref()
                 .filter(|_| crate::subd_gpu::on() && !draw.needs_stored_fill(group))
-                .and_then(|gpu| {
-                    self.subdivision_cache
-                        .patches(item)
-                        .filter(|net| gpu.patches_fit(net))
-                });
+                .and_then(|gpu| surfaces.patches(item).filter(|net| gpu.patches_fit(net)));
             let smooth = (patches.is_none()
                 && operandi_core::subdivision::slot_has_smooth(&item.mesh))
-            .then(|| self.subdivision_cache.get(item))
+            .then(|| surfaces.get(item))
             .flatten();
             // Only Item and Polygon selections color the mesh; in other
             // modes the key stays the same, so selecting points or
@@ -753,7 +792,9 @@ impl<'a> WorldFrame<'a> {
             // Show Selections / Show Selected Filling off: no fill
             // (two views that differ re-tint the selected polygons
             // each frame; VP-Q06).
-            let picked = self.picked_fill(item, selection, item_picked);
+            let picked = (caged.is_none() || selection.mode == Mode::Item)
+                .then(|| self.picked_fill(item, selection, item_picked))
+                .flatten();
             // A whole selected item draws its unselected geometry
             // with the selection applied on the graphics card
             // (gpu.rs `Selected`), so selecting it or switching
@@ -761,7 +802,11 @@ impl<'a> WorldFrame<'a> {
             // (mirror colours per polygon) it is built selected.
             let whole = matches!(&picked, Some((true, _, mirror)) if mirror.is_empty())
                 && !crate::gpu_scene::reference_drawing();
-            let picked = if whole { None } else { picked };
+            let picked = if whole {
+                None
+            } else {
+                self.picked_one_by_one(item, selection, picked)
+            };
             if whole {
                 draw.whole_selected.insert(item.id);
             }
@@ -819,7 +864,10 @@ impl<'a> WorldFrame<'a> {
                 let (seams, generation, placement) = self.resident_cache.seams(item, matrix, live);
                 draw.seams.push((item.id, generation, seams, placement));
             }
-            self.add_item_rollovers(draw, group, item, matrix, &smooth);
+            match caged {
+                Some(_) => self.add_item_rollovers(draw, group, live_item, matrix, &None, true),
+                None => self.add_item_rollovers(draw, group, item, matrix, &smooth, false),
+            }
         }
         // Items left waiting: another frame builds more. One being built
         // behind the frames: a frame looks for it again shortly (frames
@@ -1074,9 +1122,9 @@ impl<'a> WorldFrame<'a> {
                     && selection.tag.is_none()
                     && !selection.faces_of(item.id).is_empty())))
         .then(|| {
-            // Every polygon selected (Select All): the item draws as a
-            // whole selected one does in Item mode, its selection applied
-            // on the graphics card, so nothing is built or sent. Built
+            // Every polygon selected (Select All): the selection is
+            // applied on the graphics card, as a whole selected item's
+            // is in Item mode (there as a fill, here as dots), so nothing is built or sent. Built
             // selected, a 20-million-triangle mesh took 25 to 40 seconds
             // in one frame and sent 12 GB to the card (huge-scene
             // baseline, 2026-12-06). The list holds each polygon once, so
@@ -1097,6 +1145,26 @@ impl<'a> WorldFrame<'a> {
             };
             let picked: PickedFill = (selection.mode == Mode::Item || every, faces, mirror);
             picked
+        })
+    }
+
+    /// `picked` as an item's geometry is built with it: a whole selected
+    /// item fills solid there, so where every polygon is picked in Polygons
+    /// mode they are listed, and get the dots (gpu/selection_dots.rs).
+    fn picked_one_by_one(
+        &mut self,
+        item: &operandi_core::Item,
+        selection: &operandi_core::Selection,
+        picked: Option<PickedFill>,
+    ) -> Option<PickedFill> {
+        picked.map(|(whole, faces, mirror)| {
+            if !whole || selection.mode != Mode::Polygon {
+                return (whole, faces, mirror);
+            }
+            let every = self
+                .resident_cache
+                .picked_set(item.id, selection.faces_of(item.id));
+            (false, every, mirror)
         })
     }
 
@@ -1182,6 +1250,8 @@ impl<'a> WorldFrame<'a> {
         item: &operandi_core::Item,
         matrix: glam::DMat4,
         smooth: &Option<crate::subdivision_view::Surface>,
+        // A cage's morphed mesh: the drawn surface is another one.
+        caged: bool,
     ) {
         let hover = self.hover;
         let polygon_rollovers = self.polygon_rollovers;
@@ -1212,7 +1282,7 @@ impl<'a> WorldFrame<'a> {
             draw.overlay_look = group;
             let face = f as usize;
             let colour = crate::theme::viewport::polygon_rollover(&item.mesh, face);
-            let tint_in_surface = draw.tint_hovered_face(item.id, face, colour);
+            let tint_in_surface = !caged && draw.tint_hovered_face(item.id, face, colour);
             crate::gpu_scene::rollover(
                 item,
                 matrix,

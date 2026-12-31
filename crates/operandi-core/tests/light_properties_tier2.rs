@@ -299,6 +299,13 @@ fn ies_units_multipliers_and_bad_files() {
     }
 }
 
+/// The path a light keeps for `path`: the full one. Windows also works out
+/// the ".." parts, macOS and Linux leave them.
+fn kept_path(path: &str) -> String {
+    let full = std::path::absolute(path).unwrap();
+    full.to_str().unwrap().to_owned()
+}
+
 #[test]
 fn photometric_defaults_and_loading_a_file() {
     let mut e = new_scene();
@@ -317,7 +324,7 @@ fn photometric_defaults_and_loading_a_file() {
     .unwrap();
     assert_eq!(last_label(&e), "Photometry File");
     let l = light(&e, id);
-    assert_eq!(l.photometry_file, FIXTURE);
+    assert_eq!(l.photometry_file, kept_path(FIXTURE));
     assert!((l.intensity - 1000.0 / LUMINOUS_EFFICACY).abs() < 1e-12);
     assert_eq!((l.width, l.height), (0.3, 0.2));
     // Only the path is saved, not the file.
@@ -367,7 +374,7 @@ fn a_command_loads_a_photometry_file() {
     let line = format!("light.photometryFile filename:{{{FIXTURE}}} item:{id}");
     run_line(&mut by_item, &line).unwrap().unwrap();
     assert_eq!(light(&by_item, id), light(&direct, id));
-    assert_eq!(light(&by_item, id).photometry_file, FIXTURE);
+    assert_eq!(light(&by_item, id).photometry_file, kept_path(FIXTURE));
     // The active item is the default; one undo takes all of it back.
     e.dispatch(Command::Undo).unwrap();
     e.dispatch(Command::SelectItem(Some(id))).unwrap();
@@ -400,12 +407,22 @@ fn a_relative_photometry_path_is_made_absolute() {
     let mut e = new_scene();
     let id = new_light(&mut e, LightKind::Photometric);
     // Tests run in the crate's folder.
-    let line = "light.photometryFile filename:../../fixtures/photometry/operandi-downlight.ies";
-    operandi_core::command_line::run_line(&mut e, line)
+    let relative = "../../fixtures/photometry/operandi-downlight.ies";
+    // Asked for directly, and by the command line: the same full path.
+    let mut direct = e.clone();
+    direct
+        .dispatch(Command::LoadPhotometry {
+            item: id,
+            path: relative.into(),
+        })
+        .unwrap();
+    let line = format!("light.photometryFile filename:{relative}");
+    operandi_core::command_line::run_line(&mut e, &line)
         .unwrap()
         .unwrap();
     let kept = std::path::PathBuf::from(&light(&e, id).photometry_file);
     assert!(kept.is_absolute() && kept.is_file(), "{}", kept.display());
+    assert_eq!(light(&direct, id), light(&e, id));
 }
 
 // --- Physical Sun (LP-SUN) -------------------------------------------------

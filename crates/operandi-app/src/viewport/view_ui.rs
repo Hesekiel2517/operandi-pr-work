@@ -33,7 +33,7 @@ struct ResidentView {
 }
 
 /// Keep the scene variants alive through drawing so borrowed geometry remains valid.
-struct ViewSceneSnapshots {
+pub(super) struct ViewSceneSnapshots {
     preview: Option<Scene>,
     mesh_stack: Option<Scene>,
     /// The pose Storm's picture shows while it is behind (#1229).
@@ -264,6 +264,7 @@ impl Operandi {
             .storm_camera(r, crate::storm_view::live_view_pixels(ctx, r))
             .map(|shown| std::mem::replace(&mut self.camera, shown));
         self.paint_view_layers(ui, ctx, response, view_started, picture);
+        self.camera.depth_reach = f64::INFINITY;
         if let Some(camera) = own_camera {
             self.camera = camera;
         }
@@ -280,8 +281,8 @@ impl Operandi {
     ) {
         let r = response.rect;
         let painter = ui.painter_at(r);
+        let snapshots = self.measured_snapshots(ctx, picture.is_some());
         let background = self.paint_view_background_layers(ctx, &painter, r, picture);
-        let snapshots = self.view_scene_snapshots(ctx);
         let display_scene = snapshots.display(&self.editor.scene);
         // The picking surface is built only when something this frame
         // needs it (a drag on a large mesh changes it every frame, and
@@ -310,14 +311,13 @@ impl Operandi {
         let mut orbit_items = std::mem::take(&mut self.resident_cache.orbit_items);
         orbit_items.prepare(self, display_scene, live_item, resident_on);
         let mut sets = std::mem::take(&mut orbit_items.sets);
-        let shown_items = &orbit_items.shown;
         let resident = &orbit_items.resident;
         let items = view_projected::ProjectedItems {
             display_scene,
             r,
             surface_cell: &surface_cell,
             resident,
-            shown_items,
+            shown_items: &orbit_items.shown,
             orbit_items: &orbit_items,
             active_now: &orbit_items.active,
             live_item,
@@ -373,6 +373,7 @@ impl Operandi {
                 wide_wire: projected.wide_wire,
                 radii: resident_view.radii,
                 kit_draws: &mut self.kit_pythons.item_draws,
+                cage: &self.morph_cage,
             }
             .build()
         });
@@ -434,6 +435,48 @@ impl Operandi {
         self.resident_cache.orbit_items = orbit_items;
     }
 
+    /// The scene as this view shows it, with the camera's depth reaching as
+    /// far as that needs until the view is drawn (`paint_scene_view`).
+    fn measured_snapshots(&mut self, ctx: &Context, picture: bool) -> ViewSceneSnapshots {
+        let snapshots = self.view_scene_snapshots(ctx);
+        self.camera.depth_reach = self.view_depth_reach(&snapshots, picture);
+        snapshots
+    }
+
+    /// How far this view's depth buffer reaches while it draws
+    /// (depth_span.rs): the usual reach (infinite) for a live renderer's
+    /// picture, whose depths came with it, and while something draws that
+    /// isn't an item of the shown scene.
+    pub(super) fn view_depth_reach(
+        &mut self,
+        snapshots: &ViewSceneSnapshots,
+        picture: bool,
+    ) -> f64 {
+        if picture
+            || snapshots.boxed.is_some()
+            || snapshots.lod.is_some()
+            || self.storm_on(self.drawing_view)
+            || self.onion_copies_shown()
+            || self.editor.live_event_tool().is_some()
+        {
+            return f64::INFINITY;
+        }
+        let scene = snapshots.display(&self.editor.scene);
+        if !super::depth_span::helps(&self.camera, scene) {
+            return f64::INFINITY;
+        }
+        let live_item = self.primitive_live_item(scene);
+        let resident =
+            (self.viewport_gpu.is_some() || self.force_resident) && snapshots.preview.is_none();
+        let mut items = std::mem::take(&mut self.resident_cache.orbit_items);
+        items.prepare(self, scene, live_item, resident);
+        let mut span = std::mem::take(&mut items.depth);
+        let reach = span.reach(&self.camera, scene, &items);
+        items.depth = span;
+        self.resident_cache.orbit_items = items;
+        reach
+    }
+
     fn paint_view_overlays(
         &self,
         ui: &mut Ui,
@@ -449,6 +492,7 @@ impl Operandi {
         if !components.points_drawn {
             self.draw_view_particles(painter, r);
         }
+        self.draw_game_navigation(painter, r);
         if !components.hud {
             return;
         }
@@ -462,7 +506,7 @@ impl Operandi {
         self.draw_channel_haul_overlay(painter, r);
     }
 
-    fn view_scene_snapshots(&mut self, ctx: &Context) -> ViewSceneSnapshots {
+    pub(super) fn view_scene_snapshots(&mut self, ctx: &Context) -> ViewSceneSnapshots {
         // Version-local immutable projected snapshot; GPU depth resolves occlusion.
         // A numeric tool's preview (Cone, Ellipsoid, the Shapes) stands
         // in for the scene; otherwise the Mesh Stack (MO-01): items with a
@@ -545,7 +589,10 @@ impl Operandi {
         // AS-09 (#1844): under Element with a transform tool live, the
         // rollover is the polygon a click would pick.
         let element_hover = self.element_hover_shows();
-        let (hover, instancer) = if clay.is_some() {
+        let regions = (clay.is_none())
+            .then(|| self.command_region_marks(items.display_scene, hover_pos, r))
+            .flatten();
+        let (hover, instancer) = if clay.is_some() || regions.as_ref().is_some_and(|r| r.1) {
             (None, None)
         } else if element_hover {
             (self.element_hover(hover_pos, items.r), None)
@@ -584,6 +631,10 @@ impl Operandi {
             && (self.editor.session.live.is_none() || element_hover);
         let strips =
             clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
+        let strips = match regions {
+            Some((marks, _)) if strips.is_empty() => marks,
+            _ => strips,
+        };
         let (triangles, outlines) = self.projected_geometry(
             items,
             &faces,
@@ -641,6 +692,7 @@ impl Operandi {
         // HT-5/HT-6: the geometry carries the tints some view shows
         // (it is shared by every view); each view's look picks its own.
         crate::gpu_scene::set_tints(self.view_tints());
+        crate::gpu_scene::set_falloff(self.falloff_tint());
         // Which items draw as boxes, which Instancer copies draw by
         // instancing, and what the card keeps (view_item_sets.rs).
         let mut instancers = view_item_sets::InstancerDraw::take(ctx);
@@ -780,7 +832,7 @@ impl Operandi {
             }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),
-            falloff: self.falloff_tint(),
+            falloff: self.falloff_tint().map(|f| f.item),
         }
     }
 }

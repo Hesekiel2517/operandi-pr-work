@@ -14,6 +14,7 @@ fn rate(_: &Scene, _: &ChannelKey) -> HaulRate {
     HaulRate {
         per_px: PER_PX,
         whole: false,
+        percent: None,
     }
 }
 

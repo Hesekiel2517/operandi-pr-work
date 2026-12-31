@@ -152,7 +152,7 @@ fn item_fingerprint(scene: &operandi_core::Scene, item: &operandi_core::Item, h:
     scene.hidden_by_parent_eye(item).hash(h);
     if let Some(stack) = item.mesh_stack.as_ref() {
         for op in &stack.ops {
-            (op.id, op.enabled, op.kind.type_id()).hash(h);
+            (op.id, op.eye(), op.kind.type_id()).hash(h);
             // Stack Helpers rows: the selection items the ops use.
             for link in &op.selection {
                 link.item.hash(h);

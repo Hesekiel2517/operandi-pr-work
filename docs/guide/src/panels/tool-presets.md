@@ -69,10 +69,12 @@ exposed value's name is orange.
 - **Change the order**: drag a layer node onto a wire of the chain; it
   moves there. Dragging any node elsewhere just moves it, and the preset
   keeps where you put it. **Arrange** puts every node back in line.
-- **Add a layer**: right-click empty space to add it at the end of the
-  chain, or right-click a chain wire (or press **Tab** with a wire
+- **Add a layer**: right-click empty space, or press **Tab** with the
+  pointer over the graph, and pick one in **Add Layer** to add it at the
+  end of the chain. Right-click a chain wire (or press **Tab** with a wire
   selected) to add it into that wire. Only the layers the preset doesn't
-  have yet are offered.
+  have yet are offered; when it has them all, the reason shows by the
+  pointer.
 - **Select several nodes**: drag a box (or a lasso, from **Select** in
   the toolbar) on empty space, or **Shift**-click or **Cmd**-click nodes
   to add or take them out. Dragging a selected node moves the others with

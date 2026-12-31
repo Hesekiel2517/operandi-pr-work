@@ -699,6 +699,11 @@ impl Operandi {
         bar: &BarColumn,
         size: Vec2,
     ) {
+        // The left side is collapsed: its width now says nothing, and the one
+        // it reopens at is in the tree already.
+        if self.layouts.left_collapsed {
+            return;
+        }
         let mode = self.toolbar_mode();
         // #445: every width here is worked out for the size the tree
         // draws at this frame. Read from where the row drew last frame,

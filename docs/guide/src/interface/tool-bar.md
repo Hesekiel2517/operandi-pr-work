@@ -25,6 +25,13 @@ Properties** opens in its own panel when you pick a tool. Drag its title to move
   it, to pick another.
 - Some buttons change while you hold **Alt**: **Array** becomes **Instance Array**.
 
+## Compensation on the Setup tabs
+
+With the **Setup** tools showing, a **Compensation** checkbox sits under **Mesh
+Cleanup** and **New Mesh**, whichever tab is open. Turn it on to keep items where
+they are when you parent, unparent or constrain them. In **Compact** and
+**Collapsed** it's in the **Hierarchy** section of the first Setup tab.
+
 ## Open tools at the pointer
 
 Press a key to open a set of tools beside the pointer. Press it again to close them.

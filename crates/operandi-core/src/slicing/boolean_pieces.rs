@@ -37,6 +37,14 @@ pub(crate) fn parts(g: &Gathered, input: &Input) -> Vec<Vec<usize>> {
     outer.into_iter().map(|p| p.faces).chain(flat).collect()
 }
 
+/// The pieces of `input` that are inside out with nothing round them, and
+/// those without a volume.
+pub(crate) fn unsound(g: &Gathered, input: &Input) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+    let (outer, flat) = sorted_out(g, input);
+    let inside_out = outer.into_iter().filter(|p| p.volume < 0.);
+    (inside_out.map(|p| p.faces).collect(), flat)
+}
+
 /// `input` as the fewest inputs in which no two solids touch, so each one
 /// can go into the engines whole. A later solid is never in an earlier
 /// layer than one it touches: layers joined in order keep the mesh's order

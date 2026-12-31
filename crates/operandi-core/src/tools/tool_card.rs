@@ -159,7 +159,8 @@ pub enum Constraint {
 pub struct Layers {
     pub action_centre: ActionCentre,
     /// Pipe layer 2: a falloff scales the tool's effect (FAL-M-02,
-    /// FAL-T-01..03). Without it the tool refuses an active falloff.
+    /// FAL-T-01..03). Without it the tool refuses an active falloff, or
+    /// runs without it (`Tool::ignores_falloff`).
     pub falloff: bool,
     /// Pipe layer 3: how the tool takes part in Symmetry.
     pub symmetry: SymmetrySupport,
@@ -377,6 +378,12 @@ impl ToolCard {
         self.continues = true;
         self
     }
+    /// It also starts in Items mode, on the whole mesh
+    /// (`Editor::infer_whole_mesh`).
+    const fn whole_mesh_in_items(mut self) -> Self {
+        self.modes = self.modes.or(Modes::ITEM);
+        self
+    }
     /// The tool acts on `takes`: it also starts from the modes that
     /// selection inference converts from (SI-01).
     const fn takes(mut self, takes: Takes) -> Self {
@@ -521,6 +528,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // ---- Polygon tools.
         Tool::Bevel => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
+            .whole_mesh_in_items()
             .layers(Frame, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Pair, At::PolygonStage, Ax::Tool)
             .drag_anywhere()
@@ -549,7 +557,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // (#1932); Sketch Extrude follows a drawn path. Class C, phase 2 for
         // Symmetry.
         Tool::PolyHaul => {
-            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, NO_FALLOFF, Built, Snap::None)
+            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, FALLOFF, Built, Snap::None)
         }
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)
@@ -611,7 +619,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // anywhere sets Weight, with no handle.
         Tool::EdgeCrease => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .drag_anywhere()
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected
@@ -620,6 +628,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         // out of the shape as the bevel's (CSE-22, 27 Dec 2026).
         Tool::EdgeBevel => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
+            .whole_mesh_in_items()
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Pair, At::Edge, Ax::SelectionNormal)
             .drag_anywhere()
@@ -707,6 +716,7 @@ fn other_card(tool: Tool) -> ToolCard {
             .drag_anywhere()
             .multi_mesh(),
         Tool::Smooth => c(tool, F::Deform, Modes::COMPONENTS)
+            .whole_mesh_in_items()
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .drag_anywhere()
             .multi_mesh(),
@@ -754,6 +764,13 @@ fn other_card(tool: Tool) -> ToolCard {
         // off its handles moves through the snapping layer.
         Tool::Bend => c(tool, F::Deform, Modes::COMPONENTS)
             .layers(Frame, FALLOFF, Built, Snap::Centre)
+            .multi_mesh(),
+        // Bend++ brings its own box, so it uses no action centre; the other
+        // side bends as the mirror image (class C). Its handles are its own
+        // (bend_box_view.rs); a drag off them sets Strength.
+        Tool::BendBox => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, FALLOFF, Built, Snap::None)
+            .drag_anywhere()
             .multi_mesh(),
         // The Symmetry setting's own repair tool (class G).
         Tool::SymmetryTool => c(tool, F::Deform, Modes::COMPONENTS)
@@ -821,12 +838,44 @@ impl Tool {
     pub fn card(self) -> ToolCard {
         card(self)
     }
+
+    /// The tool runs as if there were no falloff while one is on, and
+    /// leaves it on for the next tool (FET-01, FET-02, FET-20). The other
+    /// tools without the falloff layer refuse to start under one: what they
+    /// should do isn't measured or isn't built.
+    pub fn ignores_falloff(self) -> bool {
+        matches!(
+            self,
+            Tool::Mirror
+                | Tool::Array
+                | Tool::RadialArray
+                | Tool::Clone
+                | Tool::ScatterClone
+                | Tool::Lathe
+                | Tool::Symmetrize
+                | Tool::CurveClone
+                | Tool::CurveExtrude
+                | Tool::SketchExtrude
+                | Tool::PolygonSlice
+                | Tool::AxisSlice
+                | Tool::CurveSlice
+                | Tool::PrimitiveSlice
+                | Tool::LoopSlice
+                | Tool::EdgeSlice
+                | Tool::UvProject
+                | Tool::UvUnwrap
+        )
+    }
 }
 
 /// Every tool's card, in toolbox order.
 pub fn cards() -> impl Iterator<Item = ToolCard> {
     Tool::ALL.into_iter().map(card)
 }
+
+/// Why the falloff is greyed while a tool that runs without it is open
+/// (FO-17).
+pub const IGNORES_FALLOFF: &str = "This tool ignores falloff";
 
 /// What a tool without the falloff layer says when a falloff is active,
 /// naming the tools that have it.

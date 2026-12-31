@@ -1,6 +1,7 @@
 //! Static Mesh items in the app (huge-scene-memory spec, HS-14): the
 //! Items list's Change Type submenu. The rule that nothing edits a static
-//! mesh, and `item.setType` for scripts, are core's (static_mesh.rs).
+//! mesh, and `item.setType` for scripts, are core's (static_mesh.rs). And a
+//! mesh's Keep Copies in Place row, for its Mesh Instances (center_pivot.rs).
 use crate::controls::unavailable::Gate;
 use crate::*;
 use operandi_core::item_common::ItemCommonEdit;
@@ -37,5 +38,33 @@ impl Operandi {
             items,
             edit: ItemCommonEdit::StaticMesh(on),
         });
+    }
+
+    /// Keep Copies in Place on a mesh that has Mesh Instances (or has it on
+    /// from when it had some): the Instancer's setting of the same name.
+    pub(crate) fn keep_copies_row(&mut self, ui: &mut Ui, item: &operandi_core::Item) {
+        let mut on = item.common.keep_copies_in_place;
+        let scene = &self.editor.scene;
+        let has_instances = || {
+            let shown = |i: &operandi_core::Item| i.instance_of.is_some();
+            let mut instances = scene.items.iter().filter(|i| shown(i));
+            instances.any(|i| scene.instance_source(i.id) == Some(item.id))
+        };
+        if !item.is_instance_source() || !(on || has_instances()) {
+            return;
+        }
+        crate::form::rows::status(on);
+        if crate::option_row::check(ui, "Keep Copies in Place", &mut on)
+            .on_hover_text(
+                "This mesh's instances stay where they are when its center moves. \
+                 Off: they move against it, so the new center sits where the old one was",
+            )
+            .changed()
+        {
+            self.run(Command::EditItemCommon {
+                items: vec![item.id],
+                edit: ItemCommonEdit::KeepCopies(on),
+            });
+        }
     }
 }

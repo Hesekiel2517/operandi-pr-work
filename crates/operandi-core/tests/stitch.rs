@@ -1015,6 +1015,35 @@ fn stitches_save_reopen_undo_and_duplicate() {
     assert_ne!(count(&e, &second), live.len());
 }
 
+/// REPC-Q01: the duplicate's Instancer copies a new mesh, and what keeps
+/// its stitches in place after a center edit goes with it.
+#[test]
+fn a_duplicate_keeps_stitches_in_place_after_a_center_edit() {
+    let (mut e, ids) = meter_with(|_| ());
+    let item = e.scene.item_mut(ids.instancer).unwrap();
+    let r = item.replicator.as_deref_mut().unwrap();
+    r.keep_copies_in_place = true;
+    let mesh = r.prototype;
+    // Under the item, as a built-in stitch is, so it is duplicated too.
+    e.scene.set_parent(mesh, Some(ids.stitches), true).unwrap();
+    e.dispatch(Command::SelectItem(Some(mesh))).unwrap();
+    command_line::run_line(&mut e, "operandi.center.toBounds side:top")
+        .unwrap()
+        .unwrap();
+    let kept = |e: &Editor, instancer: u64| {
+        let r = e.scene.item(instancer).unwrap().replicator.clone().unwrap();
+        (r.prototype, r.center_offsets)
+    };
+    let (_, was) = kept(&e, ids.instancer);
+    assert_eq!(was.len(), 1, "the center moved");
+    e.dispatch(Command::SelectItem(Some(ids.stitches))).unwrap();
+    e.dispatch(Command::DuplicateHierarchy).unwrap();
+    let copy = e.scene.selection.item.unwrap();
+    let (prototype, now) = kept(&e, instancer(&e, copy));
+    assert_ne!(prototype, mesh);
+    assert_eq!(now.get(&prototype), was.get(&mesh));
+}
+
 // ---------------------------------------------------------- holes (STM-14)
 
 /// The generator's holes layer.

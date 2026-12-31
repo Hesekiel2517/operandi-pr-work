@@ -12,11 +12,15 @@ part of the mesh it works on (see
 With nothing in its **Selection**, a step works on the whole mesh: every
 polygon, or every edge for the edge steps.
 
+With a step picked in the list and no tool on, you can also change its
+numbers by dragging in a 3D view: see
+[Mesh Stack operations](../interface/hauling.md#mesh-stack-operations).
+
 ## The steps
 
 | Step | Folder | Works on | What it does |
 |---|---|---|---|
-| **Bridge** | Edit | Edges | Joins two edge runs or loops with new polygons, as [Bridge](../duplicate/bridge.md). With nothing selected it bridges the mesh's open borders, so two loose pieces with one open border each join up. |
+| **Bridge** | Edit | Polygons or edges | Joins separate groups of polygons, or edge runs or loops, with new polygons, as [Bridge](../duplicate/bridge.md). **Selection Type** says which; see [Bridge step](#bridge-step). |
 | **Loop Slice** | Edit | Edges | Cuts loops across the ring of each chosen edge, as [Loop Slice](../edit/slice-tools.md). With a **Count** above 1 the loops are spaced evenly and **Position** is set aside. |
 | **Hard Edge** | Edit | Edges | Marks the chosen edges hard (or, with **Hardness** set to **Soft**, soft) and rebuilds the vertex normals. **Mode: By Angle** takes only the chosen edges sharper than **Angle**. **Clear Other Hard Edges** softens the rest. |
 | **Hard Edge Convert** | Edit | Edges | Turns every chosen edge where the shading splits into a hard edge; other edges keep what they had. It can also remove the normal map and the smoothing groups (always for the whole mesh). |
@@ -32,8 +36,31 @@ polygon, or every edge for the edge steps.
 | **Assign Selection Set** | Selection | Polygons | Stores the chosen polygons as a selection set called **Name**, so steps above it can pick them with **Select by Selection Set**. |
 | **Set Edge Weight** | Vertex Map | Edges | Gives the chosen edges a subdivision weight, as [Edge Weight](../edge/edge-weight.md). **0%** removes their weights. |
 | **Radial Sweep** | Duplicate | Edges | Spins a profile round an axis into a surface, as [Radial Sweep](../duplicate/radial-sweep.md). With nothing selected the whole mesh is the profile, and its lines and curves are used up. |
-| **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. |
+| **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. **Font** lists the fonts on your computer: open it and type in **Filter** to find one by name. |
 | **Arc** | Create / Primitives | Adds | Adds an arc-shaped polygon round **Center**, starting toward **Start** and turning **Angle** toward **End**, as the [Arc](../modeling/arc.md) tool. |
+
+## Bridge step
+
+**Selection Type** says what the step joins:
+
+- **Polygons**: each group of touching polygons is joined to the next by its
+  outline, and the chosen polygons are removed. Turn **Remove Polygons** off
+  to keep them.
+- **Edges**: edge runs or loops, such as open borders.
+
+Select polygons and add **Bridge** in Polygons mode, and the step starts with
+those polygons and **Selection Type** on **Polygons**. In every other mode it
+starts on **Edges**.
+
+The groups are joined in the order you picked them. **Select by Index** shows
+that order, for example `12,3,8`, and you can type another one. Selections
+made by a rule go by polygon number.
+
+With nothing in its **Selection**, the step bridges the mesh's open borders
+and removes nothing, so two loose pieces with one open border each join up.
+
+If you change **Selection Type** after picking, the old numbers don't fit any
+more: the step does nothing and says so. Select again and press **Set**.
 
 ## Clone steps
 
@@ -288,6 +315,7 @@ its effector when the scene opens; keys and links on them keep working.
 | Step | What it does |
 |---|---|
 | **Bend** | Curls the points into an arc, starting at its effector item. **Axis** is the direction the mesh runs along, and a positive **Angle** curls it towards the next axis round: an X Axis curls towards +Y, Y towards +Z and Z towards +X (a negative Angle curls the other way). Turning the effector turns the whole bend. With **Use Length** on, the arc covers **Length** of the mesh; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). The mesh past the arc carries on straight in the bent direction; points behind the effector stay. A new Bend (Angle 0°) changes nothing. |
+| **Bend++** | The [Bend++](../deform/bend-plus-plus.md#bend-in-the-mesh-stack) tool as a step: a box that fits itself round the mesh, rings that bend, size and twist it, and the tool's handles in the view while the step is picked. It needs no effector item. **Fit to Mesh** fits the box again. |
 | **Twist** | Turns the points around a line through its effector item along **Axis** (the axis turns with the effector). **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
 | **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |
@@ -297,7 +325,7 @@ its effector when the scene opens; keys and links on them keep working.
 | **Lattice** | A box cage, its **Lattice Effector** item, with **Divisions X/Y/Z** control points. Each control point is a **Lattice Point** locator under the effector: select one and move it with **W** (or several at once) and the points inside the box bend smoothly with it. Scale the effector to size the box; moving it carries the points and the mesh inside with it. Points outside the box don't move. Changing **Divisions** makes the control points over, back at rest. |
 | **Spline Deformer** | Bends the mesh along one of its own curves (**Curve Index** counts them from 0), or one of another item's curves picked in **Curve Item** (see [Curve Item](../rigging/curve-items.md)). The distance along **Axis**, from **Start** and times **Length Scale**, becomes the distance along the curve, so a straight column follows the curve. Past the curve's ends the mesh carries on straight. The curve itself doesn't move. |
 | **Bezier Deformer** | The same bend as **Spline Deformer**, along one of the mesh's Bezier curves (**Curve Index** counts only those), or the **Curve Item**'s. |
-| **Curve Constraint** | Pulls each point onto the nearest spot of one of the mesh's curves (or the **Curve Item**'s), by **Strength**. With a **Radius**, only points that close to the curve are pulled; 0 pulls every point. |
+| **Curve Constraint** | Pulls each point onto the nearest spot of one of the mesh's curves (or the **Curve Item**'s), by **Strength**. With a **Threshold**, only points that close to the curve are pulled; 0 pulls every point. **Falloff Threshold**, **Invert** and **Use All Curves** are explained in [Deformers](../rigging/deformers.md). |
 | **UV Transform** | Moves each point onto the **Target** mesh's surface, using the Target's **Target UV Map** as the address: the point's place seen down **Axis**, in a square of **Scale** (100% is 1 m) centred on **Offset**, is a UV spot, and the point goes where the Target has that UV. With a **Source UV Map**, the point's own UV is the address. **Wrap** off keeps each point's depth off the surface; **Push** lifts every point along the surface's normal. **Use Source Transform** reads the places where the mesh sits in the scene. Points whose address is on no Target polygon stay. It moves points only; it doesn't change UVs. |
 | **Wrap** | Sticks each point to its nearest spot on the **Target** mesh, so the mesh follows when the target moves or changes shape. Pick a **Target**, then press **Rebind** in the step's **Binding** section; the binding is saved with the scene. Press **Rebind** again after changing the mesh below or the target's polygons (the row tells you when). **Strength** below 100% moves the points only part of the way. Scripts rebind with `deformer.rebind`. |
 | **Cage Deformer** | Deforms the mesh with another mesh item, its **Cage**: pick it, click **Bind** in the step's **Binding** section, then move, key, reshape or skin the cage and the mesh follows smoothly. **Strength** below 100% moves the points only part of the way. See [Cage Deformer](../rigging/cage-deformer.md). |

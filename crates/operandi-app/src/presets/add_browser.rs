@@ -46,9 +46,23 @@ pub(crate) struct Catalog {
     /// A plain filtered list: no Directories panel, no navigation bar
     /// (AB-01, Add Selection Operation).
     pub plain: bool,
+    /// Roots whose entries say where they come from: the root's name,
+    /// dimmed at the row's right end. For kits, whose names can match a
+    /// built-in entry's (two kinds of Noise).
+    pub noted_roots: Vec<String>,
 }
 
 impl Catalog {
+    /// What `e`'s row says about where it comes from.
+    /// Nothing when its label already names the root.
+    pub(crate) fn note(&self, e: &Entry) -> Option<&str> {
+        let root = e.folder.first()?;
+        if operandi_core::shader_tree::names_kit(&e.label, root) {
+            return None;
+        }
+        let noted = self.noted_roots.iter().find(|r| *r == root)?;
+        Some(noted)
+    }
     /// Every folder that holds entries (itself or below), in tree order:
     /// roots in `roots` order, subfolders alphabetically.
     pub(crate) fn folders(&self) -> Vec<Vec<String>> {
@@ -703,6 +717,30 @@ fn row(
     if cut { resp.on_hover_text(text) } else { resp }
 }
 
+/// A list row's dim note, right-aligned in the room its label leaves.
+fn paint_note(ui: &Ui, rect: Rect, indent: f32, label: &str, note: &str, selected: bool) {
+    let v = ui.visuals();
+    let color = if selected {
+        v.selection.stroke.color.gamma_multiply(0.7)
+    } else {
+        v.weak_text_color()
+    };
+    let icon = (rect.height() - 4.).min(32.);
+    let left = rect.left() + indent + icon + 6.;
+    let font = egui::FontId::proportional(12.5);
+    let (name, _) = one_line(ui, label, font, color, rect.right() - left - 4.);
+    let room = rect.right() - left - name.size().x - 20.;
+    if room < 24. {
+        return;
+    }
+    let (galley, _) = one_line(ui, note, egui::FontId::proportional(11.), color, room);
+    let at = Pos2::new(
+        rect.right() - galley.size().x - 8.,
+        rect.center().y - galley.size().y / 2.,
+    );
+    ui.painter().galley(at, galley, color);
+}
+
 /// `text` on one line, cut with "…" to `width`; whether it was cut.
 fn one_line(
     ui: &Ui,
@@ -861,6 +899,9 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                         &e.label,
                         false,
                     );
+                    if let Some(note) = c.note(e) {
+                        paint_note(ui, resp.rect, 40. + 18., &e.label, note, selected);
+                    }
                     n += 1;
                     record(&format!("entry:{}", e.label), resp.rect);
                     let y = resp.rect.center().y;
@@ -922,7 +963,10 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                         ui.painter()
                             .with_clip_rect(rect.intersect(ui.clip_rect()))
                             .galley(at, galley, color);
-                        let resp = resp.on_hover_text(&e.label);
+                        let resp = resp.on_hover_text(match c.note(e) {
+                            Some(note) => format!("{} ({note})", e.label),
+                            None => e.label.clone(),
+                        });
                         if resp.clicked() || resp.double_clicked() {
                             pressed = Some((e.id.clone(), resp.double_clicked()));
                         }
@@ -962,6 +1006,7 @@ mod tests {
                 entry("Edge Bevel", &["Mesh Operations", "Edge"]),
             ],
             plain: false,
+            noted_roots: Vec::new(),
         }
     }
     fn names(g: &[(Vec<String>, Vec<&Entry>)]) -> Vec<(String, Vec<String>)> {

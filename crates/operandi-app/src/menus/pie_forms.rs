@@ -622,10 +622,8 @@ impl Operandi {
         crate::dialog_place::modal(ctx, Id::new("Import Pie")).show(ctx, |ui| {
             ui.set_width(380.);
             ui.heading("Import Pie");
-            ui.label(format!(
-                "These pies already exist: {}.",
-                pending.clashes.join(", ")
-            ));
+            let names = pending.clashes.join(", ");
+            crate::dialog_place::long_part(ui, |ui| ui.label(format!("These pies already exist: {names}.")));
             ui.label("Rename keeps yours and gives the imported ones new ids; Replace overwrites yours (Revert brings a shipped pie back).");
             ui.add_space(6.);
             ui.horizontal(|ui| {

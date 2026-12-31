@@ -246,6 +246,23 @@ impl Editor {
         }
     }
 
+    /// Edge Bevel and Edge Chamfer start with the last one's options.
+    fn remember_edge_bevel(&mut self, l: &Live) {
+        if !matches!(l.tool, Tool::EdgeBevel | Tool::EdgeChamfer) {
+            return;
+        }
+        let preset = crate::EdgeBevelPreset {
+            segments: l.params.chamfer.segments,
+            depth: l.params.chamfer.depth,
+            options: l.params.edge_bevel.clone(),
+        };
+        if l.tool == Tool::EdgeBevel {
+            *self.presets.get_mut::<crate::EdgeBevelToolPreset>() = preset;
+        } else {
+            *self.presets.get_mut::<crate::EdgeChamferToolPreset>() = preset;
+        }
+    }
+
     pub(super) fn handle_drop(&mut self) -> Result<AfterCommand> {
         self.settle_kit_tool()?;
         self.settle_kit_falloff()?;
@@ -287,6 +304,8 @@ impl Editor {
                 "Correct the current stage or Cancel before Drop: {error}"
             ));
         }
+        // A typed value nobody committed is kept now (JC-23).
+        self.join_stopped_pairs()?;
         let session_base = self.tweak_session_base();
         // A preset's own falloff is a temporary slot. Dropping the preset
         // gives the user's falloff back, so only its geometry is recorded.
@@ -311,18 +330,7 @@ impl Editor {
             if l.tool == Tool::Chamfer {
                 *self.presets.get_mut::<crate::ChamferPreset>() = l.params.chamfer;
             }
-            if matches!(l.tool, Tool::EdgeBevel | Tool::EdgeChamfer) {
-                let preset = crate::EdgeBevelPreset {
-                    segments: l.params.chamfer.segments,
-                    depth: l.params.chamfer.depth,
-                    options: l.params.edge_bevel.clone(),
-                };
-                if l.tool == Tool::EdgeBevel {
-                    *self.presets.get_mut::<crate::EdgeBevelToolPreset>() = preset;
-                } else {
-                    *self.presets.get_mut::<crate::EdgeChamferToolPreset>() = preset;
-                }
-            }
+            self.remember_edge_bevel(&l);
             if l.tool == Tool::PolyHaul {
                 *self.presets.get_mut::<crate::PolyHaulPreset>() = l.params.poly_haul_offset;
             }

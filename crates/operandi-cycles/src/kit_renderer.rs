@@ -8,14 +8,30 @@
 //! Cycles one does: output processing, the Render window, saving.
 use super::{Image, Pass, RenderControl, RenderMesh, Settings, kit_outputs, snapshot};
 use operandi_core::Result;
-use operandi_core::kit_render::{self, HelperLine, KitRenderer};
+use operandi_core::kit_render::{self, FrameRun, HelperLine, KitRenderer};
+use operandi_core::kits::kit_live_command;
+use operandi_core::kits::kit_render_job::{self, FrameScene};
 use operandi_core::render_snapshot;
 use std::path::Path;
 
 /// Register the snapshot builder with core, so `operandi.render.snapshot`
-/// works wherever this crate is linked. Call once at start-up.
+/// works wherever this crate is linked, and the reader of live pictures a
+/// kit's renderer saves. Call once at start-up.
 pub fn install() {
     render_snapshot::set_builder(snapshot::build);
+    kit_live_command::set_picture_reader(read_any_picture);
+}
+
+/// How a kit renderer's frame gets rendered.
+pub enum Way<'a> {
+    /// The kit's helper program.
+    Helper,
+    /// The kit's command (`kit_render_job`): the scene kept for it, and
+    /// what asks the app to run the command on a job folder.
+    Command {
+        scene: &'a FrameScene,
+        start: &'a dyn Fn(&Path),
+    },
 }
 
 /// Render one frame with `renderer`. `prepared` is the snapshot's
@@ -29,44 +45,47 @@ pub fn render(
     base: Option<Vec<f32>>,
     control: &RenderControl,
 ) -> Result<Image> {
-    if prepared.needs_baking() {
+    if renderer.command.is_some() {
+        return Err(format!("{} needs its kit's Python running", renderer.label));
+    }
+    render_by(
+        renderer,
+        &Way::Helper,
+        prepared,
+        meshes,
+        settings,
+        base,
+        control,
+    )
+}
+
+/// [`render`], by the kit's helper or its command.
+pub fn render_by(
+    renderer: &KitRenderer,
+    way: &Way<'_>,
+    prepared: snapshot::Prepared,
+    meshes: &[RenderMesh],
+    settings: &Settings,
+    base: Option<Vec<f32>>,
+    control: &RenderControl,
+) -> Result<Image> {
+    let written = renderer.reads_snapshot;
+    if written && prepared.needs_baking() {
         control.set_status(Some(format!(
             "{}: baking the materials' pictures",
             renderer.label
         )));
     }
-    let snapshot = snapshot::finish(prepared, meshes);
-    let names = snapshot.render.outputs.clone();
-    let frame = snapshot.frame;
-    let snap_dir = render_snapshot::scratch_folder("render-snapshot")?;
-    let out_dir = render_snapshot::scratch_folder("render-output")?;
+    let snapshot = if written {
+        snapshot::finish(prepared, meshes)
+    } else {
+        prepared.snapshot
+    };
+    let job_dir = render_snapshot::scratch_folder("render-job")?;
     control.set_status(Some(format!("{}: writing the scene", renderer.label)));
-    let result = render_snapshot::write(&snapshot, &snap_dir).and_then(|()| {
-        control.set_status(Some(format!("{}: rendering", renderer.label)));
-        let total = settings.samples.max(1);
-        let finish_or_cancel = || control.cancelled() || control.finish_requested();
-        let run = kit_render::run_frame(
-            renderer,
-            &snap_dir,
-            &out_dir,
-            frame,
-            &names,
-            &finish_or_cancel,
-            &mut |line| match line {
-                HelperLine::Note(n) => control.add_note(n.clone()),
-                HelperLine::Progress(p) => control.report_fraction(*p, total),
-                HelperLine::Status(s) => {
-                    control.set_status(Some(format!("{}: {s}", renderer.label)))
-                }
-                // The window shows the picture when the frame ends.
-                HelperLine::Picture(_) => {}
-                HelperLine::Partial(file) => show_partial(&out_dir.join(file), settings, control),
-                HelperLine::Tiles(tiles) => control.set_tiles(tiles.clone()),
-            },
-        );
-        control.set_tiles(Vec::new());
-        let run = run?;
-        for n in &snapshot.notes {
+    let result = run(renderer, way, &snapshot, &job_dir, settings, control).and_then(|run| {
+        // Without a written snapshot its notes are about a file nobody reads.
+        for n in snapshot.notes.iter().filter(|_| written) {
             control.add_note(n.clone());
         }
         for missing in &run.missing {
@@ -80,15 +99,68 @@ pub fn render(
     control.set_status(None);
     if kit_render::keep_folders() {
         control.add_note(format!(
-            "Snapshot kept in {}, pictures in {}",
-            snap_dir.display(),
-            out_dir.display()
+            "Snapshot and pictures kept in {}",
+            job_dir.display()
         ));
     } else {
-        let _ = std::fs::remove_dir_all(&snap_dir);
-        let _ = std::fs::remove_dir_all(&out_dir);
+        let _ = std::fs::remove_dir_all(&job_dir);
     }
     result
+}
+
+/// Writes the frame into `folder` and has the kit render it.
+fn run(
+    renderer: &KitRenderer,
+    way: &Way<'_>,
+    snapshot: &render_snapshot::Snapshot,
+    folder: &Path,
+    settings: &Settings,
+    control: &RenderControl,
+) -> Result<FrameRun> {
+    let scene_dir = folder.join(kit_render_job::SCENE_FOLDER);
+    let out_dir = folder.join(kit_render_job::OUTPUT_FOLDER);
+    if renderer.reads_snapshot {
+        render_snapshot::write(snapshot, &scene_dir)?;
+    }
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    control.set_status(Some(format!("{}: rendering", renderer.label)));
+    let total = settings.samples.max(1);
+    let finish_or_cancel = || control.cancelled() || control.finish_requested();
+    let outputs = &snapshot.render.outputs;
+    let mut line = |line: &HelperLine| match line {
+        HelperLine::Note(n) => control.add_note(n.clone()),
+        HelperLine::Progress(p) => control.report_fraction(*p, total),
+        HelperLine::Status(s) => control.set_status(Some(format!("{}: {s}", renderer.label))),
+        // The window shows the picture when the frame ends.
+        HelperLine::Picture(_) => {}
+        HelperLine::Partial(file) => show_partial(&out_dir.join(file), settings, control),
+        HelperLine::Tiles(tiles) => control.set_tiles(tiles.clone()),
+    };
+    let run = match way {
+        Way::Helper => kit_render::run_frame(
+            renderer,
+            &scene_dir,
+            &out_dir,
+            snapshot.frame,
+            outputs,
+            &finish_or_cancel,
+            &mut line,
+        ),
+        Way::Command { scene, start } => {
+            let job = kit_render_job::JobFile::new(renderer, scene, snapshot, folder);
+            job.write(folder)?;
+            kit_render_job::run_frame(
+                renderer,
+                folder,
+                outputs,
+                start,
+                &finish_or_cancel,
+                &mut line,
+            )
+        }
+    };
+    control.set_tiles(Vec::new());
+    run
 }
 
 /// A `partial:` picture into the Render window: the rendered area of it
@@ -183,15 +255,11 @@ pub fn is_kit_device(device: &str) -> bool {
 /// an sRGB 8-bit PNG (combined only).
 pub fn read_picture(path: &Path, width: u32, height: u32, scalar: bool) -> Result<Vec<f32>> {
     let n = width as usize * height as usize;
-    let is_png = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
-    let pixels = if is_png {
+    let (pw, ph, rgba) = if is_png(path) {
         read_png(path)?
     } else {
         read_exr(path, scalar)?
     };
-    let (pw, ph, rgba) = pixels;
     if (pw, ph) != (width, height) {
         return Err(format!(
             "{} is {pw} × {ph}; the render is {width} × {height}",
@@ -204,6 +272,20 @@ pub fn read_picture(path: &Path, width: u32, height: u32, scalar: bool) -> Resul
 }
 
 type Picture = (u32, u32, Vec<f32>);
+
+fn is_png(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+}
+
+/// A colour picture of any size.
+fn read_any_picture(path: &Path) -> Result<Picture> {
+    if is_png(path) {
+        read_png(path)
+    } else {
+        read_exr(path, false)
+    }
+}
 
 fn read_exr(path: &Path, scalar: bool) -> Result<Picture> {
     let image = exr::prelude::read_first_flat_layer_from_file(path)

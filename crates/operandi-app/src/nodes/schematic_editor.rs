@@ -243,11 +243,15 @@ impl Operandi {
         }
     }
 
-    /// Whether the level shown is read only (NG-83): a node graph, or a
+    /// Whether the level shown is read only (NG-83): a node graph that can't
+    /// be edited, or a
     /// Material Group "As rendered".
-    fn schematic_read_only(&self, path: &LevelPath) -> bool {
+    fn schematic_read_only(&mut self, path: &LevelPath) -> bool {
         match path.here().map(|c| c.address.domain()) {
-            Some(MTLX | MTLXGROUP) => true,
+            Some(MTLX | MTLXGROUP) => {
+                let level = self.material_level();
+                level.is_ok_and(|l| l.read_only.is_some())
+            }
             Some(MATERIAL) => self.graph_window.board.as_rendered,
             _ => false,
         }
@@ -417,7 +421,7 @@ impl Operandi {
         if let Err(e) =
             LevelAddress::parse(&level).and_then(|l| self.schematic_open_level(&l, page.as_deref()))
         {
-            self.status = e;
+            self.refuse(&e);
         }
     }
 

@@ -11,19 +11,18 @@
 //!
 //! With a kit's live renderer chosen in the Render item (Storm, or another
 //! Hydra renderer), the Preview draws with that instead (preview_kit.rs).
-use crate::camera::View;
+use crate::Operandi;
 use crate::input::NavigationKind;
 use crate::preview::{
     self, Effect, Elapsed, Lut, Options, Request, Saved, Shading, Status, StatusClick, Threads,
 };
 use crate::render::preview_kit::{self, KitPreview};
+use crate::render::preview_navigation::PreviewView;
 use crate::unavailable::Gate;
-use crate::{Camera, Operandi};
 use eframe::egui::{
     self, Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2, ViewportCommand,
     pos2, vec2,
 };
-use glam::DVec3;
 use operandi_core::kit_render::KitRenderer;
 use operandi_cycles::{Image, RenderControl, RenderMesh, Settings};
 use std::sync::{Arc, mpsc};
@@ -37,7 +36,7 @@ pub(crate) type PreviewRenderer =
 /// resize or a drag doesn't start a render every frame.
 pub(super) const SETTLE: Duration = Duration::from_millis(120);
 /// How often the scene is compared with the one being rendered.
-const SCENE_CHECK: Duration = Duration::from_millis(200);
+pub(super) const SCENE_CHECK: Duration = Duration::from_millis(200);
 
 /// What the render thread sends back.
 enum Message {
@@ -84,9 +83,9 @@ pub(crate) struct PreviewState {
     pub(crate) shading: Shading,
     /// Camera popup: `None` is "(Render Camera)".
     pub(crate) camera: Option<u64>,
-    /// The preview camera after navigating in the picture (RP-Q8); `None`
-    /// looks through the chosen camera as it is.
-    nav: Option<Camera>,
+    /// A move of the view in the picture that the camera hasn't been given
+    /// yet (RP-Q8, preview_navigation.rs).
+    pub(super) nav: Option<PreviewView>,
     locked: Option<Locked>,
     job: Option<Job>,
     pub(super) picture: Option<Picture>,
@@ -221,6 +220,17 @@ impl PreviewState {
         }
     }
 
+    /// Look at the scene on the next poll (tests).
+    #[cfg(test)]
+    pub(crate) fn poll_now(&mut self) {
+        self.last_check = None;
+    }
+
+    /// The scene has moved on to `revision` since the Preview last looked.
+    pub(super) fn awaits_edit(&self, revision: u64) -> bool {
+        self.open && self.request.is_some() && self.checked_revision != revision
+    }
+
     pub(crate) fn has_picture(&self) -> bool {
         self.picture.is_some()
     }
@@ -251,6 +261,14 @@ impl PreviewState {
     pub(crate) fn first_pixel(&self) -> Option<[f32; 4]> {
         let p = self.picture.as_ref()?;
         p.rgba.first_chunk::<4>().copied()
+    }
+
+    /// How many of the picture's pixels something covers (tests).
+    #[cfg(all(test, unix, feature = "python"))]
+    pub(crate) fn lit_pixels(&self) -> usize {
+        let rgba = self.picture.as_ref().map_or(&[][..], |p| &p.rgba);
+        let pixels = rgba.as_chunks::<4>().0;
+        pixels.iter().filter(|p| p[3] > 0.).count()
     }
 
     fn mark_saved(&mut self) {
@@ -405,64 +423,11 @@ impl PreviewState {
     }
 }
 
-/// An orbit camera placed at `view`, aimed `distance` ahead.
 /// Room kept between a scrolling menu and the window's bottom edge
 /// (#1115), for the popup's frame and shadow.
 const MENU_EDGE_MARGIN: f32 = 12.;
 /// A scrolling menu still shows at least this much, even in a tiny window.
 const MENU_MIN_HEIGHT: f32 = 60.;
-
-fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
-    let toward = -view.forward.normalize_or(-DVec3::Z);
-    Camera {
-        view: View::Perspective,
-        target: view.position - toward * distance,
-        distance,
-        yaw: Camera::yaw_pitch_of(toward).0,
-        pitch: Camera::yaw_pitch_of(toward).1,
-        roll: 0.,
-        lens: 0.5 / view.half_height_tan.max(1e-6),
-        through: false,
-        synced: None,
-        settling: None,
-        through_item: None,
-        through_render: false,
-        light: None,
-        near_depth: f64::INFINITY,
-        near_distance: f64::INFINITY,
-        own_view: None,
-        lock: None,
-        work_plane: None,
-    }
-}
-
-/// `view` moved to where `camera` looks from; lens, film and clipping stay.
-fn view_through(base: operandi_cycles::View, camera: &Camera) -> operandi_cycles::View {
-    let (position, right, up, forward) = camera.basis();
-    operandi_cycles::View {
-        position,
-        right,
-        up,
-        forward,
-        ..base
-    }
-}
-
-/// One navigation step on the preview camera, as a viewport would take it.
-fn navigate(camera: &mut Camera, kind: NavigationKind, delta: Vec2, height: f32, zoom: f64) {
-    match kind {
-        NavigationKind::Pan => {
-            let (_, right, up, _) = camera.basis();
-            camera.target += (-right * delta.x as f64 + up * delta.y as f64) * camera.distance
-                / (height.max(1.0) as f64 * camera.lens);
-        }
-        NavigationKind::Zoom => camera.distance = (camera.distance * zoom).clamp(0.03, 1e7),
-        NavigationKind::Orbit => camera.orbit_by(delta.x as f64, delta.y as f64),
-        NavigationKind::Look => camera.look_around(delta.x as f64, delta.y as f64),
-        // The Preview window keeps its three gestures.
-        NavigationKind::Roll | NavigationKind::PanVertical | NavigationKind::BoxZoom => {}
-    }
-}
 
 /// Small drawn glyphs for the Preview's own controls (no icon artwork for
 /// these yet; RP-Q10).
@@ -600,6 +565,7 @@ impl Operandi {
 
     /// Closing the Preview stops its render and lets go of the picture.
     pub(crate) fn close_preview(&mut self) {
+        self.flush_preview_view();
         let p = &mut self.preview;
         p.drop_job();
         p.kit = None;
@@ -668,19 +634,10 @@ impl Operandi {
     }
 
     /// The view the preview looks through before navigation, and the
-    /// aspect of its render frame.
-    fn preview_base_view(&self) -> Option<(operandi_cycles::View, f64)> {
-        let scene = &self.editor.scene;
-        let id = self
-            .preview
-            .camera
-            .filter(|id| {
-                scene
-                    .items
-                    .iter()
-                    .any(|i| i.id == *id && i.camera.is_some())
-            })
-            .or_else(|| scene.render_camera());
+    /// aspect of its render frame. A camera is where the rig has it now.
+    pub(super) fn preview_base_view(&self) -> Option<(operandi_cycles::View, f64)> {
+        let scene = &*self.editor.posed();
+        let id = self.preview_camera();
         let [w, h] = id.map_or(scene.render.frame, |id| {
             crate::camera_light_ui::camera_render_size(scene, id)
         });
@@ -707,7 +664,7 @@ impl Operandi {
         let (view, width, height) = if let Some(l) = p.locked {
             (l.view, l.width, l.height)
         } else {
-            let view = p.nav.as_ref().map_or(base, |nav| view_through(base, nav));
+            let view = self.preview_navigated(base);
             let (w, h) = if p.options.full_resolution {
                 let [fw, fh] = self.editor.scene.render.frame;
                 if (f64::from(fw) / f64::from(fh) - aspect).abs() < 1e-6 {
@@ -824,6 +781,7 @@ impl Operandi {
     /// Lock: freeze the camera, view and size. Ctrl+click also turns on
     /// Final Render Quality; unlocking puts it back.
     pub(crate) fn preview_lock(&mut self, with_final_quality: bool) {
+        self.flush_preview_view();
         if let Some(l) = self.preview.locked.take() {
             if l.final_quality {
                 self.preview.options.set_final_quality(false);
@@ -924,7 +882,8 @@ impl Operandi {
             p.kit = None;
         }
         if p.kit.is_none() {
-            match KitPreview::start(renderer) {
+            let run = self.render.kit_frames.live(&renderer);
+            match KitPreview::start(renderer, &run) {
                 Ok(kit) => p.kit = Some(kit),
                 Err(e) => {
                     p.error = Some(e);
@@ -937,11 +896,16 @@ impl Operandi {
         let files = &mut self.painting.files;
         let mut written = Ok(());
         if let Some(kit) = &mut p.kit {
+            let documents = kit.takes_documents();
             kit.push(request, || {
-                let mut scene = preview::filtered_scene(
-                    &editor.evaluated(operandi_core::evaluate::Purpose::Final),
-                    &options,
-                );
+                let mut scene = if documents {
+                    preview::filtered_scene(&editor.scene, &options)
+                } else {
+                    preview::filtered_scene(
+                        &editor.evaluated(operandi_core::evaluate::Purpose::Final),
+                        &options,
+                    )
+                };
                 written = files.name_in(editor, &mut scene);
                 scene
             });
@@ -1014,6 +978,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, preview_id(), position);
         ctx.show_viewport_immediate(preview_id(), builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -1026,7 +991,7 @@ impl Operandi {
             if self.preview.settings_open {
                 self.preview_settings_window(ctx);
             }
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
                 if size != self.preview.saved.size && size.iter().all(|v| *v >= 100.) {
@@ -1034,12 +999,10 @@ impl Operandi {
                     self.preview.mark_saved();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != self.preview.saved.position {
-                    self.preview.saved.position = at;
-                    self.preview.mark_saved();
-                }
+            let at = place.now(ctx);
+            if at.is_some() && at != self.preview.saved.position {
+                self.preview.saved.position = at;
+                self.preview.mark_saved();
             }
             // App shortcuts work while the Preview has the focus.
             if ctx.input(|i| i.viewport().focused == Some(true)) {
@@ -1106,6 +1069,7 @@ impl Operandi {
         }
         self.preview_picture(ui, area);
         self.preview_corner(ui, area);
+        self.settle_preview_view(ui);
     }
 
     fn preview_header(&mut self, ui: &mut Ui) {
@@ -1195,11 +1159,13 @@ impl Operandi {
                         .selectable_label(chosen.is_none(), "(Render Camera)")
                         .clicked()
                     {
+                        self.flush_preview_view();
                         self.preview.camera = None;
                         self.preview.nav = None;
                     }
                     for (id, name) in &cameras {
                         if ui.selectable_label(chosen == Some(*id), name).clicked() {
+                            self.flush_preview_view();
                             self.preview.camera = Some(*id);
                             self.preview.nav = None;
                         }
@@ -1616,29 +1582,6 @@ impl Operandi {
         }
     }
 
-    fn preview_nav_camera(&mut self) -> Option<&mut Camera> {
-        if self.preview.nav.is_none() {
-            let (base, _) = self.preview_base_view()?;
-            // Aim at the origin's depth, or 5 m ahead when it's behind.
-            let depth = (-base.position).dot(base.forward);
-            self.preview.nav = Some(orbit_from(&base, if depth > 0.1 { depth } else { 5.0 }));
-        }
-        self.preview.nav.as_mut()
-    }
-
-    fn preview_navigate(&mut self, kind: NavigationKind, delta: Vec2, height: f32) {
-        let zoom = self.input_preferences.options.drag_zoom_factor(delta);
-        if let Some(camera) = self.preview_nav_camera() {
-            navigate(camera, kind, delta, height, zoom);
-        }
-    }
-
-    fn preview_zoom(&mut self, factor: f64) {
-        if let Some(camera) = self.preview_nav_camera() {
-            camera.distance = (camera.distance * factor).clamp(0.03, 1e7);
-        }
-    }
-
     /// Top-right corner controls, like a 3D viewport's.
     fn preview_corner(&mut self, ui: &mut Ui, area: Rect) {
         let show = self.preview.saved.show_controls;
@@ -1657,21 +1600,13 @@ impl Operandi {
         if show {
             let free = !self.preview.locked() && !self.preview.options.full_resolution;
             for (glyph, kind, tip) in [
-                (
-                    Glyph::Pan,
-                    NavigationKind::Pan,
-                    "Drag to pan the preview camera",
-                ),
+                (Glyph::Pan, NavigationKind::Pan, "Drag to pan the camera"),
                 (
                     Glyph::Orbit,
                     NavigationKind::Orbit,
-                    "Drag to orbit the preview camera",
+                    "Drag to orbit the camera",
                 ),
-                (
-                    Glyph::Zoom,
-                    NavigationKind::Zoom,
-                    "Drag to zoom the preview camera",
-                ),
+                (Glyph::Zoom, NavigationKind::Zoom, "Drag to zoom the camera"),
             ] {
                 let r = glyph_button(&mut child, glyph, false, tip);
                 let delta = child.input(|i| i.pointer.delta());
@@ -1819,6 +1754,7 @@ pub(crate) fn preview_id() -> egui::ViewportId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::View;
     use crate::tests::{box_app, draw};
     use operandi_cycles::Region;
 
@@ -2071,24 +2007,6 @@ mod tests {
         assert_eq!(a.preview.status(), Status::Rendering);
         a.close_preview();
         SLOW.store(false, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[test]
-    fn navigation_moves_the_preview_camera_not_the_scene() {
-        let (mut a, _ctx) = app();
-        a.open_preview();
-        a.preview.area_pixels = [600, 400];
-        let scene = a.editor.scene.clone();
-        let before = a.preview_request().unwrap().view;
-        a.preview_navigate(NavigationKind::Orbit, vec2(40., 0.), 400.);
-        let after = a.preview_request().unwrap().view;
-        assert!((after.position - before.position).length() > 1e-3);
-        assert!(!preview::renders_differently(&scene, &a.editor.scene));
-        // An orbit camera made from a view looks the same way.
-        let cam = orbit_from(&before, 5.0);
-        let (pos, _, _, fwd) = cam.basis();
-        assert!((pos - before.position).length() < 1e-6);
-        assert!((fwd - before.forward).length() < 1e-6);
     }
 
     /// The real thing: Cycles renders the coarse pass, then the full pass

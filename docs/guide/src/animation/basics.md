@@ -8,7 +8,8 @@ between them. Each value you set is a **key**.
 
 1. Press **5** for **Items** and select the item.
 2. Click the clock at the right end of the [Mode bar](../interface/window.md). The
-   timeline opens under the views.
+   timeline opens under the views. Each layout remembers whether you left it
+   open.
 3. On frame **0**, press **Shift+W**. This keys the item's position.
 4. Click frame **48** on the timeline.
 5. Press **W** for **Move** and drag the item. The second key is set for you.

@@ -141,6 +141,11 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          would retire it)",
     ),
     (
+        "normals.hardenAngle",
+        "Game set's Angle field under Harden: a Vertex Normal Tools option \
+         no command sets; forms have no number control yet",
+    ),
+    (
         "acs.clayControls",
         "Rig Clay setup and region menus: choices use the current rig's module and controller lists.",
     ),
@@ -155,6 +160,26 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
         "Rig tab's Space drop-down: the selected Auto Rig controller's \
          spaces (World, Default, added parents); forms have no drop-down \
          control yet (a Choice control fed by a live list would retire it)",
+    ),
+    (
+        "controls.region",
+        "Controls tab: the picked command region's name, item, command and \
+         color; forms have no text, item or color field yet",
+    ),
+    (
+        "controls.selectByName",
+        "Controls tab: selects a command region from the live list of names; \
+         forms have no drop-down control yet",
+    ),
+    (
+        "controls.clearByName",
+        "Controls tab: clears a command region from the live list of names; \
+         forms have no drop-down control yet",
+    ),
+    (
+        "rename.fields",
+        "Rename tab's fields and their buttons: forms have no text or \
+         number field yet (one feeding a button's line would retire it)",
     ),
     // Layouts stage 4 (workbench.rs). Not `widget` controls in a form
     // file: the workbench renderer draws them for any form marked

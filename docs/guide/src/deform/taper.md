@@ -9,7 +9,7 @@
 
 1. Select what you want to change, or nothing to work on the whole mesh.
 2. Click **Taper** in the **Scale Tools** section of the **Deform** tool tab.
-3. Click in the view to place the tool (and its falloff) there.
+3. Click or right-click in the view to place the tool (and its falloff) there.
 4. Drag the scale handles, or type **Scale Factor**.
 5. Drag the falloff's ends to choose which end scales.
 6. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.

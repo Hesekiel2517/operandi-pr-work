@@ -210,6 +210,9 @@ impl crate::Editor {
             Purpose::Final => None,
             // A caller's own Edit Base Mesh item shows its Base Mesh.
             Purpose::Display { base_edit } => self.stack_view_on(base, base_edit),
+            // Item picking uses the document mesh. The viewport builds
+            // its hit surface from the displayed level when isolated.
+            Purpose::Pick if self.scene.selection.mode == crate::Mode::Item => None,
             Purpose::Pick => self.stack_view_on(base, None),
         };
         let shown = shown_from(doc, rigged, &self.mesh_stack, purpose);
@@ -306,14 +309,13 @@ impl crate::Editor {
     /// rig pieces), without Mesh Stacks: what the Schematic's live values
     /// read (NG-137). Borrowed when nothing is rigged.
     pub fn posed(&self) -> Cow<'_, Scene> {
-        match pose_step(
-            &self.scene,
-            &self.eval,
-            self.scene.time.current,
-            Purpose::Pick,
-        ) {
+        self.posed_on(&self.scene)
+    }
+    /// [`Self::posed`] of `scene`: the document, or one kept from it.
+    pub(crate) fn posed_on<'a>(&self, scene: &'a Scene) -> Cow<'a, Scene> {
+        match pose_step(scene, &self.eval, scene.time.current, Purpose::Pick) {
             Some(s) => Cow::Owned(s),
-            None => Cow::Borrowed(&self.scene),
+            None => Cow::Borrowed(scene),
         }
     }
 

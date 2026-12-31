@@ -29,7 +29,21 @@ pub(crate) fn show(
 ) -> Option<usize> {
     rects.clear();
     let mut clicked = None;
-    let mut y = strip.top();
+    // UIC-102: tabs that don't fit scroll with the wheel, apart from the rows.
+    let total: f32 = labels.iter().map(|(l, _)| tab_height(ui, l) + 2.).sum();
+    let most = (total - strip.height()).max(0.);
+    let scroll_id = Id::new((id, "tab-scroll"));
+    let mut scrolled = ui.data(|d| d.get_temp::<f32>(scroll_id)).unwrap_or(0.);
+    if most > 0. && ui.rect_contains_pointer(strip) {
+        scrolled -= ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta).y);
+    }
+    scrolled = scrolled.clamp(0., most);
+    ui.data_mut(|d| d.insert_temp(scroll_id, scrolled));
+    let mut inside = ui.new_child(UiBuilder::new().max_rect(strip));
+    inside.set_clip_rect(ui.clip_rect().intersect(strip));
+    let outer = ui;
+    let ui = &mut inside;
+    let mut y = strip.top() - scrolled;
     for (index, &(label, is_active)) in labels.iter().enumerate() {
         let height = tab_height(ui, label);
         let hit = Rect::from_min_size(pos2(strip.left(), y), vec2(WIDTH, height));
@@ -78,7 +92,7 @@ pub(crate) fn show(
     }
     // The content edge, unbroken (no tab opens into the content).
     let edge = strip.left() + 0.5;
-    ui.painter().line_segment(
+    outer.painter().line_segment(
         [pos2(edge, strip.top()), pos2(edge, strip.bottom())],
         Stroke::new(1.0f32, chrome::border()),
     );
@@ -112,5 +126,44 @@ mod tests {
         };
         assert_eq!(colour("Display"), crate::theme::orange());
         assert_eq!(colour("Mesh"), chrome::disabled_text());
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_scroll_with_the_wheel() {
+        let ctx = Context::default();
+        let strip = Rect::from_min_size(pos2(200., 10.), vec2(WIDTH, 100.));
+        let labels = ["Frame", "Settings", "Kernel", "Imager", "Passes"].map(|l| (l, l == "Frame"));
+        let frame = |events: Vec<Event>| {
+            let mut rects = Vec::new();
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show(ui, "t", strip, &labels, &mut rects);
+                });
+            });
+            rects
+        };
+        let wheel = || Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -1000.),
+            modifiers: Modifiers::NONE,
+        };
+        let at_rest = frame(vec![Event::PointerMoved(pos2(20., 50.))]);
+        assert_eq!(at_rest[0].top(), strip.top());
+        assert!(at_rest[4].bottom() > strip.bottom());
+        // Over the rows the strip stays.
+        for _ in 0..30 {
+            assert_eq!(frame(vec![wheel()]), at_rest);
+        }
+        frame(vec![Event::PointerMoved(strip.center())]);
+        let mut scrolled = Vec::new();
+        for _ in 0..30 {
+            scrolled = frame(vec![wheel()]);
+        }
+        // To the last tab and no further.
+        assert_eq!(scrolled[4].bottom() + 2., strip.bottom());
     }
 }

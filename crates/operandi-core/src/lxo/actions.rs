@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 /// In a record's type word: the layer lists the channel but doesn't hold
 /// it, and the value is only a placeholder (measured, spec actors-actions
 /// AF-10).
-const PLACEHOLDER: u16 = 0x20;
+pub(super) const PLACEHOLDER: u16 = 0x20;
 
 /// One channel record of a layer.
 #[derive(Clone, Debug)]

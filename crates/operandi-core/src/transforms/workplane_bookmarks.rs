@@ -9,6 +9,7 @@
 //! The reference also has a Set mode, which takes the name *off* the
 //! selected polygons. It is left out until the maintainer decides.
 use crate::mesh_attributes::MeshAttributes;
+use crate::scene_items::command_regions::is_region_key;
 use crate::selection_sets::clean_name;
 use crate::{Command, Editor, Mesh, Mode, Result, Scene};
 use serde_json::{Map, Value};
@@ -30,13 +31,13 @@ fn key(name: &str) -> String {
     format!("{BOOKMARK_PREFIX}{name}")
 }
 
-/// The polygon selection sets of a mesh, without the bookmarks that share
-/// their storage: what every list, tag and exported file shows.
+/// The polygon selection sets of a mesh, without the bookmarks and command
+/// regions that share their storage: what every list, tag and exported file shows.
 pub fn named_polygon_sets(
     attributes: &MeshAttributes,
 ) -> impl Iterator<Item = (&String, &Polygons)> {
     let sets = attributes.polygon_sets.iter();
-    sets.filter(|(name, _)| !is_bookmark_key(name))
+    sets.filter(|(name, _)| !is_bookmark_key(name) && !is_region_key(name))
 }
 
 /// The bookmarks some polygon of `mesh` carries, by name.

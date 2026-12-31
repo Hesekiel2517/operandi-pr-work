@@ -49,6 +49,7 @@ pub(crate) mod channels_list_v11_tests;
 pub(crate) mod channels_list_values;
 pub(crate) mod clip_picker;
 pub(crate) mod driven_actions_menu;
+pub(crate) mod key_set_menu;
 #[cfg(test)]
 pub(crate) mod morph_frames_tests;
 pub(crate) mod onion_skins_bar;

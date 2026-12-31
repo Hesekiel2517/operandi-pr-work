@@ -10,7 +10,7 @@
 //! redo carry it like any selection, and it remembers its level and the
 //! element counts there (MSS-32).
 //!
-//! - In a component mode or while a selection row is picked the viewport
+//! - In every mode, Item mode included (#2922), the viewport
 //!   shows the current level and picks on it ([`Editor::stack_view_on`],
 //!   read by `Editor::evaluated`).
 //! - Selection commands aimed at that mesh run on a scratch copy whose
@@ -27,6 +27,7 @@
 use crate::mesh_stack::MeshStack;
 use crate::mesh_stack_editor::OpRow;
 use crate::meshop_types::SelElement;
+use crate::selections::multi_active::ComponentSelection;
 use crate::selections::shared_list::SharedList;
 use crate::{Command, Editor, Mesh, Mode, Result, Scene, Shared};
 use std::borrow::Cow;
@@ -254,8 +255,51 @@ impl Editor {
         (element_counts(&mesh) == s.counts).then_some(s)
     }
 
-    /// The viewport's view of the scene (Display and Pick, AR-01): in a
-    /// component mode or with a selection row picked, the active mesh
+    /// The components picked on mesh `item` as the viewport numbers them:
+    /// on its Mesh Stack's geometry at the current level when it selects
+    /// there (MSS-30/31), else on its own mesh. Whatever asks "what is
+    /// selected?" to select more or less reads this, not
+    /// `Scene::selection`, which numbers the Base Mesh.
+    pub fn picked_components(&self, item: u64) -> ComponentSelection {
+        let selection = &self.scene.selection;
+        if selection.item == Some(item) && self.stack_level(item).is_some() {
+            return self
+                .stack_selection()
+                .map(|s| ComponentSelection {
+                    vertices: s.vertices.clone(),
+                    edges: s.edges.clone(),
+                    faces: s.faces.clone(),
+                })
+                .unwrap_or_default();
+        }
+        if selection.item == Some(item) {
+            // Shared lists: no copy of a big selection.
+            return ComponentSelection {
+                vertices: selection.vertices.clone(),
+                edges: selection.edges.clone(),
+                faces: selection.faces.clone(),
+            };
+        }
+        ComponentSelection {
+            vertices: selection.vertices_of(item).to_vec().into(),
+            edges: selection.edges_of(item).to_vec().into(),
+            faces: selection.faces_of(item).to_vec().into(),
+        }
+    }
+
+    /// How many components the selection mode has picked over every active
+    /// mesh, as the viewport shows them: a mesh that selects on its Mesh
+    /// Stack counts the picks made there, not its Base Mesh's (MSS-30).
+    pub fn picked_count(&self) -> usize {
+        let selection = &self.scene.selection;
+        let primary = selection
+            .item
+            .map_or(0, |item| self.picked_components(item).count(selection.mode));
+        let others = selection.others.values();
+        primary + others.map(|c| c.count(selection.mode)).sum::<usize>()
+    }
+
+    /// The viewport's view of the scene (Display and Pick, AR-01): the active mesh
     /// with a stack shows, and is picked on, its geometry at the current
     /// row, with the selection made there (MSS-31). `None` when nothing
     /// changes. `base` is the scene
@@ -269,13 +313,6 @@ impl Editor {
             .selection
             .item
             .filter(|i| Some(*i) != base_edit)?;
-        // Selection operation highlights number the op's input in every
-        // mode (#1920, MSS-90), including Item mode.
-        if self.scene.selection.mode == Mode::Item
-            && !self.picked_sel_row().is_some_and(|(r, _)| r.item == item)
-        {
-            return None;
-        }
         let level = self.stack_level(item)?;
         let (mesh, _) = self.level_mesh_on(base, item, level)?;
         let shown = self
@@ -303,6 +340,9 @@ impl Editor {
             Command::Selection(_)
             | Command::ClearSelection
             | Command::SelectSymmetrical
+            | Command::UseSelectionSet { .. }
+            | Command::SelectPolygonSet(_)
+            | Command::SelectPolygonIslands { uv_map: None, .. }
             | Command::SelectTool(_) => true,
             _ => false,
         };
@@ -422,7 +462,7 @@ impl Editor {
         if element_counts(&mesh) != s.counts {
             return Ok(None);
         }
-        let mut picked: Vec<u32> = match (element, self.scene.selection.mode) {
+        let picked: Vec<u32> = match (element, self.scene.selection.mode) {
             (SelElement::Polygon, Mode::Polygon) => s.faces.to_vec(),
             (SelElement::Point, Mode::Vertex) => s.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
@@ -441,8 +481,7 @@ impl Editor {
         if ops_below(stack, s.level) != Some(at) {
             return Err(OTHER_LEVEL_NOTE);
         }
-        picked.sort_unstable();
-        picked.dedup();
+        let picked = crate::mesh_stack::each_once(picked);
         Ok(Some((picked, element.count(&mesh) as u32)))
     }
 }
