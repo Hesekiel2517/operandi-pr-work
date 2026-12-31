@@ -149,6 +149,66 @@ fn starting_and_stopped_messages_sit_at_the_bottom_centre() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Where the renderer's plain name was drawn in the lower half of view `r`
+/// (the Display button above says it too).
+#[cfg(unix)]
+fn name_rect(out: &egui::FullOutput, r: egui::Rect) -> Option<egui::Rect> {
+    out.shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Storm" => {
+            Some(t.galley.rect.translate(t.pos.to_vec2()))
+                .filter(|at| r.contains_rect(*at) && at.top() > r.center().y)
+        }
+        _ => None,
+    })
+}
+
+/// A live renderer's name stands beside the plane widget's text, and in the
+/// view's own corner when that widget is off.
+#[cfg(unix)]
+#[test]
+fn a_drawing_renderers_name_stays_clear_of_the_plane_widget() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("name-place");
+    let size = Vec2::new(800., 600.);
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    // There before the helper names it: it is opened then.
+    std::fs::write(dir.join("frames.bin"), "").unwrap();
+    let table = vec![storm(&dir, SHOWN_ON_CUE)];
+    kit_render::set_kit_renderers(table.clone());
+    a.execute("operandi.view.hydra on:true");
+    frames_until(&mut a, &ctx, &table, "the helper", |a| {
+        a.storm_views.running(view)
+    });
+    let pixels = crate::storm_view::live_view_pixels(&ctx, a.viewport_rect);
+    let bounds = [glam::DVec3::splat(-0.5), glam::DVec3::splat(0.5)];
+    write_box_picture(&dir, 1, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "a picture", |a| {
+        a.storm_views.picture_key(view).is_some()
+    });
+    for (fixed, word) in [(false, "Automatic"), (true, "Fixed")] {
+        a.editor.scene.workplane.fixed = fixed;
+        kit_render::set_kit_renderers(table.clone());
+        let out = draw(&mut a, &ctx, size, vec![]);
+        let plane = text_rect(&out, &format!("· {word}")).expect("the plane widget's text");
+        let name = name_rect(&out, a.viewport_rect).expect("the renderer's name");
+        assert!(name.left() > plane.right(), "{name:?} on {plane:?}");
+        assert!((name.bottom() - plane.bottom()).abs() < 1.);
+    }
+    a.display.settings.drawing.plane_badge = false;
+    kit_render::set_kit_renderers(table);
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let name = name_rect(&out, a.viewport_rect).expect("the renderer's name");
+    assert!(
+        (name.left() - r.left() - 10.).abs() < 1.,
+        "{name:?} in {r:?}"
+    );
+    assert!((r.bottom() - name.bottom() - 10.).abs() < 1.);
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn storm_is_left_out_without_the_hydra_kit() {
     let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
