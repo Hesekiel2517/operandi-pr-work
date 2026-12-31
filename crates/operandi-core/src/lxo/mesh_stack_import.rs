@@ -12,6 +12,7 @@
 //! selection or falloff that held it back comes in switched off, so it
 //! doesn't change the whole mesh.
 use super::actions::PLACEHOLDER;
+use super::mesh_op_falloff_import::{self, Falloffs};
 use super::mesh_op_selection_import::{self, File, Selection};
 use super::mesh_op_words::{from_number, from_word};
 use super::morph_influence_import::{self, MorphOps};
@@ -99,15 +100,22 @@ pub(super) struct Steps {
     /// (mesh item, Mesh Stack op id); every item of a step saved as
     /// several has an entry.
     ops: BTreeMap<u32, (u64, u64)>,
+    falloffs: Falloffs,
 }
 
 impl Steps {
     /// Where a key on Modo item `modo`'s channel `name` goes, when that
-    /// item is (part of) an imported step.
-    pub(super) fn channel(&self, modo: u32, name: &str) -> Option<ChannelKey> {
+    /// item is (part of) an imported step or a falloff on one.
+    pub(super) fn channel(
+        &self,
+        items: &BTreeMap<u32, RawItem>,
+        modo: u32,
+        name: &str,
+    ) -> Option<ChannelKey> {
         let step = self.ops.get(&modo).filter(|_| name != "level");
         step.map(|(mesh, op)| ChannelKey::new(*mesh, &format!("op{op}.{}", here(name))))
             .or_else(|| morph_influence_import::channel(&self.morphs, modo, name))
+            .or_else(|| self.falloffs.channel(items, modo, name))
     }
 }
 
@@ -207,6 +215,8 @@ pub(super) fn create(
             gaps: extras.gaps.contains(&on),
         };
         let picks = step.select(&mut op, scene, &file, report);
+        let source = mesh_op_falloff_import::Source { items, extras };
+        step.shape(&mut op, scene, &source, &mut steps.falloffs, report);
         let spot = list.spot(item);
         op.enabled &= !spot.off;
         if spot.unmeasured {
@@ -473,7 +483,7 @@ impl<'a> Step<'a> {
     fn build(&self, scene: &Scene, mesh: u64, extras: &Extras, report: &mut Report) -> MeshOp {
         let name = Some(self.parts[0].label()).filter(|n| !n.is_empty());
         let read = |key: &str| Setting::read(&self.parts, extras, key);
-        let mut enabled = !self.parts.iter().any(|part| is_off(part, extras));
+        let enabled = !self.parts.iter().any(|part| is_off(part, extras));
         let kind = match op_def(self.kind) {
             Some(def) => {
                 let mut values = Values::new(&*def, self.kind);
@@ -490,11 +500,6 @@ impl<'a> Step<'a> {
                 OpKind::from_raw(self.kind, 1, self.kept(extras))
             }
         };
-        let held = |graph: &str| self.links.iter().any(|(_, g, ..)| *g == graph);
-        if held(TOOL) {
-            enabled = false;
-            report.omit("mesh operation falloffs (their steps come in switched off)");
-        }
         MeshOp {
             name,
             id: 0,
@@ -505,6 +510,34 @@ impl<'a> Step<'a> {
             stash: None,
             unplugged: false,
             past_end: false,
+        }
+    }
+
+    /// Fills in `op`'s Falloffs.
+    fn shape(
+        &self,
+        op: &mut MeshOp,
+        scene: &mut Scene,
+        source: &mesh_op_falloff_import::Source<'_>,
+        falloffs: &mut Falloffs,
+        report: &mut Report,
+    ) {
+        let tools = self.links.iter().filter(|(_, g, ..)| *g == TOOL);
+        let (linked, others): (Vec<&RawItem>, Vec<_>) = tools
+            .map(|(_, _, from, _)| *from)
+            .partition(|from| mesh_op_falloff_import::is_falloff(&from.kind));
+        for other in others {
+            op.enabled = false;
+            report.omit(format!(
+                "“{}” items on mesh operations (their steps come in switched off)",
+                other.kind
+            ));
+        }
+        if let Err(what) = falloffs.link(source, scene, op, &linked, report) {
+            op.enabled = false;
+            report.omit(format!(
+                "mesh operation falloffs {what} (their steps come in switched off)"
+            ));
         }
     }
 
