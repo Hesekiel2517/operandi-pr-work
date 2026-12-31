@@ -16,7 +16,8 @@
   `rig::input_setting`, `rig_schematic::value_w`. A rig node's channels now
   have units wherever they show (`channel_row::piece_kind`): offsets in
   metres, degrees and percent, on/off channels as checkboxes.
-  Tests: `rig_node_props_tests.rs`. Not hand-checked.
+  Tests: `rig_node_props_tests.rs`. Checked by hand on a Mac,
+  2026-12-31.
 - NG-34, NG-143, NG-185 (same branch). `node_canvas/refusal.rs` and
   `CanvasInput::refuses` on every level; `rigging/schematic_wire_refusal.rs`;
   core `rigging/wire_loops.rs`, which `operandi.graph.canConnect` uses too.
@@ -25,7 +26,8 @@
   deleting several wires, still keep the lines that ran.
   Tests: `wire_loops_tests.rs`, `schematic_wire_refusal_tests.rs`, and
   `ng34_*` in `canvas_tests.rs`, `stack_canvas_tests.rs` and
-  `stack_columns_tests.rs`. Not hand-checked.
+  `stack_columns_tests.rs`. Checked by hand on a Mac,
+  2026-12-31.
 - NG-178, NG-185 (Sylvain's QA, 2026-12-31): `ChannelPick::other` and
   `wire_loops::Loops` grey the rows of the "+" menu, on the rig and on a
   Mesh Stack's graph; `port_lines` is the step of a nodegraph port's wire.
