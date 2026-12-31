@@ -233,6 +233,9 @@ const FILLER: f32 = 2.0;
 // ---- The still picture: fresh light takes over.
 
 const STILL_SPREAD: f32 = 3.0;
+// Where one surface ends before another, the old picture's edge is a hard
+// one: worth only this many samples.
+const EDGE_WORTH: f32 = 1.0;
 @fragment fn settle(in: Full) -> Picture {
   let fresh = textureLoad(new_light, vec2<i32>(in.pos.xy), 0);
   let z = min(textureLoad(new_distance, vec2<i32>(in.pos.xy), 0).r, FAR);
@@ -245,11 +248,14 @@ const STILL_SPREAD: f32 = 3.0;
   // pictures strict.
   var low = fresh.rgb;
   var high = fresh.rgb;
+  var edge = false;
   let last = vec2<i32>(textureDimensions(new_light)) - 1;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let t = clamp(vec2<i32>(in.pos.xy) + vec2<i32>(x, y), vec2<i32>(0), last);
       let near = textureLoad(new_light, t, 0).rgb;
+      let far = min(textureLoad(new_distance, t, 0).r, FAR);
+      edge = edge || abs(far - z) > SAME * min(far, z);
       low = min(low, near);
       high = max(high, near);
     }
@@ -259,7 +265,8 @@ const STILL_SPREAD: f32 = 3.0;
   // Each counts for what it is worth, until the fresh one is enough.
   let sure = changed(in.uv, d, vec2<f32>(STILL_SPREAD));
   let known = min(old.a / p.limits.x, 1.0);
-  let worth = p.view.z * pow(known, 4.0);
+  var worth = p.view.z * pow(known, 4.0);
+  if (edge) { worth = min(worth, EDGE_WORTH); }
   let keep = worth / (worth + p.view.w) * (1.0 - p.view.w / p.view.z) * (1.0 - sure);
   return Picture(vec4<f32>(mix(fresh.rgb, held, keep), p.limits.x), z);
 }
