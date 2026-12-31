@@ -295,7 +295,8 @@ impl<'a> ScreenGeometry<'a> {
     }
 
     /// The union of what frame `i` carries on screen, when it's a frame
-    /// that carries shown boxes.
+    /// that carries shown boxes. A pin beside it goes along with it but
+    /// isn't inside.
     fn carried_rect(&self, i: usize) -> Option<Rect> {
         let b = &self.model.boxes[i];
         if b.display != Display::Frame {
@@ -307,6 +308,7 @@ impl<'a> ScreenGeometry<'a> {
                 .index
                 .box_index(c)
                 .filter(|&j| !self.model.boxes[j].hidden)
+                .filter(|&j| self.model.boxes[j].display != Display::Pin)
             {
                 u = u.union(self.rects[j]);
             }

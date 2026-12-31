@@ -7,7 +7,7 @@
 //!
 //! `compensate` defaults to the editor's Compensation (RG-11/RG-30).
 use crate::animation::{self, AnimChannel, ChannelKey};
-use crate::nodes::value_nodes::MATH_OPS;
+use crate::nodes::value_nodes;
 use crate::rig::{self, Piece};
 use crate::{Command, Editor, Scene};
 use glam::{DMat4, DQuat};
@@ -1099,8 +1099,10 @@ fn rig_bind_user_channel(e: &mut Editor, a: &Args) -> Out {
 fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     let adding = name == "operandi.rig.modifierAdd";
     let (piece, kind) = if adding {
-        let kind =
-            text_arg(a, "kind")?.ok_or("Give kind: expression, blend, math, clamp or switch")?;
+        let kind = text_arg(a, "kind")?.ok_or_else(|| {
+            let kinds: Vec<&str> = rig::MODIFIERS.iter().map(|m| &m[4..]).collect();
+            format!("Give kind: {}", kinds.join(", "))
+        })?;
         let kind = format!("mod.{kind}");
         if !rig::MODIFIERS.contains(&kind.as_str()) {
             return Err(format!("{} isn't a modifier kind", &kind[4..]));
@@ -1129,7 +1131,10 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
                 .split_once('=')
                 .ok_or_else(|| format!("Inputs are name=item:channel, not {part}"))?;
             let n = n.trim().to_owned();
-            if n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            // A node's own inputs can be parts of a point (`A.X`).
+            let own = rig::modifier(&kind).is_some_and(|m| m.inputs.iter().any(|i| i.name == n));
+            let plain = |c: char| c.is_alphanumeric() || c == '_';
+            if n.is_empty() || !(own || n.chars().all(plain)) {
                 return Err(format!("Input names are letters, digits and _, not {n}"));
             }
             let k = k.trim();
@@ -1161,11 +1166,15 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
             .map_err(|err| format!("Expression error at {}: {}", err.position + 1, err.message))?;
     }
     let op = text_arg(a, "op")?.map(str::to_owned);
-    if let Some(o) = &op
-        && !MATH_OPS.iter().any(|m| m.name == o)
-    {
-        let names: Vec<&str> = MATH_OPS.iter().map(|m| m.name).collect();
-        return Err(format!("op is one of {}", names.join(", ")));
+    if let Some(o) = &op {
+        let ops = value_nodes::ops(&kind[rig::MOD.len()..]);
+        if ops.is_empty() {
+            return Err(format!("{} has no operation", rig::label(&kind)));
+        }
+        if !ops.iter().any(|m| m.name == o) {
+            let names: Vec<&str> = ops.iter().map(|m| m.name).collect();
+            return Err(format!("op is one of {}", names.join(", ")));
+        }
     }
     let owner = match (&output, piece) {
         (Some(k), _) => k.item,
@@ -1620,6 +1629,14 @@ fn link_pairs(
     from: &ChannelKey,
 ) -> Result<Vec<(ChannelKey, ChannelKey)>, String> {
     check_item(scene, to.item)?;
+    // A modifier's output can drive more than one channel: the first is
+    // its own `driven`, every further one a link from its output.
+    if rig::is_modifier_output(scene, from) {
+        return match animation::read(scene, to) {
+            Some(_) => Ok(vec![(to.clone(), from.clone())]),
+            None => Err(format!("{}:{} isn't a number channel", to.item, to.channel)),
+        };
+    }
     check_item(scene, from.item)?;
     let parts = |k: &ChannelKey| -> Vec<ChannelKey> {
         let mut names: Vec<String> = animation::keyable_channels(scene, k.item)
@@ -1670,6 +1687,20 @@ fn remove_pieces(scene: &mut Scene, ids: &[u64]) {
         .animation
         .shadows
         .retain(|k, _| !ids.contains(&k.item));
+    // What read a removed modifier's output loses that wire (RG-72).
+    let gone = |k: &ChannelKey| k.channel == rig::OUT && ids.contains(&k.item);
+    scene.animation.rig.pieces.retain_mut(|p| {
+        if p.kind == "link" {
+            let driver = p.targets.first().zip(p.names.get("driver"));
+            return !driver.is_some_and(|(&i, c)| gone(&ChannelKey::new(i, c)));
+        }
+        for (name, key) in rig::modifier_inputs(p) {
+            if gone(&key) {
+                p.names.remove(&format!("in.{name}"));
+            }
+        }
+        true
+    });
 }
 
 /// Rewrites `item`'s own transform so its world stays `before` (RG-25).
@@ -1746,7 +1777,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                     "broken": result.broken.contains(&p.id),
                     "names": p.names,
                     "error": p.names.get("expr").and_then(|x| crate::rig_expression::Expr::parse(x).err()).map(|err| json!({"position": err.position, "message": err.message})),
-                    "value": crate::rig_eval::evaluate(&e.scene).driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v),
+                    "value": result.outputs.get(&p.id).copied().or_else(|| result.driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v)),
                     "curve": p.curve.as_ref().map(|c| c.keys.iter().map(|k| [k.time.seconds(), k.value]).collect::<Vec<_>>()),
                     "inputs": p.targets.iter().chain(p.refs.values()).collect::<Vec<_>>(),
                     "outputs": [p.item],

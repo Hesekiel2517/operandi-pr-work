@@ -6,7 +6,7 @@
 //! range so the animation plays as it was made. (Mesh Stack links, a
 //! skin's joints among them: meshops/step_links.rs.)
 use crate::animation::{AnimChannel, ChannelKey};
-use crate::rig::{Piece, UNBOUND_MODIFIER_ITEM};
+use crate::rig::{Piece, Rig, UNBOUND_MODIFIER_ITEM};
 use crate::rigging::rig_carry;
 use crate::scene_items::new_ids::NewIds;
 use crate::{Result, Scene};
@@ -60,7 +60,7 @@ pub(crate) fn carry(scene: &mut Scene, next: &mut u64, source: &Scene, ids: &New
     let had_keys = !scene.animation.channels.is_empty();
     // Pieces that come along get new ids from the item counter.
     let mut map = ids.map.clone();
-    let coming = arriving_pieces(&from.rig.pieces, ids.map);
+    let coming = with_inputs(&from.rig, arriving_pieces(&from.rig.pieces, ids.map));
     for p in from.rig.pieces.iter().filter(|p| coming.contains(&p.id)) {
         let start = (*next).max(scene.next_id);
         map.insert(p.id, start);
@@ -77,7 +77,11 @@ pub(crate) fn carry(scene: &mut Scene, next: &mut u64, source: &Scene, ids: &New
         };
         let mut copy = p.clone();
         copy.id = id;
-        copy.item = map.get(&p.item).copied().unwrap_or(UNBOUND_MODIFIER_ITEM);
+        // A modifier taken for its output alone leaves its own item behind.
+        copy.item = map.get(&p.item).copied().unwrap_or_else(|| {
+            copy.names.remove("driven");
+            UNBOUND_MODIFIER_ITEM
+        });
         copy.targets = p
             .targets
             .iter()
@@ -134,4 +138,22 @@ pub(crate) fn carry(scene: &mut Scene, next: &mut u64, source: &Scene, ids: &New
     }
     crate::animation::pose(scene, scene.time.current);
     Ok(())
+}
+
+/// `coming` with every modifier that feeds one of its pieces through other
+/// modifiers.
+fn with_inputs(rig: &Rig, coming: BTreeSet<u64>) -> BTreeSet<u64> {
+    let mut taken = BTreeSet::new();
+    let mut next: Vec<&Piece> = coming.iter().filter_map(|&id| rig.piece(id)).collect();
+    while let Some(p) = next.pop() {
+        if !taken.insert(p.id) {
+            continue;
+        }
+        let wired = crate::rig::modifier_inputs(p)
+            .into_iter()
+            .map(|(_, k)| k.item);
+        let sources = wired.chain(p.targets.iter().copied());
+        next.extend(sources.filter_map(|id| rig.piece(id)));
+    }
+    taken
 }

@@ -615,6 +615,7 @@ impl Operandi {
     /// A plain click on an item's row; Find picks an item the same way.
     pub(crate) fn pick_item_row(&mut self, id: u64) {
         self.rig_row = None;
+        self.rig_node = None;
         self.select_item_row(id);
         self.schematics
             .list_picked(self.editor.scene.selection.item);
@@ -680,6 +681,7 @@ impl Operandi {
                     return None;
                 }
                 self.rig_row = None;
+                self.rig_node = None;
                 match how {
                     ClickHow::Only => self.select_item_row(id),
                     ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),

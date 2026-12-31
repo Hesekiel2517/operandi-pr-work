@@ -5,8 +5,8 @@
 //! (Sylvain, 2026-12-15); let go where it was pressed and the menu stays
 //! open for a click. The menu has a focused search field, then the item's
 //! channels (those already on that side greyed), in Properties order. With a
-//! wire, channels whose type doesn't fit it (NG-22) are listed faded with
-//! the reason. Picking one connects the wire (one undo step), or with no
+//! wire, channels whose type doesn't fit it (NG-22), or that would make a
+//! loop with it (NG-185), are listed faded with the reason. Picking one connects the wire (one undo step), or with no
 //! wire maps the channel on that side (`operandi.graph.map`, one undo
 //! step). Esc or a click outside cancels and changes nothing.
 
@@ -17,6 +17,7 @@ use operandi_core::nodes::graph_model::{Direction, PortType};
 use operandi_core::rig_schematic::{self, Schematic, driver_projection};
 use operandi_core::rigging::composed_ports;
 use operandi_core::rigging::rig_port_types::{TRANSFORM_GROUPS, item_channel_type};
+use operandi_core::rigging::wire_loops::Loops;
 use operandi_core::schematic_layout::ADD;
 
 /// An open channel menu.
@@ -31,6 +32,15 @@ pub(crate) struct ChannelPick {
     pub(crate) line: Option<String>,
     /// The type at the wire's other end.
     pub(crate) wire: Option<PortType>,
+    /// The rig node and port at the wire's other end: what a loop would
+    /// run through.
+    pub(crate) other: Option<(String, String)>,
+    /// The vectors a whole wire reaches on that side: their parts take
+    /// none (NG-29a).
+    pub(crate) whole: Vec<String>,
+    /// The step's lines, `{}` for the channel, when the wire leaves a
+    /// nodegraph port (NG-189): they run in place of `line`.
+    pub(crate) port_lines: Vec<String>,
     /// Channels already on that side of the node: listed greyed.
     pub(crate) taken: Vec<String>,
     /// Kit driver wires also take the world matrix channels.
@@ -66,6 +76,8 @@ pub(crate) struct PickRow {
     pub(crate) refused: Option<String>,
 }
 
+/// How a stack level's own wire line starts.
+const STACK_CONNECT: &str = "operandi.graph.connect level:";
 /// How solid a stack's channel list stays while a wire is dragged from it.
 const WIRING_OPACITY: f32 = 0.35;
 /// How far a held press may move and still count as a click, in points:
@@ -129,6 +141,7 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
         names.extend(operandi_core::rig::matrix_channel_names());
     }
     let search = pick.search.trim().to_lowercase();
+    let loops = pick.other.as_ref().map(|_| Loops::new(scene));
     names
         .into_iter()
         .filter(|n| search.is_empty() || n.to_lowercase().contains(&search))
@@ -143,20 +156,61 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
                 let refused = Some(refused);
                 return PickRow { name, refused };
             }
-            let refused = pick.wire.as_ref().and_then(|wire| {
-                let ty = channel_type(scene, pick, &name);
-                // The wire drives the channel (input) or the channel
-                // drives the wire (output).
-                let fits = if pick.input {
-                    wire.connects_to(&ty)
-                } else {
-                    ty.connects_to(wire)
-                };
-                (!fits).then(|| format!("A {ty} channel doesn't fit a {wire} wire"))
-            });
+            let refused = misfit(scene, pick, &name)
+                .or_else(|| part_of_whole(pick, &name))
+                .or_else(|| loops.as_ref().and_then(|l| would_loop(l, pick, &name)));
             PickRow { name, refused }
         })
         .collect()
+}
+
+/// Why channel `name`'s type doesn't fit the wire (NG-22).
+fn misfit(scene: &Scene, pick: &ChannelPick, name: &str) -> Option<String> {
+    let wire = pick.wire.as_ref()?;
+    let ty = channel_type(scene, pick, name);
+    // The wire drives the channel (input) or the channel drives the wire
+    // (output).
+    let (from, to) = if pick.input { (wire, &ty) } else { (&ty, wire) };
+    // A stack's own wires join any two number-like values (NG-288c).
+    let on_stack = |l: &String| l.starts_with(STACK_CONNECT);
+    let fits = if pick.line.as_ref().is_some_and(on_stack) {
+        operandi_core::stack_values::fits(from, to)
+    } else {
+        from.connects_to(to)
+    };
+    (!fits).then(|| format!("A {ty} channel doesn't fit a {wire} wire"))
+}
+
+/// Why a vector's part takes no wire: the whole has one (NG-29a).
+fn part_of_whole(pick: &ChannelPick, name: &str) -> Option<String> {
+    let (whole, _) = composed_ports::split(name)?;
+    (pick.whole.iter().any(|w| w == whole)).then(|| composed_ports::blocked_by(name, whole))
+}
+
+/// Why the wire into (or out of) channel `name` would make a loop
+/// (NG-185).
+fn would_loop(loops: &Loops, pick: &ChannelPick, name: &str) -> Option<String> {
+    let (node, port) = pick.other.as_ref()?;
+    let prefix = pick.stack.as_ref().and_then(|s| s.prefix.as_deref());
+    let (item, channel) = (
+        format!("item:{}", pick.item),
+        format!("{}{name}", prefix.unwrap_or_default()),
+    );
+    let (row, other) = ((item.as_str(), channel.as_str()), (&**node, &**port));
+    if pick.input {
+        loops.refusal(other, row)
+    } else {
+        loops.refusal(row, other)
+    }
+}
+
+/// The vectors of `node` a whole wire reaches on its input (`input`) or
+/// output side.
+pub(super) fn whole_wired(scene: &Scene, node: &str, input: bool) -> Vec<String> {
+    let rig = rig_schematic::build(scene);
+    let wired = |w: &&str| composed_ports::blocked(&rig, node, &format!("{w}.X"), !input).is_some();
+    let wholes = TRANSFORM_GROUPS.into_iter().filter(wired);
+    wholes.map(str::to_owned).collect()
 }
 
 /// The type of a row's channel: a step's value as the stack types it.
@@ -167,6 +221,15 @@ pub(crate) fn channel_type(scene: &Scene, pick: &ChannelPick, name: &str) -> Por
         }
         None => item_channel_type(scene, pick.item, name),
     }
+}
+
+/// The lines a picked channel runs, as one undo step.
+pub(super) fn pick_lines(pick: &ChannelPick, channel: &str) -> Vec<String> {
+    if pick.port_lines.is_empty() {
+        return vec![pick_line(pick, channel)];
+    }
+    let lines = pick.port_lines.iter();
+    lines.map(|l| l.replace("{}", channel)).collect()
 }
 
 /// The line a picked channel runs.
@@ -249,6 +312,9 @@ impl Operandi {
             input,
             line: None,
             wire: None,
+            other: None,
+            whole: vec![],
+            port_lines: vec![],
             taken: side_ports(model, key, input),
             matrix: false,
             at: at.unwrap_or_default(),
@@ -430,7 +496,7 @@ impl Operandi {
         }
         let close = self.schematic_menu_settle(ui, &mut pick, menu, released_on, &mut chosen);
         if let Some(row) = chosen {
-            lines.push(pick_line(&pick, &row.name));
+            lines.extend(pick_lines(&pick, &row.name));
         } else if !close {
             self.schematic.pick = Some(pick);
         }

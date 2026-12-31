@@ -68,6 +68,7 @@ impl Rig {
                     style: &style,
                     nav: &SimpleNav,
                     accepts: &|_, _| true,
+                    refuses: None,
                     tool: None,
                     outside_wire: None,
                     pinned: None,

@@ -151,6 +151,7 @@ row's code has moved. It can't notice new state by itself.
 | Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
+| A live renderer's progress in a 3D view | - | - | - | No event. The line in the view shows it, and scripts can't read it. Its on and off is a preference. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Macro recorder, on or off | `enabled()` | - | `macro.record` | No event. The recorded lines can't be read; `macro.saveRecorded` writes them to a file. |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |

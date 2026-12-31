@@ -564,7 +564,8 @@ fn rule_kind_rows(
     active_falloff: Option<&operandi_core::ShapeWeights>,
 ) {
     match kind {
-        SelKind::RandomCount { .. }
+        SelKind::NonAdjacent { .. }
+        | SelKind::RandomCount { .. }
         | SelKind::RandomParts { .. }
         | SelKind::Symmetric { .. }
         | SelKind::UvSeam { .. }
@@ -776,6 +777,57 @@ fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
 /// field limit only; more rings than a mesh has change nothing).
 const GROW_STEPS_LIMIT: i32 = 1000;
 
+/// Select Non-Adjacent Polygons' rows.
+fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
+    use crate::form::{Unit, rows};
+    let SelKind::NonAdjacent {
+        number,
+        percent,
+        allow_shared_vertex,
+        seed,
+    } = kind
+    else {
+        return;
+    };
+    rows::number_d(
+        ui,
+        "Seed",
+        seed,
+        0,
+        Unit::Count,
+        0..=u32::MAX,
+        "Changes the repeatable selection order",
+    );
+    rows::number_d(
+        ui,
+        "Number",
+        number,
+        0,
+        Unit::Count,
+        0..=u32::MAX,
+        "How many polygons; 0 uses Percentage",
+    );
+    let why = (*number != 0).then_some("Set Number to 0 first");
+    ui.gated_ui(why, |ui| {
+        rows::number_d(
+            ui,
+            "Percentage",
+            percent,
+            10.,
+            Unit::Percent,
+            0.0..=100.0,
+            "The share requested when Number is 0",
+        );
+    });
+    rows::check_d(
+        ui,
+        "Allow Shared Vertex",
+        allow_shared_vertex,
+        false,
+        "Allow polygons to touch at points, but never along an edge",
+    );
+}
+
 /// The other rule kinds: random picks, maps, tags and growing rules.
 fn other_rule_rows(
     ui: &mut Ui,
@@ -784,6 +836,7 @@ fn other_rule_rows(
 ) {
     use crate::form::{Unit, rows};
     match kind {
+        SelKind::NonAdjacent { .. } => non_adjacent_rows(ui, kind),
         SelKind::RandomCount {
             seed,
             number,

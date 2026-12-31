@@ -31,6 +31,10 @@
     {
       "command": "Random Selection...",
       "label": "Random Selection..."
+    },
+    {
+      "command": "Select Non-Adjacent Polygons...",
+      "label": "Non-Adjacent Polygons..."
     }
   ]
 }
