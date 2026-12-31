@@ -121,7 +121,7 @@ pub(crate) struct Hover {
 struct HoverKey {
     pointer: Pos2,
     rect: Rect,
-    camera: [f64; 7],
+    camera: [f64; 9],
     view: u8,
     meshes: Vec<(u64, operandi_core::Shared<operandi_core::Mesh>, glam::DMat4)>,
 }
@@ -1516,7 +1516,15 @@ impl Operandi {
             pointer: p,
             rect: r,
             camera: [
-                c.target.x, c.target.y, c.target.z, c.distance, c.yaw, c.pitch, c.lens,
+                c.target.x,
+                c.target.y,
+                c.target.z,
+                c.distance,
+                c.yaw,
+                c.pitch,
+                c.lens,
+                c.view_shift().x,
+                c.view_shift().y,
             ],
             view: c.view as u8,
             meshes: targets

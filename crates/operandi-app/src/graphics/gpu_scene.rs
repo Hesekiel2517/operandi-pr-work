@@ -1010,6 +1010,8 @@ pub struct ViewTest {
     forward: DVec3,
     sx: f64,
     sy: f64,
+    /// How far the picture is slid right and up on screen, in clip units.
+    slid: [f64; 2],
     perspective: bool,
     near: f64,
 }
@@ -1043,6 +1045,7 @@ impl ViewTest {
             forward: v(12),
             sx: f64::from(camera[16]),
             sy: f64::from(camera[17]),
+            slid: [camera[7].into(), camera[11].into()],
             perspective: camera[18] > 0.5,
             near: f64::from(camera[19]),
         })
@@ -1082,17 +1085,23 @@ impl ViewTest {
     pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
         self.sides(centre, radius) == Sides::Out
     }
+    /// How far a sphere reaches across the view, in clip units times its
+    /// depth: a side of a slid picture leans by the slide too.
+    fn reach(&self, radius: f64) -> f64 {
+        let slid = self.slid[0].abs().max(self.slid[1].abs());
+        let lean = if self.perspective { slid } else { 0. };
+        radius * (self.sx.max(self.sy) * 1.1 + lean)
+    }
     /// Where the sphere lies against the view's sides.
     fn sides(&self, centre: [f32; 3], radius: f32) -> Sides {
         let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
         let radius = f64::from(radius) * self.scale;
-        let (x, y, z) = (
-            p.dot(self.right) * self.sx,
-            p.dot(self.up) * self.sy,
-            p.dot(self.forward),
-        );
-        let reach = radius * self.sx.max(self.sy) * 1.1;
-        let limit = if self.perspective { z } else { 1. } * 1.05;
+        let z = p.dot(self.forward);
+        let w = if self.perspective { z } else { 1. };
+        let x = p.dot(self.right) * self.sx + self.slid[0] * w;
+        let y = p.dot(self.up) * self.sy + self.slid[1] * w;
+        let reach = self.reach(radius);
+        let limit = w * 1.05;
         if x.abs() - reach > limit
             || y.abs() - reach > limit
             || (self.perspective && z + radius < self.near * 0.5)
@@ -8412,7 +8421,8 @@ pub fn plain_wire_width(wire: bool, pixels_per_point: f32) -> f32 {
 }
 
 /// The camera as the shader's uniform: eye (w: the orthographic depth
-/// offset, 0 in perspective), right, up, forward (w: the view distance
+/// offset, 0 in perspective), right and up (w: the picture's offset right
+/// and up, in clip units), forward (w: the view distance
 /// over the orthographic depth range) (vec4 each),
 /// then (sx, sy, perspective, near clip in perspective or depth divisor in
 /// orthographic) and (viewport
@@ -8444,6 +8454,11 @@ pub fn camera_uniform(camera: &Camera, r: Rect, wire: bool) -> [f32; 24] {
     };
     out[4..8].copy_from_slice(&v(right));
     out[8..12].copy_from_slice(&v(up));
+    // right.w and up.w: what the picture is offset by on screen, in clip
+    // units (2D Pan/Zoom; smoothing and depth of field add theirs).
+    let shift = camera.view_shift();
+    out[7] = (2. * shift.x * h / w) as f32;
+    out[11] = (2. * shift.y) as f32;
     out[12..16].copy_from_slice(&v(forward));
     out[16..20].copy_from_slice(&[
         sx as f32,

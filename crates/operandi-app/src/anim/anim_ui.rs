@@ -827,6 +827,14 @@ impl Operandi {
             self.look_through(id)?;
             job.restore_camera = Some(before);
         }
+        // The camera's whole picture is recorded; 2D Pan/Zoom comes back
+        // with the view afterwards.
+        if self.camera.pans_in_2d() {
+            self.flush_camera_view();
+            let before = self.camera.clone();
+            job.restore_camera.get_or_insert(before);
+            self.camera.drop_pan_zoom();
+        }
         let scene = &self.editor.scene;
         // The camera the view looks through now, if any: its render frame
         // is the picture (the dimmed band around it is left out).

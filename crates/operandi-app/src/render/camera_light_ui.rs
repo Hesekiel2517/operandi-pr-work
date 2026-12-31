@@ -1693,6 +1693,7 @@ impl Operandi {
         let Some(settings) = item.camera.clone() else {
             return;
         };
+        self.camera.pan_zoom_for(id);
         let navigated = self
             .camera
             .synced
@@ -1748,6 +1749,7 @@ impl Operandi {
         // Perspective or Orthographic view. The camera's own roll (a turn
         // about its Z axis) shows, as in the Preview and the render (#943).
         c.set_orientation(toward, frame.up);
+        c.pan_zoom_from_item(picture, r);
         c.synced = Some(c.placement());
         c.settling = None;
     }
@@ -1875,8 +1877,14 @@ impl Operandi {
     }
 
     /// Where the render picture sits in this Camera view of `r`, with
-    /// Film Offset applied. `None` outside Camera view.
+    /// Film Offset and 2D Pan/Zoom applied. `None` outside Camera view.
     pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
+        let whole = self.whole_camera_picture(r)?;
+        Some(self.camera.pan_zoom.shown_picture(whole))
+    }
+
+    /// The same without 2D Pan/Zoom: the whole picture, fitted in `r`.
+    pub(crate) fn whole_camera_picture(&self, r: Rect) -> Option<Rect> {
         let id = self.through_camera().filter(|_| self.camera.through)?;
         let scene = &self.editor.scene;
         let settings = scene.item(id)?.camera.as_ref()?;
@@ -1936,6 +1944,7 @@ impl Operandi {
     pub(crate) fn frame_opened_document(&mut self) {
         // What the view last matched belongs to the document it replaced.
         self.camera.settling = None;
+        self.camera.drop_pan_zoom();
         if self.camera.looks_through() {
             self.camera.synced = None;
             if self.through_light().is_some()
@@ -1951,6 +1960,7 @@ impl Operandi {
     /// Back to an ordinary Perspective view from Camera or Light view.
     pub(crate) fn leave_camera_view(&mut self) {
         self.flush_camera_view();
+        self.camera.drop_pan_zoom();
         if self.camera.looks_through() {
             match self.camera.own_view.take() {
                 // Back where the view was before it looked through the item.

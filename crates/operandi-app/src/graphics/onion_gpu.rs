@@ -122,8 +122,10 @@ struct Out {
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>) -> Out {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let w = select(1.0, z, cam.params.z > 0.5);
+  let x = dot(d, cam.right.xyz) * cam.params.x + cam.right.w * w;
+  let y = dot(d, cam.up.xyz) * cam.params.y + cam.up.w * w;
   var out: Out;
   out.normal = normal;
   out.color = color;

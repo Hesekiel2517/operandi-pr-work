@@ -73,6 +73,9 @@ pub struct LiveView {
     /// Perspective: the tangents of half the horizontal and vertical field
     /// of view. Orthographic: half the picture's width and height, metres.
     pub half: [f64; 2],
+    /// How far the picture is slid right and up, in half widths and half
+    /// heights of the view. Sent only when it is.
+    pub shift: [f64; 2],
     /// The near clip, metres.
     pub near: f64,
     /// The far clip; 0 lets the helper fit it to the scene.
@@ -336,7 +339,7 @@ impl LiveSession {
         }
         self.view_seq += 1;
         let v3 = |v: [f64; 3]| serde_json::json!(v);
-        let line = serde_json::json!({
+        let mut line = serde_json::json!({
             "cmd": "view",
             "seq": self.view_seq,
             "width": view.width,
@@ -350,6 +353,9 @@ impl LiveSession {
             "near": view.near,
             "far": view.far,
         });
+        if view.shift != [0., 0.] {
+            line["shift"] = serde_json::json!(view.shift);
+        }
         self.sent_view = Some(view.clone());
         self.send(&line);
         true

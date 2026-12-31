@@ -900,7 +900,11 @@ pub(crate) fn view_frame(
         DVec4::new(0., 0., 0., camera.distance)
     };
     let _ = r;
-    let matrix = DMat4::from_cols(row(right, k), row(up, k), row(forward, 1.), w).transpose();
+    // 2D Pan/Zoom slides the picture by so much of the half height.
+    let slid = camera.view_shift() * 2.;
+    let across = row(right, k) + w * slid.x;
+    let upward = row(up, k) + w * slid.y;
+    let matrix = DMat4::from_cols(across, upward, row(forward, 1.), w).transpose();
     operandi_core::uv_project::ViewFrame {
         matrix,
         eye: perspective.then_some(eye),

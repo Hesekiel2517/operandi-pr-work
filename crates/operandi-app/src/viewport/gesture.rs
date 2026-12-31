@@ -28,6 +28,9 @@ impl Operandi {
         r: Rect,
     ) {
         let delta = to - from;
+        if self.navigate_in_2d(kind, from, to, r) {
+            return;
+        }
         let kind = match self.camera.drag_kind(kind) {
             // NAV-03 look around: the eye stays put, so Orbit Selected and
             // Trackball Rotation don't apply. In Camera and Light view the

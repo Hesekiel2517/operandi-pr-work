@@ -56,10 +56,12 @@ fn seen(p: vec3<f32>) -> vec3<f32> {
 
 fn clip(v: vec3<f32>) -> vec4<f32> {
   let cam = frame.cam;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let slid = vec2<f32>(cam.right.w, cam.up.w);
   if (cam.params.z > 0.5) {
-    return vec4<f32>(v.x * cam.params.x, v.y * cam.params.y, v.z - cam.params.w, v.z);
+    return vec4<f32>(v.xy * cam.params.xy + slid * v.z, v.z - cam.params.w, v.z);
   }
-  return vec4<f32>(v.x * cam.params.x, v.y * cam.params.y, (v.z + cam.eye.w) / cam.params.w, 1.0);
+  return vec4<f32>(v.xy * cam.params.xy + slid, (v.z + cam.eye.w) / cam.params.w, 1.0);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>) -> @builtin(position) vec4<f32> {
