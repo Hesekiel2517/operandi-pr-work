@@ -829,10 +829,11 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
         if crate::rig::modifier(&p.kind).is_some() {
             working.animation.rig.outputs.insert(p.id, v);
         }
-        if let Some(out) = output(p)
-            && crate::animation::write(&mut working, &out, v).is_ok()
-        {
-            driven.push((out, v));
+        if let Some(out) = output(p) {
+            let v = crate::step_switch::rig_value(&working, p, &out, v);
+            if crate::animation::write(&mut working, &out, v).is_ok() {
+                driven.push((out, v));
+            }
         }
     }
     let outputs = std::mem::take(&mut working.animation.rig.outputs);
