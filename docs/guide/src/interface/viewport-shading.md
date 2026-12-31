@@ -74,6 +74,10 @@ still see its material and texture.
 Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
 
+The viewport shows every image map in the scene. When they need more graphics
+memory than the card has room for, the viewport shows the largest ones at a
+lower resolution. Your files and final renders keep the full size.
+
 Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fast** screen-space
 reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
 surface anti-aliasing and **Full** wireframe anti-aliasing.
