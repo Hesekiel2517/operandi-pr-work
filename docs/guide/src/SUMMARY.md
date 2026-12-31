@@ -252,6 +252,7 @@
     - [Curve Item](rigging/curve-items.md)
     - [Locators and locator shapes](rigging/locators.md)
     - [Muscles](rigging/muscles.md)
+    - [Rename](rigging/rename.md)
     - [Schematic](rigging/schematic.md)
     - [Skin influences](rigging/skin-influences.md)
 - [Scripting and the test bridge](scripting/README.md)

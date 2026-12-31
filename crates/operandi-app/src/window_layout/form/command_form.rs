@@ -156,6 +156,11 @@ pub(crate) const WIDGETS: &[(&str, &str)] = &[
          spaces (World, Default, added parents); forms have no drop-down \
          control yet (a Choice control fed by a live list would retire it)",
     ),
+    (
+        "rename.fields",
+        "Rename tab's fields and their buttons: forms have no text or \
+         number field yet (one feeding a button's line would retire it)",
+    ),
     // Layouts stage 4 (workbench.rs). Not `widget` controls in a form
     // file: the workbench renderer draws them for any form marked
     // `workbench`. Each button among them still runs a registry line and

@@ -109,7 +109,8 @@ fn map_names() -> BTreeSet<String> {
 /// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
 /// the macro.* commands and script.mapKey by ui-architecture-2026-11-16
 /// (MAC-10, MAC-30, MAC-40, HIS-23, HIS-40), select.element by MAC-12b;
-/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62).
+/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62);
+/// the rename.* commands by COMMANDS 2026-12-30.
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -131,6 +132,14 @@ const RECORDED: &[&str] = &[
     "macro.runFile",
     "macro.saveRecorded",
     "macro.storeRecorded",
+    "rename.addNumericSuffix",
+    "rename.addPrefixSuffix",
+    "rename.removeWhitespace",
+    "rename.rename",
+    "rename.searchAndReplace",
+    "rename.stripCharacters",
+    "rename.toLower",
+    "rename.toUpper",
     "script.mapKey",
     "select.element",
     "select.itemInstances",

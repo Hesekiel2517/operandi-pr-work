@@ -933,8 +933,12 @@ operandi_state! {
     /// DPM-11: each draw tool's last Mode (Add/Edit/Delete/Insert), and
     /// the Tube's current point (SPEC-DRAW-POINT-MODE).
     point_modes: draw_tools::PointModes,
-    /// Create panel groups folded shut, by title. They all start open.
-    create_folded: std::collections::BTreeSet<String>,
+    /// Create panel groups folded shut, by title. They start open, but the
+    /// Rename tab's Utilities.
+    create_folded: std::collections::BTreeSet<String>
+        = [items::rename_tab::UTILITIES.to_owned()].into(),
+    /// The Rename tab's fields (rename_tab.rs).
+    rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
     /// per base mesh (duplicate_view.rs).
     duplicate_cache: std::cell::Cell<Option<duplicate_view::DupBounds>>,

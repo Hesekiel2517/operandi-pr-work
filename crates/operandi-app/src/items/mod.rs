@@ -122,6 +122,7 @@ pub(crate) mod point_op_ui;
 pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_log_ui;
 pub(crate) mod python_meshop_ui;
+pub(crate) mod rename_tab;
 pub(crate) mod replica_rows;
 #[cfg(test)]
 pub(crate) mod replica_safety_tests;

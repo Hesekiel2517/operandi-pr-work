@@ -1110,6 +1110,50 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`rename.rename`** — Gives every selected item a name; the second and later ones get (2), (3) and so on.
+  - `name` (string, required): The new name.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.searchAndReplace`** — Replaces a piece of text everywhere it occurs in the selected items' names.
+  - `search` (string, required): The text to look for, as typed; no patterns.
+  - `replace` (string): What to put there; left out, the text is taken out.
+  - `ignoreCase` (boolean): Capitals make no difference; default false.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.addNumericSuffix`** — Adds a number to the end of the selected items' names, counting up in the order they were selected.
+  - `separator` (string): Goes before the number; default _.
+  - `startIndex` (signed integer): The first number; default 0, and below 0 counts from 0.
+  - `minimumLength` (integer): Shorter numbers get zeros in front, up to 64; default 1.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.addPrefixSuffix`** — Adds text to the start or the end of the selected items' names.
+  - `string` (string, required): The text to add.
+  - `separator` (string): Goes between the text and the name; default nothing.
+  - `prefixOrSuffix` (string): prefix (the start) or suffix (the end, the default).
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.stripCharacters`** — Takes characters off the start or the end of the selected items' names; one always stays.
+  - `startOrEnd` (string): start or end (the default).
+  - `count` (signed integer): How many; default 1, and below 1 works like 1.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.toLower`** — Turns the selected items' names into lower case.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.toUpper`** — Turns the selected items' names into upper case.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.removeWhitespace`** — Takes every space out of the selected items' names.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).

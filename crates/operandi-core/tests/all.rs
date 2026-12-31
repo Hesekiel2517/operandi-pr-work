@@ -1405,6 +1405,8 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "rename_tools.rs"]
+mod rename_tools;
 #[path = "render_add_output.rs"]
 mod render_add_output;
 #[path = "render_item.rs"]

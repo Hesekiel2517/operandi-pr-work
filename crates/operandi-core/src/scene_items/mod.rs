@@ -43,6 +43,7 @@ pub mod profile;
 pub mod profile_preset;
 pub mod project;
 pub mod project_paths;
+pub mod rename_tools;
 pub mod scene;
 pub mod scene_index;
 pub mod scene_time;
