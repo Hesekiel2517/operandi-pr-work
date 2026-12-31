@@ -578,3 +578,130 @@ fn select_element_picks_by_number() {
     a.execute("app.undo");
     assert_eq!(a.editor.scene.selection.edges.to_vec(), [edge]);
 }
+
+/// MGP-81: the macro is a step of its own and the tool stays on, unless the
+/// macro used one.
+#[test]
+fn a_tool_that_was_on_stays_on_around_a_macro() {
+    let mut a = app();
+    a.camera.view = View::Front;
+    let ctx = window(&mut a);
+    store(&a, "Flip", &["poly.flip"]);
+    store(
+        &a,
+        "Move",
+        &["tool.set TransformMove on", "tool.set TransformMove off"],
+    );
+    let start = points(&a);
+    a.execute("tool.set TransformMove on");
+    drag(&mut a, &ctx, vec2(60., -40.));
+    let moved = points(&a);
+    assert_ne!(start, moved);
+    a.execute("@Flip");
+    assert_eq!(a.status, "Macro Flip finished");
+    let flipped = a.editor.scene.active().unwrap().mesh.clone();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.history_tool().as_deref(), Some("TransformMove"));
+    assert_eq!(a.status, "Macro Flip finished");
+    assert!(a.editor.scene.active().unwrap().mesh == flipped);
+    // A macro that isn't there leaves the tool on too.
+    a.execute("@Nowhere");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.history_tool().is_some());
+    // First goes the tool that came on again, as after any other tool.
+    a.execute("app.undo");
+    assert_eq!(a.history_tool(), None);
+    a.execute("app.undo");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(points(&a) == moved && a.editor.scene.active().unwrap().mesh != flipped);
+    a.execute("app.undo");
+    assert_eq!(points(&a), start);
+    a.execute("tool.set TransformMove on");
+    a.execute("@Move");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.history_tool(), None);
+}
+
+/// MGP-51, MGP-55: true starts, false stops, replaying ends the recording,
+/// and a tool still on gets its last line.
+#[test]
+fn recording_starts_and_stops_by_state() {
+    let mut a = app();
+    a.execute("macro.record false");
+    assert!(!a.macros.recorder.on);
+    a.execute("macro.record true");
+    a.execute("poly.flip");
+    a.execute("macro.record state:true");
+    assert_eq!(recorded(&a), ["poly.flip"], "goes on");
+    a.execute("macro.record ?");
+    assert_eq!(a.status, "1");
+    a.execute("macro.replayRecorded");
+    assert!(!a.macros.recorder.on);
+    assert_eq!(a.status, "Macro Recorded finished");
+    a.execute("macro.record true");
+    a.execute("tool.set TransformMove on");
+    a.execute("macro.record false");
+    let lines = recorded(&a);
+    assert_eq!(lines.first().unwrap(), "tool.set TransformMove on");
+    assert_eq!(lines.last().unwrap(), "tool.set TransformMove off");
+    assert!(a.history_tool().is_some(), "the tool itself stays on");
+    a.execute("macro.recordUICommands auto");
+    assert_eq!(a.macros.recorder.ui_lines.id(), "automatic");
+    a.execute("macro.recordUICommands 2");
+    assert_eq!(a.macros.recorder.ui_lines.id(), "never");
+}
+
+/// MGP-70, MGP-74.
+#[test]
+fn arguments_must_fit_and_keep_their_spaces() {
+    let mut a = app();
+    store(&a, "Part", &["poly.setPart %1"]);
+    store(&a, "Outer", &["@Part %1"]);
+    let before = a.editor.scene.clone();
+    a.execute("@Part a b");
+    assert_eq!(a.status, "The macro Part takes 1 at most, 2 given");
+    a.execute("@Part");
+    assert!(
+        a.status.contains("argument %1 wasn't given"),
+        "{}",
+        a.status
+    );
+    assert!(a.editor.scene == before);
+    a.execute("@Outer {My Road}");
+    let step = a.editor.history.undo.last().unwrap();
+    assert!(
+        step.records.0[0].sub.iter().any(|s| s.contains("My Road")),
+        "{} {:?}",
+        a.status,
+        step.records.0
+    );
+}
+
+/// MGP-86.
+#[test]
+fn stored_macros_are_copied_saved_and_added_to() {
+    let mut a = app();
+    store(&a, "Flip", &["# mine", "poly.flip"]);
+    a.execute("operandi.macro.duplicate name:Flip");
+    let names =
+        |a: &Operandi| -> Vec<String> { a.macros.stored.iter().map(|m| m.name.clone()).collect() };
+    assert_eq!(names(&a), ["Flip", "Flip 2"], "{}", a.status);
+    a.execute("operandi.macro.duplicate name:Flip to:{flip 2}");
+    assert!(a.status.contains("already"), "{}", a.status);
+    a.execute("operandi.macro.addFromHistory name:Flip");
+    assert!(a.status.contains("Select lines"), "{}", a.status);
+    a.execute("poly.setPart {5%1 off}");
+    let last = a.history.log.records.len() - 1;
+    a.history.picked.insert(last);
+    a.execute("operandi.macro.addFromHistory name:Flip");
+    let lines = |a: &Operandi| a.macros.stored[0].file.lines.clone();
+    assert_eq!(lines(&a).len(), 2, "{}", a.status);
+    assert_eq!(lines(&a)[1].text, "poly.setPart name:\"5%%1 off\"");
+    let file = a.environment.paths().macros().join("sub/Copy.lxm");
+    a.execute(&format!(
+        "operandi.macro.save name:Flip filename:{{{}}}",
+        file.display()
+    ));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("# mine\npoly.flip\n"), "{text}");
+}

@@ -321,6 +321,13 @@ impl Operandi {
                 }
             }
             (Choice::Describe, _) => self.macro_ask_description(&name),
+            (Choice::AddFromHistory, _) => {
+                self.execute(&format!("operandi.macro.addFromHistory name:{of}"));
+            }
+            (Choice::Duplicate, _) => {
+                self.execute(&format!("operandi.macro.duplicate name:{of}"));
+            }
+            (Choice::Save, _) => self.execute(&format!("operandi.macro.save name:{of}")),
             (Choice::MapToKey, _) => self.execute(&format!("script.mapKey hash:{of}")),
             (Choice::Delete, Key::Macro(_)) => {
                 self.execute(&format!("operandi.macro.delete name:{of}"));
@@ -349,6 +356,9 @@ enum Choice {
     Run,
     Describe,
     MapToKey,
+    AddFromHistory,
+    Duplicate,
+    Save,
     Delete,
 }
 
@@ -380,6 +390,12 @@ impl TreeHooks<Key> for ScriptRows {
                     ("Run", Choice::Run),
                     ("Describe…", Choice::Describe),
                     ("Map Script to Key…", Choice::MapToKey),
+                    (
+                        "Add Commands from Command History to Macro",
+                        Choice::AddFromHistory,
+                    ),
+                    ("Duplicate Macro", Choice::Duplicate),
+                    ("Save Macro…", Choice::Save),
                     ("Delete", Choice::Delete),
                 ],
             )

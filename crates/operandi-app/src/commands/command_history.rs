@@ -690,6 +690,7 @@ impl Operandi {
                 i.pointer.interact_pos(),
             )
         });
+        self.macro_tool_again();
         self.note_tool_change();
         let in_view = at.is_some_and(|p| self.viewport_rect.contains(p));
         if (released || keyed) && self.history.tool_values.is_some() {
