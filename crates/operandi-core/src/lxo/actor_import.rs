@@ -53,7 +53,7 @@ const POSE_KIND: &str = "actionpose";
 /// The graph a group's single channels are linked on (LCS-04).
 const CHANNEL_GRAPH: &str = "chanGroups";
 /// The graph a group's items are linked on (LCS-11).
-const ITEM_GRAPH: &str = "itemGroups";
+pub(super) const ITEM_GRAPH: &str = "itemGroups";
 /// The scene item's link to the current group of each kind (LCS-12).
 const CURRENT_GRAPH: &str = "currentGroups";
 /// AF-05: in a record's type word, a channel the action doesn't hold.
@@ -298,18 +298,23 @@ fn pose_values(
     out
 }
 
+/// The Operandi item a group's whole-item `member` became, if it did.
+pub(super) fn member_id(scene: &Scene, member: &RawItem, pieces: &Pieces) -> Option<u64> {
+    let id = match pieces.get(&member.id) {
+        Some((id, _)) => *id,
+        None if scene_kind(&member.kind) => u64::from(member.id) + 1,
+        None => return None,
+    };
+    scene.owns_channels(id).then_some(id)
+}
+
 /// The actor's members (AF-01).
 fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, left: &mut Left) {
     for (_, to, _) in raw.links.iter().filter(|(g, _, _)| g == ITEM_GRAPH) {
         let Some(member) = file.items.get(to) else {
             continue;
         };
-        let id = match file.pieces.get(to) {
-            Some((id, _)) => *id,
-            None => u64::from(*to) + 1,
-        };
-        let ours = scene_kind(&member.kind) || file.pieces.contains_key(to);
-        if ours && scene.owns_channels(id) {
+        if let Some(id) = member_id(scene, member, file.pieces) {
             actor.items.insert(id);
         } else if member.kind != PASS_KIND && member.kind != POSE_KIND {
             left.items += 1;

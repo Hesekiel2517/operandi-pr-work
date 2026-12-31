@@ -390,6 +390,11 @@ pub struct Animation {
     pub channel_sets: Vec<crate::channel_sets::ChannelSet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_set: Option<u64>,
+    /// KYS-01..20: key sets and the current one (key_sets.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_sets: Vec<super::key_sets::KeySet>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_key_set: Option<u64>,
     /// GE-80: shadow copies of curves, by channel (saved; native v61).
     #[serde(
         default,
@@ -1644,6 +1649,7 @@ impl crate::Editor {
         }
         // CP-24: and leaves every channel set.
         scene.prune_channel_sets();
+        scene.prune_key_sets();
         // CHL-183: and loses its Haul column assignment.
         scene.prune_hauls();
         // SK-01: in Setup mode an edit changes the setup values of the
