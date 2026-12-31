@@ -6,6 +6,7 @@ mod advanced_shadows;
 #[cfg(test)]
 mod budget_probe;
 mod depth_peel;
+mod picked_wire;
 pub(crate) mod point_values;
 mod progressive_aa;
 mod raster_aa;
@@ -1013,6 +1014,8 @@ struct ResidentBuffers {
     /// The highlight one record per stroke instead (a mesh whose wire is
     /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
     highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
+    /// Or which of its wire's strokes are the highlight (picked_wire.rs).
+    picked: picked_wire::PickedWire,
     /// The fill's bounds as built (grown, never shrunk, by drag patches);
     /// `placement` moves them.
     bounds: Option<([f32; 3], [f32; 3])>,
@@ -1066,6 +1069,8 @@ struct Lists {
     /// The highlight one record per stroke instead (a mesh whose wire is
     /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
     highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
+    /// Or which of its wire's strokes are the highlight (picked_wire.rs).
+    picked: picked_wire::PickedWire,
     bounds: Option<([f32; 3], [f32; 3])>,
     built: glam::DMat4,
     shared: bool,
@@ -1103,6 +1108,7 @@ impl ResidentBuffers {
             highlight: self.highlight.clone(),
             highlight_count: self.highlight_count,
             highlight_strokes: self.highlight_strokes.clone(),
+            picked: self.picked.clone(),
             bounds: self.bounds,
             built: self.built,
             shared: self.shared,
@@ -2146,6 +2152,7 @@ impl ViewportGpu {
             );
             uploaded += strokes.as_ref().map_or(0, |h| h.bytes);
             b.highlight_strokes = strokes.map(std::sync::Arc::new);
+            b.picked = picked_wire::PickedWire::of(geometry.picked.as_ref());
         } else if let Some(buffer) = &b.highlight {
             // Only the moved selected polygons' sides.
             for range in merged(&patch.highlight_ranges) {
@@ -2231,6 +2238,7 @@ impl ViewportGpu {
                 highlight: lists.highlight,
                 highlight_count: lists.highlight_count,
                 highlight_strokes: lists.highlight_strokes,
+                picked: lists.picked,
                 bounds: lists.bounds,
                 shared: lists.shared,
                 wire: lists.wire,
@@ -2340,6 +2348,7 @@ impl ViewportGpu {
             highlight: highlight.map(std::sync::Arc::new),
             highlight_count: geometry.highlight.len() as u32,
             highlight_strokes: highlight_strokes.map(std::sync::Arc::new),
+            picked: picked_wire::PickedWire::of(geometry.picked.as_ref()),
             bounds: bounds_of(&geometry.fill),
             built: geometry.built,
             shared: geometry.shared,
@@ -2542,6 +2551,9 @@ impl ViewportGpu {
             if let Some(b) = self.resident.get(id) {
                 let m = matrix_key(b.matrix);
                 used.insert((m, Shared::Mesh));
+                if !b.picked.is_empty() {
+                    used.insert((m, Shared::WholeOutline));
+                }
                 if b.whole {
                     used.insert((m, b.fill_kind()));
                     used.insert((m, b.outline_kind()));
@@ -4162,6 +4174,10 @@ impl ViewportGpu {
                     &self.raster.world.edges,
                 );
             }
+            if !b.picked.is_empty() {
+                std::mem::take(&mut runs).draw(pass, 1, 3);
+                self.draw_picked_wire(pass, b, false, &self.raster.world.edges);
+            }
             if b.whole {
                 let faded = world.looks[0]
                     .fades_small_wire()
@@ -4461,6 +4477,9 @@ impl ViewportGpu {
                     WireKind::Xray,
                     &self.raster.world.xray_edges,
                 );
+            }
+            if Self::picked_xray_shows(b) {
+                self.draw_picked_wire(pass, b, true, &self.raster.world.xray_edges);
             }
             if b.whole && b.per_stroke {
                 if !xray_shows(b.edge_count) {
@@ -5445,7 +5464,9 @@ fn edge_vertex(v: &crate::gpu_scene::EdgeVertex, b: &mut Bytes) {
     b.f32s(&v.a);
     b.f32s(&v.b);
     b.put(&[
-        u8::from(v.end > 0.5),
+        // (A stroke kept as one record has no end of its own: which of its
+        // corners is drawn says it. Its byte says what picked_wire.rs draws.)
+        u8::from(v.end > 0.5).max(v.picked),
         u8::from(v.side > 0.),
         v.uses.round().clamp(0., 255.) as u8,
         (v.width * STROKE_WIDTH_STEPS).round().clamp(0., 255.) as u8,
@@ -5539,6 +5560,7 @@ fn world_shader(materials: &str) -> String {
                 + &selection_dots::wgsl()
                 + &storm_marks::wgsl()
                 + &wire_marks::wgsl()
+                + &picked_wire::wgsl()
                 + &view_colour::world_shader()
                 + &point_values::world_shader()),
         )
@@ -6564,7 +6586,11 @@ pub(crate) fn resident_pipeline(
                 blend: if plain == "vs_fill" && !depth_write {
                     Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
                 } else {
-                    (matches!(plain, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
+                    (matches!(
+                        plain,
+                        "vs_edge" | "vs_stroke" | "vs_stroke_picked" | "vs_pull"
+                    ) || xray
+                        || always)
                         .then_some(wgpu::BlendState::ALPHA_BLENDING)
                 },
                 write_mask: wgpu::ColorWrites::ALL,
@@ -6796,6 +6822,7 @@ fn world_pipelines(
         topology_edges,
         topology_dots,
         strokes,
+        picked: picked_wire::PickedPipelines::new(&parts, &edge_attributes),
         pull,
         clear: clear(false),
         clear_over: clear(true),
@@ -7480,6 +7507,8 @@ struct WorldPipelines {
     topology_edges: wgpu::RenderPipeline,
     topology_dots: wgpu::RenderPipeline,
     strokes: StrokePipelines,
+    /// Selected polygons' outlines from the wire (picked_wire.rs).
+    picked: picked_wire::PickedPipelines,
     pull: Option<crate::graphics::wire_pull::Pipelines>,
     clear: wgpu::RenderPipeline,
     clear_over: wgpu::RenderPipeline,
@@ -7641,6 +7670,7 @@ mod tests {
                     sides: [[f(k, 8), f(k, 9), 0.5], [f(k, 10), -0.25, f(k, 11)]],
                     always: k % 3 == 0,
                     crowded: false,
+                    picked: 0,
                 })
                 .collect();
             let snorm = |x: f32| [crate::graphics::wire_pull::snorm8(x)];

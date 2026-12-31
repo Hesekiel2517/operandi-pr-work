@@ -38,6 +38,11 @@ watching.
   surface: the marks in the corners, the pattern and its colours
 - `gpu/wire_marks.rs`: the same dots in a Wireframe view, which draws no
   surface
+- `gpu/picked_wire.rs` and `gpu_scene/picked_strokes.rs`: a big edited
+  mesh's selected polygons' outlines, drawn from the wire's own strokes,
+  each of which says which of its polygons are selected. A changed selection
+  must rewrite the polygons across the changed ones' sides too, since either
+  of the two may hold the stroke
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.

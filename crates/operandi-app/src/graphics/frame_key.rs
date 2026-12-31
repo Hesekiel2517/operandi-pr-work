@@ -180,6 +180,7 @@ impl Key {
                 sides,
                 always,
                 crowded,
+                picked,
             } = v;
             self.floats(a);
             self.floats(b);
@@ -189,6 +190,7 @@ impl Key {
             self.floats(&sides[1]);
             self.flag(*always);
             self.flag(*crowded);
+            self.0.write_u8(*picked);
         }
     }
     fn backdrops(&mut self, frame: &backdrop_gpu::Frame) {
@@ -558,6 +560,7 @@ mod tests {
                 sides: [[0.; 3]; 2],
                 always: false,
                 crowded: false,
+                picked: 0,
             });
         });
         changed("the light", &|w| {
