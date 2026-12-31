@@ -24,6 +24,8 @@ use crate::layouts::dock::{replace_views, view_frame};
 use crate::layouts::{Entry, file_name};
 use crate::panel_dot::LayoutLocks;
 use crate::unavailable::Gate;
+use crate::window_layout::view_panels;
+use crate::window_pie::Content;
 use crate::*;
 use operandi_layout::{EMPTY, Frame, Pane, Slot, UV_VIEW, VIEW_3D, WindowLayout};
 use serde::{Deserialize, Serialize};
@@ -578,8 +580,7 @@ impl Operandi {
             Some(k) => u32::try_from(k).map_err(|_| "No such panel".to_string())?,
             None => self.active_view,
         };
-        self.views
-            .pane_with_key(key)
+        view_panels::pane_of_slot(&self.views, key)
             .ok_or_else(|| format!("There's no view-area panel {key}"))
     }
 
@@ -604,6 +605,9 @@ impl Operandi {
             Pane::Uv(_) => Slot::new(UV_VIEW),
             Pane::Missing(key) => {
                 Slot::new(self.views.missing.get(&key).map_or(EMPTY, String::as_str))
+            }
+            Pane::DockTab(key) if view_panels::in_view_area(&self.views, pane) => {
+                Slot::new(self.views.dock_tabs.get(&key).map_or(EMPTY, |s| &s.kind))
             }
             _ => Slot::new(EMPTY),
         };
@@ -846,7 +850,7 @@ impl Operandi {
 
     /// Make `pane`'s place show `slot` (a kind and its settings) under a
     /// new key. Returns the new pane.
-    fn show_slot_in(
+    pub(crate) fn show_slot_in(
         &mut self,
         pane: Pane,
         slot: &Slot,
@@ -858,8 +862,12 @@ impl Operandi {
             UV_VIEW => Pane::Uv(key),
             _ => Pane::Missing(key),
         };
-        let was_active = pane.key() == Some(self.active_view);
+        let panel = view_panels::view_area_key(&self.views, pane);
+        let was_active = pane.key().or(panel) == Some(self.active_view);
         self.views.replace(pane, new)?;
+        if let Some(key) = panel {
+            self.forget_panel_in_view(key);
+        }
         if let Some(old) = pane.key() {
             self.views.missing.remove(&old);
             self.layouts.piece_of.remove(&old);
@@ -894,7 +902,7 @@ impl Operandi {
         // A view in a viewport zone: the zone shows the new kind and stays
         // a zone (window_pie.rs).
         if let Some(zone) = self.zone_of(&self.views, pane)
-            && let Some(content) = crate::window_pie::Content::named(kind)
+            && let Some(content) = Content::named(kind)
         {
             return self.zone_command(&crate::window_layout::zone_menu::show_args(zone, content));
         }
@@ -912,17 +920,10 @@ impl Operandi {
             return Ok(());
         }
         let Some(kind) = view_area_kind(kind) else {
-            let side = panel_registry::REGISTRY
-                .iter()
-                .any(|t| t.name.eq_ignore_ascii_case(kind.trim()));
-            return Err(if side {
-                format!(
-                    "{} opens in the side columns in this build (a view-area panel shows 3D View, UV View or Empty)",
-                    kind.trim()
-                )
-            } else {
-                format!("No panel kind named {}", kind.trim())
-            });
+            return match Content::named(kind) {
+                Some(Content::Panel(kind)) => self.show_panel_in_view(pane, kind),
+                _ => Err(format!("No panel kind named {}", kind.trim())),
+            };
         };
         if self.slot_of(pane).kind == kind {
             return Ok(());
@@ -1436,7 +1437,7 @@ impl Operandi {
         self.menu_owned_input = true;
         let mut chosen: Option<String> = None;
         self.content_menu_views(ui, key, &mut chosen);
-        content_menu_panels(ui, key, &mut chosen);
+        self.content_menu_panels(ui, key, &mut chosen);
         ui.separator();
         self.content_menu_pieces(ui, key, &mut chosen);
         ui.gated(
@@ -1475,8 +1476,7 @@ impl Operandi {
     fn content_menu_views(&mut self, ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
         let panel = key.to_string();
         let current = self
-            .views
-            .pane_with_key(key)
+            .panel_pane(Some(i64::from(key)))
             .map(|p| self.slot_of(p).kind)
             .unwrap_or_default();
         // The common kinds first (LAY-73).
@@ -1507,6 +1507,36 @@ impl Operandi {
             }
             ui.separator();
         }
+    }
+
+    /// The content arrow's All Panels: every panel kind by category, the
+    /// kits' included (UIC-193).
+    fn content_menu_panels(&mut self, ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
+        let pane = self.panel_pane(Some(i64::from(key))).ok();
+        let zone = pane.and_then(|p| self.zone_of(&self.views, p));
+        let current = pane.and_then(|p| Self::pane_content(&self.views, p));
+        let kits = self.kit_panel_kinds();
+        let views = crate::window_layout::zone_kit_views::contents();
+        let panel = key.to_string();
+        ui.menu_button("All Panels", |ui| {
+            for (category, contents) in crate::window_layout::zone_menu::all_panels(&kits, &views) {
+                ui.menu_button(category.label(), |ui| {
+                    for content in contents {
+                        let why = crate::unavailable::unless(
+                            content.offered_in(zone),
+                            "Opens in the Lower Viewport, not in a view",
+                        );
+                        let row = Button::selectable(current == Some(content), content.label());
+                        if ui.gated(why, row).clicked() {
+                            *chosen = Some(line(
+                                "operandi.panel.kind",
+                                &[("kind", content.name()), ("panel", &panel)],
+                            ));
+                        }
+                    }
+                });
+            }
+        });
     }
 
     /// The saved viewports and viewport groups to put in the slot.
@@ -1684,44 +1714,6 @@ impl Operandi {
         self.layouts_saved_clear();
         self.persist_layout_file();
     }
-}
-
-/// The content arrow's All Panels: every panel kind by category.
-fn content_menu_panels(ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
-    let panel = key.to_string();
-    ui.menu_button("All Panels", |ui| {
-        for category in panel_registry::Category::ALL {
-            let kinds: Vec<&panel_registry::PanelType> = panel_registry::REGISTRY
-                .iter()
-                .filter(|t| t.category == category)
-                .collect();
-            let view_kinds: &[&str] = if category == panel_registry::Category::Views3d {
-                &[VIEW_3D, UV_VIEW]
-            } else {
-                &[]
-            };
-            if kinds.is_empty() && view_kinds.is_empty() {
-                continue;
-            }
-            ui.menu_button(category.label(), |ui| {
-                for kind in view_kinds {
-                    if ui.button(*kind).clicked() {
-                        *chosen = Some(line(
-                            "operandi.panel.kind",
-                            &[("kind", kind), ("panel", &panel)],
-                        ));
-                    }
-                }
-                for t in kinds {
-                    // Provisional (LAY-Q11): side-column kinds stay there.
-                    ui.gated(
-                        Some("Opens in the side columns in this build"),
-                        Button::new(t.name),
-                    );
-                }
-            });
-        }
-    });
 }
 
 /// A frame with every slot's piece name taken off.

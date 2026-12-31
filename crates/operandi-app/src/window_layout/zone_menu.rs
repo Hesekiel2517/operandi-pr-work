@@ -125,9 +125,28 @@ impl Operandi {
         chosen
     }
 
+    /// The right end of the strip of a panel in a view's place
+    /// (view_panels.rs): the content arrow and, when no icon has it, the
+    /// panel's name; returns where the quick icons must end.
+    pub(crate) fn view_strip_menu(
+        &mut self,
+        ui: &mut Ui,
+        key: u32,
+        strip: Rect,
+        current: Option<Content>,
+    ) -> f32 {
+        let arrow = Rect::from_min_size(
+            pos2(strip.right() - MENU_BUTTON - 4., strip.top() + 2.),
+            vec2(MENU_BUTTON, STRIP - 4.),
+        );
+        self.content_arrow(ui, key, arrow);
+        let unnamed = current.filter(|c| !c.quick());
+        strip_name(ui, strip, arrow.left() - NAME_GAP, unnamed)
+    }
+
     /// The panel menu at the right end of `zone`'s strip (and the name of
-    /// what it shows when `name_it`: no button of the strip has it); returns where the quick icons
-    /// must end.
+    /// what it shows when `name_it`: no button of the strip has it); returns
+    /// where the quick icons must end.
     pub(crate) fn zone_strip_menu(
         &mut self,
         ui: &mut Ui,
@@ -151,20 +170,12 @@ impl Operandi {
         paint_down_triangle(ui, button.center());
         #[cfg(test)]
         self.window_pie.menus.insert(zone, button);
-        let mut end = button.left() - NAME_GAP;
-        if let Some(content) = current.filter(|c| name_it && !c.quick()) {
-            let galley = ui.painter().layout_no_wrap(
-                content.label(),
-                crate::typography::standard_font(),
-                theme::text(),
-            );
-            let at = pos2(
-                end - galley.size().x,
-                strip.center().y - galley.size().y / 2.,
-            );
-            end = at.x - NAME_GAP;
-            ui.painter().galley(at, galley, theme::text());
-        }
+        let end = strip_name(
+            ui,
+            strip,
+            button.left() - NAME_GAP,
+            current.filter(|c| name_it && !c.quick()),
+        );
         let chosen = egui::Popup::menu(&response)
             .id(id.with("popup"))
             .show(|ui| self.zone_content_list(ui, zone, current))
@@ -174,6 +185,25 @@ impl Operandi {
         }
         end
     }
+}
+
+/// Write the name of `content` on `strip`, ending at `end`; returns where
+/// the strip's buttons must end.
+fn strip_name(ui: &Ui, strip: Rect, end: f32, content: Option<Content>) -> f32 {
+    let Some(content) = content else {
+        return end;
+    };
+    let galley = ui.painter().layout_no_wrap(
+        content.label(),
+        crate::typography::standard_font(),
+        theme::text(),
+    );
+    let at = pos2(
+        end - galley.size().x,
+        strip.center().y - galley.size().y / 2.,
+    );
+    ui.painter().galley(at, galley, theme::text());
+    at.x - NAME_GAP
 }
 
 /// A small ▾ centred on `at`.
