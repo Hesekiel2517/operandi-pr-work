@@ -58,7 +58,8 @@
     {
       "command": "deform.crvConst.create",
       "label": "Curve Constraint…",
-      "tooltip": "Pull the mesh toward a curve, less the farther a point is from it · deform.crvConst.create"
+      "tooltip": "Pull the mesh toward a curve, less the farther a point is from it · deform.crvConst.create",
+      "icon": "deformer-curve-constraint"
     },
     {
       "command": "deform.lattice.create",
