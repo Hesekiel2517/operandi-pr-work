@@ -286,6 +286,20 @@ fn red_pixels(img: &image::RgbaImage) -> usize {
         .count()
 }
 
+/// As if `item`'s changed drawing had come at `came`, so that a slow
+/// machine can't let its coarse moment pass before the picture is taken.
+fn drawing_came_at(a: &mut Operandi, item: u64, came: std::time::Instant) {
+    let entry = a.kit_pythons.item_draws.entries.get_mut(&item).unwrap();
+    let shown = entry.shown.clone().unwrap();
+    let (_, drawing) = entry
+        .answers
+        .iter_mut()
+        .find(|(key, _)| *key == shown)
+        .unwrap();
+    assert!(drawing.changed, "it replaced an earlier drawing");
+    Arc::get_mut(drawing).expect("only the item holds it").came = came;
+}
+
 /// A rig on a graphics card with its sphere drawn; `None` without a card.
 fn gpu_rig(tag: &str) -> Option<(Rig, u64, Context)> {
     let state = crate::performance_tests::headless_gpu()?;
@@ -371,8 +385,11 @@ fn on_the_graphics_card_a_changed_surface_sharpens_once_it_rests() {
     let _ = picture(&mut rig.a, &ctx);
     rig.a.execute(&format!("item.channel radius 0.7 item:{id}"));
     rig.frame();
+    // Not yet over, however long the picture takes, and then long over.
+    let now = std::time::Instant::now();
+    drawing_came_at(&mut rig.a, id, now + std::time::Duration::from_secs(3600));
     let moving = picture(&mut rig.a, &ctx);
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    drawing_came_at(&mut rig.a, id, now - std::time::Duration::from_secs(1));
     let rested = picture(&mut rig.a, &ctx);
     let (m, r) = (red_pixels(&moving), red_pixels(&rested));
     assert!(
