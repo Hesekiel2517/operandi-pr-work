@@ -72,6 +72,12 @@ impl SentViews {
         self.shown.as_ref()
     }
 
+    /// Whether the shown picture was drawn from the last view sent.
+    pub(super) fn caught_up(&self) -> bool {
+        let last = self.sent.back().map(|v| v.seq);
+        last.is_some() && last == self.shown.as_ref().map(|v| v.seq)
+    }
+
     /// The camera the shown picture was drawn from, when it isn't `live`
     /// (the view's camera now, as `live_view` gives it).
     pub(super) fn behind(&self, live: &LiveView) -> Option<&Camera> {
@@ -152,13 +158,19 @@ impl Poses {
         sent.retain(|s| s.scene_seq >= scene_seq);
     }
 
+    /// Whether the shown picture includes the newest job, with no change
+    /// to the scene seen since.
+    pub(super) fn caught_up(&self) -> bool {
+        !self.moving && (self.shown.as_ref()).is_some_and(|(job, _)| *job == self.queued)
+    }
+
     /// The scene to draw Operandi's layers from while the picture is
     /// behind `live`: the picture's, with `live`'s selection. `None` when
     /// the picture is current, or when the selection can't apply to the
     /// picture's meshes (their point or polygon counts changed since).
     pub(super) fn behind(&self, live: &Scene) -> Option<Scene> {
-        let (job, pose) = self.shown.as_ref()?;
-        if (*job == self.queued && !self.moving) || !same_counts(pose, live) {
+        let (_, pose) = self.shown.as_ref()?;
+        if self.caught_up() || !same_counts(pose, live) {
             return None;
         }
         let mut scene = Scene::clone(pose);
