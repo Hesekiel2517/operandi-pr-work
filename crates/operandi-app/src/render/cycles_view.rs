@@ -41,14 +41,14 @@ pub(crate) const STATUS_FONT_SIZE: f32 = 12.;
 // Match the largest viewport texture the graphics path allocates.
 const MAX_RENDER_SIZE: u32 = 8192;
 // Only restart for a scene edit while dragging when the last mesh export
-// fits the motion budget; slower scenes wait until the edit settles.
-const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(20);
+// (on the worker) fits this; slower scenes wait until the edit settles.
+const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(50);
 // During an edit the last picture stays up until the next one arrives. One
 // this far behind the edit makes way for the regular shading, which always
 // shows the mesh as it is.
 const EDIT_LAG: Duration = Duration::from_millis(300);
-// An edit that Cycles pictured this fast lets the next one render live
-// again. A drag shows a picture up to two of these behind.
+// Pictures come back once Cycles makes one this fast. A drag shows a
+// picture up to two of these behind.
 const LIVE_EDIT_PICTURE: Duration = Duration::from_millis(150);
 // The worker takes the newest request once it has handed over the last.
 const WORKER_POLL: Duration = Duration::from_millis(4);
@@ -271,7 +271,8 @@ pub(crate) struct CyclesView {
     motion: bool,
     // The oldest scene change the shown picture may lack.
     unshown_edit: Option<Instant>,
-    // Cycles fell behind the last edit: edits use the regular shading.
+    // Cycles fell behind an edit: the regular shading shows edits until a
+    // picture comes quickly again (the first after a start can be slow).
     edits_lag: bool,
     sent: Vec<SentJob>,
     next_job: u64,
@@ -407,7 +408,7 @@ impl CyclesView {
             let edited = old.preview.scene_serial != request.preview.scene_serial;
             let fits = old.picture_fits(&request);
             let camera_changed = old.preview.view != request.preview.view;
-            let live_edit = self.export_time <= LIVE_EXPORT_BUDGET && !self.edits_lag;
+            let live_edit = self.export_time <= LIVE_EXPORT_BUDGET;
             let moving = if edited {
                 live_edit
             } else {
@@ -415,9 +416,14 @@ impl CyclesView {
             };
             if edited {
                 self.unshown_edit.get_or_insert(now);
+                if self.edits_lag {
+                    self.picture = None;
+                }
             }
             if !fits || (edited && !live_edit) {
-                self.drop_pictures(self.next_job);
+                self.picture = None;
+                self.held = None;
+                self.first_job = self.next_job;
             }
             if moving && !self.motion {
                 self.divider = INITIAL_DIVIDER;
@@ -429,17 +435,9 @@ impl CyclesView {
         self.wanted = Some((request, now));
     }
 
-    /// Takes the picture down, and with it any still coming of jobs before
-    /// `first_job`: the view uses the regular shading until the next one.
-    fn drop_pictures(&mut self, first_job: u64) {
-        self.picture = None;
-        self.held = None;
-        self.first_job = first_job;
-    }
-
     /// Hands an edit Cycles can't keep up with to the regular shading, so
-    /// the mesh never looks frozen. Pictures of the scene as it is now
-    /// still show when they arrive.
+    /// the mesh never looks frozen. Cycles goes on with the edit unseen, so
+    /// it can take over again (`shows_edit`).
     fn drop_lagging_picture(&mut self, now: Instant, ctx: &egui::Context) {
         let Some(since) = self.unshown_edit.filter(|_| self.picture.is_some()) else {
             return;
@@ -449,34 +447,34 @@ impl CyclesView {
             ctx.request_repaint_after(left);
             return;
         }
-        let serial = self
-            .wanted
-            .as_ref()
-            .map(|(wanted, _)| wanted.preview.scene_serial);
-        let current = self
-            .sent
-            .iter()
-            .find(|job| Some(job.wanted.preview.scene_serial) == serial);
-        self.drop_pictures(current.map_or(self.next_job, |job| job.id));
+        self.picture = None;
         self.edits_lag = true;
-        self.motion = false;
     }
 
-    /// `job`'s first picture is up: notes which edits it lacks, and
-    /// whether Cycles is quick enough for the next edit to render live.
-    fn note_edit_shown(&mut self, job: &SentJob, now: Instant) {
-        let Some(since) = self.unshown_edit else {
-            return;
-        };
-        let wanted = self.wanted.as_ref().map(|(wanted, _)| wanted);
-        let current =
-            wanted.is_some_and(|w| w.preview.scene_serial == job.wanted.preview.scene_serial);
-        // Later edits came after the job was sent. A picture from before
-        // the edit says nothing new.
-        self.unshown_edit = (!current).then(|| since.max(job.sent_at));
-        if current && now.saturating_duration_since(job.sent_at) <= LIVE_EDIT_PICTURE {
+    /// Whether `job`'s picture may show. Once Cycles fell behind an edit,
+    /// only a picture that came quickly does, or one of the settled scene.
+    fn shows_edit(&mut self, job: &SentJob, now: Instant) -> bool {
+        if self.edits_lag && now.saturating_duration_since(job.sent_at) <= LIVE_EDIT_PICTURE {
             self.edits_lag = false;
         }
+        !self.edits_lag || (!self.motion && self.is_of_this_scene(job))
+    }
+
+    fn is_of_this_scene(&self, job: &SentJob) -> bool {
+        self.wanted.as_ref().is_some_and(|(wanted, _)| {
+            wanted.preview.scene_serial == job.wanted.preview.scene_serial
+        })
+    }
+
+    /// `job`'s picture is up: notes since when it lacks an edit.
+    fn note_edit_shown(&mut self, job: &SentJob) {
+        let current = self.is_of_this_scene(job);
+        // Later edits came after the job was sent. A picture from before
+        // the edit says nothing new.
+        self.unshown_edit = self
+            .unshown_edit
+            .filter(|_| !current)
+            .map(|since| since.max(job.sent_at));
     }
 
     /// The job to hand the live session now, if any: the newest request
@@ -643,11 +641,14 @@ impl CyclesView {
             self.divider = navigation_divider(job.block, now.duration_since(job.sent_at))
                 .min(auto_divider_limit(&job.wanted.preview));
         }
-        self.note_edit_shown(&job, now);
         // Cycles' start resolution shrinks the whole frame; stretch it back.
         let stretch = (job.request.preview.width as f32 / picture.width as f32).round() as u32;
         self.next_key += 1;
         self.pictured_job = self.pictured_job.max(job.id);
+        if !self.shows_edit(&job, now) {
+            return;
+        }
+        self.note_edit_shown(&job);
         self.picture_generation = Some(picture.generation);
         self.picture_current = self.is_wanted(&job) && picture.width == view_width;
         self.picture = Some(ViewportPicture {
@@ -1357,25 +1358,47 @@ mod tests {
         cycles.drop_lagging_picture(late, &ctx);
         assert!(cycles.displayed_picture().is_none());
 
-        // The rest of the drag, and the next one, stay with it.
-        request.preview.scene_serial += 1;
-        cycles.update_request(request.clone(), late);
-        assert!(!cycles.motion);
-        assert!(cycles.ready(late, &ctx).is_none());
-        let mut settle_with_picture_after = |cycles: &mut CyclesView, wait: Duration| {
-            let settled = settled(cycles);
-            let job = cycles.ready(settled, &ctx).unwrap();
+        // Cycles goes on unseen: a slow picture of the drag stays hidden...
+        let generation = cycles.sent.last().unwrap().generation.unwrap();
+        cycles.sent.last_mut().unwrap().sent_at = start;
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, late).is_none());
+        // ...and a quick one brings Cycles back during the drag.
+        let mut drag_picture_after = |cycles: &mut CyclesView, sent: Instant, wait: Duration| {
+            let job = cycles.ready(sent, &ctx).expect("the last one arrived");
+            let size = [job.0.preview.width, job.0.preview.height];
             let generation = took(cycles, job);
-            cycles.sent.last_mut().unwrap().sent_at = settled;
-            send(cycles, generation, PIXELS[0], PIXELS[1]);
-            assert!(cycles.take_picture(&ctx, settled + wait).is_some());
+            cycles.sent.last_mut().unwrap().sent_at = sent;
             request.preview.scene_serial += 1;
-            cycles.update_request(request.clone(), settled + wait);
-            cycles.motion
+            cycles.update_request(request.clone(), sent + wait);
+            send(cycles, generation, size[0], size[1]);
+            cycles.take_picture(&ctx, sent + wait).is_some()
         };
-        assert!(!settle_with_picture_after(&mut cycles, EDIT_LAG));
-        // Quick again (a lighter scene): the next edit renders live.
-        assert!(settle_with_picture_after(&mut cycles, LIVE_EDIT_PICTURE));
+        assert!(!drag_picture_after(&mut cycles, late, EDIT_LAG));
+        let sent = late + EDIT_LAG;
+        assert!(drag_picture_after(&mut cycles, sent, LIVE_EDIT_PICTURE));
+        assert!(!cycles.edits_lag);
+    }
+
+    /// The settled scene gets its picture however long that takes, and the
+    /// next edit goes straight to the regular shading.
+    #[test]
+    fn cycles_view_shows_a_slow_picture_of_the_settled_scene() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, start) = pictured_view(&ctx);
+        cycles.edits_lag = true;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), start);
+        assert!(cycles.displayed_picture().is_none());
+        let settled = settled(&cycles);
+        let job = cycles.ready(settled, &ctx).unwrap();
+        let generation = took(&mut cycles, job);
+        cycles.sent.last_mut().unwrap().sent_at = settled;
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, settled + EDIT_LAG).is_some());
+        request.preview.scene_serial += 1;
+        cycles.update_request(request, settled + EDIT_LAG);
+        assert!(cycles.displayed_picture().is_none());
     }
 
     /// Orbiting before there is a picture keeps the meshes in view too.

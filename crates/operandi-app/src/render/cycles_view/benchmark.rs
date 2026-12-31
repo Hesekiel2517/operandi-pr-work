@@ -308,6 +308,9 @@ fn cycles_view_edit_drag_timings() {
             for drag in 1..=2 {
                 let (mut pictures, mut regular, mut looks) = (0u32, 0u32, 0u32);
                 let (mut last, mut behind) = (0, Duration::ZERO);
+                // How long each picture took, shown or not.
+                let mut took = Vec::new();
+                let mut pictured = app.storm_views.cycles.as_ref().unwrap().pictured_job;
                 let start = Instant::now();
                 for frame in 0..STEADY_FRAMES {
                     drag_step(&mut app);
@@ -316,6 +319,11 @@ fn cycles_view_edit_drag_timings() {
                         let shown = app.cycles_frame(&ctx, app.active_view, SIZE);
                         let cycles = app.storm_views.cycles.as_ref().unwrap();
                         looks += 1;
+                        if cycles.pictured_job != pictured {
+                            pictured = cycles.pictured_job;
+                            let job = cycles.sent.iter().find(|job| job.id == pictured);
+                            took.push(job.unwrap().sent_at.elapsed().as_millis());
+                        }
                         if let Some(picture) = shown {
                             pictures += u32::from(picture.key != last);
                             last = picture.key;
@@ -339,6 +347,7 @@ fn cycles_view_edit_drag_timings() {
                     f64::from(pictures) / seconds,
                     f64::from(regular) * 100. / f64::from(looks),
                 );
+                println!("    ms per picture: {:?}", &took[..took.len().min(24)]);
                 wait_for_frame(&mut app, &ctx, converged);
             }
         }
