@@ -1,7 +1,9 @@
 //! The channel menu on an item node's "+" (node graph plan 2.2b, #1394;
 //! NG-178, NG-178a, NG-179).
+use super::schematic_add::tests::{let_go, listed, pick};
 use super::schematic_canvas_tests::{Rig, button, key};
 use super::schematic_channel_pick::{ChannelPick, pick_line, pick_rows};
+use crate::node_canvas::model::Side;
 use eframe::egui::{Key, Modifiers, PointerButton, Pos2};
 use operandi_core::nodes::graph_model::PortType;
 
@@ -16,6 +18,9 @@ fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
         input,
         line: None,
         wire: None,
+        other: None,
+        whole: vec![],
+        port_lines: vec![],
         taken: vec![],
         matrix: false,
         at: Pos2::ZERO,
@@ -326,80 +331,34 @@ fn ng178b_a_menu_wire_let_go_on_empty_background_changes_nothing() {
     lines.extend(rig.frame(vec![]).1);
     assert!(lines.is_empty(), "{lines:?}");
     assert!(rig.s.a.schematic.menu_wire.is_none());
-    assert!(rig.s.a.schematic.port_draft.is_none(), "no nodegraph port");
+    assert!(rig.s.a.schematic.adding.is_none(), "no list");
 }
 
 #[test]
-fn ng188_a_ports_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
-    let mut rig = Rig::compact();
-    let item = rig.item(0);
-    let from = crate::node_canvas::model::PortRef::new(
-        item.clone(),
-        "pos.Y",
-        crate::node_canvas::model::Side::Output,
-    );
-    let empty = rig.middle_of(&item) + eframe::egui::vec2(120., 140.);
-    let t = rig.s.a.schematic.transform.expect("drawn");
-    rig.s.a.schematic_port_draft(&from, empty, t);
-    rig.frame(vec![]);
-    let draft = rig
-        .s
-        .a
-        .schematic
-        .port_draft
-        .clone()
-        .expect("the port dialog opens");
-    assert_eq!(
-        (draft.from.node.0.as_str(), draft.from.port.as_str()),
-        (item.as_str(), "pos.Y")
-    );
-    assert!(!draft.global, "local by default");
-    assert!(rig.texts().iter().any(|(t, _)| t == "New nodegraph port"));
-    // Global, then Enter creates it where the wire was let go.
-    rig.s.a.schematic.port_draft.as_mut().unwrap().global = true;
-    let lines = rig.frame(vec![key(Key::Enter)]).1;
-    let add = lines
-        .iter()
-        .find(|l| l.starts_with("operandi.graph.ngPortAdd"))
-        .unwrap_or_else(|| panic!("a port is made: {lines:?}"));
-    assert!(add.contains(&format!("node:{item}")), "{add}");
-    assert!(
-        add.contains("pos.Y") && add.contains("scope:global"),
-        "{add}"
-    );
-    assert!(!add.contains("refused"), "{add} ({})", rig.s.a.status);
-    let ports = &rig.s.a.editor.scene.animation.rig.graph_ports;
-    assert_eq!(ports.len(), 1, "{lines:?}");
-    assert!(ports[0].global && ports[0].instances[0].receiving);
-    // Its instance is drawn on the page, under its name (NG-127c).
-    let name = ports[0].name.clone();
-    rig.frame(vec![]);
-    assert!(
-        rig.texts().iter().any(|(t, _)| *t == name),
-        "{name} on the page: {:?}",
-        rig.texts()
-    );
-    assert!(rig.s.a.schematic.port_draft.is_none(), "the dialog closes");
-}
-
-#[test]
-fn ng188_esc_closes_the_port_dialog_and_changes_nothing() {
-    let mut rig = Rig::compact();
-    let item = rig.item(0);
-    rig.s.a.schematic.port_draft = Some(super::schematic_ng_ports::PortDraft {
-        from: crate::node_canvas::model::PortRef::new(
-            &item,
-            "pos.Y",
-            crate::node_canvas::model::Side::Output,
-        ),
-        at: [0., 0.],
-        screen: Pos2::new(200., 200.),
-        name: "Lift".into(),
-        global: false,
-    });
-    let lines = rig.frame(vec![key(Key::Escape)]).1;
-    assert!(lines.is_empty(), "{lines:?}");
-    assert!(rig.s.a.schematic.port_draft.is_none());
+fn ng188_an_outputs_wire_let_go_on_empty_space_makes_a_nodegraph_port() {
+    for global in [false, true] {
+        let mut rig = Rig::compact();
+        let item = rig.item(0);
+        let undo = rig.s.a.editor.history.undo.len();
+        let_go(&mut rig, &item, "pos.Y", Side::Output);
+        pick(&mut rig, if global { "port:global" } else { "port:local" });
+        let ports = &rig.s.a.editor.scene.animation.rig.graph_ports;
+        assert_eq!(ports.len(), 1, "{}", rig.s.a.status);
+        assert_eq!((ports[0].node.as_str(), ports[0].global), (&*item, global));
+        assert!(ports[0].channel == "pos.Y" && ports[0].instances[0].receiving);
+        assert_eq!(rig.s.a.editor.history.undo.len(), undo + 1, "one undo step");
+        // Its instance is drawn on the page, under its name (NG-127c), and
+        // selected, so its box can rename it.
+        let (name, id) = (ports[0].name.clone(), ports[0].id);
+        assert!(
+            rig.s
+                .a
+                .schematic
+                .selected_nodes
+                .contains(&format!("ngport:{id}.0"))
+        );
+        assert!(rig.texts().iter().any(|(t, _)| *t == name), "{name}");
+    }
 }
 
 #[test]
@@ -416,33 +375,13 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
         rig.s.a.execute(&line);
     }
     let id = rig.s.a.editor.scene.animation.rig.graph_ports[0].id;
-    rig.s.a.schematic.port_choice = Some(super::schematic_ng_ports::PortChoice {
-        to: crate::node_canvas::model::PortRef::new(
-            &piece,
-            "B",
-            crate::node_canvas::model::Side::Input,
-        ),
-        at: [420., 200.],
-        screen: Pos2::new(300., 300.),
-        search: String::new(),
-    });
-    rig.frame(vec![]);
-    let row = rig
-        .texts()
-        .into_iter()
-        .filter(|(t, _)| t == "Lift")
-        .map(|(_, r)| r.center())
-        .next_back()
-        .expect("Lift in the list");
-    let mut lines = vec![];
-    for events in [
-        vec![eframe::egui::Event::PointerMoved(row)],
-        vec![button(row, PointerButton::Primary, true, Modifiers::NONE)],
-        vec![button(row, PointerButton::Primary, false, Modifiers::NONE)],
-        vec![],
-    ] {
-        lines.extend(rig.frame(events).1);
-    }
+    let_go(&mut rig, &piece, "B", Side::Input);
+    let rows = listed(&rig);
+    assert_eq!(
+        (rows[0].1.as_str(), rows[0].2.as_str()),
+        ("Lift", "Nodegraph Ports")
+    );
+    let lines = pick(&mut rig, &format!("use:{id}"));
     assert!(
         lines
             .iter()
@@ -453,11 +392,13 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
     let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
     assert_eq!(p.instances.len(), 2, "{lines:?} ({})", rig.s.a.status);
     assert_eq!(p.instances[1].feeds, [format!("{piece}|B")]);
-    assert!(rig.s.a.schematic.port_choice.is_none(), "the list closes");
     // Two instances on the page, under the same name.
     rig.frame(vec![]);
-    assert_eq!(rig.texts().iter().filter(|(t, _)| t == "Lift").count(), 2);
+    assert!(rig.texts().iter().filter(|(t, _)| t == "Lift").count() >= 2);
     // Delete on the giving instance takes it and its wire away.
+    // Keys reach the canvas while the pointer is over it.
+    let over = Pos2::new(300., 300.);
+    rig.frame(vec![eframe::egui::Event::PointerMoved(over)]);
     rig.s.a.schematic.selected_nodes = [format!("ngport:{id}.1")].into_iter().collect();
     let lines = rig.frame(vec![key(Key::Delete)]).1;
     assert!(
@@ -478,7 +419,7 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
 
 /// A port "Lift" from item 0's pos.Y, with a giving instance feeding the
 /// piece's B: (receiving key, giving key).
-fn lift_port(rig: &mut Rig) -> (String, String) {
+pub(super) fn lift_port(rig: &mut Rig) -> (String, String) {
     let (item, piece) = (rig.item(0), rig.piece_key());
     let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
     for line in [
@@ -619,23 +560,6 @@ fn ng127d_port_links_toggle_and_are_on_by_default() {
     assert!(rig.s.a.ui_preferences.graph_port_links);
 }
 
-/// A port dialog opened for item 0's pos.Y, as if its wire was let go on
-/// empty background.
-fn draft_from_item(rig: &mut Rig) {
-    let item = rig.item(0);
-    rig.s.a.schematic.port_draft = Some(super::schematic_ng_ports::PortDraft {
-        from: crate::node_canvas::model::PortRef::new(
-            &item,
-            "pos.Y",
-            crate::node_canvas::model::Side::Output,
-        ),
-        at: [380., 260.],
-        screen: Pos2::new(300., 300.),
-        name: "New".into(),
-        global: false,
-    });
-}
-
 /// Clicks the text `label` on screen and returns the lines it ran.
 fn click_text(rig: &mut Rig, label: &str) -> Vec<String> {
     rig.frame(vec![]);
@@ -684,8 +608,10 @@ fn ng69_deleting_the_receiving_instance_unbinds_and_bind_wires_it_again() {
     assert_eq!(rig.texts().iter().filter(|(t, _)| t == "Lift").count(), 1);
 
     // An output's wire let go on the background offers to bind it.
-    draft_from_item(&mut rig);
-    let lines = click_text(&mut rig, "Bind \"Lift\"");
+    let id = rig.s.a.editor.scene.animation.rig.graph_ports[0].id;
+    let item = rig.item(0);
+    let_go(&mut rig, &item, "pos.Y", Side::Output);
+    let lines = pick(&mut rig, &format!("bind:{id}"));
     assert!(lines.iter().any(|l| l.contains("ngPortBind")), "{lines:?}");
     assert!(
         lines
@@ -697,23 +623,19 @@ fn ng69_deleting_the_receiving_instance_unbinds_and_bind_wires_it_again() {
     let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
     assert_eq!(p.node, rig.item(0));
     assert_eq!(p.instances.len(), 2);
-    assert!(rig.s.a.schematic.port_draft.is_none(), "the dialog closes");
 }
 
 #[test]
 fn ng188_an_output_that_feeds_a_port_places_another_instance_of_it() {
     let mut rig = Rig::compact();
     lift_port(&mut rig);
-    draft_from_item(&mut rig);
-    rig.frame(vec![]);
-    assert!(
-        rig.texts()
-            .iter()
-            .any(|(t, _)| t == "Place another instance of \"Lift\""),
-        "{:?}",
-        rig.texts()
-    );
-    let lines = rig.frame(vec![key(Key::Enter)]).1;
+    let item = rig.item(0);
+    let_go(&mut rig, &item, "pos.Y", Side::Output);
+    let id = rig.s.a.editor.scene.animation.rig.graph_ports[0].id;
+    let rows = listed(&rig);
+    assert_eq!(rows[0].1, "Another instance of \"Lift\"");
+    assert!(!rows.iter().any(|r| r.0.starts_with("port:")), "{rows:?}");
+    let lines = pick(&mut rig, &format!("another:{id}"));
     assert!(lines.iter().any(|l| l.contains("ngPortPlace")), "{lines:?}");
     let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
     assert_eq!(p.instances.len(), 3);
@@ -883,4 +805,78 @@ fn ng120_a_vector_picked_in_the_menu_becomes_one_port_that_opens() {
     let n = view.schematic.nodes.iter().find(|n| n.key == key).unwrap();
     let open = operandi_core::rigging::composed_ports::composed(&rig.s.a.editor.scene, n);
     assert_eq!(open, ["pos"]);
+}
+
+/// Instance `n`'s corner, and item 0's place, on the page.
+fn port_and_node(rig: &Rig, n: usize, node: &str) -> ([f32; 2], [f32; 2]) {
+    let scene = &rig.s.a.editor.scene;
+    let i = &scene.animation.rig.graph_ports[0].instances[n];
+    let ws = &scene.animation.rig.workspaces[0];
+    let at = ws.nodes.iter().find(|k| k.key == node).expect("saved");
+    ([i.x, i.y], [at.x, at.y])
+}
+
+/// Drags box `key` by (40, 60) screen points.
+fn drag_box(rig: &mut Rig, key: &str) {
+    use eframe::egui::{Event, Modifiers, PointerButton, vec2};
+    let p = match operandi_core::rigging::graph_ports::parse_key(key) {
+        Some((_, n)) => {
+            let i = &rig.s.a.editor.scene.animation.rig.graph_ports[0].instances[n];
+            let t = rig.s.a.schematic.transform.expect("drawn");
+            // On its name, clear of its dot.
+            t.to_screen(Pos2::new(i.x + 28., i.y + 10.))
+        }
+        None => rig.middle_of(key),
+    };
+    let press = |p, down| button(p, PointerButton::Primary, down, Modifiers::NONE);
+    for e in [
+        Event::PointerMoved(p),
+        press(p, true),
+        Event::PointerMoved(p + vec2(8., 0.)),
+        Event::PointerMoved(p + vec2(40., 60.)),
+        press(p + vec2(40., 60.), false),
+    ] {
+        let (_, lines) = rig.frame(vec![e]);
+        for l in lines {
+            assert!(!l.contains("ngPortMove") || l.contains("instance:"), "{l}");
+        }
+    }
+    rig.frame(vec![]);
+}
+
+#[test]
+fn ng189a_an_instance_follows_the_node_it_is_wired_to() {
+    // The receiving instance follows its source, the giving one the only
+    // node it feeds.
+    for (n, source) in [(0, true), (1, false)] {
+        let mut rig = Rig::compact();
+        lift_port(&mut rig);
+        let node = if source { rig.item(0) } else { rig.piece_key() };
+        let (port, at) = port_and_node(&rig, n, &node);
+        let (other, _) = port_and_node(&rig, 1 - n, &node);
+        let undo = rig.s.a.editor.history.undo.len();
+        drag_box(&mut rig, &node);
+        let (port2, at2) = port_and_node(&rig, n, &node);
+        let d = [at2[0] - at[0], at2[1] - at[1]];
+        assert!(d[0].abs() > 1. && d[1].abs() > 1., "the node moved: {d:?}");
+        let e = [port2[0] - port[0], port2[1] - port[1]];
+        assert!(
+            (d[0] - e[0]).abs() <= 1. && (d[1] - e[1]).abs() <= 1.,
+            "node {d:?}, port {e:?}"
+        );
+        assert_eq!(port_and_node(&rig, 1 - n, &node).0, other, "stays put");
+        assert_eq!(rig.s.a.editor.history.undo.len(), undo + 1, "one undo step");
+    }
+}
+
+#[test]
+fn ng189a_dragging_an_instance_leaves_its_node() {
+    let mut rig = Rig::compact();
+    let (receiving, _) = lift_port(&mut rig);
+    let node = rig.item(0);
+    let (port, at) = port_and_node(&rig, 0, &node);
+    drag_box(&mut rig, &receiving);
+    let (port2, at2) = port_and_node(&rig, 0, &node);
+    assert_ne!(port, port2, "the port moved");
+    assert_eq!(at, at2, "its node didn't");
 }

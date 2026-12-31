@@ -73,7 +73,11 @@ fn offers(w: &Wires, to: &AddTo) -> Result<Vec<Offer>, String> {
 /// and the boxes that move right to make room for it. A wire running
 /// backwards gets it with nothing moved (NG-458). A wire from or to a column
 /// (NG-272) has a box at one end only: the node goes beside that one.
-fn between(model: &CanvasModel, (from, to): (&str, &str), width: f32) -> Option<([f32; 2], Moved)> {
+pub(super) fn between(
+    model: &CanvasModel,
+    (from, to): (&str, &str),
+    width: f32,
+) -> Option<([f32; 2], Moved)> {
     let rect = |key: &str| {
         let found = model.boxes.iter().find(|b| b.id.0 == key);
         found.map(|b| b.page_rect())

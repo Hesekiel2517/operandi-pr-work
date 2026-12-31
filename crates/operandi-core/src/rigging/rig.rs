@@ -888,6 +888,13 @@ pub fn modifier_inputs(p: &Piece) -> Vec<(String, crate::animation::ChannelKey)>
         .collect()
 }
 
+/// The setting a modifier's input reads while nothing is wired to it
+/// (Clamp's `Min` reads `min`); `None` for an input that then reads 0.
+pub fn input_setting(p: &Piece, input: &str) -> Option<&'static str> {
+    let node = modifier(&p.kind)?;
+    node.inputs.iter().find(|i| i.name == input)?.setting
+}
+
 /// A modifier's output (RG-60..62) from its inputs' values (`value(name)`,
 /// `None` when unwired). Unwired inputs read 0, as a syntax error does
 /// (RG-60: the output holds 0).

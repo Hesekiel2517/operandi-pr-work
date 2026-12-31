@@ -126,6 +126,60 @@ fn scope_reason(scene: &Scene, model: &Schematic, a: &End, b: &End) -> String {
     )
 }
 
+/// Whether a group is drawn closed on the page.
+pub(super) type Closed<'a> = &'a dyn Fn(u64) -> bool;
+
+/// Whether group `g` is drawn closed on `page`.
+pub(super) fn is_closed(
+    scene: &Scene,
+    page: operandi_core::schematic_pages::PageId,
+    g: u64,
+) -> bool {
+    match page {
+        operandi_core::schematic_pages::PageId::Saved(ws) => {
+            graph_groups::group(scene, g).is_some_and(|g| g.closed.contains(&ws))
+        }
+        _ => false,
+    }
+}
+
+/// Every group's ports, to read a wire's ends with.
+fn all_ports(scene: &Scene, model: &Schematic) -> std::collections::BTreeMap<u64, Ports> {
+    let groups = graph_groups::groups(scene).iter();
+    groups
+        .map(|g| (g.id, graph_groups::ports(scene, model, g.id)))
+        .collect()
+}
+
+/// The rig wires (`node|port` to `node|port`) a wire between two ends
+/// stands for: one per input a group port feeds. None while either end
+/// has nothing behind it yet.
+pub(super) fn rig_wires(
+    scene: &Scene,
+    model: &Schematic,
+    (out, inp): (&PortRef, &PortRef),
+    closed: Closed,
+) -> Vec<(String, String)> {
+    let ports = all_ports(scene, model);
+    let read = |r: &PortRef| {
+        let shut = graph_groups::parse_key(&r.node.0).is_some_and(closed);
+        end(&ports, r, shut)
+    };
+    let (Some(a), Some(b)) = (read(out), read(inp)) else {
+        return vec![];
+    };
+    let Ok(source) = source_of(&a) else {
+        return vec![];
+    };
+    let targets = match b {
+        End::Node(target) => vec![target],
+        End::Port { port, .. } if port.input => port.feeds,
+        End::Port { port, .. } => port.targets,
+        End::Slot { .. } => vec![],
+    };
+    targets.into_iter().map(|t| (source.clone(), t)).collect()
+}
+
 /// The lines a wire dropped from output end `out` to input end `inp`
 /// stands for, or the reason it's refused. `None`: two plain nodes that
 /// see each other; the ordinary drop handles it.
@@ -133,16 +187,13 @@ pub(super) fn drop_lines(
     scene: &Scene,
     model: &Schematic,
     (out, inp): (&PortRef, &PortRef),
-    closed: &dyn Fn(u64) -> bool,
+    closed: Closed,
 ) -> Option<std::result::Result<Vec<String>, String>> {
     let ng_port = |r: &PortRef| operandi_core::rigging::graph_ports::parse_key(&r.node.0).is_some();
     if graph_groups::groups(scene).is_empty() || ng_port(out) || ng_port(inp) {
         return None;
     }
-    let ports: std::collections::BTreeMap<u64, Ports> = graph_groups::groups(scene)
-        .iter()
-        .map(|g| (g.id, graph_groups::ports(scene, model, g.id)))
-        .collect();
+    let ports = all_ports(scene, model);
     let is_closed = |r: &PortRef| graph_groups::parse_key(&r.node.0).is_some_and(closed);
     let a = end(&ports, out, is_closed(out))?;
     let b = end(&ports, inp, is_closed(inp))?;
@@ -213,12 +264,9 @@ pub(super) fn bank_drop(
     scene: &Scene,
     model: &Schematic,
     (from, g, input): (&PortRef, u64, bool),
-    closed: &dyn Fn(u64) -> bool,
+    closed: Closed,
 ) -> std::result::Result<Vec<String>, String> {
-    let ports: std::collections::BTreeMap<u64, Ports> = graph_groups::groups(scene)
-        .iter()
-        .map(|g| (g.id, graph_groups::ports(scene, model, g.id)))
-        .collect();
+    let ports = all_ports(scene, model);
     let shut = graph_groups::parse_key(&from.node.0).is_some_and(closed);
     let a = end(&ports, from, shut).ok_or("Those two ports can't be wired")?;
     let inner = a.scope(scene) == Some(g);
@@ -418,12 +466,7 @@ impl Operandi {
         (from, g, input): (&PortRef, u64, bool),
     ) -> std::result::Result<Vec<String>, String> {
         let scene = &self.editor.scene;
-        let closed = |g: u64| match page {
-            operandi_core::schematic_pages::PageId::Saved(ws) => {
-                graph_groups::group(scene, g).is_some_and(|g| g.closed.contains(&ws))
-            }
-            _ => false,
-        };
+        let closed = |g: u64| is_closed(scene, page, g);
         bank_drop(scene, &view.schematic, (from, g, input), &closed)
     }
 
@@ -437,12 +480,7 @@ impl Operandi {
         inp: &PortRef,
     ) -> Option<std::result::Result<Vec<String>, String>> {
         let scene = &self.editor.scene;
-        let closed = |g: u64| match page {
-            operandi_core::schematic_pages::PageId::Saved(ws) => {
-                graph_groups::group(scene, g).is_some_and(|g| g.closed.contains(&ws))
-            }
-            _ => false,
-        };
+        let closed = |g: u64| is_closed(scene, page, g);
         drop_lines(scene, &view.schematic, (out, inp), &closed)
     }
 }

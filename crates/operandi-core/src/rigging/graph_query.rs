@@ -447,8 +447,11 @@ fn can_connect(e: &Editor, a: &Args) -> Result<Value, String> {
     let (to, to_port) = split_port(text("to")?)?;
     let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
     let model = graph_connect::with_item_ends(model, &e.scene, &[from, to]);
+    let loops = || super::wire_loops::refusal(&e.scene, (from, from_port), (to, to_port));
     Ok(
-        match graph_connect::connect_line(&model, from, from_port, to, to_port) {
+        match graph_connect::connect_line(&model, from, from_port, to, to_port)
+            .and_then(|line| loops().map_or(Ok(line), Err))
+        {
             Ok(line) => {
                 let old = model
                     .wires

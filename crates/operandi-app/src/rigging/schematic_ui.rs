@@ -6,7 +6,7 @@
 //! undo, scripts and the bridge agree. Pan and zoom are the view's own,
 //! per page, for the session (SC-68). A floating window (UIC-183),
 //! hidden with the animation switch.
-use super::schematic_channel_pick::side_ports;
+use super::schematic_channel_pick::{side_ports, whole_wired};
 use crate::command_handlers::Commands;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
@@ -125,11 +125,8 @@ pub(crate) struct SchematicView {
     /// the canvas last frame.
     pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
     pub(super) wire_target: Option<crate::node_canvas::model::PortRef>,
-    /// A nodegraph port being named (NG-188), and the canvas's last
-    /// page-to-screen transform, to place one from a menu wire.
-    pub(super) port_draft: Option<super::schematic_ng_ports::PortDraft>,
-    /// An input's list of nodegraph ports to use (NG-189).
-    pub(super) port_choice: Option<super::schematic_ng_ports::PortChoice>,
+    /// The open Add list (NG-173, NG-457, NG-458).
+    pub(super) adding: Option<super::schematic_add::RigAdd>,
     /// The nodegraph port under the pointer last frame: its instances
     /// and source are lit (NG-127c).
     pub(super) port_hover: Option<u64>,
@@ -177,9 +174,9 @@ pub(crate) struct SchematicView {
     /// A modifier just added from Add ▾: it is put on the page in the
     /// middle of the view once it exists.
     place_new_piece: bool,
-    /// Lines being folded into one undo step: the history mark before
-    /// the first and the step's name (`schematic_select::folded`).
-    fold: Option<(u64, String)>,
+    /// The lines being folded into one undo step
+    /// (`schematic_select::folded`).
+    fold: Option<Fold>,
     /// The node expanded on a compact page (NG-76a), for the session.
     pub(crate) expanded: Option<String>,
     /// Each open group's frame as last drawn, on the page (NG-127f).
@@ -295,7 +292,7 @@ pub(super) fn place_arg<'a>(
 const EXPRESSION_FIELD_WIDTH: f32 = 320.;
 
 /// A Math operation's name in the Schematic's menu (#1193).
-fn math_op_label(op: &str) -> &'static str {
+pub(super) fn math_op_label(op: &str) -> &'static str {
     operandi_core::nodes::value_nodes::math_op(Some(op)).label
 }
 
@@ -309,6 +306,17 @@ fn page_name(page: PageId) -> &'static str {
         PageId::Unplaced => "Unplaced",
         _ => "Workspace",
     }
+}
+
+/// Lines being folded into one undo step.
+struct Fold {
+    /// The history mark before the first.
+    mark: u64,
+    /// The step's name.
+    label: String,
+    /// The editor before the first, to go back to when one is refused.
+    before: Box<Editor>,
+    failed: bool,
 }
 
 impl Operandi {
@@ -757,20 +765,40 @@ impl Operandi {
     fn schematic_run_one(&mut self, l: &str) {
         // Lines between the fold marks are one undo step (step 5B).
         if let Some(label) = l.strip_prefix(super::schematic_select::FOLD_BEGIN) {
-            self.schematic.fold = Some((self.editor.history_mark(), label.to_owned()));
+            self.schematic.fold = Some(Fold {
+                mark: self.editor.history_mark(),
+                label: label.to_owned(),
+                before: Box::new(self.editor.clone()),
+                failed: false,
+            });
             return;
         }
         if l == super::schematic_select::FOLD_END {
-            if let Some((mark, label)) = self.schematic.fold.take()
-                && self.editor.steps_since(mark) > 0
+            if let Some(f) = self.schematic.fold.take()
+                && !f.failed
+                && self.editor.steps_since(f.mark) > 0
             {
-                operandi_core::command_exec::fold_steps(&mut self.editor, mark, &label);
+                operandi_core::command_exec::fold_steps(&mut self.editor, f.mark, &f.label);
             }
+            return;
+        }
+        // One of the step's lines was refused: the rest don't run.
+        if self.schematic.fold.as_ref().is_some_and(|f| f.failed) {
             return;
         }
         let before = self.editor.scene.animation.rig.workspaces.len();
         let pieces = self.editor.scene.animation.rig.pieces.len();
-        self.schematic_execute_counted(l);
+        if let Err(why) = self.schematic_execute_counted(l)
+            && super::schematic_wire_refusal::makes_wire(l)
+        {
+            // NG-34: a refusal changes nothing, so what the step's lines
+            // before this one did goes too.
+            if let Some(f) = &mut self.schematic.fold {
+                f.failed = true;
+                self.editor.clone_from(&f.before);
+            }
+            self.schematic.canvas.refuse(why);
+        }
         // A modifier from Add ▾: onto this page, mid-view.
         if l.starts_with("operandi.rig.modifierAdd")
             && std::mem::take(&mut self.schematic.place_new_piece)
@@ -813,8 +841,6 @@ impl Operandi {
     ) {
         self.schematic_context_menu(ui, view, page, lines);
         self.schematic_channel_menu(ui, Some(&view.schematic), lines);
-        self.schematic_port_dialog(ui, view, page, lines);
-        self.schematic_port_choice(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
     }
@@ -877,6 +903,9 @@ impl Operandi {
                             && let Some(ws) = saved
                         {
                             let at = self.schematic.transform.map(|t| t.to_page(at_pos));
+                            if self.schematic_add_menu(ui, at, at_pos) {
+                                close = true;
+                            }
                             if let Some(at) = at
                                 && self.schematic_note_menu(ui, (ws, at), lines)
                             {
@@ -1149,6 +1178,9 @@ impl Operandi {
                             input,
                             line: Some(line),
                             wire,
+                            other: Some((other.to_owned(), other_port.to_owned())),
+                            whole: whole_wired(&self.editor.scene, node, input),
+                            port_lines: vec![],
                             taken: side_ports(model, node, input),
                             matrix,
                             at: pointer.unwrap_or_default(),
