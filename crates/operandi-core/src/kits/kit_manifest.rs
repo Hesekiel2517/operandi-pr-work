@@ -935,6 +935,10 @@ pub struct RendererDecl {
     /// ([`crate::kit_render::IGNORABLE_ROWS`]); they grey out.
     #[serde(default)]
     pub ignores: Vec<String>,
+    /// Cycles' own rows it uses too ([`crate::kit_render::USABLE_ROWS`]);
+    /// they stay live.
+    #[serde(default)]
+    pub uses: Vec<String>,
     /// The helper program per platform, as for `[importer.helper]`.
     #[serde(default)]
     pub helper: BTreeMap<String, String>,
@@ -1082,12 +1086,16 @@ impl RendererDecl {
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
             ));
         }
-        let known = crate::kit_render::IGNORABLE_ROWS;
-        if let Some(row) = self.ignores.iter().find(|r| !known.contains(&r.as_str())) {
-            return Err(format!(
-                "{who}: ignores can't hold \"{row}\"; it takes {}",
-                known.join(", ")
-            ));
+        for (field, rows, known) in [
+            ("ignores", &self.ignores, crate::kit_render::IGNORABLE_ROWS),
+            ("uses", &self.uses, crate::kit_render::USABLE_ROWS),
+        ] {
+            if let Some(row) = rows.iter().find(|r| !known.contains(&r.as_str())) {
+                return Err(format!(
+                    "{who}: {field} can't hold \"{row}\"; it takes {}",
+                    known.join(", ")
+                ));
+            }
         }
         self.check_settings(&who)?;
         self.check_program(&who)
