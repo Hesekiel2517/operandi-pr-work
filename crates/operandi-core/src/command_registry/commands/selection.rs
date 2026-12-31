@@ -95,7 +95,6 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[jopt("mode", "string", "set (default) replaces the edge selection; add or remove changes it.")],
             crate::slicing::boolean_seam::run,
         )
-        .aliases(&["Boolean Seam"])
         .operandi().undo(),
     script("select.edgeCoplanar", Selection, "Selects edges whose two polygons are flat within flatness; bare, opens the dialog.")
         .aliases(&["Coplanar Edges..."])
