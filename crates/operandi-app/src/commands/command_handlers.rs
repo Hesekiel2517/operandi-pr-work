@@ -1029,7 +1029,12 @@ fn key_commands(r: &mut Commands) {
 fn kit_downloads_and_libraries(r: &mut Commands) {
     on_words(
         r,
-        &["operandi.kit.tool", "operandi.kit.itemDraw"],
+        &[
+            "operandi.kit.tool",
+            "operandi.kit.itemDraw",
+            "operandi.kit.itemRedraw",
+            "operandi.kit.surfaces",
+        ],
         |a, c| a.kit_command(c.entry.name, c.rest),
     );
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
