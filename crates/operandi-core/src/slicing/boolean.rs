@@ -24,12 +24,13 @@
 //!    corner data (BOOL-13, interpolated within the source polygon).
 //!
 //! Provisional (see docs/SPECIFICATION_QUESTIONS.md BOOL-Q*): the Last
-//! Selected reading (Q1), no "Close holes and retry", no BOOL-30 named
-//! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
+//! Selected reading (Q1), of the BOOL-30 result sets only Intersecting
+//! Edges (boolean_seam.rs), and no progress bar or Esc cancel (BOOL-22) yet.
 use crate::boolean_smoothing::{Kinds, command_kinds, set_kinds, split_notched};
 use crate::boolean_targets::{self, Changed};
 use crate::geometry::mesh_carry::{CornerBlend, OutFace, PointOrigin, rebuilt_blending};
 use crate::slicing::boolean_maps::Cuts;
+use crate::slicing::boolean_seam;
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Mode, Result, Scene, boolean_pieces, boolean_sides};
 use glam::{DMat4, DVec3};
@@ -1892,6 +1893,8 @@ fn rebuild_result(
         .collect();
     let mut mesh = rebuilt_blending(&g.combined, vertices, faces, copies.as_slice(), what)?;
     cuts.fill(&mut mesh, g);
+    let seam = boolean_seam::crossing_edges(&mesh, &sources, &g.combined);
+    boolean_seam::set_boolean_seam(&mut mesh, seam);
     set_kinds(&mut mesh, &sources, g, kinds);
     if rim_uvs && !matches!(op, BooleanOp::Add | BooleanOp::UnionAll) {
         crate::boolean_uvs::walls_take_rim_uvs(&mut mesh, &sources, g);
