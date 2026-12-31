@@ -61,6 +61,17 @@ pub struct LiveProgress {
     /// No more work until the next update (the picture converged).
     pub done: bool,
     pub error: Option<String>,
+    /// Render kernels (Cycles' graphics card programs) loaded so far, of how
+    /// many. Only while Cycles waits for them, which only a Mac does.
+    pub kernels: Option<(u32, u32)>,
+}
+
+/// The counts in Cycles' "12 / 80 render kernels loaded (...)" status
+/// (`MetalDevice::is_ready`); `None` for any other status.
+pub(crate) fn kernels_loaded(status: &str) -> Option<(u32, u32)> {
+    let (counts, _) = status.split_once(" render kernels loaded")?;
+    let (loaded, total) = counts.split_once(" / ")?;
+    Some((loaded.parse().ok()?, total.parse().ok()?))
 }
 
 /// What the live session sends back, shared with Cycles' threads.
@@ -157,16 +168,18 @@ impl LiveFeed {
         self.wake();
     }
 
-    /// Records how far `generation` is (`live_state`: `OC_LIVE_*`). The
-    /// session calls it; a caller's tests may too.
+    /// Records how far `generation` is (`live_state`: `OC_LIVE_*`).
+    /// `message` is the error of a failed render, else Cycles' status text.
+    /// The session calls it; a caller's tests may too.
     pub fn receive_progress(
         &self,
         generation: u64,
         samples_done: u32,
         samples_total: u32,
         live_state: u32,
-        error: Option<String>,
+        message: Option<String>,
     ) {
+        let failed = live_state == FAILED;
         {
             let mut state = self.lock();
             if generation < state.progress.generation {
@@ -177,7 +190,11 @@ impl LiveFeed {
                 samples_done,
                 samples_total,
                 done: live_state == DONE,
-                error: (live_state == FAILED).then(|| error.unwrap_or_default()),
+                kernels: message
+                    .as_deref()
+                    .filter(|_| !failed)
+                    .and_then(kernels_loaded),
+                error: failed.then(|| message.unwrap_or_default()),
             };
         }
         self.wake();
@@ -339,5 +356,39 @@ impl LiveSession {
             self.raw = None;
         }
         self.images.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const RENDERING: u32 = 1;
+
+    #[test]
+    fn the_feed_counts_loaded_kernels_until_cycles_moves_on() {
+        let feed = LiveFeed::default();
+        let status = |text: &str| {
+            feed.receive_progress(1, 0, 8, RENDERING, Some(text.into()));
+            let progress = feed.progress();
+            assert_eq!(progress.error, None);
+            progress.kernels
+        };
+        assert_eq!(
+            status("79 / 80 render kernels loaded (may take a few minutes the first time)"),
+            Some((79, 80))
+        );
+        // Cycles' other status texts carry no count.
+        assert_eq!(
+            status("Loading render kernels (may take a few minutes the first time)"),
+            None
+        );
+        assert_eq!(status("Updating Meshes"), None);
+        assert_eq!(status("Sample 0/8 (3 kernels to optimize)"), None);
+        assert_eq!(status(""), None);
+        // An error is an error, whatever it says.
+        let text = "1 / 80 render kernels loaded";
+        feed.receive_progress(1, 0, 8, FAILED, Some(text.into()));
+        assert_eq!(feed.progress().error.as_deref(), Some(text));
+        assert_eq!(feed.progress().kernels, None);
     }
 }

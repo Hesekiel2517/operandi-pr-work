@@ -33,7 +33,8 @@ pub(crate) const COMMAND: &str = "operandi.view.cycles";
 pub(crate) const STEP_ACTION: &str = "Ray-Traced View";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
 const PREPARING: &str = "Cycles is preparing the viewport preview…";
-const FIRST_START: &str = "Cycles is preparing the viewport preview… The first start on a Mac, or the first after an update, can take a few minutes.";
+const FIRST_START: &str =
+    "The first start on a Mac, or the first after an update, can take a few minutes.";
 // A usual first picture arrives sooner than this, even in a heavy scene.
 const LONG_WAIT: Duration = Duration::from_secs(5);
 /// Status text in a Cycles, Storm or other live view.
@@ -451,6 +452,11 @@ impl CyclesView {
     fn first_wait(&self, now: Instant) -> Option<Duration> {
         let sent = self.sent.first().filter(|_| self.pictured_job == 0)?;
         Some(now.saturating_duration_since(sent.sent_at))
+    }
+
+    /// Render kernels loaded, of how many, while Cycles waits for them.
+    fn kernels(&self) -> Option<(u32, u32)> {
+        self.worker.as_ref()?.feed().progress().kernels
     }
 
     /// Shows plain or full materials. The pictures of the other kind go,
@@ -1136,16 +1142,17 @@ impl Operandi {
         let Some(cycles) = self.storm_views.cycles.as_ref().filter(|c| c.view == view) else {
             return;
         };
-        let text = cycles.note.or(cycles.error.as_deref()).or_else(|| {
+        let known = cycles.note.or(cycles.error.as_deref()).map(str::to_owned);
+        let text = known.or_else(|| {
             cycles
                 .picture
                 .is_none()
-                .then(|| preparing_text(cycles.first_wait(Instant::now())))
+                .then(|| preparing_text(cycles.first_wait(Instant::now()), cycles.kernels()))
         });
         if let Some(text) = text {
             let painter = ui.painter_at(rect);
             let galley = painter.layout(
-                text.to_owned(),
+                text,
                 FontId::proportional(STATUS_FONT_SIZE),
                 ui.visuals().text_color(),
                 status_wrap_width(rect),
@@ -1162,13 +1169,17 @@ impl Operandi {
 /// The note while there is no picture, `waited` into the first one. Before
 /// an app's first Cycles picture macOS prepares Cycles' graphics card code
 /// (minutes, once per app, Cycles or macOS version); the other systems' code
-/// ships ready-made.
-fn preparing_text(waited: Option<Duration>) -> &'static str {
-    if cfg!(target_os = "macos") && waited.is_some_and(|waited| waited >= LONG_WAIT) {
-        FIRST_START
-    } else {
-        PREPARING
+/// ships ready-made. `kernels` counts that code as it gets ready.
+fn preparing_text(waited: Option<Duration>, kernels: Option<(u32, u32)>) -> String {
+    let mut text = PREPARING.to_owned();
+    if let Some(kernels) = kernels {
+        text += &format!(" {}.", preview::kernels_text(kernels));
     }
+    if cfg!(target_os = "macos") && waited.is_some_and(|waited| waited >= LONG_WAIT) {
+        text += " ";
+        text += FIRST_START;
+    }
+    text
 }
 
 /// The view's status text sits at the bottom centre, clear of the
@@ -1191,6 +1202,7 @@ pub(crate) fn status_origin(rect: Rect, size: Vec2) -> Pos2 {
 mod tests {
     use super::*;
     use crate::tests::{box_app, draw};
+    use crate::workbench_tests::text_rect;
     use eframe::egui::vec2;
     use operandi_cycles::live::{DONE, PICTURE};
 
@@ -1820,14 +1832,51 @@ mod tests {
     #[test]
     fn cycles_view_explains_a_long_first_start() {
         let short = Some(LONG_WAIT - Duration::from_millis(1));
-        assert_eq!(preparing_text(None), PREPARING);
-        assert_eq!(preparing_text(short), PREPARING);
-        let long = if cfg!(target_os = "macos") {
-            FIRST_START
-        } else {
-            PREPARING
+        assert_eq!(preparing_text(None, None), PREPARING);
+        assert_eq!(preparing_text(short, None), PREPARING);
+        let long = |start: &str| {
+            if cfg!(target_os = "macos") {
+                format!("{start} {FIRST_START}")
+            } else {
+                start.to_owned()
+            }
         };
-        assert_eq!(preparing_text(Some(LONG_WAIT)), long);
+        assert_eq!(preparing_text(Some(LONG_WAIT), None), long(PREPARING));
+        let counted = format!("{PREPARING} 12 of 80 render kernels loaded.");
+        assert_eq!(preparing_text(short, Some((12, 80))), counted);
+        assert_eq!(
+            preparing_text(Some(LONG_WAIT), Some((12, 80))),
+            long(&counted)
+        );
+    }
+
+    /// The count Cycles reports reaches the view's note, and goes once
+    /// there is a picture.
+    #[test]
+    fn cycles_view_counts_kernels_while_it_waits() {
+        const RENDERING: u32 = 1;
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        let view = app.active_view;
+        app.cycles_frame(&ctx, view, PIXELS);
+        let counted = preparing_text(None, Some((12, 80)));
+        let shown = |app: &mut Operandi| {
+            let out = draw(app, &ctx, vec2(800., 600.), vec![]);
+            text_rect(&out, &counted).is_some()
+        };
+        assert!(!shown(&mut app));
+        let cycles = app.storm_views.cycles.as_ref().unwrap();
+        cycles.worker.as_ref().unwrap().feed().receive_progress(
+            1,
+            0,
+            8,
+            RENDERING,
+            Some("12 / 80 render kernels loaded (may take a few minutes the first time)".into()),
+        );
+        assert!(shown(&mut app));
+        deliver(&mut app);
+        assert!(!shown(&mut app));
     }
 
     #[test]
