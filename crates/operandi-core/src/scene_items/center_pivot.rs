@@ -27,7 +27,7 @@ pub(crate) fn validate_targets(scene: &Scene, ids: &[u64]) -> Result<()> {
 // Channel decomposition can add roundoff to an unchanged affine frame.
 const FRAME_EPSILON: f64 = 1e-12;
 
-fn inverse(matrix: DMat4) -> Result<DMat4> {
+pub(super) fn inverse(matrix: DMat4) -> Result<DMat4> {
     let inverse = matrix.inverse();
     if !inverse.is_finite() {
         return Err("The item or its parent has a flat transform".into());
