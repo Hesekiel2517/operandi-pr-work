@@ -418,7 +418,7 @@ fn strip_button(ui: &mut Ui, glyph: Glyph, on: bool, why: Option<&str>) -> Respo
     let at = response.rect.center();
     let icon = match glyph {
         Glyph::Record => {
-            let ring = Stroke::new(RING_WIDTH, theme::error());
+            let ring = Stroke::new(RING_WIDTH, theme::record());
             ui.painter().circle_stroke(at, RING_RADIUS, ring);
             return response;
         }
