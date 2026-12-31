@@ -4264,12 +4264,16 @@ impl eframe::App for Operandi {
         // #980: a drag lets a slow stack's running evaluation land (live),
         // or holds every stack until the mouse-up with Defer Mesh Stacks
         // During Interaction.
+        let dragging = ctx.input(|i| i.pointer.any_down());
         self.editor
             .mesh_stack
             .set_interaction(operandi_core::mesh_stack::Interaction {
-                dragging: ctx.input(|i| i.pointer.any_down()),
+                dragging,
                 defer: self.mesh_items_preferences.defer_mesh_stacks,
             });
+        // #3080: steps above the shown row wait while nobody sees them.
+        let hide = self.viewport_preferences.ghost_style == viewport_preferences::GhostStyle::Hide;
+        self.editor.sync_shown_step(hide, dragging);
         // MSS-32: a selection made on a stack's geometry is cleared once a
         // background result shows its level changed.
         self.editor.settle_stack_selection();

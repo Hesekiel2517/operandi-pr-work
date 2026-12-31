@@ -41,6 +41,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod shown_step;
+pub use shown_step::ShownStep;
+
 /// One stack (MO-01, MO-11). `ops[0]` runs first, right above the Base
 /// Mesh; the list shows them the other way up (top = last evaluated).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1569,6 +1572,15 @@ struct Job {
     inputs: Vec<OpInputs>,
     cancel: Arc<AtomicBool>,
 }
+impl Job {
+    /// Whether this run is for the recipe `base`, `ops` and `inputs`.
+    fn runs(&self, base: &Shared<Mesh>, ops: &[MeshOp], inputs: &[OpInputs]) -> bool {
+        Shared::same(&self.base, base)
+            && self.ops == ops
+            && self.inputs.len() == inputs.len()
+            && self.inputs.iter().zip(inputs).all(|(a, b)| a.same(b))
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -1581,6 +1593,8 @@ struct State {
     logs: crate::meshop_python_log::Logs,
     /// What a pointer drag in the app does to evaluations (#980).
     interaction: Interaction,
+    /// The part of a stack the view shows, run ahead of the rest (#3080).
+    shown_run: shown_step::ShownRun,
 }
 
 /// How background evaluations behave while the app's pointer is held down
@@ -1629,10 +1643,13 @@ impl State {
     /// Keeps `chain` as `item`'s latest evaluation, logging the Python
     /// ops that ran for it.
     fn keep(&mut self, item: u64, mut chain: Chain) {
+        self.log_runs(item, &mut chain);
+        self.chains.insert(item, chain);
+    }
+    fn log_runs(&mut self, item: u64, chain: &mut Chain) {
         for (op, status) in chain.ran.drain(..) {
             self.logs.record(item, op, &status);
         }
-        self.chains.insert(item, chain);
     }
 }
 impl Runtime {
@@ -1657,6 +1674,7 @@ impl Runtime {
             job.cancel.store(true, Ordering::SeqCst);
         }
         s.jobs.clear();
+        s.shown_run.forget();
     }
     /// Background mode: `result` never blocks; evaluations run on worker
     /// threads and `waker` asks for a repaint when one lands.
@@ -1689,6 +1707,7 @@ impl Runtime {
         let mut s = self.lock();
         s.limits = limits;
         s.chains.clear();
+        s.shown_run.forget();
     }
     /// Ops run so far.
     pub fn op_runs(&self) -> u64 {
@@ -1696,7 +1715,8 @@ impl Runtime {
     }
     /// Whether an evaluation is running.
     pub fn busy(&self) -> bool {
-        !self.lock().jobs.is_empty()
+        let s = self.lock();
+        !s.jobs.is_empty() || s.shown_run.busy()
     }
 
     /// One link of `reader`'s op, resolved (SAFE-07..09): the linked
@@ -1889,13 +1909,18 @@ impl Runtime {
             // A linked item is still evaluating: keep the last result.
             return last(&self.lock());
         };
-        let mut s = self.lock();
-        let limits = s.limits;
-        if let Some(chain) = s.chains.get(&item.id)
+        if let Some(chain) = self.lock().chains.get(&item.id)
             && chain.complete(item.mesh.shared(), &stack.ops, &inputs)
         {
             return Some(evaluated(chain, true));
         }
+        // #3080: the steps nobody sees run last.
+        let waits = self.upper_steps_wait(scene, item, visiting);
+        let mut s = self.lock();
+        if waits {
+            return last(&s);
+        }
+        let limits = s.limits;
         if !s.background {
             let reuse = s.chains.get(&item.id).cloned();
             drop(s);
@@ -1912,12 +1937,8 @@ impl Runtime {
             self.lock().keep(item.id, chain);
             return Some(out);
         }
-        let running = s.jobs.get(&item.id).is_some_and(|j| {
-            Shared::same(&j.base, item.mesh.shared())
-                && j.ops == stack.ops
-                && j.inputs.len() == inputs.len()
-                && j.inputs.iter().zip(&inputs).all(|(a, b)| a.same(b))
-        });
+        let running =
+            (s.jobs.get(&item.id)).is_some_and(|j| j.runs(item.mesh.shared(), &stack.ops, &inputs));
         if !running && s.interaction.dragging {
             // #980: during a drag the running evaluation finishes first
             // (live mode); with Defer on, none starts until the mouse-up.
@@ -1940,7 +1961,7 @@ impl Runtime {
                     cancel: cancel.clone(),
                 },
             );
-            let reuse = s.chains.get(&item.id).cloned();
+            let reuse = s.reusable(item, &stack.ops, &inputs);
             let (runtime, id, base, ops) =
                 (self.clone(), item.id, item.mesh.clone(), stack.ops.clone());
             let spawned = std::thread::Builder::new()
@@ -1996,6 +2017,9 @@ impl Runtime {
         item: &crate::Item,
         upto: Option<u64>,
     ) -> Option<(Shared<Mesh>, bool)> {
+        if let Some(shown) = upto.and_then(|op| self.shown_step_mesh(scene, item, op, false)) {
+            return shown;
+        }
         let result = self.result(scene, item)?;
         let Some(op) = upto else {
             return Some((result.mesh, result.current));
@@ -2028,6 +2052,9 @@ impl Runtime {
         item: &crate::Item,
         upto: Option<u64>,
     ) -> Option<Shared<Mesh>> {
+        if let Some(shown) = upto.and_then(|op| self.shown_step_mesh(scene, item, op, true)) {
+            return shown.map(|(mesh, _)| mesh);
+        }
         let result = self.result(scene, item)?;
         if let Some(op) = upto {
             return self.make_output(item.id, |e| e.op.id == op);
@@ -2070,7 +2097,7 @@ impl Runtime {
         let inputs = self.inputs_for(scene, item, &stack.ops, Want::Final, visiting)?;
         let (reuse, limits) = {
             let s = self.lock();
-            (s.chains.get(&item.id).cloned(), s.limits)
+            (s.reusable(item, &stack.ops, &inputs), s.limits)
         };
         if let Some(c) = &reuse
             && c.complete(item.mesh.shared(), &stack.ops, &inputs)

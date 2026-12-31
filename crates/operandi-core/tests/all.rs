@@ -1571,6 +1571,8 @@ mod shapes_on_work_plane;
 mod shared_payloads;
 #[path = "shots.rs"]
 mod shots;
+#[path = "shown_step.rs"]
+mod shown_step;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]
