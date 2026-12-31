@@ -13,7 +13,8 @@ const HOLD: f64 = 0.9;
 /// In a narrow corner the strip's own corner goes no further out than this
 /// many widths.
 const LONGEST_MITRE: f64 = 3.;
-/// A place on an edge is kept this share of it away from its ends.
+/// A place on an edge is kept this share of the strip's width (or of a
+/// shorter edge) away from its ends.
 const OFF_END: f64 = 0.05;
 /// A sharp edge bending more than this at a point is not followed past it.
 const FOLLOW_DEGREES: f64 = 60.;
@@ -348,8 +349,11 @@ fn walk_line(
         };
         let (a, b) = (s.point(from), s.point(to));
         let edge = a.distance(b);
-        if gone + edge * (1. - OFF_END) >= length {
-            let share = ((length - gone) / edge).clamp(OFF_END, 1. - OFF_END);
+        let off = OFF_END * edge.min(length);
+        if gone + edge - off >= length {
+            // The first point is the seam's own, with nothing to keep off.
+            let least = if gone > 0. { off } else { 0. };
+            let share = (length - gone).max(least) / edge;
             return Ok(End {
                 pos: a.lerp(b, share),
                 before: left.map(|l| l.0),

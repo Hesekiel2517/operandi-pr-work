@@ -103,6 +103,21 @@ fn the_seam_takes_a_bevel() {
     assert!(broken(&bevelled(&plain, &seam(&plain), 0.03)) > 0);
 }
 
+/// Along a sharp edge that meets the seam the strip is as wide as anywhere
+/// else, however long that edge is.
+#[test]
+fn a_thin_strip_stays_thin_on_a_long_edge() {
+    let m = shape("notch over edge");
+    let out = cut(&m, 0.002).unwrap();
+    let ends: BTreeSet<u32> = out.seam.iter().flat_map(|&(a, b)| [a, b]).collect();
+    let at = |v: u32| out.mesh.vertices[v as usize];
+    for v in (out.strip.iter()).flat_map(|&f| &out.mesh.faces[f as usize].vertices) {
+        let near = ends.iter().map(|&e| at(e).distance(at(*v)));
+        // A corner of the strip is the square root of two widths out.
+        assert!(near.fold(f64::MAX, f64::min) < 0.003, "{}", at(*v));
+    }
+}
+
 /// Round a hole: four-sided polygons of the strip's width, flat faces
 /// exactly flat, and the corners of the box where they were.
 #[test]
