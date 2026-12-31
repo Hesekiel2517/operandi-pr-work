@@ -13,5 +13,6 @@
   maps and edge data (`boolean_maps::Cuts` now takes any mesh). Tests:
   `offset_cut.rs` on the fifteen shapes of `offset_cut_shapes.rs`.
   Left for step 3: strips in tight places are refused, not narrowed. Left for
-  step 4: rows of polygons and a Mesh Stack step. PLACEHOLDER icon (Edge
-  Bevel's). It refuses a falloff. Not hand-checked.
+  step 4: rows of polygons and a Mesh Stack step. It refuses a
+  falloff. Studio icon `edge-offset-cut` (UIC-22, UIC-23), rendered in the
+  cloud; Jason hasn't seen it. Not hand-checked.

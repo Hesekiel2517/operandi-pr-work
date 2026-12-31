@@ -2342,6 +2342,8 @@ mod tests {
                         tool,
                         Tool::Chamfer
                             | Tool::EdgeRelax
+                            // A seam has a polygon on both sides.
+                            | Tool::OffsetCut
                             | Tool::VertexBevel
                             | Tool::VertexExtrude
                             | Tool::VertexTear
