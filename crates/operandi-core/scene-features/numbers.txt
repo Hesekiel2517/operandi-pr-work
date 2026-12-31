@@ -61,3 +61,6 @@
 261 render_channels
 262 measured_skies
 263 mirror_slice
+264 expression_functions
+265 node_chains
+266 non_adjacent_selection

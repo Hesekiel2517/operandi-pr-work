@@ -195,3 +195,46 @@ fn work_plane_reads_options_while_option_is_held() {
     assert!(held.starts_with("Options"), "{held}");
     assert_eq!(held_rect, rect);
 }
+
+/// #2217: Mesh Paint is a stack in both tabs, so Mesh Paint Instance and
+/// Mesh Paint Instancer can be picked with the mouse alone; the picked one
+/// starts and the button wears it. The keys still swap it (UIC-27).
+#[test]
+fn mesh_paint_lists_its_three_kinds_in_both_tabs() {
+    const KINDS: [&str; 3] = ["Mesh Paint", "Mesh Paint Instance", "Mesh Paint Instancer"];
+    let right = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for category in [toolbox::Category::Create, toolbox::Category::Duplicate] {
+        for kind in KINDS {
+            let (mut a, ctx) = duplicate_tab();
+            a.category = category;
+            draw(&mut a, &ctx, SIZE, vec![]);
+            draw(&mut a, &ctx, SIZE, vec![]);
+            let at = a.form_rects["flyout:Mesh Paint"].center();
+            draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+            draw(&mut a, &ctx, SIZE, vec![right(at, true)]);
+            draw(&mut a, &ctx, SIZE, vec![right(at, false)]);
+            draw(&mut a, &ctx, SIZE, vec![]);
+            let row = a.form_rects[kind].center();
+            let none = Modifiers::NONE;
+            click(&mut a, &ctx, row, none, none);
+            let Some(crate::create_utility::Utility::MeshPaint(s)) = a.utility else {
+                panic!("{category:?} {kind}: {}", a.status);
+            };
+            assert_eq!(s.instances, kind == KINDS[1], "{category:?} {kind}");
+            assert_eq!(s.replicas, kind == KINDS[2], "{category:?} {kind}");
+        }
+    }
+    let (mut a, ctx) = duplicate_tab();
+    for (mods, want) in [
+        (Modifiers::NONE, KINDS[0]),
+        (Modifiers::ALT, KINDS[1]),
+        (Modifiers::CTRL, KINDS[2]),
+    ] {
+        assert_eq!(reads(&mut a, &ctx, "Mesh Paint", mods), want);
+    }
+}

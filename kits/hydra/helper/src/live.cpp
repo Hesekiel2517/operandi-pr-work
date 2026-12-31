@@ -358,6 +358,8 @@ struct ViewState {
     double far = 0.0;  // 0: from the stage's bounds
     bool orthographic = false;
     double half[2] = {0.5, 0.5};
+    // How far the picture is slid right and up, in half widths and heights.
+    double shift[2] = {0.0, 0.0};
 };
 
 bool parse_view(const JsObject& o, ViewState* v, std::string* error) {
@@ -383,6 +385,9 @@ bool parse_view(const JsObject& o, ViewState* v, std::string* error) {
     }
     v->half[0] = half[0];
     v->half[1] = half[1];
+    const std::vector<double> shift = numbers_at(o, "shift");
+    v->shift[0] = shift.size() == 2 ? shift[0] : 0.0;
+    v->shift[1] = shift.size() == 2 ? shift[1] : 0.0;
     v->near = std::max(number_at(o, "near", 0.01), 1e-6);
     v->far = number_at(o, "far", 0.0);
     return true;
@@ -395,11 +400,15 @@ void set_projection(ViewState* v, const GfVec3d& centre, double radius) {
         far = std::max((centre - v->eye).GetLength() + radius, v->near * 2.0) * 1.05;
     }
     GfFrustum frustum;
+    // A picture slid right shows more of what lies to the left.
+    const double left = v->half[0] * (-1.0 - v->shift[0]);
+    const double right = v->half[0] * (1.0 - v->shift[0]);
+    const double bottom = v->half[1] * (-1.0 - v->shift[1]);
+    const double top = v->half[1] * (1.0 - v->shift[1]);
     if (v->orthographic) {
-        frustum.SetOrthographic(-v->half[0], v->half[0], -v->half[1], v->half[1], v->near, far);
+        frustum.SetOrthographic(left, right, bottom, top, v->near, far);
     } else {
-        frustum.SetWindow(GfRange2d(GfVec2d(-v->half[0], -v->half[1]),
-                                    GfVec2d(v->half[0], v->half[1])));
+        frustum.SetWindow(GfRange2d(GfVec2d(left, bottom), GfVec2d(right, top)));
         frustum.SetNearFar(GfRange1d(v->near, far));
         // A perspective frustum's window lies at distance 1.
         frustum.SetProjectionType(GfFrustum::Perspective);

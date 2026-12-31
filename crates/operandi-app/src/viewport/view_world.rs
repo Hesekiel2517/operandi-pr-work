@@ -191,6 +191,7 @@ impl<'a> WorldFrame<'a> {
         // Image layers the items' polygons asked for, drawn per pixel.
         draw.materials = self.resident_cache.gpu_materials();
         draw.point_values = self.point_values();
+        draw.point_colours = self.point_colours();
         draw.replica_boxes = self.marked_boxes(draw.outline);
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
@@ -215,14 +216,23 @@ impl<'a> WorldFrame<'a> {
         draw
     }
 
-    /// The falloff's weights as the list its item's corners look up.
+    /// The falloff's or edited weight map's weights, as the list its item's
+    /// corners look up.
     fn point_values(&mut self) -> Option<crate::gpu::point_values::PointValues> {
-        let falloff = crate::gpu_scene::falloff();
-        let shown = falloff.as_ref().and_then(|tint| {
-            let item = self.display_scene.item(tint.item)?;
-            Some((tint, self.placed(item, glam::DMat4::IDENTITY).0))
-        });
-        self.resident_cache.point_values(shown)
+        let item = self.listed(crate::gpu_scene::looked_up_weights::listed_item());
+        self.resident_cache.point_values(item)
+    }
+
+    /// The Vertex Map style's colours, the same way.
+    fn point_colours(&mut self) -> Option<crate::gpu::point_values::PointValues> {
+        let item = self.listed(crate::gpu_scene::looked_up_colours::listed_item());
+        self.resident_cache.point_colours(item)
+    }
+
+    /// Item `id` as this frame draws it.
+    fn listed(&self, id: Option<u64>) -> Option<&'a Item> {
+        id.and_then(|id| self.display_scene.item(id))
+            .map(|item| self.placed(item, glam::DMat4::IDENTITY).0)
     }
 
     /// `item` as this frame draws it: a mesh a component transform moves
@@ -362,6 +372,7 @@ impl<'a> WorldFrame<'a> {
             outline: selections_drawn && self.display.settings.drawing.selected_outline,
             materials: None,
             point_values: None,
+            point_colours: None,
             env_picture: None,
             whole_selected: Default::default(),
             whole_dots: self.editor.scene.selection.mode == Mode::Polygon,

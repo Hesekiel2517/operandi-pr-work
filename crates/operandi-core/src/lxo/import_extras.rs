@@ -26,6 +26,7 @@ pub(super) fn report_skipped(items: &BTreeMap<u32, RawItem>, report: &mut Report
                 && !matches!(*k, "translation" | "rotation" | "scale" | "shear")
                 && !super::cameras_lights::handled(k)
                 && !super::rig_import::handled(k)
+                && !super::mesh_stack_import::handled(k)
         })
         .collect();
     let mut kept_kinds = Vec::new();

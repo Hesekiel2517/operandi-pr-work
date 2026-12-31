@@ -1428,7 +1428,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `rotation` (string): Pivot rotation x,y,z (radians).
 - **`operandi.rig.linkAdd`** — Link driven (item:channel) to driver (item:channel), one undo step. mode direct (default: the raw value, no unit conversion) or relationship (through a curve keyed with operandi.rig.relationshipKey). Groups (pos, a vector user channel) link component by component; text channels are refused.
   - `driven` (string, required): The driven channel, item:name.
-  - `driver` (string, required): The driver channel, item:name.
+  - `driver` (string, required): The driver channel, item:name, or a modifier's output, <modifier id>:out.
   - `mode` (string): direct (default) or relationship.
 - **`operandi.rig.linkRemove`** — Remove a link by piece, or every link driving driven (item:channel, or a group), one undo step.
   - `piece` (integer): The link piece id.
@@ -1514,19 +1514,19 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channel` (string, required): The channel to drive, item:name.
   - `target` (integer, required): Item that gets the user channel.
   - `name` (string): User channel name.
-- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, blend, math, clamp or switch; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, or an expression's variable names; up to 16); expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power.
+- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.
   - `kind` (string, required): Modifier kind.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
-  - `op` (string): Math operation.
+  - `op` (string): Operation of a Math, Math Multi or Logic.
   - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
-- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.
+- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
-  - `op` (string): Math operation.
+  - `op` (string): Operation of a Math, Math Multi or Logic.
 - **`operandi.rig.bake`** — Bake items (default the selection) over the current range (or start..end frames): their evaluated transforms become keys on every frame and their rig pieces are disabled, not deleted. One undo step.
   - `items` (string): Item ids, comma separated.
   - `start` (number): First frame (default the current range's).
@@ -1726,12 +1726,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
-- **`operandi.graph.set`** — Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value. On a Node Material's graph every layer using the graph follows; an input with a wire is refused.
+- **`operandi.graph.set`** — Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). A modifier's unwired A, B, Min and so on hold a value too (it runs operandi.rig.set). On a Node Material's graph every layer using the graph follows. An input with a wire is refused.
   - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
   - `port` (string, required): The port, <node>.<port>: item:3.pos.X, or free:Noise.amplitude on a Node Material's graph.
   - `value` (any): The value: a number; on a Node Material's graph also {0.5,0.5,0.5}, true, false or text.
   - `reset` (boolean): On a Node Material's graph: put back the input's default instead of a value.
-- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
+- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `node` (string, required): The node, piece:<id>.
   - `name` (string, required): operation or expression.

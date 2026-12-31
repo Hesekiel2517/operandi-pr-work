@@ -507,7 +507,7 @@ one JSON object per line on the helper's stdin:
 |---|---|---|
 | `scene` | `seq`, `snapshot` | The whole scene: a snapshot folder ([ORS](ors.md)). |
 | `update` | `seq`, `snapshot`, `meshes`, `transforms`, `lights`, `world` | Only what changed. `snapshot` (may be empty) holds the edited meshes, in the order of `meshes`, which names each one's index in the scene's `meshes[]`; their `material` still indexes the scene's materials (the update carries none). `transforms` is `[[index, 12 numbers], ...]` for meshes that only moved (row-major 3×4, as in ORS). `lights` / `world` say the update's lights or world replace the scene's. |
-| `view` | `seq`, `width`, `height`, `eye`, `right`, `up`, `forward`, `orthographic`, `half`, `near`, `far` | The view's camera, looking along `forward` with `up` up. `half` is the tangents of half the horizontal and vertical field of view (perspective) or half the picture's width and height in metres (orthographic). `far` 0 asks the helper to fit it to the scene. |
+| `view` | `seq`, `width`, `height`, `eye`, `right`, `up`, `forward`, `orthographic`, `half`, `near`, `far` | The view's camera, looking along `forward` with `up` up. `half` is the tangents of half the horizontal and vertical field of view (perspective) or half the picture's width and height in metres (orthographic). `far` 0 asks the helper to fit it to the scene. A view zoomed with [2D Pan/Zoom](../interface/pan-zoom-2d.md) also has `shift`, how far the picture is moved right and up, in half widths and half heights of the view. |
 | `pause` / `resume` | | Hold drawing, and carry on (the Preview window's Pause). A renderer that can pause itself should keep its samples. |
 | `quit` | | Leave (end of input does too). |
 

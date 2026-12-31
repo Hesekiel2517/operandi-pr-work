@@ -375,6 +375,7 @@ impl Operandi {
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            refuses: None,
             tool: Some(
                 self.schematic
                     .preset

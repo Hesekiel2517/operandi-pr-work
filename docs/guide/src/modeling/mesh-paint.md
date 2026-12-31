@@ -26,8 +26,13 @@ such as five different rocks, put them in a group in the **Groups** panel, set *
 Geometry, instances and Instancer each remember their own **Geometry Source**
 and pick. The pick belongs to its scene: a new scene starts without one.
 
-**Alt**-click **Mesh Paint** for **Mesh Paint Instance**, which places
-instance items instead of copying geometry.
+Hold down **Mesh Paint**, or right-click it, to pick another kind:
+
+- **Mesh Paint Instance** places instance items instead of copying geometry.
+  **Alt**-click **Mesh Paint** does the same.
+- **Mesh Paint Instancer** collects the copies in one **Instancer** instead of
+  separate meshes. In the **Duplicate** tab, **Ctrl**-click **Mesh Paint** does
+  the same.
 
 The button stays lit while the tool is on. Mesh Paint keeps the settings
 you last used, so turning it off and on again carries on where you left

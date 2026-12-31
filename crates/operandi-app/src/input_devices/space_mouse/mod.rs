@@ -181,7 +181,7 @@ impl Operandi {
             return;
         }
         let dt = self.space_mouse.step_length(now);
-        let fixed = crate::camera::Camera::is_fixed;
+        let fixed = |c: &crate::camera::Camera| c.is_fixed() || c.pans_in_2d();
         if motion::step(axes, &self.space_mouse.prefs, dt, false).is_rest() {
             // Within the dead zone: keep the clock so leaving it is smooth.
             return;
@@ -190,7 +190,7 @@ impl Operandi {
             self.activate_view(self.view_under_pointer(ctx));
         }
         // Worked out for the view it lands in: a fixed view only pans and
-        // zooms, along other axes (motion::step).
+        // zooms, along other axes (motion::step). So does 2D Pan/Zoom.
         let mut step = motion::step(axes, &self.space_mouse.prefs, dt, fixed(&self.camera));
         if step.is_rest() {
             return;
@@ -206,6 +206,10 @@ impl Operandi {
         }
         // The puck takes over from a turntable.
         self.view_motion = None;
+        if self.push_in_2d(step.right, step.up, self.nav_rect()) {
+            ctx.request_repaint();
+            return;
+        }
         let turns = step.yaw != 0. || step.pitch != 0. || step.roll != 0.;
         // Orbit Selected turns about the selection, as a mouse orbit does.
         let pivot =

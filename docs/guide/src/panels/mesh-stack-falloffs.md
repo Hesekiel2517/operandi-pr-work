@@ -202,10 +202,21 @@ that used it.
   plug in, but the falloffs don't change them: every copy keeps its
   place, size and count. To fade copies, put a step that moves points,
   such as **Push**, above the clone step and give that step the falloff.
+- **Set Weight** and **Set RGB** multiply the value they write by the
+  falloff's strength at each point. They don't fade from the old value: a
+  point where the strength is 0% gets 0 (or black). With **Additive** the
+  multiplied value is added to the old one. In **Set RGB**, alpha follows
+  the falloff only with **Alpha Uses Falloff** on.
+- **Set Edge Weight** multiplies its weight by the average strength at the
+  edge's two ends. **Set Seam** marks an edge when the strength is above 0%
+  at both ends. An edge with an end at 0% is left as it was.
+- **UV Relax**, and the relax part of **UV Unwrap and Relax**, move each
+  point of the map only part of the way to its relaxed place.
+- **Create UV Map**, **UV Unwrap** and **Set Vertex Normals** have a
+  **Falloffs** row, but falloffs don't change them, and the row says so.
 - A step that adds or removes points, such as **Subdivide** or the
-  slices (**Loop Slice**, **Primitive Slice** ...), and the UV
-  and vertex map steps aren't shaped yet: their row says "Not shaped by
-  falloffs yet".
+  slices (**Loop Slice**, **Primitive Slice** ...), isn't shaped yet: its
+  row says "Not shaped by falloffs yet".
 
 Only the steps that can use a falloff have a **Falloffs** row. Booleans,
 drills, curve steps and the **Symmetry** and **Set Work Plane** steps

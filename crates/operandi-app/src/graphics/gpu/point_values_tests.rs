@@ -128,18 +128,23 @@ fn a_changed_falloff_builds_nothing_again() {
     a.run(Command::SpatialFalloff(None));
     frame(&mut a, &ctx);
     let gpu = a.viewport_gpu.as_ref().unwrap();
-    assert_eq!(gpu.point_list.size(), [1, 1, 1]);
+    assert_eq!(gpu.point_lists.values.size(), [1, 1, 1]);
 }
 
 /// Points past one row, and polygons, land where the shader looks.
 #[test]
 fn the_picture_has_room_for_every_value() {
     let list = |points: usize, polygons: usize| {
-        size_of(&PointValues {
-            generation: 1,
-            points: vec![0; points].into(),
-            polygons: vec![0; polygons].into(),
-        })
+        let sizes = [1, 4].map(|bytes| {
+            let values = PointValues {
+                generation: 1,
+                points: vec![0; points * bytes].into(),
+                polygons: vec![0; polygons * bytes].into(),
+            };
+            size_of(&values, bytes)
+        });
+        assert_eq!(sizes[0], sizes[1], "weights and colours");
+        sizes[0]
     };
     assert_eq!(list(0, 0), [1, 1, 1]);
     assert_eq!(list(100, 0), [100, 1, 1]);

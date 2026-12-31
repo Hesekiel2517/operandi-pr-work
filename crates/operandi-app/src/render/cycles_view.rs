@@ -347,6 +347,8 @@ pub(crate) struct CyclesView {
     // Auto navigation's block size on a graphics card.
     divider: u32,
     note: Option<&'static str>,
+    // What the view's progress line says.
+    progress: super::live_progress::Progress,
 }
 
 impl CyclesView {
@@ -384,7 +386,14 @@ impl CyclesView {
             reuses_light: true,
             divider: INITIAL_DIVIDER,
             note: None,
+            progress: Default::default(),
         }
+    }
+
+    /// The view's progress line, once there is a picture.
+    pub(super) fn progress_line(&self) -> Option<String> {
+        self.picture.as_ref()?;
+        self.progress.line("Cycles", Instant::now())
     }
 
     /// Stops the live render (perspective lost, a final render running...).
@@ -402,6 +411,7 @@ impl CyclesView {
         self.wanted = None;
         self.error = None;
         self.note = Some(note);
+        self.progress = Default::default();
     }
 
     /// The number of the scene's current look: a new one after each change
@@ -497,6 +507,7 @@ impl CyclesView {
         }
         self.picture_current = false;
         self.finished = false;
+        self.progress.changed(now);
         self.wanted = Some((request, now));
     }
 
@@ -669,6 +680,16 @@ impl CyclesView {
         if self.finished {
             self.drop_old_light();
         }
+        let told = (self.sent.iter())
+            .find(|job| job.generation == Some(progress.generation))
+            .is_some_and(|job| self.is_wanted(job));
+        if told && progress.samples_total > 0 {
+            self.progress.heard(format!(
+                "{} of {} samples",
+                progress.samples_done, progress.samples_total
+            ));
+        }
+        self.progress.finished(now, self.finished);
         self.picture.clone()
     }
 
@@ -1171,7 +1192,7 @@ mod tests {
     use super::*;
     use crate::tests::{box_app, draw};
     use eframe::egui::vec2;
-    use operandi_cycles::live::DONE;
+    use operandi_cycles::live::{DONE, PICTURE};
 
     const PIXELS: [u32; 2] = [400, 240];
 
@@ -1395,12 +1416,21 @@ mod tests {
         let generation = cycles.sent.last().unwrap().generation.unwrap();
         send(cycles, generation, PIXELS[0], PIXELS[1]);
         let feed = cycles.worker.as_ref().unwrap().feed();
-        feed.receive_progress(generation, 8, 8, DONE, None);
+        feed.receive_progress(generation, 3, 8, PICTURE, None);
         let later = settled(cycles);
+        cycles.take_picture(&ctx, later);
+        assert!(!cycles.progress.is_finished());
+        let line = (cycles.progress)
+            .line("Cycles", later + Duration::from_secs(1))
+            .unwrap();
+        assert!(line.starts_with("Cycles: 3 of 8 samples · "), "{line}");
+        let feed = cycles.worker.as_ref().unwrap().feed();
+        feed.receive_progress(generation, 8, 8, DONE, None);
         assert!(cycles.ready(later, &ctx).is_none(), "nothing new to render");
         cycles.take_picture(&ctx, later);
         assert!(!cycles.displayed_picture().unwrap().hide_overlays);
         assert!(cycles.finished);
+        assert!(cycles.progress.is_finished());
     }
 
     /// Old light is only right for the same scene and settings.

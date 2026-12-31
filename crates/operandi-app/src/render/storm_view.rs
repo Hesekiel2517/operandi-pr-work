@@ -150,6 +150,8 @@ pub(crate) struct StormView {
     sent_views: SentViews,
     /// The scenes the pictures were drawn from (#1229).
     poses: super::storm_pose::Poses,
+    /// What the view's progress line says.
+    progress: super::live_progress::Progress,
 }
 
 impl StormView {
@@ -170,6 +172,7 @@ impl StormView {
             last_activity: Instant::now(),
             sent_views: Default::default(),
             poses: Default::default(),
+            progress: Default::default(),
         }
     }
 
@@ -183,6 +186,7 @@ impl StormView {
         // A new helper numbers its scene edits from the start again.
         self.poses = Default::default();
         self.sent_views = Default::default();
+        self.progress = Default::default();
         match LiveSession::open(&self.renderer, run) {
             Ok(s) => {
                 let session = Arc::new(Mutex::new(s));
@@ -254,17 +258,22 @@ impl StormView {
         }
     }
 
-    /// Take in a picture that came (see [`Self::take_picture`]). Returns how
-    /// soon to look again.
+    /// Take in a picture that came (see [`Self::take_picture`]) and what the
+    /// renderer says. Returns how soon to look again; `watched` while the
+    /// progress line is shown.
     fn look_for_picture(
         &mut self,
         now: Instant,
         camera: (LiveView, bool, f32),
         own_sky: bool,
+        watched: bool,
     ) -> Option<Duration> {
-        if let Some(session) = &self.session
-            && let Some(frame) = session.try_lock().ok().and_then(|s| s.take_frame())
-        {
+        let frame = self.session.as_ref().and_then(|session| {
+            let session = session.try_lock().ok()?;
+            self.progress.heard(session.status());
+            session.take_frame()
+        });
+        if let Some(frame) = frame {
             self.last_activity = now;
             self.take_picture(frame, camera, own_sky);
         }
@@ -272,18 +281,25 @@ impl StormView {
             self.last_activity = now;
         }
         self.poses.update();
-        self.look_again(now)
+        let finished = self.finished
+            && self.sent_views.caught_up()
+            && self.poses.caught_up()
+            && !self.baking.load(Ordering::Relaxed);
+        self.progress.finished(now, finished);
+        self.look_again(now, watched)
     }
 
     /// How soon to look for a picture again: they come in on their own
     /// while the renderer starts and for a while after each change or
-    /// picture (textures loading bring more), then the view rests.
-    fn look_again(&self, now: Instant) -> Option<Duration> {
+    /// picture (textures loading bring more), then the view rests. A shown
+    /// progress line keeps it looking, slowly, until the picture is finished.
+    fn look_again(&self, now: Instant, watched: bool) -> Option<Duration> {
         self.session.as_ref()?;
         if self.picture.is_none() || now.duration_since(self.last_activity) < LOOK_FOR {
             return Some(Duration::from_millis(16));
         }
-        (self.renderer.live_command.is_some() && !self.finished).then_some(LOOK_SLOWLY)
+        let own_pictures = self.renderer.live_command.is_some() && !self.finished;
+        (own_pictures || watched && !self.progress.is_finished()).then_some(LOOK_SLOWLY)
     }
 
     /// The session's notes and status for the corner label.
@@ -363,6 +379,16 @@ impl LiveViews {
     pub(crate) fn len(&self) -> usize {
         self.views.len()
     }
+    /// `view`'s progress line, once its live renderer (a kit's or Cycles)
+    /// draws. Until then its message at the bottom centre says the same.
+    pub(crate) fn progress_line(&self, view: u32) -> Option<String> {
+        if let Some(cycles) = self.cycles.as_ref().filter(|c| c.view == view) {
+            return cycles.progress_line();
+        }
+        let v = self.views.get(&view)?;
+        (v.picture.as_ref()).filter(|_| v.stopped.is_none())?;
+        v.progress.line(&short_label(&v.renderer), Instant::now())
+    }
     /// Why `view`'s helper isn't running, if it stopped.
     #[cfg(test)]
     pub(crate) fn stopped(&self, view: u32) -> Option<String> {
@@ -401,6 +427,9 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
     let lens = camera.lens;
     let perspective = camera.view == ViewKind::Perspective;
     let v = |d: glam::DVec3| [d.x, d.y, d.z];
+    // As in `camera_uniform`: what 2D Pan/Zoom slides the picture by.
+    let slid = camera.view_shift();
+    let shift = [2. * slid.x * h / w, 2. * slid.y];
     if perspective {
         // camera_uniform: x and y scale by sx = 2 h lens / w and sy = 2 lens
         // at unit depth, so the half tangents are their inverses.
@@ -414,6 +443,7 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
             forward: v(forward),
             orthographic: false,
             half: [w / (2. * h * lens), 1. / (2. * lens)],
+            shift,
             near,
             far: 0.,
         };
@@ -434,6 +464,7 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
                 camera.distance * w / (2. * h * lens),
                 camera.distance / (2. * lens),
             ],
+            shift,
             near: range * 1e-6,
             far: range,
         };
@@ -654,6 +685,7 @@ impl Operandi {
                     let (live, perspective, near_or_range) = live_view(&camera, r, pixels);
                     if s.send_view(&live) {
                         v.last_activity = now;
+                        v.progress.changed(now);
                         v.sent_views.record(SentView {
                             seq: s.view_seq(),
                             camera: camera.clone(),
@@ -706,12 +738,15 @@ impl Operandi {
                 };
                 if jobs.send(job).is_ok() {
                     v.last_activity = now;
+                    v.progress.changed(now);
                     v.last_scene = Some(scene);
                     v.poses.queued += 1;
                 }
             }
         }
-        if let Some(soon) = v.look_for_picture(now, live_view(&camera, r, pixels), own_sky) {
+        let watched = self.defaults_preferences.overlays.live_renderer_progress;
+        let live = live_view(&camera, r, pixels);
+        if let Some(soon) = v.look_for_picture(now, live, own_sky, watched) {
             ctx.request_repaint_after(soon);
         }
         v.picture.clone()
@@ -719,7 +754,8 @@ impl Operandi {
 
     /// The view's label: at the bottom centre Storm's status while it
     /// starts, or that it stopped (why on hover) and a Restart button; in
-    /// the lower-left corner its name once it draws (notes on hover).
+    /// the lower-left corner, beside the plane widget, its name once it
+    /// draws (notes on hover).
     pub(crate) fn draw_storm_status(&self, ui: &mut Ui, view: u32, r: Rect) {
         let Some(v) = self.storm_views.views.get(&view) else {
             return;
@@ -758,7 +794,7 @@ impl Operandi {
             status_message(ui, r, text, crate::theme::text(), 0.)
         } else {
             ui.painter_at(r).text(
-                r.left_bottom() + vec2(10., -10.),
+                self.renderer_name_origin(r),
                 Align2::LEFT_BOTTOM,
                 &label,
                 FontId::proportional(STATUS_FONT_SIZE),

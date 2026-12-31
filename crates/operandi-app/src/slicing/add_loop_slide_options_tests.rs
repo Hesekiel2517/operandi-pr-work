@@ -265,3 +265,112 @@ fn a_refused_value_keeps_the_live_loop() {
     assert_ne!(a.editor.scene, scene);
     assert_eq!(a.editor.history.undo.len(), undo + 1);
 }
+
+/// How far the live loop's points are from the box's middle, on the one
+/// axis they moved along (the box is 2 m wide).
+fn loop_off_middle(a: &Operandi, before: usize, off: f64) -> bool {
+    let mesh = a.editor.scene.active().unwrap().mesh.to_owned_value();
+    let near = |p: &DVec3| p.to_array().iter().any(|v| (v.abs() - off).abs() < 1e-9);
+    mesh.vertices.len() == before + 4 && mesh.vertices[before..].iter().all(near)
+}
+
+/// Types `percent` into the panel's Position field.
+fn type_position(a: &mut Operandi, percent: f64) {
+    use crate::tool_form::{Bind, ToolFields};
+    let mut settings = a.add_loop_settings.clone();
+    let mut form = edge_panel::EdgeInsertFields::form(a, &settings);
+    let Bind::Number { set, .. } = &form.field_mut("insert_position").unwrap().bind else {
+        panic!("Position is a number");
+    };
+    set(&mut settings, percent).unwrap();
+    edge_panel::EdgeInsertFields::publish(a, settings).unwrap();
+}
+
+#[test]
+fn a_typed_position_has_no_limits() {
+    // #3077, ALL-01, ALL-03: every decimal counts, and past the ends the
+    // loop lies outside the box.
+    let (mut a, before, undo) = one_loop();
+    for percent in [99.9, 0.1, 99.99, 33.33333, 150., -50.] {
+        type_position(&mut a, percent);
+        let off = f64::abs(percent / 50. - 1.);
+        assert!(loop_off_middle(&a, before, off), "{percent}: {}", a.status);
+        assert_eq!(a.add_loop_settings.position, percent);
+        assert_eq!(a.editor.history.undo.len(), undo + 1);
+    }
+    type_position(&mut a, 33.33333);
+    assert!(a.status.ends_with(" 33.33%"), "{}", a.status);
+}
+
+#[test]
+fn at_an_end_there_is_no_loop_until_the_next_value() {
+    // ALL-02: the mesh is as it was, and the tool goes on.
+    let (mut a, before, undo) = one_loop();
+    for end in [0., 100.] {
+        type_position(&mut a, end);
+        assert_eq!(points(&a), before);
+        assert_eq!(a.add_loop_settings.position, end);
+        assert_eq!(a.editor.history.undo.len(), undo);
+        assert!(a.status.contains("no loop"), "{}", a.status);
+        type_position(&mut a, end);
+        type_position(&mut a, 60.);
+        assert!(loop_off_middle(&a, before, 0.2));
+        assert_eq!(a.editor.history.undo.len(), undo + 1);
+    }
+    // Another edit settles it: the value then waits for the next click.
+    type_position(&mut a, 100.);
+    a.run(Command::NewMesh);
+    let scene = a.editor.scene.clone();
+    type_position(&mut a, 60.);
+    assert_eq!(a.editor.scene, scene);
+}
+
+#[test]
+fn a_drag_stops_at_the_ends_and_comes_back() {
+    // ALL-04. A press on the live loop drags it on.
+    let (mut a, _, [pa, pb]) = armed(edge_panel::EdgeClick::AddLoop);
+    let before = points(&a);
+    let undo = a.editor.history.undo.len();
+    let press = |a: &mut Operandi, t: f32| {
+        a.edge_insert_press(pa.lerp(pb, t), rect(), Modifiers::NONE);
+    };
+    press(&mut a, 0.25);
+    assert_eq!(points(&a), before + 4, "{}", a.status);
+    for (past, end) in [(1.4, 100.), (-0.4, 0.)] {
+        press(&mut a, past);
+        assert_eq!(points(&a), before);
+        let at = a.add_loop_settings.position;
+        assert!(at == end || at == 100. - end, "{at}");
+        press(&mut a, 0.75);
+        assert_eq!(points(&a), before + 4);
+        assert_eq!(a.editor.history.undo.len(), undo + 1);
+    }
+}
+
+#[test]
+fn an_absolute_distance_of_zero_waits_for_a_drag() {
+    // ALL-10: Distance 1 starts at 0, where there is no loop.
+    let (mut a, _, [pa, pb]) = armed(edge_panel::EdgeClick::AddLoop);
+    a.add_loop_settings.options.absolute = true;
+    let before = points(&a);
+    let (taken, slide) = a.edge_click_at(pa.lerp(pb, 0.5), rect(), false);
+    assert!(taken && slide.is_some());
+    assert_eq!(points(&a), before);
+    change(&mut a, |s| s.options.distance1 = 0.0001).unwrap();
+    assert!(loop_off_middle(&a, before, 0.9999));
+    change(&mut a, |s| s.options.distance1 = 3.).unwrap();
+    assert!(loop_off_middle(&a, before, 2.));
+}
+
+#[test]
+fn add_point_stays_on_its_edge() {
+    use crate::tool_form::{Bind, ToolFields};
+    let (a, _, _) = armed(edge_panel::EdgeClick::AddPoint);
+    let mut settings = a.add_point_settings.clone();
+    let mut form = edge_panel::EdgeInsertFields::form(&a, &settings);
+    let Bind::Number { set, .. } = &form.field_mut("insert_position").unwrap().bind else {
+        panic!("Position is a number");
+    };
+    set(&mut settings, 150.).unwrap();
+    assert_eq!(settings.position, 99.);
+}

@@ -4,7 +4,7 @@
 //! each as one undo step.
 use super::schematic_canvas_tests::{FIRST_STEP, Rig, button, key};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
-use operandi_core::schematic_layout::Metrics;
+use operandi_core::schematic_layout::{Metrics, expanded_size};
 use std::collections::BTreeSet;
 
 const LEFT: PointerButton = PointerButton::Primary;
@@ -52,7 +52,11 @@ impl Rig {
     /// Right of node `key` and just below its top row, clear of every
     /// node (the channel link's node sits below the piece, from 90 down).
     fn below_right(&mut self, key: &str) -> Pos2 {
-        self.node_screen(key).expect(key) + vec2(Metrics::default().node_w + 20., 82.)
+        let page = self.s.a.schematic.page.expect("a page");
+        let nodes = self.s.a.schematic_page(page).schematic.nodes;
+        let node = nodes.iter().find(|n| n.key == key).expect(key);
+        let [w, h] = expanded_size(node, &Metrics::default());
+        self.node_screen(key).expect(key) + vec2(w + 20., h + 20.)
     }
 
     /// Above and left of node `key`'s corner.

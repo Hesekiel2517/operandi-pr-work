@@ -116,7 +116,7 @@ impl NodeLook<'_> {
             return ITEM_FAMILY;
         }
         match self.scene.animation.rig.piece(n.id) {
-            Some(p) if p.kind == "mod.math" => MATH_FAMILY,
+            Some(p) if operandi_core::rig::operation(p).is_some() => MATH_FAMILY,
             Some(p) if operandi_core::rig_eval::channel_piece(p) => LINK_FAMILY,
             _ => CONSTRAINT_FAMILY,
         }

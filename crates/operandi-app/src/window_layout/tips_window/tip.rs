@@ -40,15 +40,21 @@ pub(super) struct Tip {
 #[serde(rename_all = "camelCase")]
 pub(super) enum TryIt {
     Find,
+    /// The search field of Properties, with the keyboard in it.
+    PropertiesSearch,
     Symmetry,
 }
 
 impl TryIt {
-    /// How much room it needs beside the window.
-    pub(super) fn width(self) -> f32 {
+    /// How much room it needs beside the window; None for what has a place
+    /// of its own.
+    pub(super) fn width(self) -> Option<f32> {
         match self {
-            Self::Find => window_layout::find_window::WIDTH,
-            Self::Symmetry => window_layout::option_popovers::OptionPopover::Symmetry.outer_width(),
+            Self::Find => Some(window_layout::find_window::WIDTH),
+            Self::PropertiesSearch => None,
+            Self::Symmetry => {
+                Some(window_layout::option_popovers::OptionPopover::Symmetry.outer_width())
+            }
         }
     }
 }

@@ -120,8 +120,9 @@ struct Out {
   let drawn = clamp(real * scale, prm.size.y, prm.size.z) / scale;
   // A pixel of room around the ball for its smooth edge.
   let c = corners[vi] * (1.0 + 1.0 / (drawn * scale));
-  let x = (dot(d, cam.right.xyz) + c.x * drawn) * cam.params.x;
-  let y = (dot(d, cam.up.xyz) + c.y * drawn) * cam.params.y;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let x = (dot(d, cam.right.xyz) + c.x * drawn) * cam.params.x + cam.right.w * w;
+  let y = (dot(d, cam.up.xyz) + c.y * drawn) * cam.params.y + cam.up.w * w;
   out.position = vec4<f32>(x, y, depth_at(z) * w, w);
   out.uv = c;
   // A far ball drawn larger than it is doesn't reach further forward.
