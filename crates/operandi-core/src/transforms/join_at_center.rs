@@ -19,9 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const NOT_JOINED: &str =
     "Can't join at the center: the mesh would be invalid. The points stay there unjoined";
 
-/// JC-30: said while a tool that doesn't join yet is open.
-pub fn not_yet_message(tool: &str) -> String {
-    format!("{tool} doesn't join at the center yet")
+/// JC-30: said while a tool that doesn't join is open.
+pub fn doesnt_join_message(tool: &str) -> String {
+    format!("{tool} doesn't join at the center")
 }
 
 /// JC-10: the tools that stop and join.
@@ -32,8 +32,8 @@ fn joins(tool: Tool) -> bool {
     )
 }
 
-/// JC-30: the tools that are to join later, and say so.
-fn joins_later(tool: Tool) -> bool {
+/// JC-30: the tools that don't join, and say so.
+fn says_it_doesnt_join(tool: Tool) -> bool {
     matches!(
         tool,
         Tool::Extrude | Tool::EdgeExtend | Tool::EdgeSlide | Tool::VertexSlide | Tool::Bend
@@ -330,7 +330,7 @@ impl Editor {
         (self.symmetry.join_at_center
             && self.symmetry.axis.is_some()
             && live.params.uv.is_none()
-            && joins_later(live.tool))
-        .then(|| not_yet_message(live.tool.label()))
+            && says_it_doesnt_join(live.tool))
+        .then(|| doesnt_join_message(live.tool.label()))
     }
 }

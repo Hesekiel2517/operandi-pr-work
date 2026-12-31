@@ -1,5 +1,6 @@
 //! API 4 bootstrapping for trusted native code inside a kit worker.
 
+mod event;
 mod mesh;
 mod positions;
 

@@ -310,6 +310,32 @@ fn shorten(text: &mut String, unit: Unit) -> bool {
     shortened
 }
 
+/// Reads the typed `draft` into `value`; whether that changed it. Text that
+/// isn't a number stays in the field, with the error to show.
+fn commit_draft(
+    row: &Row,
+    unit: Unit,
+    (min, max): (f64, f64),
+    draft: String,
+    value: &mut f64,
+    fields: &mut Fields,
+) -> bool {
+    match unit.parse(&draft) {
+        Ok(v) => {
+            let v = v.clamp(min, max);
+            let changed = v != *value;
+            *value = v;
+            fields.error = None;
+            changed
+        }
+        Err(e) => {
+            fields.error = Some(format!("{}: {e}", row.label));
+            fields.drafts.insert(row.key.clone(), draft);
+            false
+        }
+    }
+}
+
 /// UIC-90: the standard number field, value left-aligned with its unit,
 /// mini-slider arrows at the right (drag them to change the value; Shift
 /// coarser, Option finer, as in Tool Properties).
@@ -328,7 +354,11 @@ fn number(
     let text_id = id.with("text");
     let focused = ui.memory(|m| m.has_focus(text_id));
     let arrows = arrows_cell(rect);
-    let text_rect = Rect::from_min_max(rect.min, pos2(arrows.left(), rect.bottom()));
+    let text_end = match row.linked {
+        true => link_cell(rect).left(),
+        false => arrows.left(),
+    };
+    let text_rect = Rect::from_min_max(rect.min, pos2(text_end, rect.bottom()));
     let hovered = ui.rect_contains_pointer(rect);
     paint_field(ui, rect, hovered);
     // A draft stays while focused, and after a refused commit so the bad
@@ -372,24 +402,19 @@ fn number(
     if edit.has_focus() {
         fields.drafts.insert(row.key.clone(), text);
     }
-    if edit.lost_focus() {
+    // A text field only leaves on a plain Enter; a linked one also takes
+    // Enter with modifiers (UIC-57).
+    let link_enter = row.linked && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    if link_enter {
+        edit.surrender_focus();
+    }
+    if edit.lost_focus() || link_enter {
         // Enter or a click elsewhere commits the typed value (UIC-85).
         // Escape cancels the dialog, so its text needn't be read.
         if let Some(draft) = fields.drafts.remove(&row.key)
             && !ui.input(|i| i.key_pressed(Key::Escape))
         {
-            match unit.parse(&draft) {
-                Ok(v) => {
-                    let v = v.clamp(min, max);
-                    changed = v != *value;
-                    *value = v;
-                    fields.error = None;
-                }
-                Err(e) => {
-                    fields.error = Some(format!("{}: {e}", row.label));
-                    fields.drafts.insert(row.key.clone(), draft);
-                }
-            }
+            changed = commit_draft(row, unit, (min, max), draft, value, fields);
         }
     }
     // The mini-slider arrows (UIC-90).
@@ -488,6 +513,14 @@ fn number(
 fn arrows_cell(rect: Rect) -> Rect {
     let width = if crate::scrub::arrows_off() { 0. } else { END };
     Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max)
+}
+
+/// Where number field `rect` has its link button (UIC-56): left of the
+/// arrows.
+pub(super) fn link_cell(rect: Rect) -> Rect {
+    let end = arrows_cell(rect).left();
+    let start = end - crate::link_mode::WIDTH;
+    Rect::from_min_max(pos2(start, rect.top()), pos2(end, rect.bottom()))
 }
 
 /// Two small opposed triangles, one each side of the centre.

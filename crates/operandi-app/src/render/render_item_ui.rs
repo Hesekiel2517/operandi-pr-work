@@ -11,10 +11,11 @@
 //! Ray Tracing Engine, Resolution Unit / DPI, Pixel Aspect Ratio, Render
 //! Region, the reference's Geometry and Displacement rows (Settings ▸
 //! Geometry holds Cycles' own, render_item_geometry_ui.rs), and
-//! the frame size's value presets and link (UIC-55/56, which the form
-//! doesn't have yet).
+//! the frame size's value presets (UIC-55, which the form doesn't have
+//! yet).
 use crate::form::Unit;
-use crate::form::rows::{choice_d, number_d};
+use crate::form::rows::{choice_d, linked_edit_mode, linked_number_d, number_d};
+use crate::render::frame_size_link::{self, FrameLink};
 use crate::render::render_rows::RenderRows;
 use crate::render::renderer_settings_ui;
 use crate::unavailable::Gate;
@@ -71,6 +72,11 @@ impl Operandi {
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
         let mut s = self.editor.scene.render.clone();
+        // The rows below borrow the app, so the link is put back after them.
+        let mut link = FrameLink {
+            mode: (self.link_modes.get(frame_size_link::KEY).copied()).unwrap_or_default(),
+            last: self.shading.frame_link,
+        };
         let defaults = RenderRows::new(self);
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
@@ -143,9 +149,12 @@ impl Operandi {
                 let rows = (&renderer, &sections[..]);
                 renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
             } else {
-                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
+                camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut link, &mut note);
             }
         });
+        self.link_modes
+            .insert(frame_size_link::KEY.into(), link.mode);
+        self.shading.frame_link = link.last;
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
@@ -197,6 +206,7 @@ impl Operandi {
         ui: &mut Ui,
         s: &mut RenderSettings,
         defaults: &RenderRows<'_>,
+        link: &mut FrameLink,
         note: &mut impl FnMut(Response),
     ) -> Option<u64> {
         let scene = &self.editor.scene;
@@ -252,29 +262,44 @@ impl Operandi {
             } else {
                 ""
             };
-            defaults.channel("frameWidth");
-            note(number_d(
-                ui,
-                "Frame Width",
-                &mut s.frame[0],
-                defaults.frame[0],
-                Unit::Suffix(" px"),
-                1..=MAX_FRAME,
-                &format!("Width of the rendered picture in pixels.{tip}"),
-            ));
-            defaults.channel("frameHeight");
-            note(number_d(
-                ui,
-                "Frame Height",
-                &mut s.frame[1],
-                defaults.frame[1],
-                Unit::Suffix(" px"),
-                1..=MAX_FRAME,
-                &format!("Height of the rendered picture in pixels.{tip}"),
-            ));
+            frame_size_rows(ui, s, defaults, tip, link, note);
             crate::render::render_item_cycles_ui::transparent_background_row(ui, s, defaults, note);
         });
         picked
+    }
+}
+
+/// Frame Width and Height with their link button (UIC-56, #1479).
+/// `more` ends both tooltips.
+fn frame_size_rows(
+    ui: &mut Ui,
+    s: &mut RenderSettings,
+    defaults: &RenderRows<'_>,
+    more: &str,
+    link: &mut FrameLink,
+    note: &mut impl FnMut(Response),
+) {
+    let before = s.frame;
+    let sides = [
+        ("frameWidth", "Frame Width", "Width"),
+        ("frameHeight", "Frame Height", "Height"),
+    ];
+    for (side, (channel, label, what)) in sides.into_iter().enumerate() {
+        defaults.channel(channel);
+        note(linked_number_d(
+            ui,
+            label,
+            &mut s.frame[side],
+            defaults.frame[side],
+            Unit::Suffix(" px"),
+            1..=MAX_FRAME,
+            &format!("{what} of the rendered picture in pixels.{more}"),
+            (side == 0).then_some(&mut link.mode),
+        ));
+    }
+    if let Some(side) = (0..2).find(|&k| s.frame[k] != before[k]) {
+        let mode = linked_edit_mode(ui, link.mode);
+        s.frame = frame_size_link::linked(&mut link.last, mode, before, side, s.frame[side]);
     }
 }
 

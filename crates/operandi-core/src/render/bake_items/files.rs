@@ -3,7 +3,8 @@
 //!
 //! The pattern may hold `<output>`, `<FFFF>` (the frame, as many digits as
 //! there are Fs), `<pass>` and `<LR>`; a part in `[ ]` is left out when a
-//! name inside it has nothing to say.
+//! name inside it has nothing to say. `<mesh>`, `<map>` and `<file>` are our
+//! own (#2305).
 use super::{BakeFormat, BakeItem};
 use crate::Scene;
 use std::path::PathBuf;
@@ -15,6 +16,12 @@ struct Parts<'a> {
     frame: i64,
     /// The active render passes; `None` without any.
     pass: Option<&'a str>,
+    /// The meshes baked into ([`mesh_part`]).
+    mesh: Option<&'a str>,
+    /// The UV map baked into.
+    map: &'a str,
+    /// The scene's name: its file's, without the extension.
+    file: &'a str,
 }
 
 impl Parts<'_> {
@@ -25,6 +32,9 @@ impl Parts<'_> {
         match name {
             "output" => Some(self.output.map(file_part)),
             "pass" => Some(self.pass.map(file_part)),
+            "mesh" => Some(self.mesh.map(portable_part)),
+            "map" => Some(Some(portable_part(self.map))),
+            "file" => Some(Some(portable_part(self.file))),
             // No stereo renders: neither eye.
             "LR" => Some(None),
             _ if digits > 0 && name.bytes().all(|b| b == b'F') => {
@@ -41,6 +51,27 @@ impl Parts<'_> {
 /// becomes `_`; spaces stay.
 fn file_part(text: &str) -> String {
     text.replace(['/', '\\', ':'], "_")
+}
+
+/// [`file_part`] for names people give freely (meshes, maps): also without
+/// the other characters Windows refuses in a file name.
+fn portable_part(text: &str) -> String {
+    file_part(text).replace(['<', '>', '"', '|', '?', '*'], "_")
+}
+
+/// The meshes `item` bakes into as part of a file name: "Wall", or "Wall+2"
+/// for Wall and two others. They share one picture, so it has one name.
+fn mesh_part(scene: &Scene, item: &BakeItem) -> Option<String> {
+    let mut meshes = item.target_meshes(scene);
+    // Those the bake leaves out (checks.rs) don't name it.
+    meshes.retain(|i| {
+        i.mesh.uv_maps.contains_key(&item.uv_map) && (item.hidden_targets || scene.shows(i))
+    });
+    match meshes.as_slice() {
+        [] => None,
+        [one] => Some(one.name.clone()),
+        [first, others @ ..] => Some(format!("{}+{}", first.name, others.len())),
+    }
 }
 
 /// `text` with its `<...>` parts filled in, and whether each of them had
@@ -91,15 +122,26 @@ fn file_name(pattern: &str, parts: &Parts) -> String {
 }
 
 /// The files `item` writes for `tile`: one per name in `outputs`, in the
-/// same order, or a single one in a layered format.
-pub fn bake_files(scene: &Scene, item: &BakeItem, outputs: &[&str], tile: u32) -> Vec<PathBuf> {
+/// same order, or a single one in a layered format. `scene_name` is what
+/// `<file>` stands for; a scene doesn't know its own file.
+pub fn bake_files(
+    scene: &Scene,
+    scene_name: &str,
+    item: &BakeItem,
+    outputs: &[&str],
+    tile: u32,
+) -> Vec<PathBuf> {
     let frame = crate::animation::frames(scene.time.rate, scene.time.current).round() as i64;
     let pass = active_passes(scene);
+    let mesh = mesh_part(scene, item);
     let file = |output: Option<&str>| {
         let parts = Parts {
             output,
             frame,
             pass: pass.as_deref(),
+            mesh: mesh.as_deref(),
+            map: &item.uv_map,
+            file: scene_name,
         };
         let name = file_name(&item.pattern, &parts);
         let tile = match item.udim {
@@ -133,6 +175,9 @@ mod tests {
             output: Some("Final Color Output"),
             frame: 15,
             pass,
+            mesh: Some("Wall+2"),
+            map: "UV 1:2",
+            file: "House?",
         };
         file_name(pattern, &parts)
     }
@@ -146,6 +191,14 @@ mod tests {
         assert_eq!(name("img_<F>", None), "img_15");
         assert_eq!(name("<pass>_img", Some("Red/Blue")), "Red_Blue_img");
         assert_eq!(name("a<b>c <", None), "a<b>c <");
+    }
+
+    #[test]
+    fn mesh_map_and_file_are_filled_in_with_names_every_system_takes() {
+        assert_eq!(name("<mesh>_<map>_<file>", None), "Wall+2_UV 1_2_House_");
+        assert_eq!(name("<file>[_<mesh>]", None), "House__Wall+2");
+        // Only the exact words count.
+        assert_eq!(name("<meshes>", None), "<meshes>");
     }
 
     #[test]

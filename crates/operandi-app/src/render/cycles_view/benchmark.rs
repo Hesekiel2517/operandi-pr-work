@@ -450,3 +450,75 @@ fn cycles_view_time_to_a_clean_picture() {
         watched.work.clear();
     }
 }
+
+/// Half the side of the cube-shaped patch the drag below lifts.
+const DRAG_REACH: f64 = 0.4;
+const DRAG_STEP: f64 = 0.004;
+
+/// Moves a patch of the mesh a little further up.
+fn drag_step(app: &mut Operandi) {
+    let mesh = &mut app.editor.scene.active_mut().unwrap().mesh;
+    for v in &mut mesh.vertices {
+        if v.x.abs() < DRAG_REACH && v.z.abs() < DRAG_REACH {
+            v.y += DRAG_STEP;
+        }
+    }
+}
+
+/// A drag that changes the mesh every display frame for two seconds: how
+/// often Cycles shows a new picture, how far behind the shown one gets, and
+/// for how much of the drag the regular shading stands in.
+#[test]
+#[ignore = "opt-in timings of a mesh drag"]
+fn cycles_view_edit_drag_timings() {
+    use operandi_cycles::render_device::set_device_choice;
+    let ctx = egui::Context::default();
+    for (device_name, device) in devices() {
+        for n in [10, 100, 316, 708] {
+            let mut app = super::tests::app();
+            app.editor.scene.active_mut().unwrap().mesh = wavy_grid(n).into();
+            app.editor.scene.add_environment().unwrap();
+            app.camera.pitch = 0.55;
+            app.camera.distance = 5.;
+            set_device_choice(device);
+            app.storm_views.cycles = Some(CyclesView::new(app.active_view));
+            wait_for_frame(&mut app, &ctx, converged);
+            for drag in 1..=2 {
+                let (mut pictures, mut regular, mut looks) = (0u32, 0u32, 0u32);
+                let (mut last, mut behind) = (0, Duration::ZERO);
+                let start = Instant::now();
+                for frame in 0..STEADY_FRAMES {
+                    drag_step(&mut app);
+                    let next = start + DISPLAY_FRAME * (frame + 1);
+                    loop {
+                        let shown = app.cycles_frame(&ctx, app.active_view, SIZE);
+                        let cycles = app.storm_views.cycles.as_ref().unwrap();
+                        looks += 1;
+                        if let Some(picture) = shown {
+                            pictures += u32::from(picture.key != last);
+                            last = picture.key;
+                            let age = cycles.unshown_edit.map_or(Duration::ZERO, |t| t.elapsed());
+                            behind = behind.max(age);
+                        } else {
+                            regular += 1;
+                        }
+                        if Instant::now() >= next {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+                let seconds = start.elapsed().as_secs_f64();
+                let export = app.storm_views.cycles.as_ref().unwrap().export_time;
+                println!(
+                    "[{device_name}] {} tris, drag {drag}: {:.1} new pictures/s, at most {behind:?} \
+                     behind, regular shading {:.0}% of the time (export {export:?})",
+                    2 * n * n,
+                    f64::from(pictures) / seconds,
+                    f64::from(regular) * 100. / f64::from(looks),
+                );
+                wait_for_frame(&mut app, &ctx, converged);
+            }
+        }
+    }
+}

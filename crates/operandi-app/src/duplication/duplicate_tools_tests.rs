@@ -466,6 +466,43 @@ fn radial_array_click_sets_the_centre() {
     assert_eq!(a.editor.history.undo.len(), steps);
 }
 
+/// #1701: Slice at Plane works from the panel's own rows, Keep Side waits
+/// for it, and item copies grey both.
+#[test]
+fn mirror_slice_rows_reach_the_tool() {
+    let ctx = Context::default();
+    let mut a = grid_app(&ctx);
+    a.activate(Tool::Mirror);
+    // Why each of the two rows is greyed, if it is.
+    let greyed = |a: &Operandi| {
+        let mut f = crate::tool_form::ToolForm::new();
+        a.duplicate_form(Tool::Mirror, &live_params(a), &mut f);
+        ["mirror_slice", "mirror-side"].map(|key| {
+            let fields = f.fields();
+            let field = fields.iter().find(|x| x.row.key == key).unwrap();
+            field.disabled_tip.clone()
+        })
+    };
+    let [slice, side] = greyed(&a);
+    assert_eq!(slice, None);
+    assert!(side.unwrap().contains("Slice at Plane"));
+    a.execute("tool.attr *.mirror mirror_slice true");
+    assert!(live_params(&a).duplicate.mirror.slice, "{}", a.status);
+    a.execute("tool.attr *.mirror mirror-side Negative");
+    let side = live_params(&a).duplicate.mirror.side;
+    assert_eq!(
+        side,
+        operandi_core::SymmetrizeSide::Negative,
+        "{}",
+        a.status
+    );
+    assert_eq!(greyed(&a), [None, None]);
+    a.run(Command::Mode(Mode::Item));
+    a.activate(Tool::Mirror);
+    let [slice, side] = greyed(&a);
+    assert!(slice.is_some() && side.is_some());
+}
+
 #[test]
 fn typed_duplicate_fields_reach_the_tool() {
     let ctx = Context::default();

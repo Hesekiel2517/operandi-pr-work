@@ -972,6 +972,11 @@ impl Operandi {
         }
     }
 
+    /// The current scene's name in the Items list.
+    pub(crate) fn scene_name(&self) -> String {
+        self.scene_row_name(self.scenes.active)
+    }
+
     /// Rename the current scene (the tester, 2026-11-30: double-click or
     /// right-click its row). A scene's name is its file name, so a saved
     /// scene's file is renamed in its folder; a never-saved one keeps the

@@ -8,7 +8,8 @@
 //! reads of one picture apart, each with a texture of its own.
 use super::*;
 use operandi_core::backdrop::ImageColorspace;
-use operandi_core::shader_eval::Surface;
+use operandi_core::shader_eval::{Ch, Surface};
+use operandi_core::shader_tree::{Node, NodeKind, ShaderTree, TextureEffect};
 use std::collections::BTreeMap;
 
 /// Set on a scene image's id to read its pixels as plain numbers. Scene
@@ -73,10 +74,28 @@ impl MaterialLooks {
         if self.plain_reads.is_empty() {
             return surface;
         }
-        surface.with_image_ids(&|id, number| match self.plain_reads.get(&id) {
+        surface.with_image_ids(&|id, number| self.read_id(id, number))
+    }
+    /// The id naming scene image `id` as a `number` or a colour effect
+    /// reads it.
+    fn read_id(&self, id: u64, number: bool) -> u64 {
+        match self.plain_reads.get(&id) {
             Some(plain) if plain[usize::from(number)] => id | PLAIN,
             _ => id,
-        })
+        }
+    }
+    /// The read an image layer makes for its own effect, so its picture is
+    /// given a place on the card (`plan_pictures`).
+    pub(super) fn layer_read(&self, tree: &ShaderTree, node: &Node) -> Option<u64> {
+        let image = tree.layer_image(node.id)?;
+        let NodeKind::Texture(t) = &node.kind else {
+            return None;
+        };
+        let number = match t.effect {
+            TextureEffect::LayerMask | TextureEffect::GroupMask => true,
+            effect => Ch::of_effect(effect).is_some_and(|ch| !ch.is_color() || ch == Ch::NormalMap),
+        };
+        Some(self.read_id(image, number))
     }
 }
 

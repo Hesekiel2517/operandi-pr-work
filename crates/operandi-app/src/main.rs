@@ -678,6 +678,8 @@ operandi_state! {
     show_falloffs: bool = true,
     /// The shown falloff's weights, kept until they change.
     falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Its dots and lines, as lists for the graphics card.
+    falloff_marks_memo: viewport::FalloffMarksMemo,
     /// Bend++'s ring shading, the same way.
     ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff

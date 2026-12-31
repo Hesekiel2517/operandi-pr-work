@@ -12,10 +12,10 @@
 //! The code reads these names, which the caller declares:
 //!
 //! - `op_params: array<vec4<f32>>` (storage, read), the parameters;
-//! - `op_img0` … `op_img{MAX_IMAGES - 1}`: `texture_2d<f32>`, linear
-//!   colour (sRGB textures for 8-bit files), or the plain numbers where the
-//!   caller names a read as one (`Surface::with_image_ids`), row 0 at the
-//!   top;
+//! - `op_img0` … `op_img{STACKS - 1}`: `texture_2d_array<f32>`, stacks of
+//!   pictures in linear colour (sRGB textures for 8-bit files), or of the
+//!   plain numbers where the caller names a read as one
+//!   (`Surface::with_image_ids`), row 0 at the top;
 //! - samplers `op_smp_{n|l}_{r|m|c}`: nearest / linear filtering with
 //!   repeat / mirror-repeat / clamp-to-edge addressing.
 //!
@@ -30,16 +30,19 @@ use crate::texture_locator::{FalloffType, Tiling};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-/// Image textures one shader can read at most. How many a graphics card
-/// gives slots for is the caller's to say (`Picture`).
-pub const MAX_IMAGES: usize = 64;
+/// Stacks of pictures one shader can read. Every graphics card has room for
+/// this many; how many pictures lie in each is the caller's to say
+/// (`Picture`).
+pub const STACKS: usize = 12;
 
 /// How a shader draws one image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Picture {
-    /// Read from the texture in this slot (0..[`MAX_IMAGES`]).
-    Slot(u32),
-    /// No slot left for it: one linear RGBA all over, its average, still
+    /// Read from this layer of this stack (0..[`STACKS`]). The stack is
+    /// written into the code, the layer is a parameter: materials that
+    /// differ only in their pictures share one function.
+    Layer { stack: u32, layer: u32 },
+    /// No room left for it: one linear RGBA all over, its average, still
     /// only where the image covers.
     Flat([f64; 4]),
 }
@@ -95,6 +98,7 @@ pub fn translate(e: &Expr, image: &mut dyn FnMut(u64) -> Picture) -> Option<Prog
         memo: HashMap::new(),
         params: Vec::new(),
         param_memo: HashMap::new(),
+        layer_rows: HashMap::new(),
         fields: HashMap::new(),
         uv_map: None,
         slot: None,
@@ -150,6 +154,7 @@ pub fn translate_list(
         memo: HashMap::new(),
         params: Vec::new(),
         param_memo: HashMap::new(),
+        layer_rows: HashMap::new(),
         fields: HashMap::new(),
         uv_map: None,
         slot: None,
@@ -253,6 +258,8 @@ struct Gen<'a> {
     memo: HashMap<String, String>,
     params: Vec<[f32; 4]>,
     param_memo: HashMap<[u32; 4], usize>,
+    /// The parameter row holding each image's layer in its stack.
+    layer_rows: HashMap<u64, usize>,
     /// Where each dot field's rows start, by its address.
     fields: HashMap<usize, usize>,
     uv_map: Option<String>,
@@ -767,9 +774,21 @@ impl Gen<'_> {
     /// An image's RGBA at a lookup (a `vec4<f32>` name).
     fn sample(&mut self, l: &ImageLookup, s: u8) -> String {
         self.reads_images = true;
-        let slot = match (self.image)(l.image) {
-            Picture::Slot(k) if (k as usize) < MAX_IMAGES => k,
-            Picture::Slot(_) => {
+        let (stack, row) = match (self.image)(l.image) {
+            Picture::Layer { stack, layer } if (stack as usize) < STACKS => {
+                // Its own row: sharing one with an equal number would make
+                // the code depend on which layer it is.
+                let row = match self.layer_rows.get(&l.image) {
+                    Some(&row) => row,
+                    None => {
+                        let row = self.param_block([[f64::from(layer), 0., 0., 0.]]);
+                        self.layer_rows.insert(l.image, row);
+                        row
+                    }
+                };
+                (stack, row)
+            }
+            Picture::Layer { .. } => {
                 self.failed = true;
                 return "vec4<f32>(0.0)".into();
             }
@@ -792,15 +811,15 @@ impl Gen<'_> {
             let vx = self.emit(&l.vector, 1);
             let vy = self.emit(&l.vector, 2);
             format!(
-                "op_tex(op_img{slot}, op_smp_{filter}_{address}, {v0}.xy, {vx}.xy - {v0}.xy, {vy}.xy - {v0}.xy, {clip})"
+                "op_tex(op_img{stack}, op_smp_{filter}_{address}, op_params[b + {row}u].x, {v0}.xy, {vx}.xy - {v0}.xy, {vy}.xy - {v0}.xy, {clip})"
             )
         } else {
             format!(
-                "op_tex(op_img{slot}, op_smp_{filter}_{address}, {v0}.xy, vec2<f32>(0.0), vec2<f32>(0.0), {clip})"
+                "op_tex(op_img{stack}, op_smp_{filter}_{address}, op_params[b + {row}u].x, {v0}.xy, vec2<f32>(0.0), vec2<f32>(0.0), {clip})"
             )
         };
         self.bind(
-            format!("im|{slot}|{filter}|{address}|{clip}|{v0}|{s}"),
+            format!("im|{row}|{filter}|{address}|{clip}|{v0}|{s}"),
             "vec4<f32>",
             code,
         )
@@ -909,9 +928,9 @@ fn op_tile(t: f32, mode: u32) -> f32 {
 // An image read at raw coordinates (v up; texture rows run down) with the
 // sampler's addressing as the image's extension; `clip`: Reset, transparent
 // black outside 0..1.
-fn op_tex(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, clip: bool) -> vec4<f32> {
+fn op_tex(t: texture_2d_array<f32>, sm: sampler, layer: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, clip: bool) -> vec4<f32> {
   let q = vec2<f32>(uv.x, 1.0 - uv.y);
-  let c = textureSampleGrad(t, sm, q, vec2<f32>(dx.x, -dx.y), vec2<f32>(dy.x, -dy.y));
+  let c = textureSampleGrad(t, sm, q, i32(layer + 0.5), vec2<f32>(dx.x, -dx.y), vec2<f32>(dy.x, -dy.y));
   return select(c, vec4<f32>(0.0), clip && !op_in_picture(uv));
 }
 fn op_in_picture(uv: vec2<f32>) -> bool {
@@ -1047,6 +1066,9 @@ fn op_mix_soft_light(a: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn at(stack: u32, layer: u32) -> Picture {
+        Picture::Layer { stack, layer }
+    }
     use crate::shader_eval::ImageLookup;
 
     fn image(id: u64) -> Expr {
@@ -1067,7 +1089,7 @@ mod tests {
             Expr::Const([0., 1., 0.]),
             image(7),
         );
-        let mut slots = |_| Picture::Slot(0);
+        let mut slots = |_| at(0, 0);
         let pa = translate(&a, &mut slots).unwrap();
         let pb = translate(&b, &mut slots).unwrap();
         assert_eq!(pa.body, pb.body);
@@ -1084,7 +1106,7 @@ mod tests {
             Expr::Const([0.2; 3]),
         );
         let e = Expr::mix(Mix::Blend, Expr::scalar(0.5), below.clone(), below);
-        let p = translate(&e, &mut |_| Picture::Slot(0)).unwrap();
+        let p = translate(&e, &mut |_| at(0, 0)).unwrap();
         assert_eq!(p.body.matches("op_tex(").count(), 1);
     }
 
@@ -1092,7 +1114,7 @@ mod tests {
     fn images_without_a_slot_draw_flat_in_their_place() {
         let flat = [0.1, 0.2, 0.3, 1.];
         let mut slots = |id: u64| match id {
-            0..2 => Picture::Slot(id as u32),
+            0..2 => at(id as u32, 0),
             _ => Picture::Flat(flat),
         };
         let mut lookup = ImageLookup::uv(5, Filtering::Bilinear);
@@ -1106,9 +1128,21 @@ mod tests {
         assert_eq!(p.body.matches("op_flat(").count(), 1);
         assert!(p.params.contains(&flat.map(|v| v as f32)));
         assert!(p.per_pixel());
-        // A slot the shader has no name for can't be drawn.
-        let past = MAX_IMAGES as u32;
-        assert!(translate(&image(1), &mut |_| Picture::Slot(past)).is_none());
+        // A stack the shader has no name for can't be drawn.
+        let past = STACKS as u32;
+        assert!(translate(&image(1), &mut |_| at(past, 0)).is_none());
+    }
+
+    #[test]
+    fn materials_that_differ_only_in_pictures_share_code() {
+        // Layer 0's row must not be shared with the black next to it.
+        let e = |id| {
+            let black = Expr::Const([0.; 3]);
+            Expr::mix(Mix::Blend, Expr::scalar(0.5), black, image(id))
+        };
+        let [a, b] = [0, 7].map(|k| translate(&e(k), &mut |id| at(2, id as u32)).unwrap());
+        assert_eq!(a.body, b.body);
+        assert!(b.params.contains(&[7., 0., 0., 0.]));
     }
 
     #[test]
@@ -1117,16 +1151,13 @@ mod tests {
             vector: Expr::mesh_uv(Some("Second".into()), [2., 2.], 0.),
             ..ImageLookup::uv(1, Filtering::Nearest)
         };
-        let p = translate(&Expr::ImageColor(Box::new(lookup)), &mut |_| {
-            Picture::Slot(0)
-        })
-        .unwrap();
+        let p = translate(&Expr::ImageColor(Box::new(lookup)), &mut |_| at(0, 0)).unwrap();
         assert_eq!(p.uv_map.as_deref(), Some("Second"));
     }
 
     #[test]
     fn module_dispatches_by_code() {
-        let p = translate(&image(1), &mut |_| Picture::Slot(3)).unwrap();
+        let p = translate(&image(1), &mut |_| at(3, 0)).unwrap();
         let m = module(&[p.body.clone(), p.body]);
         assert!(m.contains("case 2u: { return op_m2(s0, s1, s2, b); }"));
         assert!(m.contains("op_img3"));

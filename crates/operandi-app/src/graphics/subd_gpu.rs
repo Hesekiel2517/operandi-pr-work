@@ -1772,23 +1772,6 @@ fn patch_pipeline_layout(
 }
 
 impl PatchPipelines {
-    /// Makes the pipelines again for new scene group layouts; what the
-    /// items keep on the card stays.
-    pub(crate) fn set_scene_layouts(
-        &mut self,
-        device: &wgpu::Device,
-        groups: [&wgpu::BindGroupLayout; 3],
-    ) {
-        self.pipeline_layout = patch_pipeline_layout(device, groups, &self.layout);
-        self.raster = PatchRaster::new(
-            device,
-            &self.pipeline_layout,
-            &self.shader,
-            self.raster.samples,
-        );
-        self.alternate_raster = None;
-    }
-
     pub fn new(
         device: &wgpu::Device,
         samples: u32,

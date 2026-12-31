@@ -586,13 +586,13 @@ fn the_plane_wins_over_the_background() {
 }
 
 #[test]
-fn tools_that_join_later_say_so() {
+fn tools_that_dont_join_say_so() {
     let mut e = editor(strips(0.5), joining(0));
     e.dispatch(Command::Mode(Mode::Edge)).unwrap();
     e.scene.selection.edges = vec![(0, 1), (6, 7)].into();
     e.dispatch(Command::Activate(Tool::EdgeExtend)).unwrap();
     let label = Tool::EdgeExtend.label();
-    let said = format!("{label} doesn't join at the center yet");
+    let said = format!("{label} doesn't join at the center");
     assert_eq!(e.symmetry_notice(), Some(said));
     e.dispatch(Command::Symmetry(Symmetry::x())).unwrap();
     assert_eq!(e.symmetry_notice(), None);

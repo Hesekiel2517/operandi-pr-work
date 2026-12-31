@@ -587,6 +587,7 @@ impl Operandi {
         self.timeline_dialog(ctx);
         self.actors_dialog(ctx);
         self.graph_editor_window(ctx);
+        self.end_lost_curve_drag();
         self.channel_links_window(ctx);
         self.setup_outline(ctx);
         self.schematic_window(ctx);

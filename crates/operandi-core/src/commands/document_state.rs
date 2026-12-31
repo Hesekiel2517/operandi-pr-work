@@ -23,8 +23,8 @@ impl Editor {
     /// stays where it is.
     pub fn swap_document_state(&mut self, other: &mut Editor) {
         let (a, b) = (self, other);
-        a.cancel_channel_haul_drag();
-        b.cancel_channel_haul_drag();
+        a.cancel_animation_drags();
+        b.cancel_animation_drags();
         swap(&mut a.scene, &mut b.scene);
         swap(&mut a.kit_observers, &mut b.kit_observers);
         if a.scene.tool_curve_stack.is_some() || b.scene.tool_curve_stack.is_some() {

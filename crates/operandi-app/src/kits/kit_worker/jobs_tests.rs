@@ -63,6 +63,11 @@ impl Bench {
         std::fs::write(source.join("kit.toml"), manifest).unwrap();
         std::fs::write(source.join(LOCK_FILE), lock).unwrap();
         std::fs::write(source.join("entry.py"), entry).unwrap();
+        self.install(id, &source);
+    }
+
+    /// Installs the kit in the folder `source` and turns it on.
+    fn install(&mut self, id: &str, source: &Path) {
         self.app.execute(&format!(
             "operandi.kit.install path:{{{}}}",
             source.display()
@@ -701,6 +706,54 @@ fn a_kits_click_tool_with_the_app_program() {
     assert_ne!(answer["result"]["isError"], true, "{answer}");
     assert_eq!(studs(&bench.app), 2, "{answer}");
     assert!(bench.app.editor.session.live.is_none());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
+/// The Rust example's Pin, built and packed by its own script: one Undo per
+/// press while it is on, and one for all of it after Drop.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_compiled_kits_click_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("pins");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits/rust_demo");
+    let packed = bench.root.join("rust_demo");
+    let built = std::process::Command::new("python3")
+        .arg(example.join("package.py"))
+        .arg(&packed)
+        .env("CARGO_TARGET_DIR", bench.root.join("build"))
+        .status()
+        .unwrap();
+    assert!(built.success());
+    bench.install("rust_demo", &packed);
+    let before = bench.app.editor.scene.items.len();
+    let pins = |app: &Operandi| {
+        let items = app.editor.scene.items.iter();
+        items.filter(|item| item.name.starts_with("Pin")).count()
+    };
+    let click = |x: f64| {
+        format!(
+            "tool.event kit.rust_demo.pin {{[{{\"kind\":\"press\",\"position\":[{x},0,0]}},\
+             {{\"kind\":\"drag\",\"position\":[{x},0,1]}},\
+             {{\"kind\":\"release\",\"position\":[{x},0,1]}}]}}"
+        )
+    };
+    bench.app.execute("tool.set kit.rust_demo.pin on");
+    for count in 1..=3 {
+        bench.app.execute(&click(f64::from(count)));
+        assert_eq!(pins(&bench.app), count as usize, "{}", bench.app.status);
+    }
+    bench.app.execute("app.undo");
+    assert_eq!(pins(&bench.app), 2);
+    // The kit goes on from the older state.
+    bench.app.execute(&click(9.));
+    assert_eq!(pins(&bench.app), 3, "{}", bench.app.status);
+    let steps = bench.labels().len();
+    bench.app.execute("tool.set kit.rust_demo.pin off");
+    assert_eq!(bench.labels().len(), steps + 1, "{:?}", bench.labels());
     bench.app.execute("app.undo");
     assert_eq!(bench.app.editor.scene.items.len(), before);
 }

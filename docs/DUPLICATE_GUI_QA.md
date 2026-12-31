@@ -37,6 +37,10 @@ do this → expect that. Spec: `docs/specs/duplicate-tools/`.
 6. Drop (Space), Cmd+Z once → the copy is gone and the seam is open again.
 7. Item mode, select a mesh, Mirror, click → a new item "<name> (2)" next
    to it in the Items list, mirrored, with a positive Scale.
+8. A whole cube moved so it sits partly across X = 0, Mirror with Center at
+   0, tick Slice at Plane → one closed box, even on both sides, no overlap.
+   Switch Keep Side → the other part is mirrored instead. Drag the plane's
+   centre cube → the cut follows. In Items mode both rows are grey.
 
 ## Radial Sweep (was Lathe)
 

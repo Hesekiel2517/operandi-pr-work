@@ -3600,6 +3600,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "operandi-kit"
+version = "0.1.0"
+dependencies = [
+ "operandi-kit-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "operandi-kit-api"
 version = "0.1.0"
 dependencies = [
