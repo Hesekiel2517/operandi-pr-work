@@ -241,6 +241,13 @@ pub enum SelKind {
         number: u32,
         percent: f64,
     },
+    /// Seeded vertex picks with no shared edge.
+    #[serde(rename = "operandi.nonAdjacentVertices.selop")]
+    NonAdjacentVertices {
+        number: u32,
+        percent: f64,
+        seed: u32,
+    },
     /// Seeded polygon picks that share no vertices or edges unless allowed.
     #[serde(rename = "operandi.nonAdjacent.selop")]
     NonAdjacent {
@@ -449,6 +456,14 @@ impl SelKind {
                 },
             ),
             (
+                "Select Non-Adjacent Vertices",
+                SelKind::NonAdjacentVertices {
+                    number: 0,
+                    percent: 10.,
+                    seed: 0,
+                },
+            ),
+            (
                 "Select Non-Adjacent Polygons",
                 SelKind::NonAdjacent {
                     number: 0,
@@ -600,6 +615,7 @@ impl SelKind {
             Self::Normal { .. } => "Select by Normal",
             Self::Plane { .. } => "Select by Plane",
             Self::Distance { .. } => "Select by Distance",
+            Self::NonAdjacentVertices { .. } => "Select Non-Adjacent Vertices",
             Self::NonAdjacent { .. } => "Select Non-Adjacent Polygons",
             Self::RandomCount { .. } => "Select N Randomly",
             Self::RandomParts { .. } => "Select Random Parts",
@@ -1023,6 +1039,7 @@ impl SelOp {
             | SelKind::Previous { .. }
             | SelKind::SelectionSet { .. }
             | SelKind::Random { .. }
+            | SelKind::NonAdjacentVertices { .. }
             | SelKind::NonAdjacent { .. }
             | SelKind::RandomCount { .. }
             | SelKind::RandomParts { .. } => self.set_picks(el),
@@ -1169,6 +1186,23 @@ impl SelOp {
                     let key = (u64::from(*seed) << 32) | i as u64;
                     *o = crate::vertex_map_texture::random01(key) < p;
                 }
+            }
+            SelKind::NonAdjacentVertices {
+                number,
+                percent,
+                seed,
+            } => {
+                let options = crate::non_adjacent_vertices::NonAdjacentVertexOptions {
+                    number: *number,
+                    percentage: *percent,
+                    seed: *seed,
+                };
+                let picked = crate::non_adjacent_vertices::select(mesh, options)?;
+                let mut points = vec![false; mesh.vertices.len()];
+                for vertex in picked {
+                    points[vertex as usize] = true;
+                }
+                out = el.of_points(&points);
             }
             SelKind::NonAdjacent {
                 number,

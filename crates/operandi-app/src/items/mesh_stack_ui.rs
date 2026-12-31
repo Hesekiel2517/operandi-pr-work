@@ -564,7 +564,8 @@ fn rule_kind_rows(
     active_falloff: Option<&operandi_core::ShapeWeights>,
 ) {
     match kind {
-        SelKind::NonAdjacent { .. }
+        SelKind::NonAdjacentVertices { .. }
+        | SelKind::NonAdjacent { .. }
         | SelKind::RandomCount { .. }
         | SelKind::RandomParts { .. }
         | SelKind::Symmetric { .. }
@@ -785,6 +786,41 @@ fn other_rule_rows(
 ) {
     use crate::form::{Unit, rows};
     match kind {
+        SelKind::NonAdjacentVertices {
+            number,
+            percent,
+            seed,
+        } => {
+            rows::number_d(
+                ui,
+                "Seed",
+                seed,
+                0,
+                Unit::Count,
+                0..=u32::MAX,
+                "Changes the repeatable selection order",
+            );
+            rows::number_d(
+                ui,
+                "Number",
+                number,
+                0,
+                Unit::Count,
+                0..=u32::MAX,
+                "How many vertices; 0 uses Percentage",
+            );
+            ui.add_enabled_ui(*number == 0, |ui| {
+                rows::number_d(
+                    ui,
+                    "Percentage",
+                    percent,
+                    10.,
+                    Unit::Percent,
+                    0.0..=100.0,
+                    "The share requested when Number is 0",
+                );
+            });
+        }
         SelKind::NonAdjacent {
             number,
             percent,
