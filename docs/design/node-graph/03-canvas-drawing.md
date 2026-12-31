@@ -578,6 +578,9 @@ sizes are *provisional* and belong to the theme, not to this page.
   - the row is there **whether or not its port is mapped**, because the
     choice says what the node does. Its `integer` port (NG-25b) shows as
     the node's other ports do: always on a value node, in and out;
+  - on a Mesh Stack the row is not a port of the stack by itself: it
+    joins the stack's edge (NG-467) and the mesh's own node only once it
+    is mapped (NG-288c) or wired. A compact box leaves it out until then;
   - while its input is wired, the row shows the name of the choice it
     receives, greyed, and doesn't open (NG-95);
   - a compact node keeps the choice in its detail line.
