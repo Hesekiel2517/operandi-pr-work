@@ -76,6 +76,9 @@ pub(super) struct RawItem {
     pub(super) tags: BTreeMap<String, String>,
     /// Channels kept in a data block (`BCHN`): name → block number (LMO-50).
     pub(super) blocks: BTreeMap<String, u32>,
+    /// Its lists (`ACHN`): the setting, and the number of the `ARRY` that
+    /// holds the values (LMO-112).
+    pub(super) lists: BTreeMap<String, u32>,
 }
 
 impl RawItem {
@@ -138,6 +141,8 @@ pub(super) struct Extras {
     pub(super) sim_cache: super::sim_cache_import::SimCache,
     /// The picks of selections on Mesh Operations (`DATA`), by number.
     pub(super) blocks: BTreeMap<u32, super::mesh_op_selection_import::Picks>,
+    /// The values of the items' lists of numbers (`ARRY`), by number.
+    pub(super) lists: BTreeMap<u32, Vec<f64>>,
     /// The mesh items some polygons of which were skipped, so the file's
     /// polygon and edge numbers aren't ours.
     pub(super) gaps: BTreeSet<u32>,
@@ -324,6 +329,10 @@ fn read_item(
             b"BCHN" => {
                 let name = s.string(c)?;
                 item.blocks.insert(name, s.u32()?);
+            }
+            b"ACHN" => {
+                let name = s.string(c)?;
+                item.lists.insert(name, s.u32()?);
             }
             b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
             b"GRAD" => {
@@ -528,6 +537,10 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 Some((number, picks)) => _ = extras.blocks.insert(number, picks),
                 None => *skipped_chunks.entry("DATA".into()).or_default() += 1,
             },
+            b"ARRY" => match super::mesh_op_list_import::read(&mut r, c)? {
+                Some((number, list)) => _ = extras.lists.insert(number, list),
+                None => *skipped_chunks.entry("ARRY".into()).or_default() += 1,
+            },
             b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
             b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
                 super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
@@ -656,12 +669,23 @@ fn polygons_chunk(
         _ => None,
     };
     layer.latest.clear();
-    if &kind == b"HCRV" && hermite_curves(r, layer, c)? {
+    let curve = match &kind {
+        b"HCRV" => Some(crate::curves::CurveKind::Curve {
+            start_control: false,
+            end_control: false,
+        }),
+        b"LINE" => Some(crate::curves::CurveKind::Line),
+        b"BCRV" => Some(crate::curves::CurveKind::Bezier),
+        _ => None,
+    };
+    if let Some(curve) = curve
+        && curves(r, layer, curve, c)?
+    {
         return Ok(());
     }
     if representation.is_none() {
         layer.gaps = true;
-        // Curves (BCRV, CURV, BEZR), text, bones and other types
+        // Curves (CURV, BEZR), closed lines, text, bones and other types
         // don't share the face record layout (a B-spline curve
         // stores more after its count), so their records aren't
         // parsed: the whole chunk is skipped and named in the
@@ -859,17 +883,32 @@ fn skip_map_records(
     Ok(())
 }
 
-/// `HCRV` curves (spec lxo-import-anim-rig LXA-140 fixture): per curve a
-/// count, a flags word and that many point indices (provisional reading,
+/// `HCRV` curves (spec lxo-import-anim-rig LXA-140 fixture), `LINE`
+/// polylines and `BCRV` Beziers (lxo-mesh-operations LMO-117 and 138
+/// scenes; a Bezier's points are anchor, handle, handle, anchor): per curve a count, a
+/// flags word and that many point indices (provisional reading,
 /// LXO-AR-Q06). Imported as open curves; returns false (and reads
 /// nothing) when the chunk doesn't fit that layout.
-fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) -> Result<bool> {
+fn curves(
+    r: &mut Reader<'_>,
+    layer: &mut Layer,
+    curve: crate::curves::CurveKind,
+    c: &mut Control<'_>,
+) -> Result<bool> {
+    /// The flags of every open line and Bezier seen; what others mean isn't known.
+    const OPEN: u32 = 0x1a00;
     let start = r.pos;
     let mut curves: Vec<Vec<u32>> = Vec::new();
     let fits = (|| -> Result<bool> {
         while !r.done() {
             let n = (r.u16()? & 0x3ff) as usize;
-            let _flags = r.u32()?;
+            let flags = r.u32()?;
+            let hermite = matches!(curve, crate::curves::CurveKind::Curve { .. });
+            // A Bezier span takes three points more.
+            let whole = curve != crate::curves::CurveKind::Bezier || n % 3 == 1;
+            if !(whole && (hermite || flags == OPEN)) {
+                return Ok(false);
+            }
             let mut v = Vec::with_capacity(n);
             for _ in 0..n {
                 let i = r.vx()?;
@@ -904,10 +943,7 @@ fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) ->
         });
         layer.representations.push(PolygonRepresentation::Polyline {
             closed: false,
-            curve: crate::curves::CurveKind::Curve {
-                start_control: false,
-                end_control: false,
-            },
+            curve,
         });
     }
     Ok(true)

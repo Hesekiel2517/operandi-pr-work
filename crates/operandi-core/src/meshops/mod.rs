@@ -29,6 +29,7 @@ pub(crate) mod meshop_arc;
 pub(crate) mod meshop_assign_selection_set;
 pub(crate) mod meshop_bend;
 pub mod meshop_bend_box;
+pub(crate) mod meshop_bevel_profile;
 pub(crate) mod meshop_bezier_deformer;
 pub(crate) mod meshop_bridge;
 pub mod meshop_cable_geometry;

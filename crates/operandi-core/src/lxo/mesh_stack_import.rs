@@ -14,6 +14,7 @@
 use super::actions::PLACEHOLDER;
 use super::mesh_op_deformer_import::{self, Deformers};
 use super::mesh_op_falloff_import::{self, Falloffs};
+use super::mesh_op_list_import::{self, PLACES, Places};
 use super::mesh_op_selection_import::{self, File, Selection};
 use super::mesh_op_words::{from_number, from_word};
 use super::morph_influence_import::{self, MorphOps};
@@ -21,9 +22,12 @@ use super::phase1::{Extras, RawItem, Value};
 use super::{Control, Report, Result};
 use crate::Scene;
 use crate::animation::ChannelKey;
+use crate::curve_ops::{KEEP, REMOVE};
 use crate::merge_sources::{BASE_MESH, FINISHED, MESH_LAYER_KEY, MeshLayer};
 use crate::mesh_stack::{MeshOp, OpKind};
 use crate::meshop_types::{Field, FieldKind, OpDef, op_def};
+use crate::meshops::meshop_bevel_profile::{POLYGON_BEVEL, PROFILE_CURVE};
+use crate::meshops::meshop_loop_slice::LOOP_SLICE;
 use serde_json::{Map, Value as Json, json};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,8 +53,21 @@ const MERGE_MESHES: &str = "pmodel.meshmerge";
 const MERGE_GRAPH: &str = "pmodel.meshmerge.graph";
 /// The links from an item group to its members, in their order.
 const MEMBERS: &str = "itemGroups";
+const CLONE: &str = "effector.clone.item";
+/// The link from a mesh to the clone that copies it (LMO-119).
+const COPIED: &str = "clone.graph";
+const WORLD: &str = "useWorldXfrm";
+/// How far from no move, turn or scale still counts as none.
+const STILL: f64 = 1e-6;
 const BRIDGE: &str = "edge.bridge.item";
 const SLICE: &str = "poly.knife.item";
+const RADIAL_SWEEP: &str = "radial.sweep.item";
+const CURVE_EXTRUDE: &str = "curve.extrude.item";
+/// Path Type's place for a path of straight lines.
+const PEN_PATH: u32 = 3;
+/// The item that gives a bevel a profile. It does nothing on any other
+/// step, an Edge Bevel included (LMO-111).
+const PROFILE: &str = "pmodel.profileGenCurve";
 /// Merge Hierarchy is an item tag, not a setting (MMS-60).
 const HIERARCHY_TAG: &str = "mmHY";
 /// `selectionType`'s number is a four-letter code (LMO-08).
@@ -60,17 +77,19 @@ const POLYGONS: f64 = 0x504f_4c59 as f64;
 /// that is on the mesh, and the generators linked to it by [`TOOL`].
 #[rustfmt::skip]
 const RECIPES: &[(&str, &str, &[&str])] = &[
-    ("array.clone.item", "effector.clone.item", &["pmodel.array"]),
-    ("mirror.clone.item", "effector.clone.item", &["pmodel.mirror"]),
-    ("linear.clone.item", "effector.clone.item", &["pmodel.linear"]),
-    ("radial.array.item", "effector.clone.item", &["pmodel.helix"]),
-    ("scatter.clone.item", "effector.clone.item", &["pmodel.scatter"]),
-    ("curve.clone.item", "effector.clone.item", &["gen.pathsteps.item", "pmodel.pathGenCurve"]),
-    ("pen.clone.item", "effector.clone.item", &["pmodel.penGen"]),
-    ("radial.sweep.item", "effector.sweep.item", &["pmodel.helix"]),
-    ("curve.extrude.item", "effector.sweep.item", &["gen.pathsteps.item", "pmodel.pathGenCurve"]),
+    ("array.clone.item", CLONE, &["pmodel.array"]),
+    ("mirror.clone.item", CLONE, &["pmodel.mirror"]),
+    ("linear.clone.item", CLONE, &["pmodel.linear"]),
+    ("radial.array.item", CLONE, &["pmodel.helix"]),
+    ("scatter.clone.item", CLONE, &["pmodel.scatter"]),
+    ("curve.clone.item", CLONE, &["gen.pathsteps.item", "pmodel.pathGenCurve"]),
+    ("pen.clone.item", CLONE, &["pmodel.penGen"]),
+    (RADIAL_SWEEP, "effector.sweep.item", &["pmodel.helix"]),
+    (CURVE_EXTRUDE, "effector.sweep.item", &["gen.pathsteps.item", "pmodel.pathGenCurve"]),
+    (CURVE_EXTRUDE, "effector.sweep.item", &["pmodel.penGen"]),
     ("curve.slice.item", "effector.cutter.item", &["gen.pathsteps.item", "pmodel.pathGenCurve"]),
     ("pen.slice.item", "effector.cutter.item", &["pmodel.penGen"]),
+    (POLYGON_BEVEL, POLYGON_BEVEL, &[PROFILE]),
     ("prim.slice.item", "effector.cutter.item", &["content.preset.item", "gen.primitive.item"]),
 ];
 
@@ -83,10 +102,12 @@ const SOURCES: &[(&str, &str, &str)] = &[
     ("solidDrill.meshop.item", "solidDrill.graph", "driver"),
     ("axisDrill.meshop.item", "axisDrill.graph", "driver"),
     (MERGE_MESHES, MERGE_GRAPH, "sources"),
+    (CLONE, COPIED, "sources"),
     ("surfaceConstraint.meshop.item", "surfaceConstraint.graph", "surface"),
     ("uvtransform", "uvtransform.graph", "target"),
     ("laceGeom", "laceGeom.graph", "guide"),
     ("curve.rebuildSpan", "curve.rebuildSpan.graph", "alignmentMesh"),
+    (PROFILE, "pmodel.profileGenCurve.curvegraph", PROFILE_CURVE),
     ("pmodel.pathGenCurve", "pmodel.pathGenCurve.curvegraph", "curveItem"),
     ("pmodel.penGen", "pmodel.penGen.graph", "curveItem"),
 ];
@@ -100,9 +121,17 @@ const DISPLAY_ONLY: &[&str] = &[
     "handleId", "handleLineWidth", "alpha1", "alpha2", "alphaN",
 ];
 
+/// Settings that work without a row of their own here.
+#[rustfmt::skip]
+const UNSEEN: &[(&str, &str)] = &[
+    ("array.clone.item", "jitX"), ("array.clone.item", "jitY"), ("array.clone.item", "jitZ"),
+    ("array.clone.item", "angH"), ("array.clone.item", "angB"),
+    ("array.clone.item", "sclX"), ("array.clone.item", "sclY"), ("array.clone.item", "sclZ"),
+];
+
 /// A setting that changes nothing in the reference: how a Push reads its
 /// falloff (LMO-90).
-const NO_EFFECT: (&str, &str) = ("xfrm.push.item", "useWorldXfrm");
+const NO_EFFECT: (&str, &str) = ("xfrm.push.item", WORLD);
 
 /// The steps made, by the Modo items' reference IDs.
 #[derive(Default)]
@@ -143,8 +172,7 @@ type Incoming<'a> = BTreeMap<u32, Vec<(&'a str, u32, u32)>>;
 /// Whether items of type `kind` are Mesh Operations or part of one, which
 /// this module brings in or reports.
 pub(super) fn handled(kind: &str) -> bool {
-    // The switch beside every Bridge only says what the reference draws.
-    is_step(kind) || matches!(kind, "cmRangeToArray" | FOLDER)
+    is_step(kind) || kind == FOLDER || mesh_op_list_import::makes_list(kind)
 }
 
 /// Whether items of type `kind` become a step, alone or with others.
@@ -182,6 +210,7 @@ fn lost_deformer(kind: &str) -> bool {
 fn here(name: &str) -> &str {
     match name {
         "segs" | "level" => "segments",
+        "curveCage" => "cage",
         _ => name,
     }
 }
@@ -276,7 +305,9 @@ pub(super) fn create(
         report.notes.extend(crate::mesh_stack::break_loops(scene));
     }
     let parts = items.values().filter(|i| is_step(&i.kind));
-    for loose in parts.filter(|i| !steps.ops.contains_key(&i.id)) {
+    // Where a profile does nothing, its step says so.
+    let told = |i: &RawItem| i.kind == PROFILE && i.link(TOOL).is_some();
+    for loose in parts.filter(|i| !steps.ops.contains_key(&i.id) && !told(i)) {
         report.omit(format!(
             "“{}” items that aren't on an imported mesh",
             loose.kind
@@ -290,6 +321,7 @@ pub(super) fn create(
         report.omit(format!("“{}” deformers", item.kind));
     }
     list.report(&steps, extras, report);
+    mesh_op_list_import::report(items, extras, report);
     list.merge(scene, &steps);
     mesh_layers(scene, items, &steps);
     mesh_op_selection_import::settle_numbers(scene, numbered, lost, report);
@@ -547,6 +579,7 @@ impl<'a> Step<'a> {
         let generator = |kind: &str| RECIPES.iter().any(|(.., g)| g.contains(&kind));
         let mut generators: Vec<&RawItem> = into(item)
             .filter(|(_, graph, from, _)| *graph == TOOL && generator(&from.kind))
+            .filter(|(.., from, _)| from.kind != PROFILE || item.kind == POLYGON_BEVEL)
             .map(|(_, _, from, _)| from)
             .collect();
         generators.sort_by_key(|i| &i.kind);
@@ -591,8 +624,31 @@ impl<'a> Step<'a> {
                 if self.kind == SLICE {
                     values.slice_axis(read("axis"));
                 }
+                if matches!(self.kind, RADIAL_SWEEP | CURVE_EXTRUDE) {
+                    // A sweep of edges keeps its source (LMO-147).
+                    let source = if self.on_polygons() { REMOVE } else { KEEP };
+                    values.set("source", json!(source));
+                }
+                let pen = self.parts.iter().any(|part| part.kind == "pmodel.penGen");
+                if self.kind == CURVE_EXTRUDE && pen {
+                    values.set("type", json!(PEN_PATH));
+                }
+                if self.kind == LOOP_SLICE {
+                    match mesh_op_list_import::places(self.parts[0], on.1, extras) {
+                        Places::Empty => {}
+                        Places::Own(places) => _ = values.set(PLACES, json!(places)),
+                        Places::Unknown => values.lose(PLACES),
+                    }
+                }
                 values.leftovers(&self.parts, extras);
-                self.sources(&mut values, scene, on);
+                let selected = self.links.iter().any(|(_, g, ..)| *g == SELECTION);
+                let polygons = scene.item(on.0).map_or(0, |i| i.mesh.faces.len());
+                if self.kind == CURVE_EXTRUDE && !self.on_polygons() && !selected && polygons > 1 {
+                    // The reference sweeps their edges, inner ones too.
+                    let what = "sweep of the edges of several polygons (the polygons are swept)";
+                    values.lost.insert(what.to_owned());
+                }
+                self.sources(&mut values, scene, on, extras);
                 let source = mesh_op_falloff_import::Source {
                     items: on.1,
                     extras,
@@ -637,6 +693,10 @@ impl<'a> Step<'a> {
             .map(|(_, _, from, _)| *from)
             .partition(|from| mesh_op_falloff_import::is_falloff(&from.kind));
         for other in others {
+            if other.kind == PROFILE {
+                report.omit("bevel profiles on steps they don't change");
+                continue;
+            }
             op.enabled = false;
             report.omit(format!(
                 "“{}” items on mesh operations (their steps come in switched off)",
@@ -690,6 +750,7 @@ impl<'a> Step<'a> {
         values: &mut Values<'_>,
         scene: &Scene,
         (mesh, items): (u64, &BTreeMap<u32, RawItem>),
+        extras: &Extras,
     ) {
         let hierarchy = self.parts[0].tags.get(HIERARCHY_TAG);
         let hierarchy = hierarchy.is_some_and(|on| on == "1");
@@ -734,12 +795,67 @@ impl<'a> Step<'a> {
         if self.kind == MERGE_MESHES {
             values.set("hierarchy", json!(hierarchy));
         }
+        if self.links.iter().any(|(_, graph, ..)| *graph == COPIED) {
+            self.copied(values, scene, mesh, extras);
+        } else if self.parts[0].kind == CLONE {
+            // It only matters to a clone of other meshes.
+            values.map.remove(WORLD);
+        }
         if self.kind == BRIDGE {
-            let polygons = matches!(
-                self.parts[0].channels.get("selectionType"),
-                Some(Value::Number(n)) if *n == POLYGONS
-            );
-            values.set("selectionType", json!(u32::from(polygons)));
+            values.set("selectionType", json!(u32::from(self.on_polygons())));
+        }
+    }
+
+    /// Whether the operation works on polygons, not on edges or points
+    /// (LMO-08).
+    fn on_polygons(&self) -> bool {
+        let kind = self.parts[0].channels.get("selectionType");
+        matches!(kind, Some(Value::Number(n)) if *n == POLYGONS)
+    }
+
+    /// Names what isn't measured about a clone of other meshes, on mesh
+    /// `mesh` (LMO-120, 125, 132 to 134).
+    fn copied(&self, values: &mut Values<'_>, scene: &Scene, mesh: u64, extras: &Extras) {
+        let world = |id: u64| scene.world_matrix(id).unwrap_or_default();
+        let still = |m: glam::DMat4| m.abs_diff_eq(glam::DMat4::IDENTITY, STILL);
+        let own = world(mesh);
+        let (scale, turn, _) = own.to_scale_rotation_translation();
+        let turned = turn.angle_between(glam::DQuat::IDENTITY) > STILL;
+        let along_curve = self.kind == "curve.clone.item" || self.kind == "pen.clone.item";
+        let mut sources = values.map.get("sources").and_then(Json::as_array);
+        let moved = (sources.iter_mut().flat_map(|list| list.iter()))
+            .filter_map(Json::as_u64)
+            .any(|id| !still(world(id)));
+        let generator_off = self.parts[1..].iter().any(|part| {
+            let world = Setting::read(&[part], extras, WORLD);
+            world.is_some_and(|w| matches!(w.value, Value::Number(n) if *n == 0.))
+        });
+        let unlike = [
+            (
+                self.kind == "scatter.clone.item",
+                "scattered another way here",
+            ),
+            (
+                !scale.abs_diff_eq(glam::DVec3::ONE, STILL),
+                "on a scaled mesh",
+            ),
+            (
+                turned && self.kind != "linear.clone.item",
+                "on a turned mesh",
+            ),
+            (along_curve && moved, "of a moved mesh along a curve"),
+            (
+                generator_off,
+                "with Use World Transform off on its generator",
+            ),
+        ];
+        for (_, what) in unlike.iter().filter(|(is, _)| *is) {
+            values.lost.insert(format!("places of the copies ({what})"));
+        }
+        // "..." is all of them; what others mean isn't known.
+        let index = Setting::read(&self.parts, extras, "sourceIndex");
+        if index.is_some_and(|i| !matches!(i.value, Value::Text(all) if all == "...")) {
+            values.lose("sourceIndex");
         }
     }
 
@@ -818,10 +934,19 @@ struct Values<'a> {
 
 impl<'a> Values<'a> {
     fn new(def: &'a dyn OpDef, kind: &'a str) -> Self {
-        let map = match def.defaults() {
+        let mut map = match def.shown(def.defaults()) {
             Json::Object(map) => map,
             _ => Map::new(),
         };
+        // What the step leaves out while it is unchanged.
+        for field in def.fields() {
+            let empty = match field.kind {
+                FieldKind::Check => json!(false),
+                FieldKind::Item => json!(0),
+                _ => continue,
+            };
+            map.entry(field.key.to_string()).or_insert(empty);
+        }
         Self {
             def,
             kind,
@@ -854,17 +979,26 @@ impl<'a> Values<'a> {
         let def = self.def;
         for field in def.fields() {
             let key: &str = &field.key;
-            if is_link(field) {
+            // What a Bridge works on is set later.
+            if is_link(field) || key == "selectionType" {
                 continue;
             }
             let found = match (key, read(key)) {
                 ("segments", None) => read("segs"),
+                ("cage", None) => read("curveCage"),
                 (_, found) => found,
             };
             let Some(found) = found else {
                 continue;
             };
-            let Some(value) = self.convert(field, found.value) else {
+            // No segments is one (LMO-138).
+            let none = matches!(found.value, Value::Number(n) if *n == 0.);
+            let value = if self.kind == POLYGON_BEVEL && key == "segments" && none {
+                Some(json!(1))
+            } else {
+                self.convert(field, found.value)
+            };
+            let Some(value) = value else {
                 if found.changed {
                     self.lose(key);
                 }
@@ -872,7 +1006,8 @@ impl<'a> Values<'a> {
             };
             let same = self.map.get(key) == Some(&value);
             let unused =
-                matches!(field.kind, FieldKind::Hidden) || def.unsupported_fields().contains(&key);
+                matches!(field.kind, FieldKind::Hidden) && !UNSEEN.contains(&(self.kind, key));
+            let unused = unused || def.unsupported_fields().contains(&key);
             if !(same || self.set(key, value)) || (unused && !same) {
                 self.lose(key);
             }
@@ -927,7 +1062,11 @@ impl<'a> Values<'a> {
 
     /// Links mesh `id` to setting `key`.
     fn link(&mut self, key: &str, id: u64) -> bool {
-        match self.map.get(key) {
+        let empty = json!([]);
+        let field = self.def.fields().iter().find(|f| f.key == key);
+        let list = field.filter(|f| matches!(f.kind, FieldKind::Items));
+        // A list is saved only once it holds something.
+        match self.map.get(key).or(list.map(|_| &empty)) {
             Some(Json::Array(list)) => {
                 let mut list = list.clone();
                 list.push(json!(id));
@@ -966,7 +1105,11 @@ impl<'a> Values<'a> {
         for what in self.lost {
             report.omit(format!("{} {what} not imported", self.def.label()));
         }
-        OpKind::from_raw(self.kind, self.def.version(), Json::Object(self.map))
+        let version = self.def.version();
+        let map = Json::Object(self.map);
+        // As the step saves it, without what is unchanged.
+        let values = self.def.read(version, &map).unwrap_or(map);
+        OpKind::from_raw(self.kind, version, values)
     }
 }
 
