@@ -11,4 +11,7 @@
   `cycles_view_counts_kernels_while_it_waits`.
 - **Rerun `scripts/build-cycles.sh`** (ABI 57; 56 belongs to the open branch cycles-view-reuse-light).
 - By hand on a Mac: `live_start_on_a_mac_counts_kernels` (ignored) prints the counts of a real start.
+  Measured on an M1 Max with a new app identity and an empty Cycles cache (busy machine, so rough):
+  4 of 80 after 0.8 s, 72 after 19 s, 79 after 54 s, picture finished after 107 s. The last kernels
+  are the slow ones, so the note says so from 75 on.
 - Preview (F8) and the Render window (F9) don't count yet.

@@ -28,7 +28,7 @@ your graphics card once and keeps the result, so later starts take seconds.
 The wait can come back after a macOS update, or after an Operandi update
 that changes Cycles. While it waits, the view counts the render kernels
 (the pieces of Cycles that run on the graphics card) as they get ready,
-such as "12 of 80 render kernels loaded".
+such as "12 of 80 render kernels loaded". The last few take the longest.
 
 The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
 wire uses the **Active Meshes** and **Inactive Meshes** settings in
