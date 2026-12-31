@@ -88,3 +88,13 @@ fn choose(mesh: &Mesh, candidates: &[u32], target: usize, allow_shared_vertex: b
     }
     result
 }
+
+/// Whether a scene contains this selection operation.
+pub(crate) fn has_non_adjacent_selection(scene: &crate::Scene) -> bool {
+    scene.selection_items.items.iter().any(|item| {
+        matches!(
+            item.kind,
+            crate::meshop_selection::SelKind::NonAdjacent { .. }
+        )
+    })
+}
