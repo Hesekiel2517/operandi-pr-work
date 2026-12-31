@@ -296,7 +296,7 @@ pub(super) fn math_op_label(op: &str) -> &'static str {
     operandi_core::nodes::value_nodes::math_op(Some(op)).label
 }
 
-/// The line that sets Math piece `id`'s operation to `op` (#1193).
+/// The line that sets piece `id`'s operation to `op` (#1193).
 pub(crate) fn math_op_line(id: &str, op: &str) -> String {
     format!("operandi.rig.modifierSet piece:{id} op:{op}")
 }
@@ -957,7 +957,7 @@ impl Operandi {
         }
     }
 
-    /// #1193: a Math node's operations at the top of its right-click
+    /// #1193: a Math, Math Multi or Logic node's operations at the top of its right-click
     /// menu, the current one ticked (UIC-07). Picking one runs
     /// `operandi.rig.modifierSet op:` (one undo step). Returns whether
     /// one was picked; other pieces show nothing here.
@@ -971,28 +971,27 @@ impl Operandi {
             .parse::<u64>()
             .ok()
             .and_then(|id| self.editor.scene.animation.rig.piece(id))
-            .filter(|p| p.kind == "mod.math")
         else {
             return false;
         };
-        let current = operandi_core::rig::math_op(piece);
+        let Some(current) = operandi_core::rig::operation(piece) else {
+            return false;
+        };
+        let kind = piece.kind.trim_start_matches(operandi_core::rig::MOD);
         let mut picked = false;
         ui.label(egui::RichText::new("Operation").weak());
-        for op in operandi_core::nodes::value_nodes::MATH_OPS
-            .iter()
-            .map(|m| m.name)
-        {
+        for op in operandi_core::nodes::value_nodes::ops(kind) {
             // UIC-04: every entry has a tooltip (with its command line).
             if ui
-                .selectable_label(op == current, math_op_label(op))
+                .selectable_label(op == current, op.label)
                 .on_hover_text(format!(
-                    "Out = {}\noperandi.rig.modifierSet piece:{id} op:{op}",
-                    operandi_core::rig::math_formula(op)
+                    "{}\noperandi.rig.modifierSet piece:{id} op:{}",
+                    op.formula, op.name
                 ))
                 .clicked()
             {
                 if op != current {
-                    lines.push(math_op_line(id, op));
+                    lines.push(math_op_line(id, op.name));
                 }
                 picked = true;
             }

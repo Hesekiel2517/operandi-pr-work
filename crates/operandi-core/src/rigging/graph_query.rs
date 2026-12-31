@@ -168,13 +168,16 @@ fn node_json(e: &Editor, ctx: &Ports<'_>, n: &Node, layout: Option<Value>) -> Va
     let ports = |list: &[String], d: Direction| -> Vec<Value> {
         list.iter().map(|p| port_json(e, ctx, n, p, d)).collect()
     };
+    // The offer of one more input isn't a port yet (NG-26).
+    let real = |p: &&String| !rig_schematic::is_offer(&e.scene, n, p);
+    let inputs: Vec<String> = n.inputs.iter().filter(real).cloned().collect();
     let mut v = json!({
         "key": n.key,
         "kind": kind_of(n),
         "name": n.label,
         "target": n.key,
         "state": if n.broken { vec!["broken"] } else { vec!["enabled"] },
-        "inputs": ports(&n.inputs, Direction::Input),
+        "inputs": ports(&inputs, Direction::Input),
         "outputs": ports(&n.outputs, Direction::Output),
         "parent": parent_json(e, &n.key),
     });
@@ -395,11 +398,14 @@ fn value_node_json(node: &value_nodes::ValueNode) -> serde_json::Map<String, Val
     out.insert("valueNode".into(), json!(node.id));
     out.insert("settings".into(), Value::Array(settings));
     out.insert("materialx".into(), json!(node.materialx));
-    if node.id == "math" {
-        let ops: Vec<Value> = value_nodes::MATH_OPS
-            .iter()
-            .map(|m| json!({ "op": m.name, "formula": m.formula, "materialx": m.materialx }))
-            .collect();
+    let ops: Vec<Value> = value_nodes::ops(node.id)
+        .iter()
+        .map(|m| {
+            let materialx = Some(m.materialx).filter(|x| !x.is_empty());
+            json!({ "op": m.name, "formula": m.formula, "materialx": materialx })
+        })
+        .collect();
+    if !ops.is_empty() {
         out.insert("ops".into(), Value::Array(ops));
     }
     out

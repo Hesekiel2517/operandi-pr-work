@@ -39,6 +39,8 @@ pub struct RigResult {
     /// their children): the evaluated scene places these at `world`;
     /// the others follow their (driven) channels through the hierarchy.
     pub placed: HashSet<u64>,
+    /// What each modifier's own output holds (`rig::OUT`), by piece.
+    pub outputs: std::collections::BTreeMap<u64, f64>,
 }
 
 /// Per-item memo (eval_state.rs keeps one per document).
@@ -158,9 +160,11 @@ pub fn would_loop(after: &Scene) -> Option<String> {
     let broken = broken_pieces(after);
     let piece = broken.iter().next()?;
     let p = after.animation.rig.piece(*piece)?;
-    let name = after
-        .item(p.item)
-        .map_or_else(|| format!("item {}", p.item), |i| i.name.clone());
+    let name = after.item(p.item).map_or_else(
+        // A modifier that drives no item yet.
+        || crate::rig_list::name(p),
+        |i| i.name.clone(),
+    );
     Some(format!("This would make {name} depend on itself"))
 }
 
@@ -174,7 +178,7 @@ pub fn evaluate_cached(scene: &Scene, cache: &mut RigCache) -> RigResult {
     let broken = broken_pieces(scene);
     // Links and modifiers first (RG-01): they feed channels the local
     // matrices read.
-    let (working, driven) = channels_stage(scene, &broken);
+    let (working, driven, outputs) = channels_stage(scene, &broken);
     let scene = working.as_ref().unwrap_or(scene);
     let moved = driven
         .iter()
@@ -190,6 +194,7 @@ pub fn evaluate_cached(scene: &Scene, cache: &mut RigCache) -> RigResult {
         broken,
         driven,
         placed,
+        outputs,
         ..Default::default()
     };
     if affected.is_empty() {
@@ -696,7 +701,8 @@ fn path_point(scene: &Scene, curve: u64, world: DMat4, p: &Piece) -> Option<(DVe
 /// an export can evaluate it at other times (§8 USD). `None` when the rig
 /// changes nothing.
 pub fn apply(scene: &Scene, result: &RigResult, keep_source: bool) -> Option<Scene> {
-    if result.world.is_empty() && result.driven.is_empty() {
+    // A modifier that drives nothing yet still has a value to show.
+    if result.world.is_empty() && result.driven.is_empty() && result.outputs.is_empty() {
         return None;
     }
     let mut out = scene.clone();
@@ -716,6 +722,9 @@ pub fn apply(scene: &Scene, result: &RigResult, keep_source: bool) -> Option<Sce
     }
     for (k, v) in &result.driven {
         let _ = crate::animation::write(&mut out, k, *v);
+        if k.channel == "visible" {
+            out.follow_driven_visible(k.item);
+        }
     }
     let world_of = |id: u64| -> DMat4 {
         result
@@ -748,6 +757,7 @@ pub fn apply(scene: &Scene, result: &RigResult, keep_source: bool) -> Option<Sce
         item.transform_stack = None;
     }
     out.animation.rig.pieces.clear();
+    out.animation.rig.outputs = result.outputs.clone();
     if keep_source {
         out.animation.rig.source = Some(std::sync::Arc::new(scene.clone()));
     }
@@ -779,12 +789,25 @@ pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
     }
 }
 
+/// The channels a channel piece sets: the one it drives, and a modifier's
+/// own output, which other pieces can read.
+pub(super) fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
+    let own = crate::rig::modifier(&p.kind).map(|_| ChannelKey::new(p.id, crate::rig::OUT));
+    output(p).into_iter().chain(own)
+}
+
+/// What [`channels_stage`] gives: the scene with the driven channels set
+/// (`None` when nothing drives), the driven values in order, and each
+/// modifier's own output.
+type ChannelsStage = (
+    Option<Scene>,
+    Vec<(ChannelKey, f64)>,
+    std::collections::BTreeMap<u64, f64>,
+);
+
 /// Evaluates the links and modifiers in dependency order on a copy of the
-/// scene; `None` and nothing when there are none.
-fn channels_stage(
-    scene: &Scene,
-    broken: &BTreeSet<u64>,
-) -> (Option<Scene>, Vec<(ChannelKey, f64)>) {
+/// scene.
+fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     let pieces: Vec<&Piece> = scene
         .animation
         .rig
@@ -793,31 +816,45 @@ fn channels_stage(
         .filter(|p| channel_piece(p) && p.flag("enable") && !broken.contains(&p.id))
         .collect();
     if pieces.is_empty() {
-        return (None, Vec::new());
+        return Default::default();
     }
     let order = channel_graph::evaluation_order(scene, &pieces);
     let mut working = scene.clone();
     let mut driven = Vec::new();
     for i in order {
         let p = pieces[i];
-        let Some(out) = output(p) else {
-            continue;
-        };
         let Some(v) = channel_value(&working, p) else {
             continue;
         };
-        if crate::animation::write(&mut working, &out, v).is_ok() {
+        if crate::rig::modifier(&p.kind).is_some() {
+            working.animation.rig.outputs.insert(p.id, v);
+        }
+        if let Some(out) = output(p)
+            && crate::animation::write(&mut working, &out, v).is_ok()
+        {
             driven.push((out, v));
         }
     }
-    (Some(working), driven)
+    let outputs = std::mem::take(&mut working.animation.rig.outputs);
+    (Some(working), driven, outputs)
+}
+
+/// What a wired input reads while the rig is worked out. `None` when it
+/// comes from a modifier that gives no value (it is off, on a loop, or
+/// divides by zero): the reader then does as if the wire weren't there, so
+/// every channel and input that modifier feeds keeps its own value (NG-24).
+fn wired_value(scene: &Scene, key: &ChannelKey) -> Option<f64> {
+    if crate::rig::is_modifier_output(scene, key) {
+        return scene.animation.rig.outputs.get(&key.item).copied();
+    }
+    crate::animation::read(scene, key)
 }
 
 /// A channel piece's output value from `scene` (inputs already driven).
 fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
     match p.kind.as_str() {
         "link" => {
-            let v = crate::animation::read(scene, inputs(p).first()?)?;
+            let v = wired_value(scene, inputs(p).first()?)?;
             match (p.names.get("mode").map(String::as_str), &p.curve) {
                 // RG-52: through the relationship curve (driver value on
                 // the horizontal axis).
@@ -835,7 +872,7 @@ fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
                 inputs
                     .iter()
                     .find(|(n, _)| n == name)
-                    .and_then(|(_, k)| crate::animation::read(scene, k))
+                    .and_then(|(_, k)| wired_value(scene, k))
             };
             crate::rig::modifier_value(p, &value, scene).filter(|v| v.is_finite())
         }

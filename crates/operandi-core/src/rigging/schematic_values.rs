@@ -43,17 +43,23 @@ pub fn shows_values(scene: &crate::Scene, ws: u64) -> bool {
         .any(|w| w.id == ws && w.show_values)
 }
 
-/// An item node's channel: `item:<id>` and a port name.
+/// The channel a node's port stands for: an item's (`item:<id>`), or a
+/// modifier's own output.
 fn item_channel(node: &str, port: &str) -> Option<ChannelKey> {
-    let id = node.strip_prefix("item:")?.parse().ok()?;
-    Some(ChannelKey::new(id, port))
+    let id = match node.strip_prefix("piece:") {
+        Some(id) if port == crate::rig::OUT => id,
+        Some(_) => return None,
+        None => node.strip_prefix("item:")?,
+    };
+    Some(ChannelKey::new(id.parse().ok()?, port))
 }
 
 /// The live value at a port in `posed` (the scene with the rig applied
 /// at the current frame). An item's port is its channel; another node's
 /// port (a rig piece's) shows the item channel at the other end of its
-/// wire: what feeds an input, or what an output drives. `None` when
-/// there's no number to show (a matrix, a piece-to-piece wire).
+/// wire: what feeds an input, or what an output drives. A modifier's
+/// output is its own (`rig::OUT`). `None` when there's no number to show
+/// (a matrix).
 pub fn port_value(
     posed: &crate::Scene,
     wires: &[Wire],
@@ -61,8 +67,10 @@ pub fn port_value(
     port: &str,
     output: bool,
 ) -> Option<f64> {
-    if let Some(key) = item_channel(node, port) {
-        return crate::animation::read(posed, &key).filter(|v| v.is_finite());
+    if let Some(key) = item_channel(node, port)
+        && let Some(v) = crate::animation::read(posed, &key).filter(|v| v.is_finite())
+    {
+        return Some(v);
     }
     let far = wires.iter().find_map(|w| {
         if output && w.from == node && w.from_port == port {
