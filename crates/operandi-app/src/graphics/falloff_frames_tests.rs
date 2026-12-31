@@ -55,7 +55,9 @@ fn built(b: &Bench, a: &mut Operandi) -> f64 {
 /// card: `cargo test --release -p operandi-app falloff_big_mesh_frames --
 /// --ignored --nocapture`. OPERANDI_FALLOFF_SIDES picks the grids (quads
 /// along a side); OPERANDI_FALLOFF_AS_APP builds giant meshes behind the
-/// frames, as the app does (tests build them in the frame).
+/// frames, as the app does (tests build them in the frame);
+/// OPERANDI_FALLOFF_MARKS times a wireframe view, with the falloff's dots
+/// and Show Edge lines.
 #[test]
 #[ignore = "opt-in whole-frame timings; run in release with --nocapture"]
 fn falloff_big_mesh_frames() {
@@ -74,6 +76,11 @@ fn falloff_big_mesh_frames() {
         a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
         if std::env::var_os("OPERANDI_FALLOFF_AS_APP").is_some() {
             a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+        }
+        let marks = std::env::var_os("OPERANDI_FALLOFF_MARKS").is_some();
+        if marks {
+            let wireframe = crate::view_display::Style::Wireframe;
+            a.display.set_style(wireframe, false);
         }
         a.camera.view = crate::camera::View::Perspective;
         a.editor.scene.new_mesh().unwrap();
@@ -143,7 +150,36 @@ fn falloff_big_mesh_frames() {
             a.run(Command::Undo);
             b.frame(&mut a, vec![]);
         }
+        if marks {
+            show_edge_orbit(&b, &mut a, points);
+        }
     }
+}
+
+/// A turning view with a dot on every point and a line along every edge.
+fn show_edge_orbit(b: &Bench, a: &mut Operandi, points: usize) {
+    a.editor.scene.selection.faces = vec![0].into();
+    a.run(Command::SpatialFalloff(Some(Falloff::SoftSelection(
+        operandi_core::SoftSelectionFalloff {
+            radius: 10.,
+            connectivity: false,
+            show_edge: true,
+            ..Default::default()
+        },
+    ))));
+    let name = format!("{points}/show_edge");
+    one(&format!("{name}/turn_on"), b.frame(a, vec![]));
+    built(b, a);
+    for _ in 0..5 {
+        b.frame(a, vec![]);
+    }
+    let mut orbit: Vec<f64> = (0..30)
+        .map(|_| {
+            a.camera.yaw += 0.02;
+            b.frame(a, vec![])
+        })
+        .collect();
+    report(&format!("{name}/orbit"), &mut orbit);
 }
 
 /// What a falloff's shading costs in graphics memory: a big mesh being

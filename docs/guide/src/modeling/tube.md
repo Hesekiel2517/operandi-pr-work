@@ -35,7 +35,9 @@ settings (**Sides**, **Radius** and the rest) are the ones you used last.
 | **Position** | The current point's place (X, Y, Z): the point you last clicked, else the last one. | the last point |
 | **Sides** | How many polygons go round the tube. | 12 |
 | **Segments** | How many rows of polygons go between two points. | 10 |
-| **Radius** | The tube's radius. | 0.2 m |
+| **Radius** | The tube's radius. With **Taper** on, its radius at the first point. | 0.2 m |
+| **Taper** | Goes evenly from **Radius** at the first point to **End Radius** at the last, for horns, vines, branches and tentacles. Greyed when **Closed** is on. | Off |
+| **End Radius** | The radius at the last point. 0 closes the tube to a point. Greyed until **Taper** is on. | 0 m |
 | **Twist** | Turns the rows progressively along the tube. | 0° |
 | **Caps** | Closes each open end. Greyed when **Closed** is on. | On |
 | **Closed** | Joins the last point back to the first. | Off |
@@ -47,7 +49,8 @@ settings (**Sides**, **Radius** and the rest) are the ones you used last.
 | **Reverse Inset** | Flips the profile in and out. | Off |
 | **Reverse Direction** | Reads the profile from the other end. | Off |
 
-The widest place of a profile keeps the tube's full **Radius**. Raise
+The widest place of a profile keeps the tube's full **Radius**, or its
+tapered radius there with **Taper** on. Raise
 **Segments** if a profile looks cut short: each of its points needs a row.
 **Tube** can't use a profile that runs past its own ends (**T Slot**),
 or a saved curve with more than one curved piece.

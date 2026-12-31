@@ -83,7 +83,7 @@ when it has a command: kit commands and Python run any command line.
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C or C++ (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C, C++ or Rust (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs`, for Rust kits `crates/operandi-kit` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
 | Falloff kinds | Yes | `[[falloff]]` | `kits/kit_falloffs.rs`, `kits/kit_falloff_weights.rs`, `meshops/meshop_kit_falloff.rs`, app `deformers/kit_falloff_panel.rs`, `viewport/kit_falloff_view.rs` |
@@ -140,6 +140,7 @@ row's code has moved. It can't notice new state by itself.
 | Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
 | 3D view camera | `views()` | `view_changed` | `viewport.fit` | A script can frame the view but not place or turn its camera. |
 | 3D view shading and display options | `views()` | `view_changed` | `view3d.shadingStyle` | Only the shading style's name is read and heard: none of the display options (MCP view_set sets them). |
+| A Camera view's 2D Pan/Zoom | `enabled()` | - | `operandi.view3d.panZoom2d` | No event. Whether it is on can be read, but not how far it is zoomed or where. |
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
 | Layout | `layout()` | `layout_changed` | `layout.restore` | - |
@@ -484,7 +485,12 @@ onto its input), `operandi-python/src/operandi_mesh.py` (Python),
 `op_mesh_evaluate_<name>` in a native library; the worker side is
 `operandi-kit-worker/src/native/mesh.rs`). Guides:
 [Whole meshes](guide/src/kits/mesh-packet.md),
-[Tools in C or C++](guide/src/kits/native-tools.md). The native part
+[Tools in C or C++](guide/src/kits/native-tools.md),
+[Tools in Rust](guide/src/kits/rust-tools.md). `crates/operandi-kit` is the
+Rust library over the same C interface (safe `Call`, `Mesh` and `Edit`, and
+`export!`, which writes the exported functions); it depends only on
+`operandi-kit-api` without its `wire` feature, so a kit builds with no
+other crate. The native part
 (API 4.1) is experimental: it may change until it is declared stable, and
 kit makers should expect to build again. A kit hands over the
 `OP_MESH_EVALUATE_REVISION` it was built for in `op_kit_open`, and one

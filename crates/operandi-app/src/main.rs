@@ -678,6 +678,8 @@ operandi_state! {
     show_falloffs: bool = true,
     /// The shown falloff's weights, kept until they change.
     falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Its dots and lines, as lists for the graphics card.
+    falloff_marks_memo: viewport::FalloffMarksMemo,
     /// Bend++'s ring shading, the same way.
     ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
@@ -2974,6 +2976,10 @@ impl Operandi {
 
     /// Frames the 3D view on everything, or on the selection.
     pub(crate) fn frame_views(&mut self, selection: bool) {
+        // 2D Pan/Zoom goes back to the whole picture first.
+        if self.frame_in_2d() {
+            return;
+        }
         // Frame what the views show: an open tool's preview included, and
         // for items with a Mesh Stack their result (AR-01), not their Base
         // Mesh, which may be empty.

@@ -431,6 +431,13 @@ fn a_second_server_takes_the_next_free_address() {
     assert!(UnixStream::connect(second.path()).is_ok());
 
     drop(first);
+    // Another test starting a program at this moment hands the program a
+    // copy of the lock for an instant (see `Server::start`), so wait for it
+    // to go.
+    let end = Instant::now() + Duration::from_secs(5);
+    while running(&base).len() > 1 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(running(&base).len(), 1, "a stopped server isn't listed");
     let third = Server::start_next_free(&base, || {}).unwrap();
     assert_eq!(third.number(), 1, "the freed default address is reused");

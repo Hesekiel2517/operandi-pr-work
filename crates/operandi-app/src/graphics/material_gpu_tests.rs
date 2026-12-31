@@ -43,6 +43,22 @@ fn images() -> Vec<ImageData> {
         ImageData::new(1, 1, FLAT.to_vec()),
     ]
 }
+/// The first two of `images`, each on top of the last one in its own stack.
+fn stacked(images: &[ImageData]) -> crate::gpu_scene::GpuMaterials {
+    let small = |size| ImageData::new(size, size, [9, 200, 30, 255].repeat((size * size) as usize));
+    let mut m = crate::gpu_scene::GpuMaterials::for_pictures();
+    for (k, image) in images[..2].iter().enumerate() {
+        m.stacks.push(crate::graphics::picture_stacks::Stack {
+            size: [image.width, image.height],
+            layers: 2,
+            plain: false,
+        });
+        m.images.push(Arc::new(small(image.width)));
+        m.images.push(Arc::new(image.clone()));
+        m.places.extend([[k as u32, 0], [k as u32, 1]]);
+    }
+    m
+}
 /// The test picture of one colour, `images()[2]`: it has no texture slot
 /// ([`picture`]), so its flat colour must look like reading it.
 const FLAT: [u8; 4] = [200, 40, 90, 180];
@@ -57,7 +73,11 @@ fn picture(id: u64) -> Picture {
             c(FLAT[2]),
             f64::from(FLAT[3]) / 255.,
         ]),
-        _ => Picture::Slot(id as u32),
+        // Not in the first layer, so reading the wrong one shows.
+        _ => Picture::Layer {
+            stack: id as u32,
+            layer: 1,
+        },
     }
 }
 
@@ -510,10 +530,8 @@ fn generated_shaders_match_eval_at_on_the_gpu() {
     };
     let (device, queue) = (&state.device, &state.queue);
     let images = images();
-    let textures: Vec<wgpu::TextureView> = images
-        .iter()
-        .map(|i| crate::material_gpu::upload(device, queue, i))
-        .collect();
+    let mut pictures = crate::graphics::picture_stacks::Stacks::new(device, queue, false);
+    pictures.sync(device, queue, &stacked(&images));
     let samplers: Vec<wgpu::Sampler> = crate::material_gpu::SAMPLERS
         .iter()
         .map(|name| {
@@ -529,7 +547,6 @@ fn generated_shaders_match_eval_at_on_the_gpu() {
             })
         })
         .collect();
-    let slots = crate::material_gpu::image_slots(&device.limits());
     let pts = points();
     let mut failures = Vec::new();
     let mut lists_checked = 0;
@@ -610,7 +627,7 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
             count: None,
         };
         let mut layout_entries: Vec<wgpu::BindGroupLayoutEntry> =
-            crate::material_gpu::layout_entries(false, slots)
+            crate::material_gpu::layout_entries(false)
                 .into_iter()
                 .map(|e| wgpu::BindGroupLayoutEntry {
                     visibility: wgpu::ShaderStages::COMPUTE,
@@ -691,10 +708,10 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
                 resource: wgpu::BindingResource::Sampler(s),
             });
         }
-        for k in 0..slots {
+        for k in 0..shader_wgsl::STACKS {
             entries.push(wgpu::BindGroupEntry {
                 binding: crate::material_gpu::FIRST_IMAGE + k as u32,
-                resource: wgpu::BindingResource::TextureView(&textures[k.min(textures.len() - 1)]),
+                resource: wgpu::BindingResource::TextureView(pictures.view(k)),
             });
         }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1254,24 +1271,4 @@ fn principled_wgsl_matches_the_cpu() {
             );
         }
     }
-}
-
-/// A card with WebGPU's least textures keeps 12 images; one with plenty
-/// gets [`shader_wgsl::MAX_IMAGES`], and the app asks for no more.
-#[test]
-fn image_slots_follow_the_graphics_card() {
-    use crate::material_gpu::{LEAST_IMAGES, WANTED_TEXTURES, image_slots, room_for};
-    let with = |textures| wgpu::Limits {
-        max_sampled_textures_per_shader_stage: textures,
-        ..Default::default()
-    };
-    assert_eq!(image_slots(&wgpu::Limits::default()), LEAST_IMAGES);
-    assert_eq!(image_slots(&with(31)), 27);
-    assert_eq!(image_slots(&with(WANTED_TEXTURES)), shader_wgsl::MAX_IMAGES);
-    assert_eq!(image_slots(&with(1 << 20)), shader_wgsl::MAX_IMAGES);
-    // A scene gets only the room it needs.
-    let rooms = [0, 12, 13, 24, 25, 48, 49, 70].map(|n| room_for(n, shader_wgsl::MAX_IMAGES));
-    assert_eq!(rooms, [12, 12, 24, 24, 48, 48, 64, 64]);
-    assert_eq!(room_for(40, 27), 27);
-    assert_eq!(room_for(13, LEAST_IMAGES), LEAST_IMAGES);
 }

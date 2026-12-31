@@ -60,3 +60,4 @@
 260 render_camera_channel
 261 render_channels
 262 measured_skies
+263 mirror_slice

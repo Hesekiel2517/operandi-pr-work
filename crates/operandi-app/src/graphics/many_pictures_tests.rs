@@ -1,8 +1,7 @@
-//! A surface with more pictures than the graphics card is given slots for
-//! (issue #2928): a playfield covered in decals. It used to lose its whole
-//! per-pixel program and draw in one colour, the colour of whichever decal
-//! lay over the middle.
-use crate::material_gpu::LEAST_IMAGES;
+//! Scenes with many pictures (issue #2928: a playfield covered in decals).
+//! A surface past the 12th used to draw in one colour, and a scene's 65th
+//! picture as its average.
+use crate::graphics::picture_stacks::Room;
 use glam::DVec3;
 use operandi_core::shader_tree::{NewLayer, NodeKind, Projection, ShaderTreeEdit, TextureEffect};
 use operandi_core::texture_locator::Tiling;
@@ -23,7 +22,8 @@ fn playfield(count: usize, dir: &std::path::Path) -> operandi_core::Scene {
     let base = e.scene.shader_tree.material_for_tag("Default").unwrap();
     for k in 0..count {
         let path = dir.join(format!("decal-{k}.png"));
-        let pixel = [255, 255 - k as u8, 0, 255];
+        // No two the same; all red with no blue (`decal_pixels`).
+        let pixel = [255 - (k / 200) as u8 * 20, 255 - (k % 200) as u8, 0, 255];
         image::save_buffer(&path, &pixel, 1, 1, image::ExtendedColorType::Rgba8).unwrap();
         let layer = e.scene.shader_tree.next_id;
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
@@ -56,7 +56,7 @@ fn playfield(count: usize, dir: &std::path::Path) -> operandi_core::Scene {
         transform.translation = if k + 1 == count {
             DVec3::ZERO
         } else {
-            DVec3::new((k % 10) as f64 - 4.5, (k / 10) as f64 - 4.5, 0.)
+            DVec3::new((k % 10) as f64 - 4.5, (k / 10 % 10) as f64 - 4.5, 0.)
         };
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetLocator {
             locator,
@@ -75,15 +75,15 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The playfield's fill and materials on a card with `slots` image slots.
+/// The playfield's fill and materials on a card with this `room`.
 fn drawn(
     count: usize,
-    slots: usize,
+    room: Room,
     dir: &std::path::Path,
 ) -> (Vec<u32>, std::sync::Arc<crate::gpu_scene::GpuMaterials>) {
     let scene = playfield(count, dir);
     let mut resident = crate::gpu_scene::Resident::default();
-    resident.set_image_slots(slots);
+    resident.set_picture_room(room);
     resident.sync_materials(&scene, false);
     let item = scene.items.iter().find(|i| i.is_mesh()).unwrap();
     let matrix = scene.world_matrix(item.id).unwrap();
@@ -98,16 +98,20 @@ fn drawn(
     (programs, materials)
 }
 
-/// Two decals more than the smallest graphics card has slots for: every
-/// polygon still draws per pixel, the two without a slot as their average
-/// colour and cut off at their own edges.
+/// A card whose stacks hold two pictures each has room for 24: every
+/// polygon still draws per pixel, the two past them as their average colour
+/// and cut off at their own edges.
 #[test]
-fn decals_past_the_slots_stay_in_their_place() {
+fn decals_past_the_room_stay_in_their_place() {
     let dir = scratch("many-decals");
-    let (programs, m) = drawn(LEAST_IMAGES + 2, LEAST_IMAGES, &dir);
+    let two = Room {
+        layers: 2,
+        ..Default::default()
+    };
+    let (programs, m) = drawn(26, two, &dir);
     assert!(!programs.is_empty() && programs.iter().all(|&p| p != 0));
-    assert_eq!(m.images.len(), LEAST_IMAGES);
-    let averages: Vec<[f32; 4]> = (0..LEAST_IMAGES + 2)
+    assert_eq!(m.images.len(), 24);
+    let averages: Vec<[f32; 4]> = (0..26)
         .map(|k| {
             let green = eframe::egui::ecolor::linear_f32_from_gamma_u8(255 - k as u8);
             [1., green, 0., 1.]
@@ -121,18 +125,19 @@ fn decals_past_the_slots_stay_in_their_place() {
                 .any(|p| (0..4).all(|c| (p[c] - a[c]).abs() < 1e-5))
         })
         .count();
-    assert_eq!(flat, 2, "the two without a slot are plain colours");
+    assert_eq!(flat, 2, "the two without room are plain colours");
     assert!(m.source.contains("op_flat(op_params"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A card with room for them reads every decal's picture.
+/// Any graphics card reads hundreds of decals on one surface.
 #[test]
-fn a_card_with_room_reads_every_decal() {
+fn any_card_reads_hundreds_of_decals() {
     let dir = scratch("roomy-decals");
-    let (programs, m) = drawn(40, operandi_core::shader_wgsl::MAX_IMAGES, &dir);
+    let (programs, m) = drawn(200, Room::default(), &dir);
     assert!(!programs.is_empty() && programs.iter().all(|&p| p != 0));
-    assert_eq!(m.images.len(), 40);
+    assert_eq!(m.images.len(), 200);
+    assert_eq!(m.stacks.len(), 1, "all of one size: one stack");
     assert!(!m.source.contains("op_flat(op_params"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -175,7 +180,7 @@ fn decal_pixels(count: usize, dir: &std::path::Path) -> Option<usize> {
 }
 
 /// Drawn on the graphics card: 12 decals, 14 (more than the 12 slots there
-/// used to be) and 70 (more than any card is given) each cover their own places
+/// used to be) and 70 (more than the 64 after that) each cover their own places
 /// and leave the rest of the playfield alone.
 #[test]
 fn the_view_draws_each_decal_in_its_place() {
@@ -256,11 +261,11 @@ fn show_with_glass(
     gpu.read_views().remove(0).2
 }
 
-/// A view with room for 12 pictures makes room when a scene needs more, and
-/// gives it back after (every draw pays for the room), with glass and
-/// patches on screen: each picture is the one a fresh view draws.
+/// A view goes from few pictures to many and back, with glass and patches
+/// on screen: each picture is the one a fresh view draws, and the card's
+/// memory comes back.
 #[test]
-fn a_view_makes_room_for_pictures_only_while_they_need_it() {
+fn a_view_draws_the_same_after_its_pictures_change() {
     let dir = scratch("room-for-decals");
     let view = || {
         let state = crate::performance_tests::headless_gpu()?;
@@ -282,18 +287,160 @@ fn a_view_makes_room_for_pictures_only_while_they_need_it() {
         println!("no graphics device; skipped");
         return;
     };
-    let most = a.viewport_gpu.as_ref().unwrap().image_slots();
-    let mut room = LEAST_IMAGES;
-    for count in [1, 14, 30, 1] {
+    for count in [1, 14, 70, 1] {
         let kept = show_with_glass(&mut a, &ctx, count, &dir);
-        room = crate::material_gpu::room_for(count, most);
-        assert_eq!(a.viewport_gpu.as_ref().unwrap().image_room(), room);
         let (mut fresh, ctx) = view().unwrap();
         let new = show_with_glass(&mut fresh, &ctx, count, &dir);
         let apart = |(p, q): (&u8, &u8)| p.abs_diff(*q) > 2;
+        let bytes = |a: &crate::Operandi| a.viewport_gpu.as_ref().unwrap().picture_bytes();
+        assert_eq!(bytes(&a), bytes(&fresh), "{count} decals");
         let far = kept.iter().zip(&new).filter(|&pair| apart(pair)).count();
         assert!(far < 200, "{count} decals: {far} values differ");
     }
-    assert_eq!(room, LEAST_IMAGES, "and gives it back");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Tiles across a wall of pictures.
+const ACROSS: usize = 25;
+
+/// The colour channels (0 red, 1 green, 2 blue) of picture `k`'s left and
+/// right halves, never the same: a picture drawn as its average shows.
+fn halves(k: usize) -> [usize; 2] {
+    [k % 3, (k % 3 + 1 + k / 3 % 2) % 3]
+}
+
+/// A wall of `count` square tiles, each its own material with its own
+/// picture of `side` pixels (every fourth one half that high).
+fn wall(count: usize, side: u32, dir: &std::path::Path) -> operandi_core::Scene {
+    use glam::DVec2;
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let mut mesh = Mesh::default();
+    let mut faces = Vec::new();
+    for k in 0..count {
+        let at = DVec3::new((k % ACROSS) as f64, -((k / ACROSS) as f64), 0.);
+        let first = mesh.vertices.len() as u32;
+        let corners = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)];
+        mesh.vertices
+            .extend(corners.map(|(x, y)| at + DVec3::new(x, y, 0.)));
+        faces.push(operandi_core::mesh::Face {
+            vertices: (first..first + 4).collect(),
+            uv: Some(corners.map(|(x, y)| DVec2::new(x, y)).to_vec()),
+            material: format!("Tile {k}").as_str().into(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+        let (w, h) = (side, if k % 4 == 3 { side / 2 } else { side });
+        let mut rgba = vec![0; (w * h * 4) as usize];
+        for (i, px) in rgba.chunks_mut(4).enumerate() {
+            let half = usize::from(i as u32 % w >= w / 2);
+            px[halves(k)[half]] = 255;
+            px[3] = 255;
+        }
+        let path = dir.join(format!("tile-{side}-{k}.png"));
+        image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
+        let name = format!("Tile {k}");
+        let tree = &mut e.scene.shader_tree;
+        let material = tree.ensure_material(&name, &Default::default()).unwrap();
+        let layer = tree.next_id;
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
+            layer: NewLayer::ImageMap,
+            selected: Some(material),
+        }))
+        .unwrap();
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
+            node: layer,
+            image: Some((path.to_string_lossy().into_owned(), w, h)),
+        }))
+        .unwrap();
+    }
+    mesh.faces = faces.into();
+    let item = e.scene.items.iter_mut().find(|i| i.is_mesh()).unwrap();
+    item.mesh = mesh.into();
+    e.scene
+}
+
+/// The wall on the graphics card: how many tiles show their own picture,
+/// and the bytes the pictures take. `None` without a graphics card.
+fn tiles_shown(count: usize, side: u32, card: Option<u64>) -> Option<(usize, u64)> {
+    let state = crate::performance_tests::headless_gpu()?;
+    let dir = scratch(&format!("wall-{count}-{side}"));
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install(&ctx);
+    let mut a = crate::Operandi::empty();
+    a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    a.editor.scene = wall(count, side, &dir);
+    a.editor.scene.select_item(None);
+    a.run(Command::Mode(operandi_core::Mode::Item));
+    a.display.settings.drawing.grid = false;
+    a.camera.view = crate::camera::View::Perspective;
+    if let Some(budget) = card {
+        a.gpu_memory
+            .set_test_card_reading(crate::gpu_memory::Sample { used: 0, budget });
+    }
+    a.frame(false);
+    (a.camera.yaw, a.camera.pitch) = (0., 0.);
+    for _ in 0..6 {
+        let _ = crate::tests::draw(&mut a, &ctx, eframe::egui::vec2(1000., 800.), vec![]);
+    }
+    let gpu = a.viewport_gpu.as_ref().unwrap();
+    let bytes = gpu.picture_bytes();
+    let (_, [w, h], rgba) = gpu.read_views().remove(0);
+    let _ = std::fs::remove_dir_all(&dir);
+    // A tile's half has one strong channel; the view around them is grey.
+    let channel = |x: usize, y: usize| {
+        let p = &rgba[(y * w as usize + x) * 4..][..3];
+        let c = (0..3).max_by_key(|&c| p[c]).unwrap();
+        (0..3)
+            .all(|o| o == c || p[c] > p[o].saturating_add(60))
+            .then_some(c)
+    };
+    let (mut lo, mut hi) = ([usize::MAX; 2], [0; 2]);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            if channel(x, y).is_some() {
+                lo = [lo[0].min(x), lo[1].min(y)];
+                hi = [hi[0].max(x + 1), hi[1].max(y + 1)];
+            }
+        }
+    }
+    let rows = count.div_ceil(ACROSS);
+    let tile = [
+        (hi[0] - lo[0]) as f64 / count.min(ACROSS) as f64,
+        (hi[1] - lo[1]) as f64 / rows as f64,
+    ];
+    assert!(tile[0] > 6., "tiles big enough to read: {tile:?}");
+    let shown = (0..count).filter(|&k| {
+        let y = lo[1] as f64 + (0.5 + (k / ACROSS) as f64) * tile[1];
+        (0..2).all(|half| {
+            let x = lo[0] as f64 + ((k % ACROSS) as f64 + [0.25, 0.75][half]) * tile[0];
+            channel(x as usize, y as usize) == Some(halves(k)[half])
+        })
+    });
+    Some((shown.count(), bytes))
+}
+
+/// Every picture of a scene shows, however many there are (the 65th used
+/// to be a flat average).
+#[test]
+fn a_scene_shows_every_one_of_its_pictures() {
+    let Some((shown, _)) = tiles_shown(200, 64, None) else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    assert_eq!(shown, 200);
+}
+
+/// Pictures that wouldn't fit the card shrink until they do, and all show.
+#[test]
+fn pictures_past_the_cards_memory_shrink() {
+    const MB: u64 = 1 << 20;
+    // Two fifths of it for the pictures: 40 MB, of the 75 they'd take.
+    let Some((shown, bytes)) = tiles_shown(65, 512, Some(100 * MB)) else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    assert_eq!(shown, 65);
+    assert!((10 * MB..40 * MB).contains(&bytes), "{bytes}");
 }

@@ -780,7 +780,12 @@ impl Operandi {
     /// the other way round on a mirror-image frame
     /// (`handle_handedness`).
     pub(crate) fn ring_turn_sign(&self, direction: DVec3) -> f64 {
-        direction.dot(self.camera.basis().3).signum() * self.handle_handedness()
+        let handedness = match self.editor.handle_ring_axes() {
+            Some(axes) if axes.determinant() < 0. => -1.,
+            Some(_) => 1.,
+            None => self.handle_handedness(),
+        };
+        direction.dot(self.camera.basis().3).signum() * handedness
     }
     pub(crate) fn transform_handle_center(&self) -> DVec3 {
         let Some(l) = self.editor.session.live.as_ref() else {
@@ -844,16 +849,19 @@ impl Operandi {
         Some(RingFrame {
             center,
             radius,
-            u: turn * self.handle_axis((axis + 1) % 3),
-            v: turn * self.handle_axis((axis + 2) % 3),
+            u: turn * self.ring_axis((axis + 1) % 3),
+            v: turn * self.ring_axis((axis + 2) % 3),
         })
     }
     /// The axis ring `axis` of the live Rotate or Transform tool turns
     /// about: an item's gimbal axis in Item mode under the default Action
-    /// Center (IRS-02, GitHub #610), else the handle frame's.
+    /// Center (IRS-02, GitHub #610); the axes the components turn about
+    /// under the Selection and Local axes (AFS-01, GitHub #2281); else the
+    /// handle frame's.
     pub(crate) fn ring_axis(&self, axis: usize) -> DVec3 {
-        match self.editor.item_ring_axes() {
-            Some(gimbal) => gimbal.col(axis % 3),
+        let own = self.editor.item_ring_axes();
+        match own.or_else(|| self.editor.handle_ring_axes()) {
+            Some(axes) => axes.col(axis % 3),
             None => self.handle_axis(axis),
         }
     }
@@ -918,7 +926,8 @@ impl Operandi {
         } else {
             l.params.delta
         };
-        let Some(frame) = self.transform_handle_frame() else {
+        let ring_axes = self.editor.handle_ring_axes();
+        let Some(b) = ring_axes.or_else(|| Some(self.transform_handle_frame()?.basis)) else {
             return glam::DMat3::IDENTITY;
         };
         let turn = glam::DMat3::from_quat(glam::DQuat::from_euler(
@@ -927,7 +936,6 @@ impl Operandi {
             angles.y.to_radians(),
             angles.z.to_radians(),
         ));
-        let b = frame.basis;
         let world = b * turn * b.transpose();
         if world.is_finite() {
             world

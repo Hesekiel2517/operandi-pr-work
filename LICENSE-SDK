@@ -11,6 +11,8 @@ The SDK is these paths (whole folders include everything inside them):
   crates/operandi-kit-api/          the API 4 C/C++ headers
                                     (include/operandi_kit_v4.h, .hpp) and
                                     the shared Rust types behind them
+  crates/operandi-kit/              the Rust library for kits written in
+                                    Rust
   crates/operandi-python/src/operandi.py
                                     the Python `operandi` module's
                                     public face, which kits import

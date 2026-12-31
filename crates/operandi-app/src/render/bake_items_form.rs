@@ -522,8 +522,9 @@ impl Operandi {
                     &mut item.pattern,
                     "",
                     "Without the extension. <output> becomes the render output's name, <FFFF> \
-                     the frame number, <pass> the render pass; a part in [ ] is left out when \
-                     it doesn't apply. UDIM tiles add their number at the end",
+                     the frame number, <pass> the render pass, <mesh> the mesh baked into, <map> \
+                     the UV map and <file> the scene's name; a part in [ ] is left out when it \
+                     doesn't apply. UDIM tiles add their number at the end",
                 ));
                 note(rows::text_d(
                     ui,

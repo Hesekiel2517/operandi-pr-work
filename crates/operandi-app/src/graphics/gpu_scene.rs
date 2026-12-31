@@ -24,6 +24,7 @@ pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
 use crate::gpu::wire_marks::LOCKED_MARK;
+use crate::graphics::picture_stacks::{Plan, Room, Wanted};
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
 use glam::{DMat4, DVec3};
@@ -1039,6 +1040,8 @@ pub struct ViewTest {
     forward: DVec3,
     sx: f64,
     sy: f64,
+    /// How far the picture is slid right and up on screen, in clip units.
+    slid: [f64; 2],
     perspective: bool,
     near: f64,
 }
@@ -1072,6 +1075,7 @@ impl ViewTest {
             forward: v(12),
             sx: f64::from(camera[16]),
             sy: f64::from(camera[17]),
+            slid: [camera[7].into(), camera[11].into()],
             perspective: camera[18] > 0.5,
             near: f64::from(camera[19]),
         })
@@ -1111,17 +1115,23 @@ impl ViewTest {
     pub fn out_of_view(&self, centre: [f32; 3], radius: f32) -> bool {
         self.sides(centre, radius) == Sides::Out
     }
+    /// How far a sphere reaches across the view, in clip units times its
+    /// depth: a side of a slid picture leans by the slide too.
+    fn reach(&self, radius: f64) -> f64 {
+        let slid = self.slid[0].abs().max(self.slid[1].abs());
+        let lean = if self.perspective { slid } else { 0. };
+        radius * (self.sx.max(self.sy) * 1.1 + lean)
+    }
     /// Where the sphere lies against the view's sides.
     fn sides(&self, centre: [f32; 3], radius: f32) -> Sides {
         let p = self.m.transform_point3(glam::Vec3::from(centre).as_dvec3()) - self.eye;
         let radius = f64::from(radius) * self.scale;
-        let (x, y, z) = (
-            p.dot(self.right) * self.sx,
-            p.dot(self.up) * self.sy,
-            p.dot(self.forward),
-        );
-        let reach = radius * self.sx.max(self.sy) * 1.1;
-        let limit = if self.perspective { z } else { 1. } * 1.05;
+        let z = p.dot(self.forward);
+        let w = if self.perspective { z } else { 1. };
+        let x = p.dot(self.right) * self.sx + self.slid[0] * w;
+        let y = p.dot(self.up) * self.sy + self.slid[1] * w;
+        let reach = self.reach(radius);
+        let limit = w * 1.05;
         if x.abs() - reach > limit
             || y.abs() - reach > limit
             || (self.perspective && z + radius < self.near * 0.5)
@@ -1836,6 +1846,9 @@ pub struct MaterialLooks {
     /// Image id → its pixels and average linear colour (`None`: not
     /// readable).
     images: std::collections::BTreeMap<u64, Option<Arc<ImageData>>>,
+    /// Images whose pixels are painted here, so strokes reach their picture
+    /// as rectangles.
+    painted: BTreeSet<u64>,
     /// Which reads of the scene's images take their plain numbers.
     plain_reads: picture_reads::PlainReads,
     /// The scene's Texture Locators. The viewport shows an image's average,
@@ -2171,15 +2184,51 @@ impl MaterialLooks {
             None => [0.5, 0.5, 0.5, if textures { 1. } else { 0. }],
         }
     }
+    /// Finds each picture the tree reads its place on the graphics card. A
+    /// table carried on with its pictures keeps their places: its rows
+    /// name them.
+    fn plan_pictures(&self, room: &Room) {
+        let mut table = self.programs.lock();
+        if !table.images.is_empty() {
+            return;
+        }
+        let Some(tree) = &self.tree else {
+            return;
+        };
+        let layers = tree.nodes.iter().filter_map(|n| self.layer_read(tree, n));
+        let read: BTreeSet<u64> = layers.chain(self.graph_images.values().copied()).collect();
+        let wanted: Vec<Wanted> = read.into_iter().map(|id| self.wanted(id)).collect();
+        table.plan = Arc::new(Plan::new(&wanted, room));
+    }
+    /// What read `id` (`picture_reads`) asks of the graphics card.
+    fn wanted(&self, id: u64) -> Wanted {
+        let (image, plain) = picture_reads::read_of(id);
+        match self.images.get(&image).cloned().flatten() {
+            Some(data) => Wanted {
+                id,
+                key: data.key,
+                size: [data.width, data.height],
+                painted: self.painted.contains(&image),
+                plain,
+            },
+            // Drawn as one grey pixel (`Resident::gpu_materials`).
+            None => Wanted {
+                id,
+                key: u64::MAX - id,
+                size: [1, 1],
+                painted: false,
+                plain,
+            },
+        }
+    }
     /// How the programs draw image `id`: from its texture, or as its
-    /// average once the graphics card's slots are taken.
+    /// average when the graphics card has no room for it.
     fn picture(&self, id: u64) -> operandi_core::shader_wgsl::Picture {
         use operandi_core::shader_wgsl::Picture;
-        let slot = self.programs.lock().slot_of(id);
-        slot.map_or_else(
-            || Picture::Flat(self.image_average(id, true)),
-            Picture::Slot,
-        )
+        match self.programs.lock().place_of(id, || self.wanted(id)) {
+            Some([stack, layer]) => Picture::Layer { stack, layer },
+            None => Picture::Flat(self.image_average(id, true)),
+        }
     }
     /// The material program drawing a polygon context per pixel: where the
     /// winning shader shows textures and the colour reads an image that
@@ -2199,7 +2248,7 @@ impl MaterialLooks {
         let made = self.make_program(item, material, part, sets);
         let mut table = self.programs.lock();
         let found = made.map(|m| table.add(m));
-        // `add` may have filled image slots the translation asked for.
+        // `add` may have placed pictures the translation asked for.
         table.contexts.insert(key, found.clone());
         found
     }
@@ -3058,8 +3107,8 @@ impl ProgramTable {
     /// built again (`Resident::carry_looks`). Which context has which
     /// instance isn't carried: the next looks fold their own. `None` past
     /// [`CARRY_INSTANCES`], and for a table with generated programs or
-    /// image slots: carried on, the functions and slots of surfaces no
-    /// longer drawn would stay in the shader and use up the image slots,
+    /// pictures: carried on, the functions and pictures of surfaces no
+    /// longer drawn would stay in the shader and on the graphics card,
     /// so a scene with image-mapped or per-pixel materials starts over
     /// unless only values changed (`keep_textures`).
     fn carried(&self, keep_textures: bool) -> Option<Self> {
@@ -3092,7 +3141,8 @@ impl ProgramTable {
                 shadow: rows.shadow.clone(),
                 params: rows.params.clone(),
                 images: rows.images.clone(),
-                image_slots: rows.image_slots,
+                places: rows.places.clone(),
+                plan: rows.plan.clone(),
                 version: 0,
             }),
         })
@@ -3134,15 +3184,6 @@ pub(crate) const MATERIAL_CURVATURE: u32 = 1 << 31;
 
 /// An opaque instance's `Programs::clear` row.
 pub const OPAQUE: [f32; 4] = [1., 1., 1., 0.];
-/// How many images get a texture slot (material_gpu.rs `image_slots`): as
-/// few as any graphics card has until the viewport says.
-#[derive(Clone, Copy)]
-struct ImageSlots(usize);
-impl Default for ImageSlots {
-    fn default() -> Self {
-        Self(crate::material_gpu::LEAST_IMAGES)
-    }
-}
 #[derive(Default)]
 struct Programs {
     diffuse_slots: HashMap<String, u32>,
@@ -3165,23 +3206,28 @@ struct Programs {
     /// (`w`): the see-through amount or the cut-outs' share, the larger.
     shadow: Vec<[f32; 4]>,
     params: Vec<[f32; 4]>,
-    /// Texture slot → image id.
+    /// The images the programs read, and each one's stack and layer.
     images: Vec<u64>,
-    image_slots: ImageSlots,
+    places: Vec<[u32; 2]>,
+    /// Where each of the scene's pictures goes (picture_stacks.rs).
+    plan: Arc<Plan>,
     /// Bumped on every change, so the GPU side rewrites its buffers.
     version: u64,
 }
 impl Programs {
-    fn slot_of(&mut self, id: u64) -> Option<u32> {
-        if let Some(k) = self.images.iter().position(|&i| i == id) {
-            return Some(k as u32);
+    /// Where read `id` is on the card. One the plan didn't expect (a colour
+    /// picture whose cut-out is read as a number) gets a place now.
+    fn place_of(&mut self, id: u64, wanted: impl FnOnce() -> Wanted) -> Option<[u32; 2]> {
+        let place = match self.plan.places.get(&id) {
+            Some(place) => *place,
+            None => Arc::make_mut(&mut self.plan).add(&wanted())?,
+        };
+        if !self.images.contains(&id) {
+            self.images.push(id);
+            self.places.push(place);
+            self.version += 1;
         }
-        if self.images.len() >= self.image_slots.0 {
-            return None;
-        }
-        self.images.push(id);
-        self.version += 1;
-        Some(self.images.len() as u32 - 1)
+        Some(place)
     }
     fn add(&mut self, made: Made) -> Arc<Instance> {
         let Made {
@@ -3269,7 +3315,7 @@ impl Programs {
 
 /// What the fill shader needs from the material programs: the generated
 /// WGSL (`shader_wgsl::module`), the instance table, the parameters and the
-/// image in each texture slot.
+/// images with their places.
 #[derive(Debug)]
 pub struct GpuMaterials {
     /// Constant instances use the already compiled plain fill pipeline.
@@ -3281,17 +3327,38 @@ pub struct GpuMaterials {
     pub instances: Vec<[u32; 4]>,
     pub params: Vec<[f32; 4]>,
     pub images: Vec<Arc<ImageData>>,
+    /// Each of `images`' stack and layer (picture_stacks.rs).
+    pub places: Vec<[u32; 2]>,
+    pub stacks: Vec<crate::graphics::picture_stacks::Stack>,
     /// Per instance, see-through tint and amount (`Programs::clear`).
     pub clear: Vec<[f32; 4]>,
     /// Per instance, how much light its shadow lets through
     /// (`Programs::shadow`).
     pub shadow: Vec<[f32; 4]>,
-    /// Per image, whether its texture gives the pixels as plain numbers
-    /// (`picture_reads`) rather than decoded to linear colour.
-    pub plain: Vec<bool>,
     /// The painted images among `images`: (image id, picture key). The
     /// card keeps their mip levels so a stroke rewrites only its rectangle.
     pub painted: Vec<(u64, u64)>,
+}
+
+#[cfg(test)]
+impl GpuMaterials {
+    /// No programs, for tests of the pictures alone.
+    pub fn for_pictures() -> Self {
+        Self {
+            plain_shader: true,
+            diffuse_slots: HashMap::new(),
+            generation: fresh_generation(),
+            source: String::new(),
+            instances: Vec::new(),
+            params: Vec::new(),
+            images: Vec::new(),
+            places: Vec::new(),
+            stacks: Vec::new(),
+            clear: Vec::new(),
+            shadow: Vec::new(),
+            painted: Vec::new(),
+        }
+    }
 }
 
 /// The materials' inputs `sync_materials` last folded, compared each
@@ -3498,7 +3565,7 @@ pub struct Resident {
     dots: operandi_core::fxhash::FxHashMap<u64, DotEntry>,
     seams: operandi_core::fxhash::FxHashMap<u64, SeamEntry>,
     next_generation: u64,
-    image_slots: ImageSlots,
+    picture_room: Room,
     /// Full geometry builds (patches and point dots don't count).
     full_builds: u64,
     /// Items kept through a material edit (`carry_looks`).
@@ -3988,7 +4055,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
-            looks.programs.lock().image_slots = self.image_slots;
+            looks.plan_pictures(&self.picture_room);
             looks.carry_graph_views(&self.materials);
             looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
@@ -4031,10 +4098,10 @@ impl Resident {
     pub fn looks_carried(&self) -> u64 {
         self.looks_carried
     }
-    /// How many images the graphics card has texture slots for
-    /// (material_gpu.rs `image_slots`), for the looks set from now on.
-    pub fn set_image_slots(&mut self, slots: usize) {
-        self.image_slots = ImageSlots(slots);
+    /// What the graphics card has for the materials' pictures, for the
+    /// looks set from now on.
+    pub fn set_picture_room(&mut self, room: Room) {
+        self.picture_room.follow(room);
     }
     /// Reload Image (shader layer menu §7): read `path` again next fold.
     pub fn reload_image(&mut self, path: &str) {
@@ -4137,12 +4204,9 @@ impl Resident {
                     Some((id, *self.painted_images.get(&id)?))
                 })
                 .collect(),
-            plain: table
-                .images
-                .iter()
-                .map(|id| picture_reads::read_of(*id).1)
-                .collect(),
             images,
+            places: table.places.clone(),
+            stacks: table.plan.stacks.clone(),
         });
         let version = table.version;
         drop(table);
@@ -4268,6 +4332,7 @@ impl Resident {
         self.set_materials(MaterialLooks {
             solid,
             all_flat,
+            painted: self.painted_images.keys().copied().collect(),
             ..looks
         });
         self.look_inputs = Some(inputs);
@@ -8444,7 +8509,8 @@ pub fn plain_wire_width(wire: bool, pixels_per_point: f32) -> f32 {
 }
 
 /// The camera as the shader's uniform: eye (w: the orthographic depth
-/// offset, 0 in perspective), right, up, forward (w: the view distance
+/// offset, 0 in perspective), right and up (w: the picture's offset right
+/// and up, in clip units), forward (w: the view distance
 /// over the orthographic depth range) (vec4 each),
 /// then (sx, sy, perspective, near clip in perspective or depth divisor in
 /// orthographic) and (viewport
@@ -8476,6 +8542,11 @@ pub fn camera_uniform(camera: &Camera, r: Rect, wire: bool) -> [f32; 24] {
     };
     out[4..8].copy_from_slice(&v(right));
     out[8..12].copy_from_slice(&v(up));
+    // right.w and up.w: what the picture is offset by on screen, in clip
+    // units (2D Pan/Zoom; smoothing and depth of field add theirs).
+    let shift = camera.view_shift();
+    out[7] = (2. * shift.x * h / w) as f32;
+    out[11] = (2. * shift.y) as f32;
     out[12..16].copy_from_slice(&v(forward));
     out[16..20].copy_from_slice(&[
         sx as f32,

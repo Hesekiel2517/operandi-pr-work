@@ -587,6 +587,7 @@ impl Operandi {
         self.timeline_dialog(ctx);
         self.actors_dialog(ctx);
         self.graph_editor_window(ctx);
+        self.end_lost_curve_drag();
         self.channel_links_window(ctx);
         self.setup_outline(ctx);
         self.schematic_window(ctx);
@@ -858,6 +859,14 @@ impl Operandi {
             job.restore_camera = Some(before);
             // The render camera's keys cut to other cameras as it records.
             self.camera.through_render = by_render;
+        }
+        // The camera's whole picture is recorded; 2D Pan/Zoom comes back
+        // with the view afterwards.
+        if self.camera.pans_in_2d() {
+            self.flush_camera_view();
+            let before = self.camera.clone();
+            job.restore_camera.get_or_insert(before);
+            self.camera.drop_pan_zoom();
         }
         let scene = &self.editor.scene;
         // The camera the view looks through now, if any: its render frame

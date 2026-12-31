@@ -693,13 +693,11 @@ pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
             want.max_inter_stage_shader_components = want
                 .max_inter_stage_shader_components
                 .max(have.max_inter_stage_shader_components);
-            // Every image layer's picture is a texture of the fill shader;
-            // past the default 16 a playfield's decals ran out (#2928).
-            want.max_sampled_textures_per_shader_stage =
-                want.max_sampled_textures_per_shader_stage.max(
-                    have.max_sampled_textures_per_shader_stage
-                        .min(crate::material_gpu::WANTED_TEXTURES),
-                );
+            // The materials' pictures lie in stacks (picture_stacks.rs):
+            // small ones, hundreds in each.
+            want.max_texture_array_layers = want
+                .max_texture_array_layers
+                .max(have.max_texture_array_layers);
             descriptor
         });
         create.native_adapter_selector = Some(std::sync::Arc::new(crate::gpu_backend::select));
@@ -1602,8 +1600,12 @@ impl ViewportGpu {
         let device = &state.device;
         let samples = sample_count(&state.adapter);
         let placement_layout = placement_layout(device);
-        let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
-        let [shadow_sample_layout, patch_scene_layout] = scene_layouts(device, materials.room);
+        let materials = crate::material_gpu::MaterialGpu::new(
+            device,
+            &state.queue,
+            state.adapter.get_info().backend == wgpu::Backend::Gl,
+        );
+        let [shadow_sample_layout, patch_scene_layout] = scene_layouts(device);
         let (shadow_pass_layout, shadow_pass) = shadow_pipeline(device, &placement_layout);
         let (shadow_clear_layout, shadow_clear_pass) =
             shadow_clear_pipeline(device, &shadow_pass_layout, &placement_layout);
@@ -1718,26 +1720,35 @@ impl ViewportGpu {
     pub fn patch_painted(&mut self, key: u64, rect: (u32, u32, u32, u32), rgba: &[u8]) -> bool {
         // The picture changes with nothing a draw is given changing.
         self.changes += 1;
-        self.materials.patch(&self.state.queue, key, rect, rgba)
+        self.materials
+            .pictures
+            .patch(&self.state.queue, key, rect, rgba)
     }
     /// Painted picture `key`'s pixels as the card was sent them (tests).
     #[cfg(test)]
     pub fn painted_pixels(&self, key: u64) -> Option<Vec<u8>> {
-        self.materials.painted_pixels(key).map(<[u8]>::to_vec)
+        self.materials
+            .pictures
+            .painted_pixels(key)
+            .map(<[u8]>::to_vec)
     }
     /// Uploads and rectangle writes of image layers so far (speed guards).
     #[cfg(test)]
     pub fn image_traffic(&self) -> (u64, u64) {
-        (self.materials.uploads, self.materials.patches)
+        (
+            self.materials.pictures.uploads,
+            self.materials.pictures.patches,
+        )
     }
-    /// Picture slots the scene group has now (material_gpu.rs `room_for`).
+    /// Bytes the materials' pictures take on the card.
     #[cfg(test)]
-    pub fn image_room(&self) -> usize {
-        self.materials.room
+    pub fn picture_bytes(&self) -> u64 {
+        self.materials.pictures.bytes()
     }
-    /// How many images a scene's materials can read here (`image_slots`).
-    pub fn image_slots(&self) -> usize {
-        crate::material_gpu::image_slots(&self.state.device.limits())
+    /// What this card has for the materials' pictures. `card`: what the
+    /// viewport may use in all, if known.
+    pub fn picture_room(&self, card: Option<u64>) -> crate::graphics::picture_stacks::Room {
+        crate::graphics::picture_stacks::Room::new(&self.state.device.limits(), card)
     }
     /// A material shader is compiling in the background: the views keep
     /// drawing so it shows as soon as it is ready.
@@ -4626,11 +4637,7 @@ fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// `images`: how many slots for the materials' pictures (material_gpu.rs
-/// `room_for`).
-fn scene_layout_entries(
-    images: usize,
-) -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
+fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -4674,7 +4681,7 @@ fn scene_layout_entries(
     ];
     // Image layers' resources share the group (wgpu's default limit is
     // four bind groups), and so do the Reflection matcaps.
-    scene_entries.extend(crate::material_gpu::layout_entries(true, images));
+    scene_entries.extend(crate::material_gpu::layout_entries(true));
     scene_entries.push(wgpu::BindGroupLayoutEntry {
         binding: crate::matcap::BINDING,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -4725,8 +4732,8 @@ fn scene_layout_entries(
 
 /// The scene group's layout (shadow map, image layers) with `images`
 /// picture slots, and the patch pipelines' copy of it.
-fn scene_layouts(device: &wgpu::Device, images: usize) -> [wgpu::BindGroupLayout; 2] {
-    let (_, entries) = scene_layout_entries(images);
+fn scene_layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 2] {
+    let (_, entries) = scene_layout_entries();
     let scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         entries: &entries,
@@ -4740,7 +4747,7 @@ fn shadow_pipeline(
     device: &wgpu::Device,
     placement_layout: &wgpu::BindGroupLayout,
 ) -> (wgpu::BindGroupLayout, [wgpu::RenderPipeline; 4]) {
-    let (uniform_entry, _) = scene_layout_entries(0);
+    let (uniform_entry, _) = scene_layout_entries();
     let pass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi shadow pass"),
         entries: &[uniform_entry],
@@ -7399,40 +7406,9 @@ impl ViewportGpu {
         })
     }
 
-    /// Makes the scene layouts again for the materials' new number of
-    /// picture slots, and every pipeline that uses them (at 12, 24 and 48
-    /// pictures, so a scene seldom pays for it).
-    fn remake_scene_layouts(&mut self) {
-        [self.shadow_sample_layout, self.patch_scene_layout] =
-            scene_layouts(&self.state.device, self.materials.room);
-        self.remake_raster_pipelines();
-        if let Some(mut other) = self.alternate_raster.take() {
-            std::mem::swap(&mut self.raster, &mut other);
-            self.remake_raster_pipelines();
-            std::mem::swap(&mut self.raster, &mut other);
-            self.alternate_raster = Some(other);
-        }
-        if let Some(patches) = &mut self.patch_pipelines {
-            patches.set_scene_layouts(
-                &self.state.device,
-                [
-                    &self.camera_layout,
-                    &self.look_layout,
-                    &self.patch_scene_layout,
-                ],
-            );
-        }
-        self.rebuild_scene_group();
-    }
-
     /// Bring the image layers' textures, parameters and fill pipeline up to
     /// this frame's materials (nothing to do while they are unchanged).
     fn sync_materials(&mut self, world: &WorldDraw) {
-        if let Some(m) = world.materials.as_deref()
-            && self.materials.make_room(&self.state.device, m)
-        {
-            self.remake_scene_layouts();
-        }
         let device = &self.state.device;
         let layout = &self.raster.world.layout;
         let samples = self.raster.samples;

@@ -43,6 +43,7 @@ watching.
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
   `gpu_scene/picture_reads.rs` says which reads take a picture's plain
   numbers (roughness, masks, normal maps) and which its colours.
+  `picture_stacks.rs` holds the pictures on the card, stacked by size.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
   splitting big buffers, and the graphics memory watch. Under pressure
   `budget_depth.rs` reads one coarse level of each viewport's depth

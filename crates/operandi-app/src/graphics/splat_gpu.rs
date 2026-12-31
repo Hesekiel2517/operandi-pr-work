@@ -125,8 +125,10 @@ const SH_C1: f32 = 0.4886025119029199;
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let w = select(1.0, z, cam.params.z > 0.5);
+  let x = dot(d, cam.right.xyz) * cam.params.x + cam.right.w * w;
+  let y = dot(d, cam.up.xyz) * cam.params.y + cam.up.w * w;
   if (cam.params.z > 0.5) { return vec4<f32>(x, y, z - cam.params.w, z); }
   return vec4<f32>(x, y, (z + cam.eye.w) / cam.params.w, 1.0);
 }
@@ -217,15 +219,22 @@ pub(crate) fn view_of_item(camera: &[f32; 24], world: DMat4) -> ViewOfItem {
         glam::DVec4::new(-right.dot(eye), -up.dot(eye), forward.dot(eye), 1.0),
     );
     let (sx, sy, perspective) = (camera[16], camera[17], camera[18] > 0.5);
+    // How far the picture is slid on screen.
+    let (slid_x, slid_y) = (camera[7], camera[11]);
     let projection = if perspective {
         Mat4::from_cols(
             Vec4::new(sx, 0.0, 0.0, 0.0),
             Vec4::new(0.0, sy, 0.0, 0.0),
-            Vec4::new(0.0, 0.0, -1.0, -1.0),
+            Vec4::new(-slid_x, -slid_y, -1.0, -1.0),
             Vec4::new(0.0, 0.0, 0.0, 0.0),
         )
     } else {
-        Mat4::from_diagonal(Vec4::new(sx, sy, 1.0, 1.0))
+        Mat4::from_cols(
+            Vec4::new(sx, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, sy, 0.0, 0.0),
+            Vec4::new(0.0, 0.0, 1.0, 0.0),
+            Vec4::new(slid_x, slid_y, 0.0, 1.0),
+        )
     };
     let item_from_world = if world.determinant().abs() > 1e-300 {
         world.inverse()

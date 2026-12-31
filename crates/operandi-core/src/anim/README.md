@@ -76,6 +76,9 @@ time; it never writes the rest value. The rig code in
   `channel_haul_drag.rs`, held in `AnimSession::channel_haul_drag` (preview
   with no history; release hands back ONE `operandi.channel.setValues` line;
   any command, time change or document swap cancels a held drag first).
+- `curve_drag_preview.rs`: a graph editor curve drag shown in the scene, held
+  in `AnimSession::curve_preview`: the scene has the dragged curves until the
+  release or a cancel puts the one from the press back.
 - `channel_set_values.rs`: `operandi.channel.setValues`, many number channels
   as one undo step, through the single-edit checks (`refusal`); also the
   checked no-history write a drag previews with.

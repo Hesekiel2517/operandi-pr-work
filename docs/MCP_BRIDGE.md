@@ -3363,13 +3363,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).
-  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass>, <mesh> (baked into), <map> (UV map), <file> (the scene's name) and [parts left out when they don't apply].
   - `folder` (string): The folder files go to.
   - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
   - `udim` (boolean): One set of pictures per UDIM tile (default false).
   - `udimStart` (integer): First UDIM tile (default 1001).
   - `udimEnd` (integer): Last UDIM tile (default 1001).
 - **`operandi.bake.item.delete`** — Delete bake items, one undo step.
+  - `items` (string, required): Bake item ids or names, comma separated.
+- **`operandi.bake.item.duplicate`** — Duplicate bake items with all their settings and lists, one undo step. Each copy comes right after its bake item.
   - `items` (string, required): Bake item ids or names, comma separated.
 - **`operandi.bake.item.set`** — Change the given settings of a bake item, one undo step; the others stay.
   - `item` (string): Bake item id or name (default the only one).
@@ -3385,7 +3387,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).
-  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass>, <mesh> (baked into), <map> (UV map), <file> (the scene's name) and [parts left out when they don't apply].
   - `folder` (string): The folder files go to.
   - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
   - `udim` (boolean): One set of pictures per UDIM tile (default false).

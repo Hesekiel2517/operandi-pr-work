@@ -1649,6 +1649,7 @@ fn falloff_tints_only_the_points_the_tool_moves() {
 #[test]
 fn falloff_shows_as_surface_shading() {
     use crate::gpu_scene::{Tint, Tints};
+    use crate::viewport::falloff_marks_gpu::Marks;
     let mut a = box_app();
     a.run(Command::Mode(Mode::Vertex));
     a.run(Command::SpatialFalloff(Some(Falloff::Linear(
@@ -1683,7 +1684,11 @@ fn falloff_shows_as_surface_shading() {
     assert!(fill.iter().all(|v| v.tint == Tint::default()));
     // FS-02: dots only where nothing is filled: none on a shaded box,
     // every point in a wireframe view, and points on no polygon.
-    let dots = |a: &Operandi| a.falloff_dots(&a.falloff_weights().unwrap());
+    let dots = |a: &Operandi| match a.falloff_dots(&a.falloff_weights().unwrap()) {
+        Marks::Points(points) => points.to_vec(),
+        Marks::EveryPoint => (0..n as u32).collect(),
+        Marks::Edges => unreachable!(),
+    };
     let mesh = a.editor.scene.active().unwrap().mesh.clone();
     assert!(dots(&a).is_empty());
     let mut loose = (*mesh).clone();

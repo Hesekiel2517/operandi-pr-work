@@ -1,4 +1,5 @@
 //! Identities crossing the API boundary. A number is only meaningful in its typed scope.
+#[cfg(feature = "wire")]
 use serde::{Deserialize, Serialize};
 
 macro_rules! identity {
@@ -6,8 +7,9 @@ macro_rules! identity {
         $(
             $(#[$meta])*
             #[repr(C)]
-            #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-            #[serde(transparent)]
+            #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+            #[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+            #[cfg_attr(feature = "wire", serde(transparent))]
             pub struct $name(pub u64);
         )*
     };
@@ -42,40 +44,45 @@ identity!(
     Sequence,
 );
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "wire", serde(deny_unknown_fields))]
 pub struct RequestStamp {
     pub generation: KitGeneration,
     pub document: Document,
     pub sequence: Sequence,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "wire", serde(deny_unknown_fields))]
 pub struct SnapshotBasis {
     pub document: Document,
     pub snapshot: Snapshot,
     pub revision: Revision,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "wire", serde(deny_unknown_fields))]
 pub struct ElementBasis {
     pub item: ItemId,
     pub surface: SurfaceId,
     pub topology: TopologyGeneration,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "wire", serde(rename_all = "snake_case"))]
 pub enum ElementKind {
     Vertex,
     Edge,
     Polygon,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "wire", serde(deny_unknown_fields))]
 pub struct Element {
     pub basis: ElementBasis,
     pub kind: ElementKind,

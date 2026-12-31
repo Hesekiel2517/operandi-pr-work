@@ -67,6 +67,8 @@ pub(super) fn id_list(ids: &[u64]) -> String {
 /// The list's right-click menu.
 struct Hooks<'a> {
     app: &'a mut Operandi,
+    /// The copy Duplicate just made; the panel picks it.
+    copied: Option<u64>,
 }
 
 impl TreeHooks<u64> for Hooks<'_> {
@@ -77,6 +79,14 @@ impl TreeHooks<u64> for Hooks<'_> {
         self.app.menu_owned_input = true;
         if ui.button("Rename…").clicked() {
             rename();
+            ui.close();
+        }
+        if ui
+            .button("Duplicate")
+            .on_hover_text("Add a copy of this bake item with all its settings")
+            .clicked()
+        {
+            self.copied = self.app.duplicate_bake_item(key);
             ui.close();
         }
         if ui
@@ -185,18 +195,36 @@ impl Operandi {
             })
             .collect();
         let mut editors = std::mem::take(&mut self.text_editors);
+        let mut hooks = Hooks {
+            app: self,
+            copied: None,
+        };
         let events = tree_list::show(
             ui,
             &spec(),
             &mut panel.tree,
             &rows,
-            &mut Hooks { app: self },
+            &mut hooks,
             &mut editors,
         );
+        let copied = hooks.copied;
         self.text_editors = editors;
+        if copied.is_some() {
+            panel.picked = copied.into_iter().collect();
+        }
         for event in events {
             self.bake_items_event(panel, event);
         }
+    }
+
+    /// Duplicates bake item `id`; the copy's id, or `None` when it failed.
+    fn duplicate_bake_item(&mut self, id: u64) -> Option<u64> {
+        let before = self.editor.scene.bake_items.len();
+        self.execute(&format!("operandi.bake.item.duplicate items:{id}"));
+        let all = &self.editor.scene.bake_items;
+        let at = all.iter().position(|b| b.id == id)?;
+        // The copy comes right after it.
+        (all.len() > before).then(|| all.get(at + 1).map(|b| b.id))?
     }
 
     pub(super) fn bake_items_event(&mut self, panel: &mut BakeItemsPanel, event: TreeEvent<u64>) {

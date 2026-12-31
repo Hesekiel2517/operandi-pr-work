@@ -36,9 +36,13 @@ pub(super) fn out_of_view(camera: &[f32; 24], lo: DVec3, hi: DVec3, matrix: glam
         if !p.is_finite() {
             return false;
         }
-        let (x, y, z) = (p.dot(right) * sx, p.dot(up) * sy, p.dot(forward));
+        let z = p.dot(forward);
         // Clip space: x and y within ±w, w the depth in perspective.
-        let w = if perspective { z } else { 1. } * (1. + EDGE_MARGIN);
+        // [7] and [11]: how far the picture is slid on screen.
+        let w = if perspective { z } else { 1. };
+        let x = p.dot(right) * sx + f64::from(camera[7]) * w;
+        let y = p.dot(up) * sy + f64::from(camera[11]) * w;
+        let w = w * (1. + EDGE_MARGIN);
         let sides = [
             x > w,
             -x > w,

@@ -497,6 +497,7 @@ impl Operandi {
             return;
         }
         self.draw_view_hud(ui, ctx, painter, r);
+        self.draw_pan_zoom_badge(painter, r);
         self.draw_component_overlays(&components);
         self.draw_pointer_feedback(ui, painter, response, r);
         self.draw_plane_widget(painter, r, plane);
