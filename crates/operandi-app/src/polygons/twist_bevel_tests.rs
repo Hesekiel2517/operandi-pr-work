@@ -145,6 +145,50 @@ fn empty_selection_refuses_a_closed_box_with_a_message() {
     assert_eq!(faces(&a), 6, "a closed shell has no boundary: {}", a.status);
 }
 
+/// #3082: Group Polygons on a whole closed mesh has no direction to bevel
+/// in, so even the starting values are refused. The tool drew nothing and
+/// must still close, keeping nothing and recording nothing.
+#[test]
+fn a_twist_bevel_that_never_drew_can_be_dropped() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.scene.selection.faces.clear();
+    let before = a.editor.scene.clone();
+    let undo = a.editor.history.undo.len();
+    a.activate(Tool::TwistBevel);
+    set(&mut a, |o| {
+        o.group_polygons = true;
+        o.shift = 0.5;
+    });
+    assert!(live(&a).preview_error.is_some(), "{}", a.status);
+    a.run(Command::Drop);
+    assert!(a.editor.session.live.is_none(), "{}", a.status);
+    assert!(a.editor.scene == before);
+    assert_eq!(a.editor.history.undo.len(), undo, "nothing to undo");
+}
+
+/// A refused change after a good one still drops with the good result.
+#[test]
+fn a_refused_change_keeps_the_last_good_twist_bevel() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    a.editor.scene.selection.faces.clear();
+    a.activate(Tool::TwistBevel);
+    set(&mut a, |o| {
+        o.group_polygons = false;
+        o.shift = 0.5;
+    });
+    let good = faces(&a);
+    assert!(good > 6, "{}", a.status);
+    set(&mut a, |o| o.group_polygons = true);
+    assert!(live(&a).preview_error.is_some(), "{}", a.status);
+    a.run(Command::Drop);
+    assert!(a.editor.session.live.is_none(), "{}", a.status);
+    assert_eq!(faces(&a), good);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), 6);
+}
+
 /// Five handles on the first tube; each drag changes its own value.
 #[test]
 fn handles_drag_their_values() {
