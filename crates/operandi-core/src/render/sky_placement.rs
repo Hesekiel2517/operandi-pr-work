@@ -191,6 +191,11 @@ mod tests {
                 ));
                 let p = measured_placement(DMat3::IDENTITY, axis, true);
                 let (r, h) = (0.5 * (-z).acos() / PI, x.hypot(y));
+                // Straight ahead and behind have no side to go to: the
+                // middle and the rim, checked below.
+                if h == 0. {
+                    continue;
+                }
                 assert!(close(
                     p.reading.uv(p.to_image, d),
                     [0.5 - r * x / h, 0.5 - r * y / h]
