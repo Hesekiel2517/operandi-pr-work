@@ -54,6 +54,9 @@ pub(crate) mod recovery_read;
 pub(crate) mod reference_ui;
 pub(crate) mod report_bug_dialog;
 pub(crate) mod resource_write;
+pub(crate) mod scene_revert;
+#[cfg(test)]
+pub(crate) mod scene_revert_tests;
 pub(crate) mod scenes;
 #[cfg(test)]
 pub(crate) mod scenes_tests;

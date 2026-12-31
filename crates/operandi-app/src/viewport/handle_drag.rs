@@ -369,6 +369,9 @@ impl Operandi {
                 params.chamfer.offset = (params.chamfer.offset + amount).max(0.);
             }
             Tool::EdgeRelax => params.shift += amount,
+            Tool::OffsetCut => {
+                params.offset_cut.width = (params.offset_cut.width + amount).max(0.);
+            }
             Tool::VertexBevel => params.inset = (params.inset + amount).max(0.),
             Tool::VertexMerge => params.shift = (params.shift + amount).max(0.),
             Tool::VertexExtrude | Tool::EdgeExtrude => {
@@ -897,6 +900,11 @@ impl Operandi {
             // like Bevel's plain drag.
             Tool::TwistBevel => params.twist_bevel.shift += vertical,
             Tool::EdgeRelax => params.shift += horizontal,
+            // Offset Cut: right widens the strip, at Inset's rate.
+            Tool::OffsetCut => {
+                let width = params.offset_cut.width + horizontal * BEVEL_HAUL_RATE;
+                params.offset_cut.width = width.max(0.);
+            }
             // Push: up pushes out, down pulls in, like the move arrow.
             Tool::Push => params.shift += vertical,
             // Symmetry Tool: right raises Threshold, left lowers it.

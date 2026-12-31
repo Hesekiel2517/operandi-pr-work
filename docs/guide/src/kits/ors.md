@@ -92,7 +92,7 @@ Big arrays live in `scene.bin`. The JSON gives each as
 | `samples` | Samples per pixel the user asked for. |
 | `colour_space` | The working space (`lin_rec709`). Write pictures in it. |
 | `outputs` | The pictures to write, `combined` first ([Outputs](#outputs)). |
-| `transparent_film` | The background leaves alpha 0 (it still lights the scene). |
+| `transparent_film` | The background leaves alpha 0 (it still lights the scene). The user can set it while your renderer is picked once the renderer lists `"transparent_background"` in [`uses`](renderers.md). |
 | `time_limit_seconds` | Stop after this long and keep what you have; 0 is none. |
 | `motion_blur` | Shutter open and close in frames, or `null` (always `null` for now). |
 | `ray_depths` | `diffuse`, `glossy`, `transmission`, `volume`, `total`: hints from the Render item. |

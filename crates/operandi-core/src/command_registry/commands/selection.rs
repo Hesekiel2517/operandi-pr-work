@@ -89,6 +89,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Sharp..."])
         .args(&[opt("min", FLOAT, N, Some("89.55")), opt("max", FLOAT, N, Some("180"))])
         .undo(),
+    script("operandi.select.booleanSeam", Selection, "Selects the edges the latest Boolean or drill made where the surfaces cross, in Edges mode.")
+        .on_editor(
+            "Select, on every selected mesh, the edges its latest Boolean, Solid Drill or Axis Drill made where the surfaces cross. Switches to Edges mode. One undo step. Refused when no selected mesh has such edges.",
+            &[jopt("mode", "string", "set (default) replaces the edge selection; add or remove changes it.")],
+            crate::slicing::boolean_seam::run,
+        )
+        .operandi().undo(),
     script("select.edgeCoplanar", Selection, "Selects edges whose two polygons are flat within flatness; bare, opens the dialog.")
         .aliases(&["Coplanar Edges..."])
         .args(&[opt("flatness", FLOAT, N, Some("0.005"))])

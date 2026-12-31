@@ -36,6 +36,9 @@ pub enum Tool {
     EdgeChamfer,
     /// ME-T06 Edge Relax: Offset in `shift`.
     EdgeRelax,
+    /// A strip of even polygons along a seam, ready to bevel (GitHub #928):
+    /// `offset_cut` (offset_cut/).
+    OffsetCut,
     /// MV-T01 Create: clicked points in `sketch_path`, in the work plane's
     /// axes (WPT-10).
     VertexCreate,
@@ -199,6 +202,7 @@ impl Tool {
                 | Self::EdgeExtrude
                 | Self::EdgeBevel
                 | Self::EdgeChamfer
+                | Self::OffsetCut
                 | Self::VertexCreate
                 | Self::VertexBevel
                 | Self::VertexExtrude
@@ -274,7 +278,7 @@ impl Tool {
     /// Every tool of Operandi's own, in toolbox order; kits' tools are
     /// `kit_tools::on`. `all_lists_every_tool` fails to compile
     /// when a new variant is not added here too.
-    pub const ALL: [Tool; 66] = [
+    pub const ALL: [Tool; 67] = [
         Tool::Box,
         Tool::Sphere,
         Tool::Cylinder,
@@ -297,6 +301,7 @@ impl Tool {
         Tool::EdgeBevel,
         Tool::EdgeChamfer,
         Tool::EdgeRelax,
+        Tool::OffsetCut,
         Tool::VertexCreate,
         Tool::VertexBevel,
         Tool::VertexExtrude,
@@ -366,6 +371,7 @@ impl Tool {
             Self::EdgeBevel => "Edge Bevel",
             Self::EdgeChamfer => "Edge Chamfer",
             Self::EdgeRelax => "Edge Relax",
+            Self::OffsetCut => "Offset Cut",
             Self::VertexCreate => "Create",
             Self::VertexBevel => "Vertex Bevel",
             Self::VertexExtrude => "Vertex Extrude",

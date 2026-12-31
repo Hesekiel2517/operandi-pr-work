@@ -79,6 +79,7 @@ fn old_symmetry(tool: Tool) -> symmetry_support::SymmetrySupport {
         | Tool::EdgeBevel
         | Tool::EdgeChamfer
         | Tool::EdgeRelax
+        | Tool::OffsetCut // added 2026-12-31
         | Tool::VertexBevel
         | Tool::VertexColor // added 2026-12-22
         | Tool::VertexMerge => ViaSelection,
@@ -137,6 +138,7 @@ fn old_multi_mesh(tool: Tool) -> bool {
             | Tool::EdgeBevel
             | Tool::EdgeChamfer
             | Tool::EdgeRelax
+            | Tool::OffsetCut // added 2026-12-31
             | Tool::VertexBevel
             | Tool::VertexExtrude
             | Tool::VertexMerge
@@ -217,6 +219,7 @@ fn old_family(tool: Tool) -> Option<Family> {
             | Tool::EdgeBevel
             | Tool::EdgeChamfer
             | Tool::EdgeRelax
+            | Tool::OffsetCut // added 2026-12-31
     ) {
         return Some(Family::Edge);
     }

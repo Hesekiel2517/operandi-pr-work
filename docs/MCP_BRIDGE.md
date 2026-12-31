@@ -3206,6 +3206,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string, required): vertex, polygon or edge (or 0, 1, 2).
   - `mode` (string, required): set, add, remove or toggle (or 0-3); set clears the others of the same type.
   - `numbers` (string): The elements' numbers, from 0, with ranges: 0-5 8 12.
+- **`operandi.select.booleanSeam`** — Select, on every selected mesh, the edges its latest Boolean, Solid Drill or Axis Drill made where the surfaces cross. Switches to Edges mode. One undo step. Refused when no selected mesh has such edges.
+  - `mode` (string): set (default) replaces the edge selection; add or remove changes it.
 - **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
   - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
   - `layer` (integer): Layer index. 0 is the first layer and the default.

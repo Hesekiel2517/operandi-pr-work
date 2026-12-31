@@ -38,6 +38,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.kit.itemDraw item:12")
         .query()
         .quiet(),
+    script("operandi.kit.itemRedraw", Files, "Asks a running kit for a kit item's own drawing again (item:<id>), for a change Operandi can't see, such as a result the kit finished working out. The scene doesn't change. Not undoable.")
+        .operandi()
+        .args(&[arg("item", INT, N)])
+        .example("operandi.kit.itemRedraw item:12")
+        .ui()
+        .quiet(),
+    script("operandi.kit.surfaces", Files, "Lets a kit (id:) draw its ray marched surfaces again (on:true) after a graphics driver reset kept them off, or keeps them off (on:false). Its items show their boxes while off. Saved; not undoable.")
+        .operandi()
+        .args(&[arg("id", TEXT, N), opt("on", BOOL, N, Some("true"))])
+        .example("operandi.kit.surfaces id:sdf_kit on:true")
+        .side_effect(),
     script("operandi.kit.disable", Files, "Turns a kit off (id:): its file types leave File > Import; scenes that used it still open. Not undoable.")
         .operandi()
         .args(&[arg("id", TEXT, N)])

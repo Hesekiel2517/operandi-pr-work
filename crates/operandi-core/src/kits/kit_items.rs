@@ -45,6 +45,8 @@ pub struct KitItemKind {
     pub draw: Option<String>,
     /// Its drawing follows the scene time.
     pub draw_time: bool,
+    /// The other items its drawing is made from.
+    pub draw_inputs: Vec<crate::kits::kit_manifest::DrawInput>,
 }
 
 impl KitItemKind {
@@ -59,6 +61,7 @@ impl KitItemKind {
             fields: decl.fields.clone(),
             draw: decl.draw.clone(),
             draw_time: decl.draw_time,
+            draw_inputs: decl.draw_inputs.clone(),
         }
     }
 

@@ -1029,7 +1029,12 @@ fn key_commands(r: &mut Commands) {
 fn kit_downloads_and_libraries(r: &mut Commands) {
     on_words(
         r,
-        &["operandi.kit.tool", "operandi.kit.itemDraw"],
+        &[
+            "operandi.kit.tool",
+            "operandi.kit.itemDraw",
+            "operandi.kit.itemRedraw",
+            "operandi.kit.surfaces",
+        ],
         |a, c| a.kit_command(c.entry.name, c.rest),
     );
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
@@ -1368,6 +1373,9 @@ fn scene_and_project_commands(r: &mut Commands) {
             }
         },
     );
+    on_words(r, &[crate::files::scene_revert::COMMAND], |a, _| {
+        a.request_revert()
+    });
     on_words(r, &["operandi.scene.clearRecent"], |a, _| {
         a.clear_recent_scenes()
     });
@@ -1443,6 +1451,10 @@ fn file_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.openRecent", |a, _| {
         CommandState::unless(a.recent_scenes.is_empty().then_some("No recent scenes yet"))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(crate::files::scene_revert::COMMAND, |a, _| {
+        CommandState::unless(a.revert_unavailable())
     })
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.clearRecent", |a, _| {

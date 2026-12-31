@@ -42,7 +42,8 @@ each and look alike, so it is easier than it looks.
   family shares (deformers, curves, cutters, vertex maps).
 - `meshop_selection.rs`, `meshop_selection_items.rs`,
   `mesh_stack_selection.rs`: selection ops, selection items, and
-  selecting on a stack's result.
+  selecting on a stack's result. `meshop_coplanar.rs`: Select Coplanar
+  Polygons' Connect and Range.
 - `meshop_tool_chain.rs`, `meshop_tool_pipe.rs`: falloffs and tool-pipe
   steps (Symmetry, Work Plane) inside a stack. `meshop_kit_falloff.rs`:
   falloff rows whose weights a kit works out.
