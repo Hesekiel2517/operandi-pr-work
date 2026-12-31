@@ -1522,43 +1522,7 @@ impl SelOp {
                     );
                     return Ok(el.of_polygons(&faces));
                 }
-                let normals: Vec<glam::DVec3> =
-                    (0..mesh.faces.len()).map(|f| mesh.normal(f)).collect();
-                // Polygons across each edge.
-                let mut next: Vec<Vec<u32>> = vec![Vec::new(); mesh.faces.len()];
-                for fs in el.edge_faces() {
-                    for &a in &fs {
-                        for &b in &fs {
-                            if a != b {
-                                next[a as usize].push(b);
-                            }
-                        }
-                    }
-                }
-                let mut faces = vec![false; mesh.faces.len()];
-                for (seed, &t) in el.touched_polygons(below).iter().enumerate() {
-                    if !t || faces[seed] {
-                        continue;
-                    }
-                    let n = normals[seed];
-                    faces[seed] = true;
-                    let mut stack = vec![seed];
-                    while let Some(f) = stack.pop() {
-                        for &g in &next[f] {
-                            let g = g as usize;
-                            let m = normals[g];
-                            if !faces[g]
-                                && n != glam::DVec3::ZERO
-                                && m != glam::DVec3::ZERO
-                                && n.angle_between(m) <= limit
-                            {
-                                faces[g] = true;
-                                stack.push(g);
-                            }
-                        }
-                    }
-                }
-                out = el.of_polygons(&faces);
+                out = el.of_polygons(&coplanar_edge_walk(el, below, limit));
             }
             SelKind::HardEdges {} => {
                 let hard = crate::vertex_normals::hard_edges(mesh);
@@ -1924,4 +1888,47 @@ fn fold(rows: &[SelOp], el: &Elements, space: &MeasureSpace) -> Result<Vec<bool>
 pub(crate) fn has_non_adjacent_selection(scene: &crate::Scene) -> bool {
     let mut rows = scene.selection_items.items.iter();
     rows.any(|row| matches!(row.kind, SelKind::NonAdjacent { .. }))
+}
+
+/// Select Coplanar Polygons with Connect: Edges: grows from each polygon
+/// the selection below touches, across edges, to neighbors facing within
+/// `limit` of the seed.
+fn coplanar_edge_walk(el: &Elements, below: &[bool], limit: f64) -> Vec<bool> {
+    let mesh = el.mesh;
+    let normals: Vec<glam::DVec3> = (0..mesh.faces.len()).map(|f| mesh.normal(f)).collect();
+    // Polygons across each edge.
+    let mut next: Vec<Vec<u32>> = vec![Vec::new(); mesh.faces.len()];
+    for fs in el.edge_faces() {
+        for &a in &fs {
+            for &b in &fs {
+                if a != b {
+                    next[a as usize].push(b);
+                }
+            }
+        }
+    }
+    let mut faces = vec![false; mesh.faces.len()];
+    for (seed, &t) in el.touched_polygons(below).iter().enumerate() {
+        if !t || faces[seed] {
+            continue;
+        }
+        let n = normals[seed];
+        faces[seed] = true;
+        let mut stack = vec![seed];
+        while let Some(f) = stack.pop() {
+            for &g in &next[f] {
+                let g = g as usize;
+                let m = normals[g];
+                if !faces[g]
+                    && n != glam::DVec3::ZERO
+                    && m != glam::DVec3::ZERO
+                    && n.angle_between(m) <= limit
+                {
+                    faces[g] = true;
+                    stack.push(g);
+                }
+            }
+        }
+    }
+    faces
 }
