@@ -1,7 +1,9 @@
 //! UV Unwrap and Relax as a Mesh Stack op (`uv.pelt.item`, TYPE-IDS.md):
 //! UV Unwrap's step (when its Enable is on) followed by UV Relax's (when
 //! its Enable is on), on the chosen polygons, with each step's own
-//! channels. Both Iterations start at 0, as in the reference.
+//! channels. Both Iterations start at 0, as in the reference. A falloff
+//! leaves the unwrap alone and weighs the relax as UV Relax's does (ours,
+//! MFO-53: in the reference it switches the relax off).
 //!
 //! Provisional (MOQ-54): the unwrap channels UV Unwrap's op doesn't build
 //! yet (MOQ-26) are kept, not shown; Relax Mode starts at Adaptive and,
@@ -123,34 +125,37 @@ impl TypedOp for UvUnwrapRelaxOp {
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    vec![Arc::new(Typed::<UvUnwrapRelaxOp>::new(
-        "uv.pelt.item",
-        "UV Unwrap and Relax",
-        "UV",
-        true,
-        [
-            vec![
-                Field::new("name", "UV Map", FieldKind::Text),
-                check("enableU", "Unwrap"),
-                count("iter", "Unwrap Iterations", 0, 100_000),
-                Field::new("gaps", "Relative Gap Size", FieldKind::Percent),
-                check("matr", "Segment by Material"),
-                check("part", "Segment by Part"),
-                Field::new("angle", "Offset Angle", FieldKind::Angle),
-                check("seal", "Seal Holes"),
-                check("layout", "Update Layout"),
-                check("enableR", "Relax"),
-                choice("relaxmode", "Relax Mode", &MODES),
-                count("relaxiter", "Relax Iterations", 0, 100_000),
-                choice("boundary", "Boundary", &BOUNDARIES),
-                Field::new("area", "Area Weight", FieldKind::Percent),
-                check("uniform", "Uniform Spans"),
-            ],
-            UvUnwrapOp::solver_fields(),
-            UvUnwrapOp::seam_fields(),
-            // Kept, not built (MOQ-26).
-            ["symmetrize", "symmAxis", "symmComp"].map(hidden).to_vec(),
-        ]
-        .concat(),
-    ))]
+    vec![Arc::new(
+        Typed::<UvUnwrapRelaxOp>::new(
+            "uv.pelt.item",
+            "UV Unwrap and Relax",
+            "UV",
+            true,
+            [
+                vec![
+                    Field::new("name", "UV Map", FieldKind::Text),
+                    check("enableU", "Unwrap"),
+                    count("iter", "Unwrap Iterations", 0, 100_000),
+                    Field::new("gaps", "Relative Gap Size", FieldKind::Percent),
+                    check("matr", "Segment by Material"),
+                    check("part", "Segment by Part"),
+                    Field::new("angle", "Offset Angle", FieldKind::Angle),
+                    check("seal", "Seal Holes"),
+                    check("layout", "Update Layout"),
+                    check("enableR", "Relax"),
+                    choice("relaxmode", "Relax Mode", &MODES),
+                    count("relaxiter", "Relax Iterations", 0, 100_000),
+                    choice("boundary", "Boundary", &BOUNDARIES),
+                    Field::new("area", "Area Weight", FieldKind::Percent),
+                    check("uniform", "Uniform Spans"),
+                ],
+                UvUnwrapOp::solver_fields(),
+                UvUnwrapOp::seam_fields(),
+                // Kept, not built (MOQ-26).
+                ["symmetrize", "symmAxis", "symmComp"].map(hidden).to_vec(),
+            ]
+            .concat(),
+        )
+        .with_falloff_weights(),
+    )]
 }

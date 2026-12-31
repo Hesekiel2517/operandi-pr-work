@@ -10,7 +10,8 @@ use operandi_python::kit_jobs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const WAIT: Duration = Duration::from_secs(60);
+/// Longer than Operandi gives a kit to start, so a test hears why it didn't.
+const WAIT: Duration = Duration::from_secs(120);
 
 /// The app program beside this test program.
 fn app_program() -> PathBuf {
@@ -77,7 +78,9 @@ impl Bench {
         let digest = WorkerPackage::read(&installed).unwrap().digest;
         self.app.enable_reviewed_worker(id.into(), digest);
         self.until("the kit runs", |app| {
-            app.kit_pythons.workers.status(id) == (true, "Worker on")
+            let (on, status) = app.kit_pythons.workers.status(id);
+            assert!(on, "{status}");
+            status == "Worker on"
         });
     }
 
@@ -756,6 +759,18 @@ fn a_compiled_kits_click_tool_with_the_app_program() {
     assert_eq!(bench.labels().len(), steps + 1, "{:?}", bench.labels());
     bench.app.execute("app.undo");
     assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
+/// The first start of a new program or library can take many seconds.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_that_starts_slowly_still_runs_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("slow");
+    let entry = "import time\ntime.sleep(6)\n\ndef callback(request):\n    return {'kind': 'echo', 'value': request}\n";
+    bench.turn_on("jobs_slow", "", entry);
 }
 
 /// The example kit's falloff through a live tool and a Mesh Stack step,

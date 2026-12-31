@@ -45,7 +45,20 @@ still show or hide from the bottom bar.
 
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 
-While a zone is open, the views have the same row of icons. There, **3D View**, **UV View** and the kit views change what the view shows, in the same place; the panels are greyed, because they open in the zones.
+While a zone is open, the views have the same row of icons. There, a click changes what the view itself shows, in the same place.
+
+## Show any panel in a view
+
+A view can show any panel, not only a 3D or UV view:
+
+1. Click the small **▾** at the right end of the view's header.
+2. Pick a view or a kit's view at the top of the list, or a panel from **All Panels**.
+
+To see a panel beside your 3D view, split the view first: right-click the dot at the view's top left, choose **Split Horizontal**, **Split Vertical** or **Split Quad**, and then pick the panel in one of the parts.
+
+While a view's place shows a panel, the row of icons stays along its top, so one click on **3D View** brings the view back. The **▾** is at the row's right end. The viewport zones open and close around it as before, and the layout keeps it.
+
+A panel shows in one place at a time. A tab of a side column goes back to its column when the view shows something else. The **Timeline** opens in the **Lower Viewport** only, and a view in its own window can't show a panel.
 
 Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them. A copy you make with **Layout > Save Layout As…** starts with the same zones, and a layout you rename keeps its zones.
 

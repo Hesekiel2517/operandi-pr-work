@@ -163,7 +163,8 @@ impl View<'_> {
             let ndc = glam::dvec2(
                 p.dot(right) * f64::from(c[16]),
                 -p.dot(up) * f64::from(c[17]),
-            ) / w;
+            ) / w
+                + glam::dvec2(c[7].into(), -f64::from(c[11]));
             let uv = (ndc + 1.) * 0.5;
             min = min.min(uv);
             max = max.max(uv);

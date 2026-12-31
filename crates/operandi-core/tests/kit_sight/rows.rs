@@ -247,6 +247,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/commands/window_query.rs", "operandi.view.list"),
     },
     Sight {
+        state: "A Camera view's 2D Pan/Zoom",
+        read: "enabled()",
+        hear: &[],
+        change: "operandi.view3d.panZoom2d",
+        gap: "No event. Whether it is on can be read, but not how far it is zoomed or where.",
+        anchor: ("crates/operandi-app/src/view/pan_zoom_2d.rs", "pub struct PanZoom2d"),
+    },
+    Sight {
         state: "What is under the pointer",
         read: "pick()",
         hear: &[],
@@ -328,6 +336,14 @@ const SIGHT: &[Sight] = &[
         change: "render",
         gap: "No event for progress: ask again. The finished picture is read from its file.",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_status\""),
+    },
+    Sight {
+        state: "A live renderer's progress in a 3D view",
+        read: "",
+        hear: &[],
+        change: "",
+        gap: "No event. The line in the view shows it, and scripts can't read it. Its on and off is a preference.",
+        anchor: ("crates/operandi-app/src/render/live_progress.rs", "pub(super) fn line("),
     },
     Sight {
         state: "Undo history",

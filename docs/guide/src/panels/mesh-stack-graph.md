@@ -243,6 +243,12 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   pick goes right after that one. Dragging from a step's mesh input puts
   the new step right before it; from the stack's **mesh** output, at the
   end.
+- **Add a selection or a falloff from a wire:** drag from a step's
+  `selection` or `falloff` input and let go on empty space. The list has
+  the new ones you can make and the ones already in the scene. The one you
+  pick lands there, wired to the step on top of the ones it has. Dragging
+  from the input of a selection or falloff puts it right below that one.
+  It's one undo step.
 - **Move a box:** drag any box, Base Mesh too: it stays where
   you let it go, and the places are saved with the scene. Moving a box
   is an undo step, and doesn't change the stack order.
@@ -383,8 +389,8 @@ holds a copy) and **Clear Stash**: see
 
 A step can't read another step of its own stack: the list couldn't show
 that branch, so the wire is refused. Wire in another mesh item instead.
-A wire between two different types is refused too, and the status line
-says which types they are.
+A wire between two different types is refused too. Over a port that can't
+take the wire, the wire turns red and the reason shows by the pointer.
 
 New selections and falloffs are added in the Mesh Stack panel; the graph
 shows them once a step uses them.

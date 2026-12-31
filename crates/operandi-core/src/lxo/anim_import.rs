@@ -194,8 +194,8 @@ pub fn apply(
     report: &mut Report,
 ) -> Result<()> {
     scene_time(scene, items, extras);
-    // Morph Influences first: their Strength and Enable take keys (MIF-31).
-    let morphs = &super::morph_influence_import::create(scene, items, report);
+    // Mesh Stacks first: their steps' settings take keys (MIF-31).
+    let steps = super::mesh_stack_import::create(scene, items, extras, report);
     let rate = scene.time.rate;
     let a = &extras.actions;
     // Keyed records: the scene layer's, then any keyed record of the edit
@@ -240,9 +240,8 @@ pub fn apply(
                 .get(&item)
                 .and_then(|i| text(i, "type"))
                 .is_some_and(|t| t != "core");
-        // A Morph Influence's Strength and Enable (MIF-30).
-        let morph = super::morph_influence_import::channel(morphs, item, name);
-        let known = morph.or_else(|| render_camera_import::channel(items, item, name));
+        let step = steps.channel(item, name);
+        let known = step.or_else(|| render_camera_import::channel(items, item, name));
         let Some(key) = known.or_else(|| target(items, Some(pieces), item, name)) else {
             let what = if extra {
                 "keys on added or zeroed transforms".to_owned()
@@ -299,7 +298,7 @@ pub fn apply(
     let cached = extras.sim_cache.plays_back();
     super::dynamics_import::apply(scene, items, cached, report);
     super::sim_cache_import::apply(scene, items, &extras.sim_cache, report);
-    super::actor_import::apply(scene, items, extras, pieces, morphs, report);
+    super::actor_import::apply(scene, items, extras, pieces, &steps.morphs, report);
     // The fields show the curves at the saved time.
     animation::pose(scene, scene.time.current);
     if curves > 0 {

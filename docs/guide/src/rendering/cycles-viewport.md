@@ -52,6 +52,9 @@ The grid stays visible during navigation when **Show Grid** is on. Wire
 and tool handles return when the full-resolution picture for the settled
 camera arrives.
 
+To see how far the picture is, turn on **Live Renderer Progress** in
+**Preferences > Display > [3D Information Overlays](../panels/preferences.md#pages)**.
+
 Paint on an image shows after each brush stroke, before you save the image.
 
 While you reshape or move a mesh, the wire, selection and tool handles stay

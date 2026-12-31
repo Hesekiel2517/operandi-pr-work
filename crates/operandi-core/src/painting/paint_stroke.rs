@@ -372,7 +372,8 @@ pub struct PaintView {
     pub distance: f64,
     pub near: f64,
     pub lens: f64,
-    /// The viewport's centre and size in screen points.
+    /// The point straight ahead of the eye (the viewport's centre, unless
+    /// the picture is slid) and the viewport's size, in screen points.
     pub center: DVec2,
     pub size: DVec2,
 }

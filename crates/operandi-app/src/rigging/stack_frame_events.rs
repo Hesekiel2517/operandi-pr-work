@@ -108,27 +108,54 @@ fn ends<'a>(from: &'a PortRef, to: &'a PortRef) -> (&'a PortRef, &'a PortRef) {
 /// step's menu it may also go out to the rig, where the step's value is a
 /// channel of its mesh.
 pub(super) fn accepts(frames: &[Frame], menu: Option<&PortRef>, a: &PortRef, b: &PortRef) -> bool {
+    refusal(frames, menu, a, b).is_none()
+}
+
+const IN_FRAME: &str = "This port is wired inside the stack's frame";
+const STAYS_IN: &str = "A Mesh Stack's wires stay in its frame";
+
+/// Whether `p` is a mesh's own mesh port, on either side of its frame.
+pub(super) fn is_mesh(p: &PortRef) -> bool {
+    outer_mesh(p) || inner_mesh(p)
+}
+
+/// Why a mesh's `mesh` output `from` can't be linked into input `to`.
+fn link_refusal(from: &PortRef, to: &PortRef) -> Option<&'static str> {
+    if from.port != super::stack_frames::MESH_OUT || !outer_mesh(from) || !outer_mesh(to) {
+        return Some("A mesh wires into a Mesh Stack's mesh input");
+    }
+    (from.node == to.node).then_some("A mesh can't read itself")
+}
+
+/// Why a stack's part of the page refuses a wire from `a` to `b`
+/// (`accepts`); `None` also for a wire that is all the rig's.
+pub(super) fn refusal(
+    frames: &[Frame],
+    menu: Option<&PortRef>,
+    a: &PortRef,
+    b: &PortRef,
+) -> Option<String> {
     let (a, b) = (&end_inside(a), &end_inside(b));
     if inner_mesh(a) || inner_mesh(b) {
-        return false;
+        return Some(IN_FRAME.into());
     }
     if outer_mesh(a) || outer_mesh(b) {
         let (from, to) = ends(a, b);
-        return from.port == super::stack_frames::MESH_OUT
-            && outer_mesh(from)
-            && outer_mesh(to)
-            && from.node != to.node;
+        return link_refusal(from, to).map(str::to_owned);
     }
+    let stays = |leaves: bool| (!leaves).then(|| STAYS_IN.to_owned());
     match (split(&a.node.0), split(&b.node.0)) {
-        (None, None) => true,
+        (None, None) => None,
         // A rig wire let go on a "+" opens that node's menu (NG-178d).
-        (None, Some(_)) => b.port == ADD,
-        (Some(_), None) => a.port == ADD || menu == Some(a),
-        (Some((x, _)), Some((y, _))) if x == y => frames
-            .iter()
-            .find(|f| f.item == x)
-            .is_some_and(|f| super::stack_ports::accepts(&f.graph, &port_back(a), &port_back(b))),
-        _ => false,
+        (None, Some(_)) => stays(b.port == ADD),
+        (Some(_), None) => stays(a.port == ADD || menu == Some(a)),
+        (Some((x, _)), Some((y, _))) if x == y => {
+            let Some(f) = frames.iter().find(|f| f.item == x) else {
+                return stays(false);
+            };
+            super::stack_ports::refusal(&f.graph, &port_back(a), &port_back(b))
+        }
+        _ => stays(false),
     }
 }
 
@@ -416,6 +443,7 @@ impl Operandi {
             return false;
         }
         self.schematic.selected_nodes.clear();
+        self.rig_node = None;
         self.schematic.selected_wires.clear();
         self.schematic.selected_port_wires.clear();
         self.schematic.selected_elbow = None;
@@ -444,8 +472,7 @@ impl Operandi {
             WireDrop::Compatible { to } | WireDrop::Incompatible { to } => Some(to),
             _ => None,
         };
-        let mesh = |p: &PortRef| outer_mesh(p) || inner_mesh(p);
-        if mesh(from) || lifted.is_some_and(mesh) || to.is_some_and(mesh) {
+        if is_mesh(from) || lifted.is_some_and(is_mesh) || to.is_some_and(is_mesh) {
             self.stack_link_wire(from, lifted, to, lines);
             return true;
         }
@@ -457,7 +484,7 @@ impl Operandi {
             return false;
         };
         if to.is_some() && a != b {
-            self.status = "A Mesh Stack's wires stay in its frame".into();
+            self.status = STAYS_IN.into();
             return true;
         }
         let event = CanvasEvent::WireDropped {
@@ -484,7 +511,7 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         if inner_mesh(from) || to.is_some_and(inner_mesh) {
-            self.status = "This port is wired inside the stack's frame".into();
+            self.status = IN_FRAME.into();
             return;
         }
         if let Some(old) = lifted.filter(|l| Some(*l) != to)
@@ -496,12 +523,8 @@ impl Operandi {
             return;
         };
         let (a, b) = ends(from, to);
-        if a.port != super::stack_frames::MESH_OUT || !outer_mesh(a) || !outer_mesh(b) {
-            self.status = "A mesh wires into a Mesh Stack's mesh input".into();
-            return;
-        }
-        if a.node == b.node {
-            self.status = "A mesh can't read itself".into();
+        if let Some(why) = link_refusal(a, b) {
+            self.status = why.into();
             return;
         }
         if let Some(line) = link_line("connect", a, b) {

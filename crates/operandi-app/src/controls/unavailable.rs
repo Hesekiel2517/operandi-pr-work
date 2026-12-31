@@ -61,12 +61,17 @@ impl Gate for Ui {
         add: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<R> {
         let outer_ok = self.is_enabled();
+        let searched = super::found_rows::mark(self);
         let InnerResponse { inner, response } = self.add_enabled_ui(why.is_none(), add);
         let response = match why {
             // egui gives the hover to the (greyed) child under the pointer,
             // not the scope, so the reason sits on a hover-only cover laid
             // over the scope. Nothing under it can be clicked anyway.
             Some(why) if outer_ok => {
+                if let Some(mark) = searched {
+                    // Its rows are among a search's results (UIC-335).
+                    super::found_rows::greyed_since(mark, why);
+                }
                 let cover = self.interact(response.rect, response.id.with("why"), Sense::hover());
                 cover.on_hover_text(why);
                 response

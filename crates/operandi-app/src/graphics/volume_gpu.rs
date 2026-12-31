@@ -160,7 +160,8 @@ fn covered_pixels(
         if depth <= 1e-6 {
             return whole;
         }
-        let ndc = glam::DVec2::new(sx * rel.dot(right) / depth, sy * rel.dot(up) / depth);
+        let ndc = glam::DVec2::new(sx * rel.dot(right) / depth, sy * rel.dot(up) / depth)
+            + glam::DVec2::new(camera[7].into(), camera[11].into());
         lo = lo.min(ndc);
         hi = hi.max(ndc);
     }
@@ -221,8 +222,10 @@ const EMPTY: u32 = 0xffffffffu;
 fn project(p: vec3<f32>) -> vec4<f32> {
   let d = p - cam.eye.xyz;
   let z = dot(d, cam.forward.xyz);
-  let x = dot(d, cam.right.xyz) * cam.params.x;
-  let y = dot(d, cam.up.xyz) * cam.params.y;
+  // right.w and up.w slide the picture on screen (`camera_uniform`).
+  let w = select(1.0, z, cam.params.z > 0.5);
+  let x = dot(d, cam.right.xyz) * cam.params.x + cam.right.w * w;
+  let y = dot(d, cam.up.xyz) * cam.params.y + cam.up.w * w;
   if (cam.params.z > 0.5) { return vec4<f32>(x, y, z - cam.params.w, z); }
   return vec4<f32>(x, y, clamp((z + cam.eye.w) / cam.params.w, 0.0, 1.0), 1.0);
 }
@@ -394,7 +397,8 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
 
 @fragment fn fs(in: Out) -> @location(0) vec4<f32> {
   let frag = in.position;
-  let ndc = vec2<f32>(frag.x / vol.target_size.x * 2.0 - 1.0, 1.0 - frag.y / vol.target_size.y * 2.0);
+  let ndc = vec2<f32>(frag.x / vol.target_size.x * 2.0 - 1.0, 1.0 - frag.y / vol.target_size.y * 2.0)
+    - vec2<f32>(cam.right.w, cam.up.w);
   var origin = cam.eye.xyz;
   var dir = cam.forward.xyz;
   let side = cam.right.xyz * (ndc.x / cam.params.x) + cam.up.xyz * (ndc.y / cam.params.y);

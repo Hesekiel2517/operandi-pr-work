@@ -4,6 +4,7 @@
 //! `operandi.graph.canConnect` query both read it, so they refuse with
 //! the same words.
 
+use crate::rig::{self};
 use crate::rig_schematic::{self, Schematic, WORLD, driver_projection};
 use crate::rigging::composed_ports;
 use crate::schematic_layout::ADD;
@@ -67,6 +68,14 @@ pub fn connect_line(
             if to_port == WORLD {
                 return Err("Pick a channel to drive".into());
             }
+            // It drives one channel itself; a further one takes a link
+            // from its output, so the first wire stays.
+            if s.wires.iter().any(|w| w.from == from && w.piece == a.id) {
+                return Ok(format!(
+                    "operandi.rig.linkAdd driven:{}:{to_port} driver:{}:{from_port}",
+                    b.id, a.id
+                ));
+            }
             Ok(format!(
                 "operandi.rig.modifierSet piece:{} output:{}:{to_port}",
                 a.id, b.id
@@ -82,7 +91,27 @@ pub fn connect_line(
                 b.id, a.id
             ))
         }
-        (true, true) => Err("Wire pieces through an item's channels".into()),
+        // A modifier's output into another modifier's input.
+        (true, true) => {
+            let modifier = |n: &rig_schematic::Node| {
+                n.kind
+                    .as_deref()
+                    .is_some_and(|k| rig::modifier(k).is_some())
+            };
+            if a.id == b.id {
+                Err("A node can't feed itself".into())
+            } else if modifier(a) && modifier(b) {
+                Ok(format!(
+                    "operandi.rig.modifierSet piece:{} inputs:{to_port}={}:{from_port}",
+                    b.id, a.id
+                ))
+            } else {
+                Err(
+                    "Only modifiers feed each other: wire other pieces through an item's channels"
+                        .into(),
+                )
+            }
+        }
     }
 }
 

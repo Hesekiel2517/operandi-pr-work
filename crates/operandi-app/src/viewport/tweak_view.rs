@@ -23,7 +23,7 @@ impl TweakPick {
 
 /// The last hover pick and what it depended on.
 pub(crate) struct HoverCache {
-    key: (Pos2, Rect, [f64; 7], u8, glam::DMat4, TweakMode, bool),
+    key: (Pos2, Rect, [f64; 10], u8, glam::DMat4, TweakMode, bool),
     mesh: operandi_core::Shared<operandi_core::Mesh>,
     /// Any edit (of any active mesh) changes the pick.
     revision: u64,
@@ -90,6 +90,9 @@ impl Operandi {
                 c.distance,
                 c.yaw,
                 c.pitch,
+                c.lens,
+                c.view_shift().x,
+                c.view_shift().y,
                 item.id as f64,
             ],
             c.view as u8,

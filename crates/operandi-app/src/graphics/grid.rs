@@ -281,6 +281,9 @@ impl PlaneGrid {
             depth_a as f32,
             depth_b as f32,
         ]);
+        // How far 2D Pan/Zoom slides the picture (two spare numbers after).
+        let slid = camera.view_shift().as_vec2();
+        data.extend([slid.x, slid.y, 0., 0.]);
         Self { data }
     }
 }

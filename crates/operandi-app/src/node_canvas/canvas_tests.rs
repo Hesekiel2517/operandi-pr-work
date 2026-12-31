@@ -85,6 +85,8 @@ struct Level {
     /// When false the frame shows something else instead of the canvas.
     shown: bool,
     pinned: Option<(BoxId, Rect)>,
+    /// Refuses every wire, with this reason.
+    refuse: Option<&'static str>,
 }
 
 impl Level {
@@ -97,6 +99,7 @@ impl Level {
             events: vec![],
             shown: true,
             pinned: None,
+            refuse: None,
         }
     }
 
@@ -114,11 +117,14 @@ impl Level {
                     ui.label("another view");
                     return;
                 }
+                let why = self.refuse;
+                let refuses = |_: &PortRef, _: &PortRef| why.map(str::to_owned);
                 let input = CanvasInput {
                     model: &self.model,
                     style: &self.style,
                     nav: &SimpleNav,
                     accepts: &accepts,
+                    refuses: self.refuse.is_some().then_some(&refuses),
                     tool: None,
                     outside_wire: None,
                     pinned: self.pinned.clone(),
@@ -490,6 +496,7 @@ fn paint_once(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape>
                 style,
                 nav: &SimpleNav,
                 accepts: &accepts,
+                refuses: None,
                 tool: None,
                 outside_wire: None,
                 pinned: None,
@@ -626,6 +633,7 @@ fn show_fitting_frames_before_the_frame() {
                 style: &style,
                 nav: &SimpleNav,
                 accepts: &accepts,
+                refuses: None,
                 tool: None,
                 outside_wire: None,
                 pinned: None,
@@ -743,4 +751,35 @@ fn ng467_a_node_behind_a_pinned_boxs_bank_cant_be_pointed_at() {
     // The rest of the page, inside the box but off its bank, is as before.
     let past = level.move_to(&ctx, B_IN + vec2(50., 0.)).unwrap().hover;
     assert_eq!(past.node, Some(BoxId::new("b")));
+}
+
+#[test]
+fn ng34_a_refused_wire_says_why_while_drawn_and_after_the_drop() {
+    const WHY: &str = "Not there";
+    let ctx = Context::default();
+    let mut level = Level::new(editable());
+    level.refuse = Some(WHY);
+    level.press(&ctx, A_OUT);
+    let on_the_way = level.move_to(&ctx, A_OUT + vec2(40., 20.)).unwrap();
+    assert_eq!(on_the_way.refused, None, "only over a port");
+    let over = level.move_to(&ctx, B_IN).unwrap();
+    assert_eq!(over.refused.as_deref(), Some(WHY));
+    let up = pointer(B_IN, false, Modifiers::NONE);
+    let dropped = level.frame(&ctx, vec![up]).unwrap();
+    assert_eq!(dropped.refused.as_deref(), Some(WHY));
+    let refused = |e: &CanvasEvent| {
+        matches!(
+            e,
+            CanvasEvent::WireDropped {
+                drop: WireDrop::Incompatible { .. },
+                ..
+            }
+        )
+    };
+    assert!(level.events.iter().any(refused), "{:?}", level.events);
+    // It stays by the pointer until the pointer leaves.
+    level.frame(&ctx, vec![]);
+    assert_eq!(level.state.refusal(), Some(WHY));
+    level.move_to(&ctx, B_IN + vec2(100., 100.));
+    assert_eq!(level.state.refusal(), None);
 }

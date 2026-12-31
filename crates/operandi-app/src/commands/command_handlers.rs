@@ -380,6 +380,8 @@ fn toggle_answers(r: &mut Commands) {
     for (name, state) in toggles {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer(crate::view::pan_zoom_2d::COMMAND, |a, _| a.pan_zoom_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     r.answer(crate::view::view_lock::COMMAND, |a, _| a.view_lock_state())
         .unwrap_or_else(|e| panic!("{e}"));
     // Lazy Selection and Shortest Path Mode light while on (SL-03, SL-70).
@@ -2283,6 +2285,12 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
+    on_words(r, &[crate::view::pan_zoom_2d::COMMAND], |a, c| {
+        a.pan_zoom_command(c.rest)
+    });
+    on(r, &[crate::view::pan_zoom_2d::RESET], |a, _| {
+        a.reset_pan_zoom_command()
+    });
     on_words(r, &[crate::view::view_lock::COMMAND], |a, c| {
         a.lock_flat_view_command(c.rest)
     });
@@ -2384,6 +2392,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         });
         on_words(r, &["operandi.select.polygonArea"], |a, c| {
             a.select_tool_line(K::PolygonsByArea, c.rest)
+        });
+        on_words(r, &["operandi.select.nonAdjacent"], |a, c| {
+            a.select_tool_line(K::NonAdjacent, c.rest)
         });
         on_words(r, &["operandi.select.random"], |a, c| {
             a.select_tool_line(K::RandomSelection, c.rest)
