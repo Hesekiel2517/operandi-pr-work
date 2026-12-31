@@ -58,7 +58,7 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 - Morph values stored per polygon corner.
 - Sculpt and multiresolution levels. The base mesh comes in, and the report names the layers whose sculpt levels were left out.
 - Selections and falloffs on Mesh Operations. A step that had one comes in switched off, because without it the step would change the whole mesh: give it a selection or a falloff in the Mesh Stack, then switch it on.
-- **Folders in the list of Mesh Operations.** Their steps come in at the folder's place, without the folder; if the folder was switched off, so are they. Steps in a folder inside another folder, or in one that several meshes share, come in switched off: check their place in the Mesh Stack before you switch them on.
+- **Folders in the list of Mesh Operations.** Their steps come in at the folder's place, without the folder; if the folder was switched off, so are they. A **Normalizing Folder** averages the Morph Influences in it; here they add up, and the report names it. Steps in a **Weight Container** come in switched off.
 - Mesh Operations Operandi doesn't have. They keep their place in the Mesh Stack and do nothing.
 - In **Merge Meshes**, the **Mesh Layer** choice and item groups as sources.
 - Deformers other than skins, most rig modifiers (including matrix blends, and Math's remainder and average), physics, particles and baked point caches.

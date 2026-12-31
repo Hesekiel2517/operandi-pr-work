@@ -1,6 +1,6 @@
 # LXO import: Mesh Operations
 
-Spec: LXO-MESH-OPERATIONS.md v2 (LMO-01 to 50, 2026-12-31) and
+Spec: LXO-MESH-OPERATIONS.md v3 (LMO-01 to 61, 2026-12-31) and
 MERGE-SOURCES.md v2 (MMS-xx). Code: `lxo/mesh_stack_import.rs`.
 
 - **LMO-Q01 (answered, LMO-20).** Deformers and Morph Influences share the
@@ -24,7 +24,8 @@ MERGE-SOURCES.md v2 (MMS-xx). Code: `lxo/mesh_stack_import.rs`.
 - **LMO-Q08 (open).** What the start value is worth when Operandi's own
   differs: the operation's record repeats every setting, and that is used when
   no action list has it (LMO-05).
-- **LMO-Q09 (open).** A folder inside another, a folder with operations of two
-  meshes, and other containers (Normalizing Folder, Weight Container). Until
-  it's measured, mesh operations in one come in switched off and the report
-  counts them; Morph Influences in one stay at the end of the stack, as before.
+- **LMO-Q09 (answered in part, LMO-34 to 37).** Folders in folders and shared
+  by several meshes are measured and built. Open: a Weight Container (mesh
+  operations in one come in switched off and are counted) and how a Normalizing
+  Folder averages deformers of different weights. Its Morph Influences add up
+  here, and the report says so.

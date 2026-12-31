@@ -320,8 +320,7 @@ fn a_morph_keeps_its_place_between_operations() {
 }
 
 /// Meshes share the list, so rows have gaps (LMO-03). A folder is unpacked
-/// in its place and named in the report. In a folder inside another, or one
-/// two meshes share, the steps come in switched off (LMO-Q09).
+/// in its place and named in the report, also inside another (LMO-34).
 #[test]
 fn folders_and_shared_rows() {
     let file = |folders: &[(u32, u32, u32)], steps: &[(u32, u32, u32, u32)]| {
@@ -360,13 +359,21 @@ fn folders_and_shared_rows() {
     assert_eq!(found(&c, "B"), [is(21, true)]);
     assert_eq!(left_out(&c, "Deform Folders"), 1);
 
-    let c = file(&[(50, 90, 0), (51, 50, 0)], &[(20, 10, 51, 0)]);
-    assert_eq!(found(&c, "A"), [is(20, false)]);
-    assert_eq!(left_out(&c, "in a folder inside another"), 1);
+    // Folder 51 is inside 50, between two steps of it.
+    let steps = [
+        (20, 10, 90, 0),
+        (21, 10, 50, 0),
+        (22, 10, 51, 0),
+        (23, 10, 50, 2),
+    ];
+    let c = file(&[(50, 90, 1), (51, 50, 1)], &steps);
+    let order = [is(23, true), is(22, true), is(21, true), is(20, true)];
+    assert_eq!(found(&c, "A"), order);
 
-    let c = file(&[(50, 90, 0)], &[(20, 10, 50, 0), (21, 11, 50, 1)]);
+    // Two folders that hold each other: a damaged file still opens.
+    let c = file(&[(50, 51, 0), (51, 50, 0)], &[(20, 10, 51, 0)]);
     assert_eq!(found(&c, "A"), [is(20, false)]);
-    assert_eq!(found(&c, "B"), [is(21, false)]);
+    assert_eq!(left_out(&c, "a container Operandi doesn't read"), 1);
 }
 
 /// A text setting in an action list counts before the record's (LMO-06).
@@ -378,4 +385,39 @@ fn a_changed_text_setting() {
     record.extend(b"sds\0");
     f.action("edit", 82, 20, &[(*b"CHNS", record)]);
     assert_eq!(value(&f.import(), "Box", "type"), json!(2));
+}
+
+/// The scenes with folders end with the reference's points, one by one: the
+/// order of two operations can change them and leave the counts, the box
+/// and the sums as they were (LMO-34 to 37).
+#[test]
+fn folders_match_the_measured_points() {
+    let measured: Value =
+        serde_json::from_str(include_str!("fixtures/lxo-mesh-operations/folders.json")).unwrap();
+    let mut wrong = Vec::new();
+    for (name, meshes) in measured.as_object().unwrap() {
+        let c = open(&format!("{name}.lxo"));
+        let mut editor = Editor::default();
+        let scene = Box::new(c.scene);
+        editor.dispatch(Command::ImportScene { scene }).unwrap();
+        for (mesh, points) in meshes.as_object().unwrap() {
+            let result = editor.stack_result(id(&editor.scene, mesh)).unwrap();
+            let mut left: Vec<[f64; 3]> = serde_json::from_value(points.clone()).unwrap();
+            let count = left.len();
+            for v in result.mesh.vertices.iter().map(|v| v.to_array()) {
+                let near = |p: &[f64; 3]| p.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-4);
+                if let Some(at) = left.iter().position(near) {
+                    left.swap_remove(at);
+                }
+            }
+            if !left.is_empty() || result.mesh.vertices.len() != count {
+                let n = result.mesh.vertices.len();
+                wrong.push(format!(
+                    "{name} {mesh}: {n} of {count}, {} missed",
+                    left.len()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

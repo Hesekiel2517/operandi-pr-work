@@ -31,6 +31,9 @@ const ON_MESH: &str = "deformers";
 const IN_LIST: &str = "deformTree";
 /// A folder in the list (LMO-30).
 const FOLDER: &str = "deformFolder";
+/// A Normalizing Folder: it averages the deformers in it, and only those
+/// follow its switch (LMO-37).
+const NORMALIZING: &str = "deformGroup";
 /// The link from a generator (or a falloff) to the step it feeds.
 const TOOL: &str = "tool";
 /// The link from a selection operation to the step it is for.
@@ -175,10 +178,10 @@ pub(super) fn create(
         }
     }
     let list = List::new(items, extras);
-    let mut found: Vec<(u32, Reverse<Vec<u32>>, &RawItem)> = Vec::new();
+    let mut found: Vec<(u32, usize, &RawItem)> = Vec::new();
     for item in items.values().filter(|i| !deforms(&i.kind)) {
         if let Some(mesh) = item.link(ON_MESH) {
-            found.push((mesh, list.place(item), item));
+            found.push((mesh, list.spot(item).place, item));
         }
     }
     found.sort_by(|a, b| (a.0, &a.1, a.2.order).cmp(&(b.0, &b.1, b.2.order)));
@@ -191,12 +194,13 @@ pub(super) fn create(
         }
         let step = Step::read(item, items, &incoming);
         let mut op = step.build(scene, mesh, extras, report);
-        op.enabled &= !list.switched_off(item);
-        if list.unmeasured(item) {
+        let spot = list.spot(item);
+        op.enabled &= !spot.off;
+        if spot.unmeasured {
             op.enabled = false;
             report.omit(
-                "mesh operations in a folder inside another, or in one shared by several \
-                 meshes (switched off: check their place in the Mesh Stack)",
+                "mesh operations in a container Operandi doesn't read (switched off: check \
+                 their place in the Mesh Stack)",
             );
         }
         let Some(target) = scene.item_mut(mesh) else {
@@ -227,97 +231,124 @@ pub(super) fn create(
         report.omit(format!("“{}” deformers", item.kind));
     }
     steps.morphs = morph_influence_import::create(scene, items, report);
-    list.report(report);
+    list.report(&steps, extras, report);
     list.merge(scene, &steps);
     steps
 }
 
-/// The file's list of operations, deformers and folders. All meshes share
-/// it, so a mesh's own rows can have gaps (LMO-03).
+/// The file's list of operations, deformers and folders, in the order it
+/// runs: the highest row first, going into each folder where it stands
+/// (LMO-34). All meshes share it, so a mesh's own rows can have gaps
+/// (LMO-03) and a folder can hold steps of several meshes (LMO-36).
 struct List<'a> {
     items: &'a BTreeMap<u32, RawItem>,
-    folders: BTreeMap<u32, Folder>,
+    spots: BTreeMap<u32, Spot>,
 }
 
-/// A folder of the list. Its contents run in its place, highest row first
-/// (LMO-31).
-struct Folder {
-    /// Its own switch is off, and so is everything inside (LMO-32).
+/// Where an item stands in the list.
+#[derive(Clone, Copy)]
+struct Spot {
+    /// Its turn among everything in the list.
+    place: usize,
+    /// A folder above it is off, and so is it (LMO-35).
     off: bool,
-    /// Its switch has keys.
-    keyed: bool,
-    /// It is in another folder, or holds steps of several meshes: neither
-    /// is measured (LMO-Q09).
+    /// The same for a deformer, which a Normalizing Folder switches off too.
+    deformer_off: bool,
+    /// It is in a container nobody measured (LMO-Q09).
     unmeasured: bool,
 }
 
+/// A row while the list is sorted: its number, the item's place in the file
+/// and the item.
+type Row<'a> = (Reverse<u32>, usize, &'a RawItem);
+
+/// What isn't in the list runs last.
+const NOT_LISTED: Spot = Spot {
+    place: usize::MAX,
+    off: false,
+    deformer_off: false,
+    unmeasured: false,
+};
+
 impl<'a> List<'a> {
     fn new(items: &'a BTreeMap<u32, RawItem>, extras: &Extras) -> Self {
-        let mut folders = BTreeMap::new();
-        for item in items.values().filter(|i| i.kind == FOLDER) {
-            let keyed = |l: &&super::actions::Layer| {
-                let record = l.records.get(&item.id).and_then(|r| r.get("enable"));
-                record.is_some_and(|r| r.envelope.is_some())
-            };
-            let parent = item.link(IN_LIST).and_then(|id| items.get(&id));
-            let folder = Folder {
-                off: is_off(item, extras),
-                keyed: layers(extras).iter().any(keyed),
-                unmeasured: parent.is_some_and(|p| p.kind != "scene"),
-            };
-            folders.insert(item.id, folder);
-        }
-        let mut meshes: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut top = Vec::new();
+        let mut inside: BTreeMap<u32, Vec<Row>> = BTreeMap::new();
         for item in items.values() {
-            let (Some(at), Some(mesh)) = (item.link(IN_LIST), item.link(ON_MESH)) else {
+            let Some((_, at, row)) = item.links.iter().find(|(graph, ..)| graph == IN_LIST) else {
                 continue;
             };
-            if let Some(folder) = folders.get_mut(&at) {
-                folder.unmeasured |= *meshes.entry(at).or_insert(mesh) != mesh;
+            let entry = (Reverse(*row), item.order, item);
+            let listed = |i: &&RawItem| i.kind != "scene" && i.link(IN_LIST).is_some();
+            match items.get(at).filter(listed) {
+                Some(_) => inside.entry(*at).or_default().push(entry),
+                None => top.push(entry),
             }
         }
-        Self { items, folders }
-    }
-
-    fn folder(&self, item: &RawItem) -> Option<&Folder> {
-        self.folders.get(&item.link(IN_LIST)?)
-    }
-
-    /// Sorts `item` among its mesh's steps: the highest row runs first, and
-    /// what isn't in the list last.
-    fn place(&self, item: &RawItem) -> Reverse<Vec<u32>> {
-        let row = |i: &RawItem| {
-            let link = i.links.iter().find(|(graph, ..)| graph == IN_LIST)?;
-            Some((link.1, link.2))
-        };
-        let Some((at, own)) = row(item) else {
-            return Reverse(vec![]);
-        };
-        let folder = self.items.get(&at).filter(|i| i.kind == FOLDER);
-        let above = folder.and_then(row).map(|(_, number)| number);
-        Reverse(above.into_iter().chain([own]).collect())
-    }
-
-    fn switched_off(&self, item: &RawItem) -> bool {
-        self.folder(item).is_some_and(|f| f.off)
-    }
-
-    /// Whether how `item` runs isn't measured: its folder's case, or a
-    /// container of another kind.
-    fn unmeasured(&self, item: &RawItem) -> bool {
-        let at = item.link(IN_LIST).and_then(|id| self.items.get(&id));
-        match self.folder(item) {
-            Some(folder) => folder.unmeasured,
-            None => at.is_some_and(|i| i.kind != "scene"),
+        for rows in inside.values_mut().chain([&mut top]) {
+            // Last to run first: they are taken from the end.
+            rows.sort_by_key(|(row, order, _)| Reverse((*row, *order)));
         }
+        let mut spots = BTreeMap::new();
+        let mut next: Vec<(&RawItem, Spot)> = Vec::new();
+        next.extend(top.into_iter().map(|(.., item)| (item, NOT_LISTED)));
+        while let Some((item, above)) = next.pop() {
+            let place = spots.len();
+            spots.insert(item.id, Spot { place, ..above });
+            let Some(rows) = inside.remove(&item.id) else {
+                continue;
+            };
+            let off = is_off(item, extras);
+            let within = Spot {
+                place,
+                off: above.off || (off && item.kind == FOLDER),
+                deformer_off: above.deformer_off || off,
+                unmeasured: above.unmeasured || !matches!(&*item.kind, FOLDER | NORMALIZING),
+            };
+            next.extend(rows.into_iter().map(|(.., item)| (item, within)));
+        }
+        // Left over: folders that hold each other.
+        for (.., item) in inside.into_values().flatten() {
+            let unmeasured = true;
+            let spot = Spot {
+                unmeasured,
+                ..NOT_LISTED
+            };
+            spots.insert(item.id, spot);
+        }
+        Self { items, spots }
     }
 
-    fn report(&self, report: &mut Report) {
-        for folder in self.folders.values() {
+    fn spot(&self, item: &RawItem) -> Spot {
+        self.spots.get(&item.id).copied().unwrap_or(NOT_LISTED)
+    }
+
+    /// Lists the folders, which the Mesh Stack doesn't have.
+    fn report(&self, steps: &Steps, extras: &Extras, report: &mut Report) {
+        for folder in self.items.values().filter(|i| i.kind == FOLDER) {
             report.omit("Deform Folders (their steps come in without the folder)");
-            if folder.keyed {
+            let keyed = |l: &&super::actions::Layer| {
+                let record = l.records.get(&folder.id).and_then(|r| r.get("enable"));
+                record.is_some_and(|r| r.envelope.is_some())
+            };
+            if layers(extras).iter().any(keyed) {
                 report.omit("keys on the switch of a Deform Folder");
             }
+        }
+        let normalizing = |id: &u32| {
+            let at = self.items[id].link(IN_LIST)?;
+            (self.items.get(&at)?.kind == NORMALIZING).then_some(at)
+        };
+        let around: BTreeSet<u32> = steps.ops.keys().filter_map(normalizing).collect();
+        for _ in around {
+            report.omit("Normalizing Folders (their mesh operations come in without the folder)");
+        }
+        let mut morphs: BTreeMap<u32, usize> = BTreeMap::new();
+        for at in steps.morphs.keys().filter_map(normalizing) {
+            *morphs.entry(at).or_default() += 1;
+        }
+        for _ in morphs.values().filter(|n| **n > 1) {
+            report.omit("Normalizing Folders (their Morph Influences add up instead of averaging)");
         }
     }
 
@@ -327,21 +358,22 @@ impl<'a> List<'a> {
         let mut places = BTreeMap::new();
         for (id, step) in steps.ops.iter().chain(&steps.morphs) {
             let item = &self.items[id];
+            let spot = self.spot(item);
             // A generator has no row: its effector's counts.
             let morph = steps.morphs.contains_key(id);
-            if item.link(ON_MESH).is_some() && !(morph && self.unmeasured(item)) {
-                places.insert(*step, self.place(item));
+            if item.link(ON_MESH).is_some() && !(morph && spot.unmeasured) {
+                places.insert(*step, spot.place);
             }
         }
-        let place = |step| places.get(&step).cloned().unwrap_or(Reverse(vec![]));
+        let place = |step| places.get(&step).copied().unwrap_or(usize::MAX);
         let meshes: BTreeSet<u64> = steps.morphs.values().map(|(mesh, _)| *mesh).collect();
         for mesh in meshes {
             if let Some(stack) = scene.item_mut(mesh).and_then(|i| i.mesh_stack.as_mut()) {
-                stack.ops.sort_by_cached_key(|op| place((mesh, op.id)));
+                stack.ops.sort_by_key(|op| place((mesh, op.id)));
             }
         }
         for (id, (mesh, op)) in &steps.morphs {
-            if !self.switched_off(&self.items[id]) {
+            if !self.spot(&self.items[id]).deformer_off {
                 continue;
             }
             let stack = scene.item_mut(*mesh).and_then(|i| i.mesh_stack.as_mut());
@@ -351,6 +383,12 @@ impl<'a> List<'a> {
             }
         }
     }
+}
+
+/// Whether an item's own switch is off (LMO-10).
+fn is_off(item: &RawItem, extras: &Extras) -> bool {
+    let enable = Setting::read(&[item], extras, "enable");
+    matches!(enable, Some(Setting { value: Value::Number(n), .. }) if *n == 0.)
 }
 
 /// An angle in radians. The file rounds it to 32 bits, which makes a full
@@ -363,12 +401,6 @@ fn whole_degrees(radians: f64) -> f64 {
     } else {
         radians
     }
-}
-
-/// Whether an item's own switch is off (LMO-10).
-fn is_off(item: &RawItem, extras: &Extras) -> bool {
-    let enable = Setting::read(&[item], extras, "enable");
-    matches!(enable, Some(Setting { value: Value::Number(n), .. }) if *n == 0.)
 }
 
 /// One Mesh Operation of the file.
