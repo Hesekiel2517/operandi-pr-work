@@ -161,6 +161,7 @@ impl Operandi {
             input::GestureKind::MeshOpHandle(grab) => {
                 self.drag_meshop_handle(grab, g.start, pos, r)
             }
+            input::GestureKind::NodeTangent(grab) => self.drag_tangent(grab, g.start, pos, r),
             input::GestureKind::AxisHandle(square, base) => {
                 self.drag_axis_handle(*square, *base, pos, r)
             }

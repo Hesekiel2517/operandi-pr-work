@@ -948,7 +948,7 @@ operandi_state! {
     /// Its Wrap window.
     wrap_dialog: Option<items::deformers_tab::WrapDialog>,
     /// And its Spline window.
-    spline_dialog: Option<form::Dialog>,
+    spline_dialog: Option<items::deformers_tab::NodesDialog>,
     /// The Rename tab's fields (rename_tab.rs).
     rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered

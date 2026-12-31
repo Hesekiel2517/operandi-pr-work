@@ -1030,7 +1030,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
         "deform.cage.item" | "deform.meshWrap.item" => "cage-deformer",
-        "deform.spline.item" | "deform.splineNodes.item" => "curve",
+        "deform.spline.item" | "deform.splineNodes.item" | "deform.bezierNodes.item" => "curve",
         "deform.bezier.item" => "bezier-curve",
         "deform.curveConstraint.item" => "curve-extrude",
         "uv.create.item" | "uvtransform" => "uv-project",

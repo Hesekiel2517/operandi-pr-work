@@ -266,6 +266,8 @@ fn item_level(cmd: &Command) -> bool {
             | Command::CommandRegion(_)
             | Command::AddMeshWrap(_)
             | Command::AddSplineNodes(_)
+            | Command::AddBezierNodes(_)
+            | Command::SetNodeTangent { .. }
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

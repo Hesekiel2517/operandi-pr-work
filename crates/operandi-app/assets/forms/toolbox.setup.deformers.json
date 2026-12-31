@@ -32,6 +32,12 @@
       "icon": "deformer-spline"
     },
     {
+      "command": "deform.bezier.create",
+      "label": "Bezier…",
+      "tooltip": "Bend the mesh along a row of nodes with tangents you can drag · deform.bezier.create",
+      "icon": "deformer-bezier"
+    },
+    {
       "command": "item.addDeformer deform.bend",
       "label": "Bend",
       "tooltip": "Bend the mesh around an effector item; a selected weight map limits it · item.addDeformer deform.bend",

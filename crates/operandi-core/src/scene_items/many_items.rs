@@ -23,7 +23,7 @@ impl Editor {
         let mut scene = self.scene.clone();
         let mut next = scene.next_id.max(self.next_item_id);
         let mut made = Vec::with_capacity(sources.len());
-        for id in sources {
+        for &id in &sources {
             if next >= u64::MAX - 1 || scene.items.len() >= crate::MAX_SCENE_ITEMS {
                 return Err("Scene item/identity budget exhausted".into());
             }
@@ -31,6 +31,8 @@ impl Editor {
             made.push(next);
             next += 1;
         }
+        let copies = sources.into_iter().zip(made.iter().copied()).collect();
+        crate::node_tangents::join_node_steps(&mut scene, &copies)?;
         scene.next_id = next;
         scene.select_item(made.first().copied());
         scene.selection.also = made.iter().skip(1).copied().collect();

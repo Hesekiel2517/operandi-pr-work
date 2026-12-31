@@ -65,6 +65,7 @@ impl Editor {
         let mut next = scene.next_id.max(self.next_item_id);
         let mut taken: BTreeSet<String> = scene.items.iter().map(|i| i.name.clone()).collect();
         let mut made_roots = Vec::new();
+        let mut made: BTreeMap<u64, u64> = BTreeMap::new();
         for root in roots {
             let ids = branch_ids(&self.scene, root);
             if next >= u64::MAX - ids.len() as u64 - 1
@@ -113,7 +114,9 @@ impl Editor {
             for (from, to) in &new_id {
                 scene.join_actors_of(*from, *to)?;
             }
+            made.extend(new_id);
         }
+        crate::node_tangents::join_node_steps(&mut scene, &made)?;
         scene.next_id = next;
         // The copies of the branch roots are selected, as Duplicate selects
         // its copy.

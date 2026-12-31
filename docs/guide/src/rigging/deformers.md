@@ -1,4 +1,4 @@
-<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap, deform.spline.create, Spline ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap, deform.spline.create, Spline, deform.bezier.create, Bezier ; template: panel ; since: 0.1.0 -->
 # Deformers
 
 A **deformer** bends, twists or moves a mesh without changing its own points, so
@@ -23,6 +23,7 @@ first the mesh looks the same, because the effector hasn't moved yet.
 | **Transform** | Moves, turns and scales the mesh with the effector |
 | **Rotation** | Turns the mesh with the effector |
 | **Spline…** | Bends the mesh along a row of nodes you can drag |
+| **Bezier…** | The same, with nodes that have tangent handles |
 | **Bend** | Bends the mesh |
 | **Twist** | Twists the mesh around the effector |
 | **Magnet** | Pulls the points near the effector along with it |
@@ -54,13 +55,34 @@ select one, then move it.
   go straight on, so they move too.
 - If the curve doesn't lie right, turn on **Setup** and move the nodes there. That
   moves the row without bending the mesh. Turn **Setup** off again to bend.
-- **Elastic** in the step's properties: at 100% the mesh stretches along with the
-  curve, at 0% it keeps its length.
+- To add a node, duplicate one: the copy comes right after it in the row. To take
+  one away, delete it.
 - The curve shows while the mesh or a node is selected. The dimmer line is the curve
   from Setup.
 
+The step's properties have more:
+
+| Name | What it does | Default |
+|---|---|---|
+| **Elastic** | At 100% the mesh stretches along with the curve, at 0% it keeps its length | 100% |
+| **Slide** | Moves the mesh along the curve | 0 m |
+| **Use Twist** | Turning a node about the **Curve Axis** twists the mesh there | off |
+| **Use Scale** | Scaling a node makes the mesh thicker or thinner there | off |
+| **Align To Spline** | Off: **Use Twist** turns about the Curve Axis itself, not about the bent curve | on |
+| **Curve Axis** | Which axis of the nodes runs along the curve | the window's **Axis** |
+
 To follow a curve you drew in another mesh, add the **Spline Deformer** step in the
 Mesh Ops list instead.
+
+## The Bezier window
+
+**Bezier…** has the same rows as **Spline…** and bends the mesh the same way, but you
+shape the curve with **tangents**: select a node with no tool on and drag one of its
+two square handles.
+
+- The two handles stay in line. Turn on **Break** in the node's user channels to set
+  each side by itself.
+- Turning or scaling a node doesn't change its tangents.
 
 ## The Lattice window
 

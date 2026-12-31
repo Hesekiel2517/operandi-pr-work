@@ -8,12 +8,16 @@
 //! nodes are plain locators whose setup place is kept as a joint's is
 //! (skin.rs), so Setup mode moves it (SPB-02).
 //!
+//! Bezier Nodes (`deform.bezierNodes.item`, SPB-40..44) is the same step
+//! with a Bezier curve, whose nodes hold tangents (node_tangents.rs).
+//!
 //! The older Spline Deformer step follows a curve drawn in a mesh instead.
 use crate::mesh_stack_builtin::finite;
 use crate::meshop_deformer_common::{FOLDER, deform_points, strength};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
 use crate::meshops::meshop_curve_deform_common::square_to;
 use crate::meshops::meshop_recent::{self as recent, Recent};
+use crate::meshops::node_tangents::{add_tangents, tangents};
 use crate::{Mesh, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use rayon::prelude::*;
@@ -21,6 +25,12 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub const SPLINE_NODES_ID: &str = "deform.splineNodes.item";
+pub const BEZIER_NODES_ID: &str = "deform.bezierNodes.item";
+
+/// Whether a step of type `id` bends along node items.
+pub fn is_node_step(id: &str) -> bool {
+    id == SPLINE_NODES_ID || id == BEZIER_NODES_ID
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -30,6 +40,17 @@ pub struct SplineNodesOp {
     /// 1: the mesh stretches along with the curve; 0: it keeps its length,
     /// counted from the first node (SPB-13).
     pub elastic: f64,
+    /// Meters the mesh is shifted along the curve (SPB-25).
+    pub slide: f64,
+    /// Off: Use Twist turns about the Curve Axis itself instead of about
+    /// the curve (SPB-27).
+    pub align: bool,
+    /// The nodes' turns about the Curve Axis roll the mesh (SPB-21).
+    pub twist: bool,
+    /// The nodes' sizes stretch the mesh away from the curve (SPB-22).
+    pub scale: bool,
+    /// Which of a node's axes lies along the curve: 0 X, 1 Y, 2 Z.
+    pub axis: u32,
     pub strength: f64,
 }
 impl Default for SplineNodesOp {
@@ -37,10 +58,20 @@ impl Default for SplineNodesOp {
         Self {
             nodes: Vec::new(),
             elastic: 1.,
+            slide: 0.,
+            align: true,
+            twist: false,
+            scale: false,
+            axis: 0,
             strength: 1.,
         }
     }
 }
+
+/// The same step along a Bezier curve (SPB-41).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct BezierNodesOp(pub SplineNodesOp);
 
 /// Whether a scene holds this step (`scene-features/spline_nodes.feature`).
 pub(crate) fn has_spline_nodes(scene: &Scene) -> bool {
@@ -48,6 +79,15 @@ pub(crate) fn has_spline_nodes(scene: &Scene) -> bool {
         .filter_map(|item| item.mesh_stack.as_ref())
         .flat_map(|stack| &stack.ops)
         .any(|op| op.kind.type_id() == SPLINE_NODES_ID)
+}
+
+/// Whether a scene holds Bezier Nodes, or the settings both kinds have
+/// (`scene-features/bezier_nodes.feature`).
+pub(crate) fn has_node_settings(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|item| item.mesh_stack.as_ref())
+        .flat_map(|stack| &stack.ops)
+        .any(|op| is_node_step(op.kind.type_id()))
 }
 
 /// Straight pieces between two nodes: close enough that the curve's bend
@@ -64,26 +104,57 @@ pub struct NodeCurve {
     frames: Vec<DQuat>,
 }
 
-/// SPB-11: the cuts, and the direction at each.
-fn cuts(nodes: &[DVec3]) -> (Vec<DVec3>, Vec<DVec3>) {
-    let last = nodes.len() - 1;
-    let tangent = |n: usize| match n {
-        0 => nodes[1] - nodes[0],
-        n if n == last => nodes[n] - nodes[n - 1],
-        n => (nodes[n + 1] - nodes[n - 1]) / 2.,
+/// One node of a curve: its place, and its tangents (SPB-40), counted from
+/// that place and only read for a Bezier curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knot {
+    pub at: DVec3,
+    pub tangents: Option<[DVec3; 2]>,
+}
+
+/// SPB-11: a cubic from 0 to 1 between `a` and `b`, leaving by `u` and
+/// arriving by `v`.
+fn hermite(t: f64) -> [f64; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [
+        2. * t3 - 3. * t2 + 1.,
+        t3 - 2. * t2 + t,
+        3. * t2 - 2. * t3,
+        t3 - t2,
+    ]
+}
+
+/// SPB-11: the tangent at `n` through evenly counted values.
+fn through<T>(values: &[T], n: usize) -> T
+where
+    T: Copy + std::ops::Sub<Output = T> + std::ops::Div<f64, Output = T>,
+{
+    let last = values.len() - 1;
+    match n {
+        0 => values[1] - values[0],
+        n if n == last => values[n] - values[n - 1],
+        n => (values[n + 1] - values[n - 1]) / 2.,
+    }
+}
+
+/// The cuts, and the direction at each.
+fn cuts(nodes: &[Knot]) -> (Vec<DVec3>, Vec<DVec3>) {
+    let places: Vec<DVec3> = nodes.iter().map(|k| k.at).collect();
+    // SPB-41: a Bezier curve is the same cubic with three times the
+    // tangents; the arriving one points back.
+    let tangent = |n: usize, side: usize| match nodes[n].tangents {
+        Some(t) if side == 0 => t[0] * -3.,
+        Some(t) => t[1] * 3.,
+        None => through(&places, n),
     };
-    let (mut points, mut directions) = (vec![nodes[0]], vec![tangent(0)]);
-    for n in 0..last {
-        let (a, b, u, v) = (nodes[n], nodes[n + 1], tangent(n), tangent(n + 1));
+    let (mut points, mut directions) = (vec![places[0]], vec![tangent(0, 1)]);
+    for n in 0..places.len() - 1 {
+        let (a, b, u, v) = (places[n], places[n + 1], tangent(n, 1), tangent(n + 1, 0));
         for k in 1..=PIECES {
             let t = k as f64 / PIECES as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            points.push(
-                a * (2. * t3 - 3. * t2 + 1.)
-                    + u * (t3 - 2. * t2 + t)
-                    + b * (3. * t2 - 2. * t3)
-                    + v * (t3 - t2),
-            );
+            let t2 = t * t;
+            let [ha, hu, hb, hv] = hermite(t);
+            points.push(a * ha + u * hu + b * hb + v * hv);
             directions.push(
                 (a - b) * (6. * t2 - 6. * t) + u * (3. * t2 - 4. * t + 1.) + v * (3. * t2 - 2. * t),
             );
@@ -92,11 +163,21 @@ fn cuts(nodes: &[DVec3]) -> (Vec<DVec3>, Vec<DVec3>) {
     (points, directions)
 }
 
+/// SPB-23: `values` at the nodes, blended at `part` (0 at the first node, 1
+/// at the second), an end node's own past the ends.
+fn blended(values: &[DVec3], part: f64) -> DVec3 {
+    let last = values.len() - 1;
+    let part = part.clamp(0., last as f64);
+    let n = (part as usize).min(last - 1);
+    let [a, u, b, v] = hermite(part - n as f64);
+    values[n] * a + through(values, n) * u + values[n + 1] * b + through(values, n + 1) * v
+}
+
 impl NodeCurve {
     /// `None` when the nodes make no curve: fewer than two, or all in one
     /// place. `first` is the frame at the first node; its own when `None`.
-    pub fn new(nodes: &[DVec3], first: Option<&NodeCurve>) -> Option<Self> {
-        if nodes.len() < 2 || nodes.iter().any(|p| !p.is_finite()) {
+    pub fn new(nodes: &[Knot], first: Option<&NodeCurve>) -> Option<Self> {
+        if nodes.len() < 2 || nodes.iter().any(|k| !k.at.is_finite()) {
             return None;
         }
         let (points, directions) = cuts(nodes);
@@ -126,7 +207,7 @@ impl NodeCurve {
                         DQuat::from_rotation_arc(was * DVec3::X, next) * was
                     }
                     None => {
-                        let across = square_to(next);
+                        let across = across_from(next);
                         DQuat::from_mat3(&DMat3::from_cols(next, across, next.cross(across)))
                     }
                 },
@@ -150,6 +231,25 @@ impl NodeCurve {
         &self.points
     }
 
+    /// Which node the place `s` along it is at, or between which two.
+    fn part(&self, s: f64) -> f64 {
+        let (k, t) = self.cut(s.clamp(0., self.length()));
+        (k as f64 + t) / PIECES as f64
+    }
+
+    /// The piece `s` is on, and how far along the piece.
+    fn cut(&self, s: f64) -> (usize, f64) {
+        let last = self.points.len() - 1;
+        let k = self.lengths.partition_point(|&l| l <= s).clamp(1, last) - 1;
+        let piece = self.lengths[k + 1] - self.lengths[k];
+        let t = if piece > 0. {
+            (s - self.lengths[k]) / piece
+        } else {
+            0.
+        };
+        (k, t)
+    }
+
     /// The place and frame `s` along it; past either end straight on
     /// (SPB-15).
     fn at(&self, s: f64) -> (DVec3, DQuat) {
@@ -165,13 +265,7 @@ impl NodeCurve {
             let frame = self.frames[last];
             return (self.points[last] + frame * DVec3::X * past, frame);
         }
-        let k = self.lengths.partition_point(|&l| l <= s).clamp(1, last) - 1;
-        let piece = self.lengths[k + 1] - self.lengths[k];
-        let t = if piece > 0. {
-            (s - self.lengths[k]) / piece
-        } else {
-            0.
-        };
+        let (k, t) = self.cut(s);
         (
             self.points[k].lerp(self.points[k + 1], t),
             self.frames[k].slerp(self.frames[k + 1], t),
@@ -214,6 +308,19 @@ impl NodeCurve {
     }
 }
 
+/// A direction square to `along` for the first frame: the world axis Use
+/// Scale's first size belongs to (SPB-22: Y for a curve along X; along Y or
+/// Z isn't measured, ours takes X and Y).
+fn across_from(along: DVec3) -> DVec3 {
+    let axis = match along.abs().max_position() {
+        1 => DVec3::X,
+        _ => DVec3::Y,
+    };
+    (axis - along * axis.dot(along))
+        .try_normalize()
+        .unwrap_or_else(|| square_to(along))
+}
+
 /// Where a point hangs: how far along the setup curve, and its offset in
 /// the frame there.
 type Hung = (f64, DVec3);
@@ -230,18 +337,38 @@ fn hang(points: &[DVec3], world: DMat4, setup: &NodeCurve) -> Vec<Hung> {
         .collect()
 }
 
-/// The nodes `reads` holds: setup and current places in the world, those
-/// that are gone left out.
-fn places(reads: &[f64]) -> [Vec<DVec3>; 2] {
-    let (mut setup, mut now) = (Vec::new(), Vec::new());
-    for r in reads.as_chunks::<6>().0 {
-        let (a, b) = (DVec3::from_slice(&r[..3]), DVec3::from_slice(&r[3..]));
-        if a.is_finite() && b.is_finite() {
-            setup.push(a);
-            now.push(b);
+/// What a step reads of one node: setup and current place, turn (degrees)
+/// and size, setup and current tangents.
+const NODE_READS: usize = 24;
+
+/// The nodes a step reads, those that are gone left out.
+#[derive(Default)]
+struct Nodes {
+    setup: Vec<Knot>,
+    now: Vec<Knot>,
+    turns: Vec<DVec3>,
+    sizes: Vec<DVec3>,
+}
+
+impl Nodes {
+    fn from_reads(reads: &[f64], bezier: bool) -> Self {
+        let mut out = Self::default();
+        for r in reads.as_chunks::<NODE_READS>().0 {
+            let at = |n: usize| DVec3::from_slice(&r[n * 3..n * 3 + 3]);
+            if !r.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let knot = |place, tangents: usize| Knot {
+                at: at(place),
+                tangents: bezier.then(|| [at(tangents), at(tangents + 1)]),
+            };
+            out.setup.push(knot(0, 4));
+            out.now.push(knot(1, 6));
+            out.turns.push(at(2));
+            out.sizes.push(at(3));
         }
+        out
     }
-    [setup, now]
 }
 
 fn node_reads(scene: &Scene, nodes: &[u64]) -> Vec<f64> {
@@ -250,7 +377,13 @@ fn node_reads(scene: &Scene, nodes: &[u64]) -> Vec<f64> {
         .flat_map(|&n| {
             let setup = place(crate::skin::setup_world(scene, n));
             let now = place(scene.world_matrix(n));
-            [setup, now].map(|p| p.to_array())
+            let own = scene
+                .item(n)
+                .map(|i| (i.transform.rotation, i.transform.scale));
+            let (turn, size) = own.unwrap_or((DVec3::ZERO, DVec3::ONE));
+            let [a, b] = tangents(scene, n, true);
+            let [c, d] = tangents(scene, n, false);
+            [setup, now, turn, size, a, b, c, d].map(|p| p.to_array())
         })
         .flatten()
         .collect()
@@ -258,10 +391,10 @@ fn node_reads(scene: &Scene, nodes: &[u64]) -> Vec<f64> {
 
 /// The setup and the current curve of the step's `nodes`, in the world;
 /// `None` when they make none.
-pub fn curves(scene: &Scene, nodes: &[u64]) -> Option<[NodeCurve; 2]> {
-    let [setup, now] = places(&node_reads(scene, nodes));
-    let setup = NodeCurve::new(&setup, None)?;
-    let now = NodeCurve::new(&now, Some(&setup))?;
+pub fn curves(scene: &Scene, nodes: &[u64], bezier: bool) -> Option<[NodeCurve; 2]> {
+    let nodes = Nodes::from_reads(&node_reads(scene, nodes), bezier);
+    let setup = NodeCurve::new(&nodes.setup, None)?;
+    let now = NodeCurve::new(&nodes.now, Some(&setup))?;
     Some([setup, now])
 }
 
@@ -271,21 +404,61 @@ pub fn own_values(values: &serde_json::Value) -> Result<SplineNodesOp> {
     serde_json::from_value(own).map_err(|e| e.to_string())
 }
 
-impl TypedOp for SplineNodesOp {
-    fn scene_reads(values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
-        let (Ok(op), Ok(world)) = (
-            serde_json::from_value::<Self>(values.clone()),
-            scene.world_matrix(item),
-        ) else {
+impl SplineNodesOp {
+    fn reads(&self, scene: &Scene, item: u64) -> Vec<f64> {
+        let Ok(world) = scene.world_matrix(item) else {
             return Vec::new();
         };
         let mut out = world.to_cols_array().to_vec();
-        out.extend(node_reads(scene, &op.nodes));
+        out.extend(node_reads(scene, &self.nodes));
         out
     }
 
-    fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        finite(&[self.elastic], "Elastic")?;
+    /// The curve's direction as a turned or stretched offset needs it: which
+    /// of a node's sizes go with the frame's two sides (SPB-22, SPB-30).
+    fn sides(&self) -> [usize; 2] {
+        match self.axis {
+            0 => [1, 2],
+            1 => [0, 2],
+            _ => [1, 0],
+        }
+    }
+
+    /// Whether the nodes themselves change the mesh, not only their places.
+    fn turns_or_stretches(&self, nodes: &Nodes) -> bool {
+        let axis = self.axis.min(2) as usize;
+        let sides = self.sides();
+        self.twist && nodes.turns.iter().any(|t| t[axis] != 0.)
+            || self.scale
+                && nodes
+                    .sizes
+                    .iter()
+                    .any(|s| sides.iter().any(|&k| s[k] != 1.))
+    }
+
+    /// `offset` in the frame at `part` of the curve, stretched and rolled,
+    /// as the way from the curve in the world.
+    fn placed(&self, nodes: &Nodes, part: f64, frame: DQuat, offset: DVec3) -> DVec3 {
+        let axis = self.axis.min(2) as usize;
+        let mut offset = offset;
+        if self.scale {
+            let size = blended(&nodes.sizes, part);
+            let [y, z] = self.sides();
+            offset *= DVec3::new(1., size[y], size[z]);
+        }
+        if !self.twist {
+            return frame * offset;
+        }
+        let roll = blended(&nodes.turns, part)[axis].to_radians();
+        if self.align {
+            frame * (DQuat::from_rotation_x(roll) * offset)
+        } else {
+            DQuat::from_axis_angle(DVec3::AXES[axis], roll) * (frame * offset)
+        }
+    }
+
+    fn bend(&self, ctx: &OpContext, bezier: bool) -> Result<Mesh> {
+        finite(&[self.elastic, self.slide], "Elastic and Slide")?;
         let pass = |text: &str| {
             ctx.note(OpNote {
                 item: 0,
@@ -302,34 +475,59 @@ impl TypedOp for SplineNodesOp {
         if !back.is_finite() {
             return pass("The mesh item is squashed flat; nothing moves");
         }
-        let [setup_places, now_places] = places(nodes);
+        let nodes = Nodes::from_reads(nodes, bezier);
         // SPB-01: nodes at their setup places change nothing at all.
-        if setup_places == now_places && setup_places.len() > 1 {
+        let rest = nodes.setup == nodes.now && self.slide == 0.;
+        if rest && nodes.setup.len() > 1 && !self.turns_or_stretches(&nodes) {
             return Ok(ctx.input.clone());
         }
-        let Some(setup) = NodeCurve::new(&setup_places, None) else {
+        let Some(setup) = NodeCurve::new(&nodes.setup, None) else {
             return pass("It needs two or more nodes, apart in Setup mode; nothing moves");
         };
-        let Some(now) = NodeCurve::new(&now_places, Some(&setup)) else {
+        let Some(now) = NodeCurve::new(&nodes.now, Some(&setup)) else {
             return pass("Its nodes are all in one place; nothing moves");
         };
         let points = &ctx.input.vertices;
         let key = recent::key(
-            &[points, &setup_places],
+            &[points, setup.points()],
             world.to_cols_array().map(f64::to_bits),
         );
         let hung = HUNG.get(key, || hang(points, world, &setup));
-        // SPB-13: Elastic goes evenly from the old length to the new.
+        // SPB-13, SPB-26: Elastic goes evenly from the old length to the new.
         let stretch = 1. + (now.length() / setup.length() - 1.) * self.elastic;
         let to = |i: usize| {
             let (s, offset) = hung[i];
             let on = s.clamp(0., setup.length());
-            let (at, frame) = now.at(on * stretch);
+            let place = on * stretch + self.slide;
+            let (at, frame) = now.at(place);
             // SPB-15: past an end, straight on from where the end goes.
-            back.transform_point3(at + frame * (offset + DVec3::X * (s - on)))
+            let past = frame * DVec3::X * (s - on);
+            let part = now.part(place);
+            back.transform_point3(at + past + self.placed(&nodes, part, frame, offset))
         };
         let to: Vec<DVec3> = (0..points.len()).into_par_iter().map(to).collect();
         deform_points(ctx, self.strength, |i, _| to[i])
+    }
+}
+
+impl TypedOp for SplineNodesOp {
+    fn scene_reads(values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
+        let op = serde_json::from_value::<Self>(values.clone());
+        op.map_or_else(|_| Vec::new(), |op| op.reads(scene, item))
+    }
+
+    fn run(&self, ctx: &OpContext) -> Result<Mesh> {
+        self.bend(ctx, false)
+    }
+}
+
+impl TypedOp for BezierNodesOp {
+    fn scene_reads(values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
+        SplineNodesOp::scene_reads(values, scene, item)
+    }
+
+    fn run(&self, ctx: &OpContext) -> Result<Mesh> {
+        self.0.bend(ctx, true)
     }
 }
 
@@ -342,12 +540,16 @@ impl Scene {
         places: &[DVec3],
         axis: usize,
         radius: f64,
+        bezier: bool,
     ) -> Result<Vec<u64>> {
         use crate::render::locator_shape::{CustomShape, DrawShape, LocatorShape};
         let mut after = mesh;
         let mut ids = Vec::with_capacity(places.len());
-        for &p in places {
-            let id = self.add_locator_kind(crate::locator::LocatorKind::Plain, "Spline Node")?;
+        let name = if bezier { "Bezier Node" } else { "Spline Node" };
+        for (n, &p) in places.iter().enumerate() {
+            // SPB-40: a third of the way to the next node.
+            let third = through(places, n) / 3.;
+            let id = self.add_locator_kind(crate::locator::LocatorKind::Plain, name)?;
             let item = self.item_mut(id).ok_or("Missing new node")?;
             item.transform.translation = p;
             item.common.locator_shape = Some(Box::new(LocatorShape {
@@ -358,6 +560,9 @@ impl Scene {
                 radius,
                 ..LocatorShape::default()
             }));
+            if bezier {
+                add_tangents(self, id, third)?;
+            }
             crate::skin::ensure_setup_channels(self, id);
             self.place_after(after, id);
             after = id;
@@ -367,18 +572,38 @@ impl Scene {
     }
 }
 
+fn fields() -> Vec<Field> {
+    vec![
+        Field::new("nodes", "Nodes", FieldKind::Locators),
+        Field::new("elastic", "Elastic", FieldKind::Percent),
+        Field::new("slide", "Slide", FieldKind::Distance),
+        Field::new("align", "Align To Spline", FieldKind::Check),
+        Field::new("twist", "Use Twist", FieldKind::Check),
+        Field::new("scale", "Use Scale", FieldKind::Check),
+        Field::new(
+            "axis",
+            "Curve Axis",
+            FieldKind::Choice(["X", "Y", "Z"].map(Into::into).to_vec()),
+        ),
+        strength(),
+    ]
+}
+
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    crate::meshops::meshop_deformer_influence::deformers(vec![Arc::new(
-        Typed::<SplineNodesOp>::new(
+    crate::meshops::meshop_deformer_influence::deformers(vec![
+        Arc::new(Typed::<SplineNodesOp>::new(
             SPLINE_NODES_ID,
             "Spline Nodes",
             FOLDER,
             true,
-            vec![
-                Field::new("nodes", "Nodes", FieldKind::Locators),
-                Field::new("elastic", "Elastic", FieldKind::Percent),
-                strength(),
-            ],
-        ),
-    )])
+            fields(),
+        )),
+        Arc::new(Typed::<BezierNodesOp>::new(
+            BEZIER_NODES_ID,
+            "Bezier Nodes",
+            FOLDER,
+            true,
+            fields(),
+        )),
+    ])
 }

@@ -176,6 +176,7 @@ pub const FALLOFF_OPS: &[&str] = &[
     "deform.bend.item",
     "deform.bendBox.item",
     "deform.bezier.item",
+    "deform.bezierNodes.item",
     "deform.curveConstraint.item",
     "deform.lattice.item",
     "deform.magnet.item",
