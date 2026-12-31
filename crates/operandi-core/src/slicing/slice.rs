@@ -2001,7 +2001,9 @@ fn split_sides(
             }
         }
     }
-    let originals: Vec<u32> = copy.keys().copied().collect();
+    // In the order their copies were numbered, not their own.
+    let mut originals: Vec<u32> = copy.keys().copied().collect();
+    originals.sort_by_key(|v| copy[v]);
     for &v in &originals {
         mesh.vertices.push(mesh.vertices[v as usize]);
     }
