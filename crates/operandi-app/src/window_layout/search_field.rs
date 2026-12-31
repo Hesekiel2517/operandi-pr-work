@@ -43,6 +43,12 @@ impl Search {
         *self = Self::default();
     }
 
+    /// Opens the box with the keyboard in it.
+    pub(crate) fn start(&mut self) {
+        self.open = true;
+        self.focus = true;
+    }
+
     /// Where the field goes with `room` left beside the line's buttons.
     pub(crate) fn place(&self, room: f32) -> Place {
         if room >= GLASS + MIN_BOX {
@@ -76,8 +82,7 @@ impl Search {
         button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Search"));
         paint_glass(ui, glass, button.hovered());
         if button.clicked() {
-            self.open = true;
-            self.focus = true;
+            self.start();
             ui.ctx().request_repaint();
         }
         if place == Place::Glass {

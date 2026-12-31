@@ -24,6 +24,7 @@ use crate::report_bug_dialog::Tips;
 use crate::snapping::PopoverState;
 use crate::update_install::Installer;
 use crate::window_layout::option_popovers::OptionPopover;
+use crate::window_layout::panel_registry::PanelKind;
 use crate::*;
 use std::collections::BTreeMap;
 use tip::{Tip, TryIt};
@@ -285,9 +286,12 @@ impl Operandi {
     /// Opens what the tip is about, beside the Tips window (`tips`: its
     /// place in the main window, when the system tells).
     fn try_tip(&mut self, ctx: &Context, what: TryIt, tips: Option<Rect>) {
-        let at = self.room_beside_tips(ctx, what.width(), tips);
+        let at = what
+            .width()
+            .map_or(Pos2::ZERO, |width| self.room_beside_tips(ctx, width, tips));
         match what {
             TryIt::Find => self.show_find_at(at),
+            TryIt::PropertiesSearch => self.try_properties_search(),
             TryIt::Symmetry => {
                 // An earlier tip's Find is in the same place.
                 if self.find_is_open() {
@@ -299,6 +303,22 @@ impl Operandi {
         // Its keys go to it at once.
         ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    /// Puts the keyboard in Properties' search box. With no properties on
+    /// show there is no box: the selected item's come up instead of the
+    /// Shader Tree's, and with nothing selected at all, Preferences does.
+    fn try_properties_search(&mut self) {
+        self.bring_to_front(PanelKind::Properties);
+        if self.property_tabs().is_empty() {
+            self.bring_to_front(PanelKind::Items);
+        }
+        if self.property_tabs().is_empty() {
+            self.open_preferences();
+            self.preferences_ui.search.start();
+        } else {
+            self.property_pages.search.start();
+        }
     }
 
     /// Where something `width` wide goes, left of the Tips window. That
