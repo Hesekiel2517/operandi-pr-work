@@ -830,6 +830,8 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
+    /// Deform tab: Bend++.
+    BendPlusPlus,
     DropAction,
     MeshConstraint,
     ModeMaterial,
@@ -1699,6 +1701,7 @@ icon_files! {
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
     CenterMode => "center-mode",
+    BendPlusPlus => "bend-plus-plus",
     DropAction => "drop-action",
     MeshConstraint => "mesh-constraint",
     ModeMaterial => "mode-material",

@@ -73,6 +73,7 @@ bake-curvature satin-charcoal
 bake-keys satin-wires
 bake-thickness satin-charcoal
 bake-weights satin-charcoal
+bend-plus-plus satin-charcoal
 bezier-instance satin-silver
 bezier-replica satin-silver
 bezier-tangent satin-silver
