@@ -808,6 +808,8 @@ mod make_polygon_types;
 #[cfg(operandi_specs)]
 #[path = "make_split_clean_spec.rs"]
 mod make_split_clean_spec;
+#[path = "map_step_falloffs.rs"]
+mod map_step_falloffs;
 #[path = "material_distance_fields.rs"]
 mod material_distance_fields;
 #[path = "material_graph.rs"]
@@ -1080,6 +1082,8 @@ mod nits_batch_4;
 mod nits_batch_5;
 #[path = "no_keyholes.rs"]
 mod no_keyholes;
+#[path = "non_adjacent_selection.rs"]
+mod non_adjacent_selection;
 #[path = "normal_bake_probe.rs"]
 mod normal_bake_probe;
 #[path = "numeric_session_guard.rs"]
@@ -1457,6 +1461,8 @@ mod rig_expression;
 mod rig_links;
 #[path = "rig_list.rs"]
 mod rig_list;
+#[path = "rig_logic.rs"]
+mod rig_logic;
 #[path = "rig_milestones.rs"]
 mod rig_milestones;
 #[path = "rig_modifiers.rs"]

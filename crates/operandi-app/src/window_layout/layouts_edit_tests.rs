@@ -440,9 +440,16 @@ fn lay73_the_content_arrow_swaps_what_a_slot_shows() {
     a.execute("operandi.panel.kind {3D View}");
     frames(&mut a, &ctx, 2);
     assert_eq!(a.views.viewports().len(), 1);
-    // A side-column kind is refused with the reason.
+    // UIC-193: a side column's kind too, and back (view_panels_tests.rs).
     a.execute("operandi.panel.kind Items");
-    assert!(a.status.contains("side columns"), "{}", a.status);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.status, "The panel shows Items");
+    assert_eq!(a.views.viewports().len(), 0);
+    a.execute("operandi.panel.kind {3D View}");
+    assert_eq!(a.views.viewports().len(), 1);
+    // The Timeline is the Lower Viewport's only.
+    a.execute("operandi.panel.kind Timeline");
+    assert!(a.status.contains("Lower Viewport"), "{}", a.status);
     assert_eq!(a.views.viewports().len(), 1);
     // The header draws the arrow (a press on it stays the header's).
     frames(&mut a, &ctx, 1);

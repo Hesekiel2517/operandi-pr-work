@@ -4587,6 +4587,7 @@ mod abi {
     /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
     /// v54: an error thrown on Cycles' render thread ends the render with a
     /// message instead of closing the app; OC_TEST_THROW_* commands.
+    /// v56: OcControl.on_live hands over distances and samples.
     /// v57: OcControl.on_status, and on_live's message: Cycles' status text
     /// before the first sample.
     pub const OC_ABI_VERSION: u32 = 57;

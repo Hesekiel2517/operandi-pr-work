@@ -16,6 +16,7 @@
 pub(crate) mod captions;
 pub(crate) mod command_form;
 mod dialog;
+pub(crate) mod find_rows;
 pub(crate) mod inline_path;
 pub(crate) mod layout;
 pub(crate) mod node_ports;
@@ -196,6 +197,8 @@ pub(crate) enum When {
     Always,
     /// Not available (yet); `Row::tooltip` says why.
     Never,
+    /// The number at this key is zero.
+    NumberZero(&'static str),
     /// The checkbox `key` is ticked.
     Checked(&'static str),
     /// The checkbox `key` is not ticked.
@@ -210,6 +213,7 @@ impl When {
         match self {
             Self::Always => true,
             Self::Never => false,
+            Self::NumberZero(key) => values.number(key) == 0.,
             Self::Checked(key) => values.bool(key),
             Self::Unchecked(key) => !values.bool(key),
             Self::ChoiceIn(key, options) => options.contains(&values.choice(key)),
@@ -232,6 +236,7 @@ impl When {
         Some(match self {
             Self::Always => return None,
             Self::Never => tooltip.to_owned(),
+            Self::NumberZero(key) => format!("Set {} to 0 first", label(key)),
             Self::Checked(key) => format!("Turn on {} first", label(key)),
             Self::Unchecked(key) => format!("Turn off {} first", label(key)),
             Self::ChoiceIn(key, options) => {
@@ -257,7 +262,9 @@ impl When {
     fn keys(&self, out: &mut Vec<&'static str>) {
         match self {
             Self::Always | Self::Never => {}
-            Self::Checked(k) | Self::Unchecked(k) | Self::ChoiceIn(k, _) => out.push(k),
+            Self::NumberZero(k) | Self::Checked(k) | Self::Unchecked(k) | Self::ChoiceIn(k, _) => {
+                out.push(k)
+            }
             Self::All(all) => all.iter().for_each(|w| w.keys(out)),
         }
     }

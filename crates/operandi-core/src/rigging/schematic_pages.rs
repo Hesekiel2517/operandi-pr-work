@@ -891,9 +891,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
 fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String> {
     let ws = workspace_arg(e, a)?;
     let plan = arrange_plan(e, ws, a, m)?;
-    e.anim_step("Arrange", |e| {
-        Ok(apply_plan(workspace_mut(&mut e.scene, ws), plan))
-    })?;
+    e.anim_step("Arrange", |e| Ok(apply_plan(&mut e.scene, ws, plan)))?;
     Ok(())
 }
 
@@ -904,11 +902,23 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
 pub(crate) struct ArrangePlan {
     places: Vec<(String, [f32; 2])>,
     routes: Vec<(String, Vec<[f32; 2]>)>,
+    /// The nodegraph port instances that go with their nodes (NG-189a).
+    ports: Vec<crate::rigging::graph_port_attach::Moved>,
 }
 
-/// Writes `plan` on the page; whether anything changed.
-pub(crate) fn apply_plan(w: &mut Workspace, plan: ArrangePlan) -> bool {
-    let mut changed = put(w, &plan.places, false);
+/// Writes `plan` on page `ws`; whether anything changed.
+pub(crate) fn apply_plan(scene: &mut Scene, ws: u64, plan: ArrangePlan) -> bool {
+    let mut changed = false;
+    for (id, n, [x, y]) in plan.ports {
+        let ports = &mut scene.animation.rig.graph_ports;
+        let port = ports.iter_mut().find(|p| p.id == id);
+        if let Some(i) = port.and_then(|p| p.instances.get_mut(n)) {
+            changed |= (i.x, i.y) != (x, y);
+            (i.x, i.y) = (x, y);
+        }
+    }
+    let w = workspace_mut(scene, ws);
+    changed |= put(w, &plan.places, false);
     for (wire, points) in plan.routes {
         changed |= crate::rigging::schematic_elbows::set(w, &wire, points);
     }
@@ -953,17 +963,32 @@ pub(crate) fn arrange_plan(
         .collect();
     let shape = arrange_shape(w, a);
     let sizes = arrange_sizes(a)?;
+    let size = |k: &str| node_size(&view, m, (shape, &sizes), k);
+    // A node and its nodegraph port instances are one block (NG-189a).
+    let chosen_at: Places = view
+        .positions
+        .iter()
+        .filter(|(k, _)| chosen.contains(*k))
+        .map(|(k, p)| (k.clone(), *p))
+        .collect();
+    let blocks = crate::rigging::graph_port_attach::Blocks::new(
+        &e.scene,
+        ws,
+        &chosen_at,
+        &size,
+        shape.vertical,
+    );
     // Named nodes (the selection, or the whole page from the toolbar) stay
     // centred where they were (NG-212d).
-    let before = (&view.positions, &sizes);
+    let before = (&blocks.corners(&view.positions), &blocks.sizes(&sizes));
     let mut arranged = laid_out(&e.scene, (&chosen, shape), &keep, m, a, before);
+    blocks.nodes(&mut arranged);
     // Pinned nodes stay where they are (NG-212e).
     let pins: Places = chosen
         .iter()
         .filter(|k| w.nodes.iter().any(|n| &n.key == *k && n.pin))
         .filter_map(|k| Some((k.clone(), *view.positions.get(k)?)))
         .collect();
-    let size = |k: &str| node_size(&view, m, (shape, &sizes), k);
     if !pins.is_empty() {
         let hold = crate::rigging::schematic_pin::Hold {
             scene: &e.scene,
@@ -974,11 +999,36 @@ pub(crate) fn arrange_plan(
         };
         crate::rigging::schematic_pin::hold(&hold, &mut arranged);
     }
-    let routes = arrange_routes(&view, &arranged, &chosen, &size, shape.vertical);
+    let ports = blocks.instances(&arranged);
+    let mut routes = arrange_routes(&view, &arranged, &chosen, (&size, &ports), shape.vertical);
+    // Wires of the instances that moved run straight again too.
+    routes.extend(port_wires(w, &ports).map(|wire| (wire, vec![])));
     Ok(ArrangePlan {
         places: arranged,
         routes,
+        ports: ports
+            .into_iter()
+            .map(|(id, n, [x, y, ..])| (id, n, [x.round(), y.round()]))
+            .collect(),
     })
+}
+
+/// The wires with elbows on `w` that end at one of the instances `ports`.
+fn port_wires<'a>(
+    w: &'a Workspace,
+    ports: &[(u64, usize, [f32; 4])],
+) -> impl Iterator<Item = String> + 'a {
+    let keys: BTreeSet<String> = ports
+        .iter()
+        .map(|(id, n, _)| crate::rigging::graph_ports::instance_key(*id, *n))
+        .collect();
+    w.elbows
+        .iter()
+        .filter(move |e| {
+            crate::rigging::schematic_elbows::parse_wire_key(&e.wire)
+                .is_some_and(|(from, _, to, _)| keys.contains(from) || keys.contains(to))
+        })
+        .map(|e| e.wire.clone())
 }
 
 /// Node `k`'s `[width, height]` on `view` drawn as `shape` says.
@@ -998,14 +1048,20 @@ pub(crate) fn node_size(
     }
 }
 
+/// The size a node is drawn at, by key.
+type SizeOf<'a> = &'a dyn Fn(&str) -> [f32; 2];
+/// A nodegraph port's instance (port, index) and its box on the page.
+type PortRect = (u64, usize, [f32; 4]);
+
 /// Arrange's wire elbows (NG-135c): every wire touching a node laid out
 /// again loses its elbows, and gets two on a free lane when its straight
-/// way passes over another node.
+/// way passes over another node, or over one of the nodegraph port
+/// instances `ports` (NG-189a).
 fn arrange_routes(
     view: &PageView,
     arranged: &[(String, [f32; 2])],
     chosen: &BTreeSet<String>,
-    size: &dyn Fn(&str) -> [f32; 2],
+    (size, ports): (SizeOf, &[PortRect]),
     vertical: bool,
 ) -> Vec<(String, Vec<[f32; 2]>)> {
     use crate::rigging::schematic_elbows::{Placed, route, wire_key};
@@ -1020,6 +1076,10 @@ fn arrange_routes(
                 rect: [p[0], p[1], w, h],
             }
         })
+        .chain(ports.iter().map(|(_, _, rect)| Placed {
+            key: "",
+            rect: *rect,
+        }))
         .collect();
     let find = |k: &str| nodes.iter().find(|n| n.key == k);
     view.schematic

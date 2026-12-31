@@ -124,4 +124,4 @@ thread_local! {
 
 #[cfg(test)]
 #[path = "looked_up_weights_tests.rs"]
-mod tests;
+pub(crate) mod tests;

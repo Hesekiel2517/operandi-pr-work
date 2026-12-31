@@ -12,6 +12,11 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   explains it: a command or panel lists its rows, and the component lays
   them out as a dialog (`dialog.rs`) or a panel (`panel.rs`). Most UI
   work ends up here.
+- `form/find_rows.rs`: the search in Properties and Preferences (UIC-335).
+  Every page draws unseen and the rows that match move into the results, so
+  a row drawn with `rows` or `panel` is found without doing anything. A row
+  laid out by hand is found when it starts with `option_row::label`; one with
+  no label names its button with `option_row::no_label`.
 - `tool_form.rs`: data-driven Tool Properties (the field lists).
 - `nested_buttons.rs`: what a stacked button turns into while Option is held
 - `form/command_form.rs`, `toolbox_form.rs`, `toolbox.rs`: toolbox tabs

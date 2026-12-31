@@ -15,7 +15,10 @@
    starts a new bevel on the caps.
 4. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
-With nothing selected, every polygon is bevelled.
+With nothing selected, every polygon is bevelled. A whole closed mesh has no
+open edge to bevel from as one group, so turn **Group Polygons** off for that,
+or select some polygons first. If the bevel can't be made, **Q** still closes
+the tool.
 
 ## Properties
 

@@ -167,11 +167,54 @@ command:
   takes (use its own words as the `choices`), or the name of a
   [user channel](../panels/properties.md). It needs a `label` and a
   `kind`. Each change is one undo step and is saved with the scene. For an
-  item without that channel the row is grey, so give people a button that
-  adds it. With several items selected, the row is the last one's.
+  item without that channel the row is grey, unless it
+  [adds the channel itself](#rows-that-add-their-channel). With several items selected, the row is the last one's.
 - **`setting`**: one of your [settings](ui.md#a-preferences-page), by its
   `key`. It is the same value as in the Preferences window. Tool sections
   can have only these and buttons.
+
+### Rows that add their channel
+
+Give a `channel` row `create = true` to put your own setting on every item
+of a kind. A renderer kit can give each light its own controls this way:
+
+```toml
+[[properties]]
+target = "item:light"
+tab = "Toy"
+label = "Beam"
+
+[[properties.field]]
+channel = "toy.softness"
+label = "Softness"
+kind = "percent"
+default = 0.25
+min = 0.0
+max = 1.0
+create = true
+hint = "How soft the edge of this light's beam is."
+
+[[properties.field]]
+channel = "toy.tint"
+label = "Tint"
+kind = "color"
+default = [1.0, 1.0, 1.0]
+create = true
+```
+
+An item nobody has changed has no such channel, and its row shows the
+`default`. The first change adds a [user channel](../panels/properties.md)
+with that name and sets it, in one undo step. After that it is a user
+channel like any other: saved with the scene, keyed, driven, and still
+there if your kit is removed. `color` is a kind only these rows have; it
+makes a channel with three components, `toy.tint.R`, `.G` and `.B`.
+
+Start the name with your kit's own word and a point, so two kits never
+share one. Changing `default` later changes what untouched items show, but
+not items that already have the channel.
+
+A renderer reads the values of lights from `user_channels` in the
+[render snapshot](ors.md#lights). A missing name means your default.
 
 ### Buttons
 

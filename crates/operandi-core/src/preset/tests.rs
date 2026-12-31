@@ -861,6 +861,73 @@ fn pb_110_a_material_dropped_on_a_tag_without_a_group_gets_one_in_one_step() {
     assert_eq!(e.scene, before);
 }
 
+/// #3055: polygons with no material tag share an empty one, which can't
+/// name a group. They take a new tag named after the material, as a mixed
+/// list does; tagged polygons keep theirs, and a second drop replaces.
+#[test]
+fn pb_110_a_material_dropped_on_untagged_polygons_tags_them_after_it() {
+    let mut source = Editor::default();
+    let layers = group_with_two_layers(&mut source);
+    let preset = PresetSource::Material(layers)
+        .build(&source.scene)
+        .unwrap()
+        .preset;
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let item = e.scene.items[0].id;
+    let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
+    for (i, f) in mesh.faces.iter_mut().enumerate() {
+        f.material = if i == 5 { "Trim" } else { "" }.into();
+    }
+    e.scene.items[0].mesh = mesh.into();
+    let before = e.scene.clone();
+    let drop = |e: &mut Editor| {
+        e.dispatch(Command::ApplyMaterialPreset {
+            preset: Box::new(preset.clone()),
+            item,
+            faces: vec![0, 1, 2, 3, 4],
+        })
+        .unwrap();
+    };
+    drop(&mut e);
+    let faces = &e.scene.items[0].mesh.faces;
+    let tag = faces[0].material.to_string();
+    assert!(!tag.is_empty());
+    assert!(faces[..5].iter().all(|f| f.material == tag.as_str()));
+    assert_eq!(faces[5].material, "Trim");
+    let group = tag_group(&e.scene, &tag).expect("a group for the new tag");
+    assert_eq!(e.scene.shader_tree.get(group).unwrap().name, tag);
+    assert!(e.scene.shader_tree.children(Some(group)).count() >= 3);
+    let rows = e.scene.shader_tree.nodes.len();
+    drop(&mut e);
+    assert_eq!(
+        e.scene.shader_tree.nodes.len(),
+        rows,
+        "replaced, not stacked"
+    );
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+/// #3055: a drop on a big untagged mesh names every one of its polygons,
+/// so tagging them must not search that list once per polygon.
+#[test]
+fn pb_110_tagging_many_polygons_takes_one_pass() {
+    /// Searching the list per polygon would take 10^10 steps here.
+    const POLYGONS: usize = 100_000;
+    let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
+    let side = mesh.faces[0].clone();
+    mesh.faces = vec![side; POLYGONS].into();
+    let listed: Vec<usize> = (0..POLYGONS - 1).rev().collect();
+    let start = std::time::Instant::now();
+    tag_faces(&mut mesh, &listed, "Brick");
+    let took = start.elapsed();
+    assert_eq!(mesh.faces[0].material, "Brick");
+    assert_ne!(mesh.faces[POLYGONS - 1].material, "Brick");
+    assert!(took.as_secs_f64() < 1., "took {took:?}");
+}
+
 /// PB-110 (Jason, 2026-11-11): a second material dropped on the same
 /// material group replaces the first instead of stacking a second tag and
 /// group; one undo step brings the first back.

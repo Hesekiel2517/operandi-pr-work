@@ -8,6 +8,16 @@ kept between sessions. On a Mac it is in the application menu,
 
 ![The Preferences window on its Input page](../images/panel-preferences.png)
 
+## Search
+
+Type in the box beside the magnifying glass, at the top of the window, to
+find a setting without knowing its page. The list shows the settings from
+every page whose name has all the words you type, and you can change them
+right there. Click a page's name in the list to go to that page. **Esc** or
+**×** clears the search.
+
+**Reset Panel** works on one page, so it is off while you search.
+
 ## Pages
 
 | Group | Pages |
@@ -34,6 +44,20 @@ Manual mode to use the driver's budget. See [Big scenes](../interface/big-scenes
 
 **Viewport Fit Factor**, also on the **Display** page, sets how much room
 **Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
+
+**3D Information Overlays**, also under **Display**, picks the lines of text
+at the lower right of each 3D view, such as the selection and the grid's
+spacing. **Live Renderer Progress** adds one for views drawn by Cycles, Storm
+or another live renderer. It is off to start with.
+
+| The line says | When |
+|---|---|
+| **Cycles: Updating** | The view or the scene is still changing. |
+| **Cycles: 9 of 16 samples · 2 s** | The picture is refining. What it says is up to the renderer; one that says nothing shows **Drawing**. The seconds count from your last change. |
+| **Cycles: Finished · 4.1 s** | The picture is as good as it gets, and how long that took. |
+
+The text changes while the picture refines, which can distract, and
+screenshots of the view include it.
 
 ### Grid and Work Plane
 

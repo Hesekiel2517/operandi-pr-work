@@ -154,6 +154,15 @@ fn ng288b_a_wire_let_go_on_a_steps_plus_links_the_picked_value() {
     assert_eq!(link.names["driver"], "pos.X");
     let g = stack_level::build(&app.editor, mesh).unwrap();
     assert!(g.wires.iter().any(|w| w.to == step && w.to_port == name));
+    // The other way round would loop: greyed with the reason (NG-185).
+    let back = pick.other.clone().expect("the wire's other end");
+    assert_eq!(back, (format!("item:{locator}"), "pos.X".to_owned()));
+    let mut out = pick;
+    out.input = false;
+    let rows = pick_rows(&app.editor.scene, &out);
+    let row = rows.iter().find(|r| r.name == name).unwrap();
+    let why = row.refused.as_deref().expect("greyed");
+    assert!(why.starts_with("This would make a loop"), "{why}");
 }
 
 /// Plan 4.11 (#1859, NG-178c / NG-288c): Add Node Port In / Out on a

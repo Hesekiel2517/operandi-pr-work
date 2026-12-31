@@ -12,11 +12,21 @@ use operandi_core::Result;
 use std::ffi::{c_char, c_void};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// `OcControl.on_live` (operandi_cycles.h): user, generation, rgba, width,
-/// height, samples done, samples total, state, message.
+/// `OcControl.on_live` (operandi_cycles.h): user, generation, rgba,
+/// distance, width, height, samples done, samples total, state, message.
 #[cfg_attr(not(feature = "cycles"), allow(dead_code))]
-pub(crate) type OnLive =
-    unsafe extern "C" fn(*mut c_void, u64, *const f32, u32, u32, u32, u32, u32, *const c_char);
+pub(crate) type OnLive = unsafe extern "C" fn(
+    *mut c_void,
+    u64,
+    *const f32,
+    *const f32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    *const c_char,
+);
 
 /// `OC_LIVE_*` states.
 pub const PICTURE: u32 = 0;
@@ -32,7 +42,15 @@ pub struct LivePicture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<f32>,
+    /// Each pixel's distance along the view axis, top row first
+    /// ([`NOTHING_HIT`] or more for the background); empty when unknown.
+    pub distance: Arc<Vec<f32>>,
+    /// The samples this picture holds (0: not told).
+    pub samples: u32,
 }
+
+/// [`LivePicture::distance`] where a ray hit nothing.
+pub const NOTHING_HIT: f32 = 1e9;
 
 /// How far the live render of one generation is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -106,12 +124,34 @@ impl LiveFeed {
     /// Keeps `rgba` (width * height * 4 floats) as the newest picture.
     /// The session calls it; a caller's tests may too.
     pub fn receive_picture(&self, generation: u64, rgba: &[f32], width: u32, height: u32) {
+        self.receive_picture_with(generation, rgba, None, [width, height], 0);
+    }
+
+    /// [`Self::receive_picture`] with its samples and distances. Without
+    /// distances the last ones stay while the pose and size do: Cycles
+    /// sends them once.
+    pub fn receive_picture_with(
+        &self,
+        generation: u64,
+        rgba: &[f32],
+        distance: Option<&[f32]>,
+        [width, height]: [u32; 2],
+        samples: u32,
+    ) {
         {
             let mut state = self.lock();
             if generation < state.progress.generation {
                 return;
             }
             let picture = state.picture.get_or_insert_with(LivePicture::default);
+            let same_pose =
+                (picture.generation, picture.width, picture.height) == (generation, width, height);
+            match distance {
+                Some(distance) => picture.distance = Arc::new(distance.to_vec()),
+                None if !same_pose => picture.distance = Arc::default(),
+                None => {}
+            }
+            picture.samples = samples;
             picture.generation = generation;
             picture.width = width;
             picture.height = height;

@@ -1,6 +1,6 @@
 # Node graphs: interaction
 
-**Draft 39, 2026-12-26** (a rig wire let go on a "+" inside an unfolded stack opens that node's menu, and the stack doesn't take the buttons away from its node, NG-178d; **Draft 38, 2026-12-26**: the "+" buttons of the nearest box stay shown while a wire is dragged, NG-178d; **Draft 37, 2026-12-26**: a wire dragged from a "+" menu row starts at the port it will make on the node, NG-178; **Draft 36, 2026-12-26**: double-click never opens a level, only the go-in mark does, NG-153, NG-216; a channel can be mapped on both sides, NG-179; a component under a whole wire takes no wire, NG-186; Delete or Backspace deletes a selected wire, NG-184; **Draft 35, 2026-12-25**: a step value's menu maps it on its step node, NG-178c; **Draft 34, 2026-12-21**: Add Node Port In / Out on a channel's menu in Properties and the Channels list, NG-178c; **Draft 33, 2026-12-20**: switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
+**Draft 41, 2026-12-31** (options and an Expression's formula edited in Properties and on the node, NG-221, NG-223, NG-224; **Draft 40, 2026-12-31**: one Add list for a wire let go on empty space in every graph, with a Nodegraph Ports folder, NG-173, NG-188; **Draft 39, 2026-12-26**: a rig wire let go on a "+" inside an unfolded stack opens that node's menu, and the stack doesn't take the buttons away from its node, NG-178d; **Draft 38, 2026-12-26**: the "+" buttons of the nearest box stay shown while a wire is dragged, NG-178d; **Draft 37, 2026-12-26**: a wire dragged from a "+" menu row starts at the port it will make on the node, NG-178; **Draft 36, 2026-12-26**: double-click never opens a level, only the go-in mark does, NG-153, NG-216; a channel can be mapped on both sides, NG-179; a component under a whole wire takes no wire, NG-186; Delete or Backspace deletes a selected wire, NG-184; **Draft 35, 2026-12-25**: a step value's menu maps it on its step node, NG-178c; **Draft 34, 2026-12-21**: Add Node Port In / Out on a channel's menu in Properties and the Channels list, NG-178c; **Draft 33, 2026-12-20**: switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
 what the user does with a node graph: moving around, selecting, adding
 nodes, connecting, splitting a composed port, deleting, arranging, editing
 values, and how the graph links to the rest of Operandi. The words come
@@ -32,6 +32,10 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-143** **A refused gesture changes nothing and says why** (NG-34):
   the reason appears next to the pointer while dragging, and in the status
   bar after a refused drop or command. Refusals are never silent.
+  A dragged wire works the same on every graph (Sylvain, 2026-12-30): over
+  a port that can't take it, it turns to the error colour and the reason
+  shows by the pointer. After a drop there, the reason stays by the
+  pointer until the pointer moves away or a button is pressed.
 - **NG-144** **The same gesture means the same thing on every level.**
   A level may refuse a gesture (a read-only level, a locked node), but it
   never gives it another meaning.
@@ -190,11 +194,18 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-173** **Add from a wire.** Dropping a dragged wire on empty space
   opens the **drop menu** at the pointer, with a search field
   (Sylvain, 2026-12-13):
-  - dragged from an **output**: *New nodegraph port* at the top (NG-188),
-    then the Add menu's kinds that have a **compatible input** (NG-22);
-  - dragged from an **input**: the **nodegraph ports** this input can use
-    (matching type, in scope by NG-66, not making a loop) at the top
-    (NG-189), then the kinds with a compatible output.
+  - dragged from an **output**: a **Nodegraph Ports** folder at the top
+    with *Local nodegraph port* and *Global nodegraph port* (NG-188), then
+    the Add menu's kinds that have a **compatible input** (NG-22);
+  - dragged from an **input**: the same folder with the **nodegraph
+    ports** this input can use (matching type, in scope by NG-66, not
+    making a loop) (NG-189), then the kinds with a compatible output;
+  - dragged from a step's or a chain row's **selection** or **falloff**
+    input on a Mesh Stack: the selections or falloffs that can feed it, new
+    ones and the scene's own (page 05, NG-283, NG-284).
+
+  It is the same list in every kind of graph (Sylvain, 2026-12-31). The
+  folder shows where the graph can save nodegraph ports: today, the rig.
 
   Picking an entry adds it and connects it, as one undo step. Escape
   leaves nothing behind. A **lifted** wire (NG-183) dropped on empty
@@ -229,8 +240,9 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   input. Releasing on it opens a **channel menu** at the pointer:
   - a **search field** at the top, focused, filtering as you type;
   - the target's **unmapped** channels, grouped as in Properties, showing
-    only those whose type fits the wire (NG-22); the others are listed
-    faded with the reason;
+    only those whose type fits the wire (NG-22) and that would make no
+    loop with it (NG-185); the others are listed faded with the reason
+    (Sylvain, 2026-12-31). A nodegraph port's wire opens the same menu;
   - picking one maps it in that direction and connects the wire, in one
     undo step (`graph.map` plus `graph.connect`); Esc or a click outside
     cancels and nothing changes.
@@ -328,12 +340,12 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   disconnect it. Dragging from an output always starts a **new** wire
   (NG-23: outputs feed many inputs).
 - **NG-188** **Make a nodegraph port** (NG-64): drag a wire from an
-  output, drop it on empty background and pick *New nodegraph port*. The
-  port's receiving instance appears where the wire was dropped, named
-  after the source channel, local, and selected so it can be renamed in
+  output, drop it on empty background and pick *Local nodegraph port* or
+  *Global nodegraph port* (Sylvain, 2026-12-31; no dialog). The port's receiving instance appears where the wire was dropped, named
+  after the source node and channel, and selected so it can be renamed in
   its properties. One undo step (`graph.ngPortAdd`). An output already
   feeding a nodegraph port on the same surface reuses it: the menu
-  offers *Place another instance of "Camera Pos X"* instead.
+  offers *Another instance of "Camera Pos X"* instead.
 - **NG-189** **Use a nodegraph port**: drag a wire from an input, drop it
   on empty background and pick a port in the menu. A giving instance is
   placed there and connected, one undo step (`graph.ngPortPlace`).
@@ -388,6 +400,9 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   change is one undo step, layout only.
 - **NG-185** **Loops** (NG-32) are refused while dragging, with the
   reason "This would make a loop through Math, Clamp", not after the drop.
+  On the rig, a loop goes through channels, so an item is named with its
+  channel ("Ball scl.Y, Math Multi"): another channel of the same item is
+  no loop.
 - **NG-186** **Composed ports and components** (NG-29):
   - a drop on a **composed port's row** connects the whole port;
   - a drop on a **component row** connects that component;
@@ -675,10 +690,14 @@ the material board; this section makes them one.
   value, one per drag.
 - **NG-221** **The Properties panel shows the selected node's target**
   (NG-14): its channels, the same page Properties shows for that item or
-  record anywhere else. Its settings (a Math node's operation, an Expression's formula, a Clamp's
+  record anywhere else. Its settings (a Math node's operation, an
+  Expression's formula in a **multi-line text field**, NG-261c, a Clamp's
   limits) and every input's own value appear there, in the same form as
   any other Properties page. The canvas and Properties edit **the same
-  value** (UIC-244).
+  value** (UIC-244). A rig node (modifier or constraint) shows on a
+  **Node** tab while it is the only node selected, until another item is
+  selected; the scene's selection doesn't change (NG-164). The Shader Tree
+  and Mesh Stack keep Properties while in front, as over an item.
 - **NG-221a** **The mapping in properties** (Sylvain's mockup,
   2026-12-12). A node's properties list its ports one per row: the port
   name, a **channel dropdown** (which channel of the target the port is
@@ -688,12 +707,13 @@ the material board; this section makes them one.
 - **NG-222** A **driven input** (NG-24) shows its value read-only, in the
   driven style, with "Driven by Math.out". Clicking that link selects and
   frames the driving node.
-- **NG-223** **Settings that change ports** (an Expression's formula, a
-  Switch's case count) change them in the same undo step. Wires on ports
+- **NG-223** **Settings that change ports** (a constraint's targets)
+  change them in the same undo step. Wires on ports
   that disappear are dropped, and the status bar names them (NG-25).
 - **NG-224** A node's right-click menu holds its **most used settings**
   as a shortcut (today's Math operation list), never as the only place to
-  change them.
+  change them: an option also has its row on the node (NG-95a) and in
+  Properties.
 
 ## 10. Links to the rest of Operandi
 

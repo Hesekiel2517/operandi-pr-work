@@ -31,7 +31,8 @@ watching.
 - `gpu/point_values.rs` and `gpu/point_values.wgsl`: one value per mesh
   point in a list of its own, which corners look up by their point's number
   (the falloff's shading, and the weight map being edited:
-  `gpu_scene/looked_up_weights.rs`). A display that only colours the mesh by its
+  `gpu_scene/looked_up_weights.rs`), and a second list with a colour per point
+  (the Vertex Map style: `gpu_scene/looked_up_colours.rs`). A display that only colours the mesh by its
   points belongs here, so a change sends the list and builds nothing.
 - `gpu/selection_dots.rs`: selected polygons as dots over their own
   surface: the marks in the corners, the pattern and its colours
@@ -71,6 +72,8 @@ watching.
 - `splat_*.rs`, `volume_*.rs`, `item_kinds_gpu.rs`: non-mesh items, read
   in the background.
 - `storm_gpu.rs`: Storm and Cycles pictures in a view. Storm supplies depth and Cycles uses raster depth.
+- `reuse_light.rs` + `.wgsl`: moves the live Cycles view's last clean
+  picture along with the camera, by each pixel's distance.
 - `frame_stats.rs`: Window > Frame Time and scripted timing.
 
 ## Testing
