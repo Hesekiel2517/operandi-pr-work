@@ -1419,7 +1419,7 @@ operandi_state! {
     /// platform, decided at the press for every tool and kept for the whole
     /// drag (HM-01). Rotate snaps to Rotation Snap Angle (HM-20/21), a Move
     /// haul locks to one work-plane axis (HM-10/11), a Scale axis handle
-    /// scales uniformly (HM-30).
+    /// scales uniformly (HM-30), a Scale haul scales one axis (CSC-02).
     handle_constrain: bool,
     /// Shift was held as the current drag began: a percent haul snaps to
     /// tens (PF-12, `percent_snap.rs`).
@@ -1434,7 +1434,8 @@ operandi_state! {
     layer_seen: Option<u64>,
     /// The axis this press's drag locked to, once the pointer has travelled
     /// far enough to pick it; reset per press. A Ctrl haul with
-    /// Move/Transform: the work-plane axis (HM-12).
+    /// Move/Transform: the work-plane axis (HM-12); with Scale: one of the
+    /// Action Center's (CSC-04).
     haul_axis: Option<DVec3>,
     /// Tab chords bound in the input map, taken out of egui's input so they
     /// don't move widget focus (SDV-02); `keyboard` runs them.
