@@ -108,6 +108,7 @@ fn live_renderer(dir: &Path, live: bool) -> KitRenderer {
         command: None,
         live_command: None,
         ignores: Vec::new(),
+        uses: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
