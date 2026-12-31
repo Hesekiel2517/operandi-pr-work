@@ -773,6 +773,8 @@ mod lxo_legacy;
 mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
+#[path = "lxo_mesh_operations.rs"]
+mod lxo_mesh_operations;
 #[path = "lxo_mesh_preset.rs"]
 mod lxo_mesh_preset;
 #[path = "lxo_old_formats.rs"]
