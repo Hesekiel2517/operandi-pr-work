@@ -68,6 +68,9 @@ key. Open a macro with its triangle to see its commands; right-click one to
 3. Click **Add Recorded Macro and Store in Config** to keep it in your list,
    or **Add Recorded Macro and Save to File** to keep it in a file.
 
+On a pie, set what a slot **Holds** to **Macro** and choose one of your
+[stored macros](pie-menus.md).
+
 Any button, menu entry, key or pie slot can run a stored macro: give it the
 line `@{My Macro}`, with your macro's name. `@{/path/to/file.lxm}` runs a file.
 
