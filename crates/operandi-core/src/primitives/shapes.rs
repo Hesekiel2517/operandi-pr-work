@@ -1015,7 +1015,12 @@ pub struct TubeParameters {
     pub sides: u32,
     /// Steps per span between consecutive control points.
     pub segments: u32,
+    /// The whole tube's radius, or its start's with `taper`.
     pub radius: f64,
+    /// Go evenly from `radius` at the first point to `end_radius` at the
+    /// last (#1460). A closed tube has no ends, so it ignores this.
+    pub taper: bool,
+    pub end_radius: f64,
     pub caps: bool,
     pub closed: bool,
     pub by_length: bool,
@@ -1032,6 +1037,8 @@ impl Default for TubeParameters {
             sides: 12,
             segments: 10,
             radius: 0.2,
+            taper: false,
+            end_radius: 0.,
             caps: true,
             closed: false,
             by_length: false,
@@ -1050,6 +1057,19 @@ impl TubeParameters {
             self.caps = false;
         }
         self
+    }
+    /// Taper is on and there are ends to go between.
+    fn tapers(&self) -> bool {
+        self.taper && !self.closed
+    }
+    /// The radius at the first point and at the last.
+    fn end_radii(&self) -> (f64, f64) {
+        let end = if self.tapers() {
+            self.end_radius
+        } else {
+            self.radius
+        };
+        (self.radius, end)
     }
     fn spans(&self) -> usize {
         if self.closed {
@@ -1081,9 +1101,17 @@ impl TubeParameters {
                 );
             }
         }
-        finite_size("Tube", &[self.radius, self.twist])?;
-        if self.radius <= 0. {
-            return Err("Tube Radius must be above zero".into());
+        finite_size("Tube", &[self.radius, self.end_radius, self.twist])?;
+        let (start, end) = self.end_radii();
+        if start < 0. || end < 0. {
+            return Err("Tube Radius and End Radius can't be below zero".into());
+        }
+        if start.max(end) <= 0. {
+            return Err(if self.tapers() {
+                "Tube Radius or End Radius must be above zero".into()
+            } else {
+                "Tube Radius must be above zero".into()
+            });
         }
         let rings = self.spans() as u64 * u64::from(self.segments.max(1)) + 1;
         check_budget("Tube", rings * u64::from(self.sides.max(3)))
@@ -1203,34 +1231,68 @@ fn tube_reference(t: DVec3) -> DVec3 {
 /// How many straight pieces per span measure the curve for By Length.
 const LENGTH_SAMPLES: usize = 64;
 
-/// The curve parameter at each fraction (0..=1) of the curve's length.
-fn by_length(curve: &TubeCurve, fractions: impl Iterator<Item = f64>) -> Vec<f64> {
-    let total = curve.spans() * LENGTH_SAMPLES;
-    let us: Vec<f64> = (0..=total)
-        .map(|k| k as f64 / LENGTH_SAMPLES as f64)
-        .collect();
-    let mut lengths = vec![0.];
-    let mut previous = curve.eval(0.).0;
-    for &u in &us[1..] {
-        let q = curve.eval(u).0;
-        lengths.push(lengths.last().unwrap() + (q - previous).length());
-        previous = q;
+/// How far along the curve each parameter is, measured in straight pieces.
+struct TubeLengths {
+    parameters: Vec<f64>,
+    lengths: Vec<f64>,
+}
+impl TubeLengths {
+    fn new(curve: &TubeCurve) -> Self {
+        let total = curve.spans() * LENGTH_SAMPLES;
+        let parameters: Vec<f64> = (0..=total)
+            .map(|k| k as f64 / LENGTH_SAMPLES as f64)
+            .collect();
+        let mut lengths = vec![0.];
+        let mut previous = curve.eval(0.).0;
+        for &u in &parameters[1..] {
+            let q = curve.eval(u).0;
+            lengths.push(lengths.last().unwrap() + (q - previous).length());
+            previous = q;
+        }
+        Self {
+            parameters,
+            lengths,
+        }
     }
-    let full = *lengths.last().unwrap();
-    fractions
-        .map(|fraction| {
-            let s = full * fraction;
-            let j = lengths
-                .partition_point(|&l| l <= s)
-                .saturating_sub(1)
-                .min(total - 1);
-            let span = lengths[j + 1] - lengths[j];
-            let f = if span > 0. {
-                (s - lengths[j]) / span
-            } else {
-                0.
-            };
-            us[j] + f * (us[j + 1] - us[j])
+    /// The curve parameter at `fraction` (0..=1) of the curve's length.
+    fn parameter_at(&self, fraction: f64) -> f64 {
+        let s = self.lengths.last().unwrap() * fraction;
+        interpolate(&self.lengths, &self.parameters, s)
+    }
+    /// The share (0..=1) of the curve's length before parameter `u`.
+    fn fraction_at(&self, u: f64) -> f64 {
+        let s = interpolate(&self.parameters, &self.lengths, u);
+        (s / self.lengths.last().unwrap()).clamp(0., 1.)
+    }
+}
+
+/// The value at `x` between the matching entries of `from` (rising) and `to`.
+fn interpolate(from: &[f64], to: &[f64], x: f64) -> f64 {
+    let j = from
+        .partition_point(|&v| v <= x)
+        .saturating_sub(1)
+        .min(from.len() - 2);
+    let span = from[j + 1] - from[j];
+    let f = if span > 0. { (x - from[j]) / span } else { 0. };
+    to[j] + f * (to[j + 1] - to[j])
+}
+
+/// Each ring's radius: the profile's share of the Radius, which with Taper
+/// goes evenly to the End Radius over the curve's real length, so points
+/// placed unevenly don't show in it (#1460).
+fn ring_radii(
+    p: &TubeParameters,
+    layout: &[crate::tube_profile::TubeRing],
+    params: &[f64],
+    lengths: Option<&TubeLengths>,
+) -> Vec<f64> {
+    let (start, end) = p.end_radii();
+    layout
+        .iter()
+        .zip(params)
+        .map(|(ring, &u)| {
+            let along = lengths.map_or(0., |l| l.fraction_at(u));
+            (start + (end - start) * along) * ring.width
         })
         .collect()
 }
@@ -1245,21 +1307,24 @@ pub fn tube_geometry(parameters: &TubeParameters) -> Result<Mesh> {
     let spans = curve.spans();
     let layout = p.profile.rings(spans, p.segments as usize, p.closed)?;
     let rings = layout.len();
-    let params: Vec<f64> = if p.by_length {
-        by_length(&curve, layout.iter().map(|r| r.along))
-    } else {
-        layout.iter().map(|r| r.along * spans as f64).collect()
-    };
+    let lengths = (p.by_length || p.tapers()).then(|| TubeLengths::new(&curve));
+    let params: Vec<f64> = layout
+        .iter()
+        .map(|r| match &lengths {
+            Some(l) if p.by_length => l.parameter_at(r.along),
+            _ => r.along * spans as f64,
+        })
+        .collect();
+    let radii = ring_radii(&p, &layout, &params, lengths.as_ref());
     let tangents: Vec<DVec3> = params.iter().map(|&u| curve.direction(u)).collect();
     // Rotation-minimizing frames from the first ring's reference.
     let mut reference = tube_reference(tangents[0]);
     let n = p.sides;
-    // A ring the profile closes to nothing is one point (TP-28: no
-    // zero-size cap, a deliberate difference).
-    let closes: Vec<bool> = layout
-        .iter()
-        .map(|r| r.width.abs() <= CLOSED_WIDTH)
-        .collect();
+    // A ring the profile or the taper closes to nothing is one point
+    // (TP-28: no zero-size cap, a deliberate difference).
+    let (start, end) = p.end_radii();
+    let closed_radius = start.max(end) * CLOSED_WIDTH;
+    let closes: Vec<bool> = radii.iter().map(|r| r.abs() <= closed_radius).collect();
     let bands = if p.closed { rings } else { rings - 1 };
     let mut starts = Vec::with_capacity(rings);
     let mut mesh = Mesh::default();
@@ -1291,11 +1356,10 @@ pub fn tube_geometry(parameters: &TubeParameters) -> Result<Mesh> {
             continue;
         }
         let turn = twist * k as f64 / twist_steps;
-        let radius = p.radius * layout[k].width;
         for i in 0..n {
             let angle = TAU * f64::from(i) / f64::from(n) + turn;
             mesh.vertices
-                .push(centre + rotate(reference, t, angle) * radius);
+                .push(centre + rotate(reference, t, angle) * radii[k]);
         }
     }
     let uvs = tube_faces(&mut mesh, &p, &starts, &closes, bands);
