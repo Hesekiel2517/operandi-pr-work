@@ -162,6 +162,9 @@
       }
     },
     {
+      "widget": "normals.hardenAngle"
+    },
+    {
       "form": {
         "style": "horizontal",
         "controls": [
@@ -183,6 +186,16 @@
       "command": "Convert to Hard Edges",
       "label": "Convert to Hard Edges",
       "icon": "convert-hard-edges"
+    },
+    {
+      "command": "Set Smoothing Group",
+      "label": "Set Smoothing Group...",
+      "tooltip": "Set Smoothing Group...{binding} · give the selected polygons a smoothing group (all of them when none are selected) · poly.setSmooth"
+    },
+    {
+      "command": "Smoothing Group Manager...",
+      "label": "Smoothing Group Manager...",
+      "tooltip": "Smoothing Group Manager...{binding} · turn smoothing groups on and off for the selected polygons, and select by them"
     },
     {
       "divider": "Normal Maps",
@@ -220,6 +233,16 @@
       "command": "Split Normals",
       "label": "Split Normals",
       "icon": "split-normals"
+    },
+    {
+      "divider": "Navigation",
+      "id": "game-navigation"
+    },
+    {
+      "command": "operandi.view.gameNavigation",
+      "label": "Game Navigation",
+      "tooltip": "Walk through the scene with W A S D and look round with the mouse · Esc leaves",
+      "icon": "game-navigation"
     }
   ]
 }

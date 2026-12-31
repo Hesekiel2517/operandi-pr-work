@@ -54,8 +54,16 @@ impl Editor {
             .live
             .as_ref()
             .is_none_or(|l| l.tool == crate::Tool::SymmetryTool);
+        let later = self.join_at_center_notice();
         if !fixing && !self.symmetry_unpaired.is_empty() {
-            return Some(unpaired_message(self.symmetry_unpaired.len()));
+            let unpaired = unpaired_message(self.symmetry_unpaired.len());
+            return Some(match later {
+                Some(later) => format!("{later} · {unpaired}"),
+                None => unpaired,
+            });
+        }
+        if later.is_some() {
+            return later;
         }
         let (support, name) = task_support(self.session.active_task()?);
         (support == SymmetrySupport::Ignores).then(|| crate::symmetry::ignores_message(name))

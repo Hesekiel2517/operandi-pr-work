@@ -28,6 +28,7 @@ tab and the Schematic window. Core is
 - `material_arrange.rs`: Arrange on that graph (NG-212)
 - `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
 - `material_inputs.rs`: the list a node's + IN opens on that graph (NG-115, NG-178)
+- `material_state.rs`: the lines over that graph (NG-311f, #2727): why it can't be edited or rendered, which layers share it, Make Unique
 - `material_values.rs`: that graph's values (NG-311c, #2725), edited in its nodes and in the side panel; `nodes/material_rows.rs` says what each row shows
 - `material_wires.rs`: wiring, replacing, cutting and deleting on that graph; what fits is core's `WireCheck`
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form

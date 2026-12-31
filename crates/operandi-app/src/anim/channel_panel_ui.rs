@@ -14,6 +14,7 @@
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::ChannelKey;
+use operandi_core::layer_channels;
 
 /// Why Add/Remove Selected Channels are greyed.
 const NO_PICK: &str = "Click rows' labels to pick channels first";
@@ -25,8 +26,8 @@ fn show_animated_id() -> Id {
     Id::new("channel-panel-show-animated")
 }
 
-/// The name of what holds the channels of `id`: an item, a rig piece, or
-/// the driven action a driver plays (DA-01).
+/// The name of what holds the channels of `id`: an item, a rig piece, the
+/// driven action a driver plays (DA-01), a shader layer or the Render item.
 pub(crate) fn owner_name(scene: &operandi_core::Scene, id: u64) -> String {
     let anim = &scene.animation;
     if let Some(i) = scene.item(id) {
@@ -35,6 +36,10 @@ pub(crate) fn owner_name(scene: &operandi_core::Scene, id: u64) -> String {
         operandi_core::rig::label(&p.kind)
     } else if let Some((actor, action)) = anim.actors.find_action(id) {
         format!("{} {}", actor.name, action.name)
+    } else if let Some(layer) = layer_channels::layer_of(id)
+        && let Some(name) = layer_channels::label(scene, layer)
+    {
+        name
     } else {
         id.to_string()
     }
@@ -302,6 +307,7 @@ impl Operandi {
                         ui.close();
                     }
                 }
+                self.first_key_set(ui, &mut lines);
             });
         for l in lines {
             self.execute(&l);

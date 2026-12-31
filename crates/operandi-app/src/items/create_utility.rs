@@ -69,9 +69,12 @@ impl ToolFields for UtilityFields {
             U::GroundAlign(_) => ground_align_form(&mut f, app),
             U::QuickAlign(_) => quick_align_form(&mut f),
             U::Tack(_) => crate::topology_tools_ui::tack_form(&mut f),
-            U::MeshPaint(s) => crate::painting_ui::mesh_paint_form::mesh_paint_form(&mut f, s),
+            U::MeshPaint(s) => {
+                crate::painting_ui::mesh_paint_form::mesh_paint_form(&mut f, s, &app.editor.scene)
+            }
             U::Guides(e) => crate::guides_ui::guides_form(&mut f, e),
             U::WorkPlane(_) => crate::create_tools::work_plane_tool::work_plane_tool_form(&mut f),
+            U::MorphPush(_) => super::morph_push_tool::morph_push_form(&mut f),
             U::RetopoSketch => {
                 f.note("Left-drag across a background mesh (a shown mesh that isn't selected): the stroke becomes a Curve in the active mesh, a point every 3 cm, lying on the background.");
             }
@@ -87,6 +90,9 @@ impl ToolFields for UtilityFields {
             app.publish_guide(edit);
             return Ok(());
         }
+        if let Utility::MorphPush(push) = u {
+            return app.publish_morph_push(push);
+        }
         if let Utility::WorkPlane(edit) = u {
             app.publish_work_plane_edit(edit);
             return Ok(());
@@ -96,10 +102,11 @@ impl ToolFields for UtilityFields {
             return Ok(());
         }
         if app.utility.is_some() {
-            app.utility = Some(u);
             // #46: Mesh Paint keeps its settings for the next start.
             if let Utility::MeshPaint(s) = u {
-                app.mesh_paint_memory = Some(s);
+                app.mesh_paint_publish(s);
+            } else {
+                app.utility = Some(u);
             }
         }
         Ok(())
@@ -422,6 +429,8 @@ pub(crate) enum Utility {
     Tack(operandi_core::TackOptions),
     /// Retopo Sketch (TC-50..52): a stroke on the background makes a curve.
     RetopoSketch,
+    /// Morph Push dragged in the view (morph_push_tool.rs, MCG-12).
+    MorphPush(operandi_core::scene_items::morph_push::MorphPush),
     /// Mesh Paint / Mesh Paint Instance (mesh_paint_ui.rs, missing-tools-g6).
     MeshPaint(operandi_core::mesh_paint::MeshPaintSettings),
     /// The Guides tool (guides_ui.rs, G9 GD-1).
@@ -440,6 +449,7 @@ impl Utility {
             Self::QuickAlign(_) => "Quick Align",
             Self::Tack(_) => "Tack Tool",
             Self::RetopoSketch => "Retopo Sketch",
+            Self::MorphPush(_) => "Morph Push",
             Self::MeshPaint(s) if s.replicas => "Mesh Paint Instancer",
             Self::MeshPaint(s) if s.instances => "Mesh Paint Instance",
             Self::MeshPaint(_) => "Mesh Paint",
@@ -467,6 +477,8 @@ pub enum UtilityDrag {
     },
     /// Retopo Sketch: a stroke in progress (points in `retopo_stroke`).
     RetopoSketch,
+    /// Morph Push: a drag in progress, from these numbers.
+    MorphPush(operandi_core::scene_items::morph_push::MorphPush),
     /// Mesh Paint: a click or stroke in progress (`mesh_paint`).
     MeshPaint,
     /// A Topology Pen drag (its state is `pen.drag`, topology_pen_ui.rs).
@@ -559,6 +571,9 @@ impl Operandi {
             Utility::RetopoSketch => {
                 "Retopo Sketch · left-drag across the background mesh to draw a guide curve on it".into()
             }
+            Utility::MorphPush(_) => {
+                "Morph Push · drag right to push the picked morph out, left to pull it in".into()
+            }
             Utility::MeshPaint(_) => format!(
                 "{} · paint copies of a background mesh onto the selected mesh",
                 utility.label()
@@ -589,6 +604,7 @@ impl Operandi {
             "protractor" => Utility::Protractor(Default::default()),
             "tack tool" => Utility::Tack(Default::default()),
             "retopo sketch" => Utility::RetopoSketch,
+            "morph push" => Utility::MorphPush(self.morph_push_start()),
             // #46: each variant starts from Mesh Paint's last settings;
             // which one was started decides the two instance switches.
             "mesh paint" => self.mesh_paint_start(false, false),
@@ -602,18 +618,9 @@ impl Operandi {
         self.activate_utility(utility);
     }
 
-    /// Mesh Paint's settings for a start: the last ones used (or the
-    /// defaults) with the variant's instance switches.
-    fn mesh_paint_start(&self, instances: bool, replicas: bool) -> Utility {
-        Utility::MeshPaint(operandi_core::mesh_paint::MeshPaintSettings {
-            instances,
-            replicas,
-            ..self.mesh_paint_memory.unwrap_or_default()
-        })
-    }
-
     pub(crate) fn drop_utility(&mut self) {
         if let Some(u) = self.utility.take() {
+            self.cancel_morph_push_drag();
             self.status = format!("{} off", u.label());
         } else if self.dimensions.on {
             self.drop_dimensions();
@@ -658,6 +665,7 @@ impl Operandi {
     /// Called once a frame: a modeling tool that came on turns this off.
     pub(crate) fn keep_utility_exclusive(&mut self) {
         if self.utility.is_some() && self.editor.session.has_active_task() {
+            self.cancel_morph_push_drag();
             self.utility = None;
         }
     }
@@ -762,6 +770,7 @@ impl Operandi {
                 Some(input::GestureKind::Blocked)
             }
             Utility::RetopoSketch => Some(self.begin_retopo_sketch(pos, r)),
+            Utility::MorphPush(push) => Some(self.morph_push_press(push)),
             Utility::MeshPaint(_) => Some(self.mesh_paint_press(pos, r, modifiers)),
             Utility::Guides(edit) => Some(self.guide_press(edit, pos, r)),
             Utility::WorkPlane(edit) => Some(self.work_plane_tool_press(edit, pos, r)),
@@ -852,6 +861,7 @@ impl Operandi {
     pub(crate) fn utility_drag(&mut self, drag: &UtilityDrag, start: Pos2, pos: Pos2, r: Rect) {
         match *drag {
             UtilityDrag::RetopoSketch => self.retopo_sketch_drag(pos, r),
+            UtilityDrag::MorphPush(from) => self.morph_push_drag(from, pos.x - start.x, r),
             UtilityDrag::MeshPaint => self.mesh_paint_drag(pos, r),
             UtilityDrag::Guide(start) => self.guide_drag(start, pos, r),
             UtilityDrag::WorkPlane(grab, base) => {
@@ -942,6 +952,7 @@ impl Operandi {
     pub(crate) fn utility_release(&mut self, drag: &UtilityDrag, pos: Pos2, r: Rect) {
         match *drag {
             UtilityDrag::RetopoSketch => return self.retopo_sketch_release(),
+            UtilityDrag::MorphPush(from) => return self.morph_push_release(from),
             UtilityDrag::MeshPaint => return self.mesh_paint_release(r),
             UtilityDrag::Guide(_) => return self.guide_release(),
             UtilityDrag::WorkPlane(..) => return self.work_plane_tool_release(),
@@ -1093,6 +1104,7 @@ impl Operandi {
             | Utility::Dimensions { .. }
             | Utility::GroundAlign(_)
             | Utility::Tack(_)
+            | Utility::MorphPush(_)
             | Utility::Guides(_) => {}
         }
     }

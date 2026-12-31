@@ -344,6 +344,15 @@ fn reach() -> Vec<Reach> {
                 "pub enum OpKind",
             ),
         ),
+        r(
+            "Stored macros",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/commands/macro_file.rs",
+                "pub struct MacroFile",
+            ),
+        ),
     ]
 }
 

@@ -518,6 +518,22 @@ fn paint_detail(f: &BoxFrame, details: &BTreeMap<&str, &str>, metrics: &Metrics,
     );
 }
 
+/// The line for the ✕ beside an unwired port (NG-128b): an unused group
+/// port goes (NG-128a), a mapped channel is unmapped on that side only
+/// (NG-17b).
+fn remove_port_line(port: &PortRef) -> String {
+    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&port.node.0) {
+        let key = port.port.split_once(':').map_or("", |(_, k)| k);
+        return format!("operandi.graph.groupPortRemove group:{g} port:{{{key}}}");
+    }
+    format!(
+        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
+        port.node.0,
+        port.port,
+        port.side.word()
+    )
+}
+
 impl Operandi {
     /// The page on the canvas: draw it, then act on what it reports.
     pub(super) fn schematic_canvas(
@@ -1027,25 +1043,7 @@ impl Operandi {
                     self.schematic_clicked(hits, built, mods, lines);
                 }
                 // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
-                CanvasEvent::RemovePort(port)
-                    if let Some(g) =
-                        operandi_core::rigging::graph_groups::parse_key(&port.node.0) =>
-                {
-                    // NG-128a: an unused group port.
-                    let key = port.port.split_once(':').map_or("", |(_, k)| k);
-                    lines.push(format!(
-                        "operandi.graph.groupPortRemove group:{g} port:{{{key}}}"
-                    ));
-                }
-                CanvasEvent::RemovePort(port) => {
-                    // The channel's other side stays (NG-17b).
-                    lines.push(format!(
-                        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
-                        port.node.0,
-                        port.port,
-                        port.side.word()
-                    ));
-                }
+                CanvasEvent::RemovePort(port) => lines.push(remove_port_line(port)),
                 CanvasEvent::Resized { id, size } => {
                     Self::schematic_note_resized(&id.0, *size, lines);
                 }

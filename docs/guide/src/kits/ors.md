@@ -159,7 +159,7 @@ Each layer:
 | `sky` | `sky` only: `toward_sun` (unit), `sun_size` (radians, 0 no disc), `ground_albedo`, `aerosol`. |
 | `visibility` | Seen by `[camera, diffuse, reflection, refraction]` rays. |
 | `opacity` | The layer blends over black by this. |
-| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong` or `mirror_ball`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
+| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong`, `mirror_ball` or `angular_map`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
 
 The colour at height `s` (the sine of the elevation, −1 straight down
 to 1 straight up), before textures:

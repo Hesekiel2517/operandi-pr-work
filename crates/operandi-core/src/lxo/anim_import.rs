@@ -12,6 +12,7 @@
 use super::actions::{Layer, Record};
 use super::envelope::{self, Interpolation};
 use super::phase1::{Extras, RawItem, Value, number, scene_kind, text};
+use super::render_camera_import;
 use super::rig_import::Pieces;
 use super::{Report, Result};
 use crate::Scene;
@@ -241,7 +242,8 @@ pub fn apply(
                 .is_some_and(|t| t != "core");
         // A Morph Influence's Strength and Enable (MIF-30).
         let morph = super::morph_influence_import::channel(morphs, item, name);
-        let Some(key) = morph.or_else(|| target(items, Some(pieces), item, name)) else {
+        let known = morph.or_else(|| render_camera_import::channel(items, item, name));
+        let Some(key) = known.or_else(|| target(items, Some(pieces), item, name)) else {
             let what = if extra {
                 "keys on added or zeroed transforms".to_owned()
             } else {
@@ -259,6 +261,12 @@ pub fn apply(
             continue;
         }
         let (curve, stats) = envelope::to_curve(env, Interpolation::of_type(record.ty), rate);
+        let Some(curve) = render_camera_import::curve(items, &key, curve) else {
+            *no_equivalent
+                .entry("render camera keys on a camera the render item doesn't list".into())
+                .or_default() += 1;
+            continue;
+        };
         manual += stats.manual_sides;
         breaks += stats.value_breaks;
         // LXA-02: the rest value.
@@ -267,6 +275,7 @@ pub fn apply(
                 Some(Value::Number(n)) => Some(*n),
                 _ => None,
             })
+            .and_then(|n| render_camera_import::value(items, &key, n))
             .or_else(|| animation::read(scene, &key))
             .unwrap_or(0.);
         if a.edit
@@ -284,6 +293,7 @@ pub fn apply(
         curves += 1;
     }
     super::channel_set_import::apply(scene, items, extras, pieces, report);
+    super::channel_set_import::apply_key_sets(scene, items, extras, pieces, report);
     // Modo's dynamics setup as Operandi physics, then a simulation Modo
     // cached with the scene as keys on its bodies.
     let cached = extras.sim_cache.plays_back();

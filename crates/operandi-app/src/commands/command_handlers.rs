@@ -436,7 +436,7 @@ fn toggle_answers(r: &mut Commands) {
 fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
-    let lit: [(&str, StateHandler); 9] = [
+    let lit: [(&str, StateHandler); 10] = [
         ("Polygon Pen", |a, _| {
             CommandState::lit(a.editor.session.pen_draft.is_some())
         }),
@@ -463,6 +463,9 @@ fn polygon_answers(r: &mut Commands) {
             )
         }),
         ("Set Part", |a, _| CommandState::lit(a.set_part.is_some())),
+        ("Set Smoothing Group", |a, _| {
+            CommandState::lit(a.smoothing_group.asks_to_set())
+        }),
         ("Set Material", |a, _| {
             CommandState::lit(a.set_material.is_some())
         }),
@@ -549,7 +552,7 @@ fn create_answers(r: &mut Commands) {
     }
     r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
         .unwrap_or_else(|e| panic!("{e}"));
-    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
+    for name in ["Ruler", "Protractor", "Retopo Sketch", "Morph Push"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -880,6 +883,10 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
+    super::transform_axes_commands::register(&mut r);
+    crate::items::rename_tab::register(&mut r);
+    crate::items::deformers_tab::register(&mut r);
+    crate::items::controls_tab::register(&mut r);
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
@@ -1703,11 +1710,7 @@ fn select_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.select.polygonTagType", |a, c| {
         match tag_kind(c.rest) {
-            Some(kind) => CommandState {
-                unavailable: kind.unavailable_reason().map(str::to_owned),
-                on: a.editor.polygon_tag_kind == kind,
-                title: None,
-            },
+            Some(kind) => CommandState::lit(a.editor.polygon_tag_kind == kind),
             None => CommandState::unless(Some("No such polygon tag type")),
         }
     })
@@ -2260,6 +2263,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
         a.status = format!("Instancers: {}", d.replicators.label());
     });
     crate::vertex_normal_ui::register(r);
+    super::smoothing_group_commands::register(r);
     crate::anim_ui::register(r);
     crate::channel_links_ui::register(r);
     crate::schematic_ui::register(r);
@@ -2270,6 +2274,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
+    crate::macro_ui::register(r);
     crate::painting_ui::pie_brushes::register(r);
     crate::pie_forms::register(r);
     on_words(r, &[crate::tools::pie_tool_option::COMMAND], |a, c| {
@@ -2345,6 +2350,7 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         |a, c| a.utility_by_name(&c.lowered()),
     );
     on(r, &["guides"], |a, _| a.utility_by_name("guides"));
+    on(r, &["morph push"], |a, _| a.utility_by_name("morph push"));
     on(r, &["retopo sketch"], |a, _| {
         a.utility_by_name("retopo sketch")
     });
@@ -2518,7 +2524,7 @@ fn snapping_and_view_phrases(r: &mut Commands) {
             "x" => 0,
             "y" => 1,
             "z" => 2,
-            _ => return a.run(Command::Symmetry(Symmetry::OFF)),
+            _ => return a.run(Command::Symmetry(a.editor.symmetry.off_like())),
         };
         a.run(Command::Symmetry(Symmetry {
             axis: Some(axis),
@@ -2663,6 +2669,9 @@ fn tables(r: &mut Commands) {
     });
     on(r, &["operandi.help.documentation"], |a, _| {
         a.open_documentation()
+    });
+    on(r, &[crate::view::game_navigation::COMMAND], |a, _| {
+        a.start_game_navigation()
     });
     on(r, &["operandi.help.whatsThis"], |a, _| a.toggle_help_mode());
     on(r, &["operandi.update.check"], |a, _| a.check_for_updates());

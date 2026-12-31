@@ -200,6 +200,11 @@
       "noShortcut": true,
       "tooltip": "Set Material...{binding} · assign a material to the selected polygons (all of them when none are selected) · poly.setMaterial\n{variants}",
       "variants": {
+        "ctrl": {
+          "line": "Set Smoothing Group",
+          "label": "Set Smoothing Group...",
+          "tooltip": "Set Smoothing Group...{binding} · give the selected polygons a smoothing group (all of them when none are selected) · poly.setSmooth\n{variants}"
+        },
         "alt": {
           "line": "Set Part",
           "label": "Set Part...",

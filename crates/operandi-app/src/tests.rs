@@ -47,6 +47,8 @@ pub(super) fn draw_held(
         .native_pixels_per_point = Some(scale);
     // The real app's raw-input hook steps: help mode's clicks,
     a.help_mode_take_input(&mut raw);
+    // Game Navigation's keys and mouse,
+    a.game_navigation_take_input(&mut raw);
     // and the one that keeps bound Tab chords.
     crate::numeric_tab::take_tab(ctx, &mut raw);
     a.value_strip_take_keys(ctx, &mut raw);

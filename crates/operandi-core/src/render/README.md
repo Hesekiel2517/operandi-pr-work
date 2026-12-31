@@ -17,7 +17,9 @@ and the app's [`render/`](../../../operandi-app/src/render/README.md).
   settings and each mesh item's motion steps; defaults cited from Cycles.
 - `environment.rs` (+ `environment_channels.rs`): what a ray sees when it
   misses everything.
+- `sky_placement.rs`: how an environment's picture lies on the sky.
 - `render_settings.rs`: the Render item at the top of the Shader Tree.
+  `render_channels.rs`: its settings as channels (keys, copy, passes).
 - `render_outputs.rs`, `post_effects.rs`, `light_path_expressions.rs`,
   `per_light_outputs.rs`: outputs and image processing.
 - `render_passes.rs`: named variants of one scene (colourways, lighting

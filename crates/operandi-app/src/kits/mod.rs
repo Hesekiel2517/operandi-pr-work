@@ -28,6 +28,8 @@ pub(crate) mod kit_icons;
 pub(crate) mod kit_interface_tests;
 pub(crate) mod kit_item_draw;
 pub(crate) mod kit_keys;
+#[cfg(test)]
+pub(crate) mod kit_layer_add_tests;
 pub(crate) mod kit_library_preferences;
 pub(crate) mod kit_manager;
 #[cfg(test)]

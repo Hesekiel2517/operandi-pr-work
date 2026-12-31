@@ -543,6 +543,7 @@ fn the_tool_pipe_preset_re_runs_the_same_pipe() {
             .unwrap()
             .contains("Open a tool")
     );
+    // A recorded macro is the way to a button for now (MAC-40).
     for kind in ["macro", "script"] {
         let line = format!("operandi.workbench.addChain as:{kind}");
         assert!(why(&a, &line).unwrap().contains("aren't in Operandi yet"));

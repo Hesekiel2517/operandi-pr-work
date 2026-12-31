@@ -162,7 +162,7 @@ Zoomed out below 60%, values are plain text. Compact nodes have no value column:
 
 ## Values in a material graph
 
-The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it.
+The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it (see [Layers that share a graph](#layers-that-share-a-graph)).
 
 - Drag or type a number, click a checkbox or type a text, as on the rig. A drag is one undo step, and **Esc** while you drag puts the old value back.
 - A colour shows as a swatch. Click it to open the color picker.
@@ -185,9 +185,19 @@ On a Node Material's graph:
 - **Delete** removes the selected nodes and wires. The columns at the canvas's edges always stay.
 - **Arrange** in the toolbar lays out the selected nodes, or all of them if none is selected, from left to right. The space between them is the **Gap** set in **Preferences > Node Graph**.
 
-Each of these is one undo step. A graph that can't be edited says why in the panel on the right.
+Each of these is one undo step. A graph that can't be edited says why on a line above it.
 
-Some imported graphs can only be looked at: the panel on the right says why.
+## Layers that share a graph
+
+Several Node Material layers can use one graph: duplicating a layer does that. A line above the graph then says **Used by 3 layers**, and an edit changes them all.
+
+- Click **Used by 3 layers** to see which ones. Pick one to select it in the Shader Tree.
+- **Make Unique** gives the layer selected in the Shader Tree its own copy of the graph, so editing it leaves the others alone. The layer looks the same and keeps its own values, and the Schematic shows the copy in the same tab. If the selected layer doesn't use this graph, **Make Unique ▾** asks which layer gets the copy. It is one undo step.
+
+## When a graph can't be edited or doesn't render
+
+- **Read only**: some imported graphs can only be looked at. A line above the graph says why, the nodes have a padlock and the wires are dashed. The line lights up when you try to change something.
+- **Not rendering**: a node the renderer can't show is red, and a line above the graph names it. **Show** selects it and brings it into view. When the line knows of several, **Next** goes to the next one; otherwise it names the next once you've fixed the first. Point at a red node to read why.
 
 ## Live values
 
@@ -345,7 +355,11 @@ The material is still saved as standard MaterialX, so other MaterialX tools read
 
 ## Kit nodes (Material Groups)
 
-A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it from the kit's menu), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it with **Add Layer ▾** or from the kit's menu, or on the board as below), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+
+To add one on the board, press **Tab** with the pointer over it, or right-click empty space and choose **Add Node…**. The browser lists the built-in nodes under **Nodes** and each kit under its own name, and its search covers all of them. Entries from a kit show the kit's name at the right end of the row, and their boxes show it above the box, unless the name already says it (**Octane Noise**). The new node lands where the pointer was. **Add** in the right-click menu has the same kit entries as sub-menus.
+
+A kit's nodes belong to a Material Group's board. The graph inside a **Node Material** layer is MaterialX, which Cycles renders, so **Add Node** there doesn't list them.
 
 Kit nodes don't change what Cycles and the 3D view show. You can sort them into Folders inside the Material Group in the Shader Tree; they stay on the board. See [Kit materials](../kits/materials.md#kit-nodes-and-ports) for how a kit declares them.
 

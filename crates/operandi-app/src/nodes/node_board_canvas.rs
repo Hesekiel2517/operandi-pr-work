@@ -112,6 +112,8 @@ const PART_INDENT: &str = "    ";
 /// The room between a port's label and its parts badge (NG-122), in
 /// page units.
 const BADGE_GAP: f32 = 4.;
+/// The room between a kit layer's box and the kit's name above it.
+const KIT_NAME_GAP: f32 = 2.;
 /// The padlock (NE-05), in page units: its place left of the header's
 /// right end, its shackle radius and its body; in points its stroke and
 /// rounding.
@@ -199,6 +201,8 @@ pub(crate) fn board_canvas(
         w.board.cut_armed = false;
     }
     keys(ui, &style, &shown, (board, tree, group), &w.board, out);
+    let hover = shown.response.hover_pos();
+    w.board.pointer = hover.map(|at| (at, shown.transform.to_page(at)));
     board_menu(&shown.response, board, tree, group, &w.board, out);
     // NG-124: a port split or joined this frame slides its rows from
     // where they are now.
@@ -982,6 +986,11 @@ fn box_extras(
     if b.locked {
         paint_padlock(f.painter, r, t.zoom);
     }
+    if let Some((id, false)) = node_view::layer_of(&b.name)
+        && let Some(kit) = tree.kit_name_of(id)
+    {
+        paint_kit_name(f.painter, r, t.zoom, &kit);
+    }
     for (k, s) in b.inputs.iter().enumerate() {
         let y = r.top() + row_y(k) * t.zoom;
         if s.name.contains('.') {
@@ -1116,6 +1125,20 @@ fn split_arrow(
             split,
         })
     })
+}
+
+/// The kit a box's layer comes from, above the box, where it takes
+/// nothing from the title.
+fn paint_kit_name(painter: &Painter, r: Rect, zoom: f32, kit: &str) {
+    if let Some(size) = LABEL.at(zoom) {
+        painter.text(
+            r.left_top() - vec2(0., KIT_NAME_GAP * zoom),
+            Align2::LEFT_BOTTOM,
+            kit,
+            FontId::proportional(size),
+            theme::text().gamma_multiply(OUTPUT_LABEL),
+        );
+    }
 }
 
 /// NE-05: a padlock on the header's right.

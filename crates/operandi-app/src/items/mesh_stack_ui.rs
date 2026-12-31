@@ -948,6 +948,7 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
         ],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 /// An op type's icon in the Add browser: its direct tool's icon from the
@@ -1015,7 +1016,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
-        // The tool's icon, itself a stand-in until the studio one is made.
+        // Bend's, until Bend++ has a violet Mesh Stack picture.
         "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
@@ -1029,8 +1030,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
-        "deform.cage.item" => "cage-deformer",
-        "deform.spline.item" => "curve",
+        "deform.cage.item" | "deform.meshWrap.item" => "cage-deformer",
+        "deform.spline.item" | "deform.splineNodes.item" | "deform.bezierNodes.item" => "curve",
         "deform.bezier.item" => "bezier-curve",
         "deform.curveConstraint.item" => "curve-extrude",
         "uv.create.item" | "uvtransform" => "uv-project",
@@ -2309,9 +2310,16 @@ impl Operandi {
             meshes.extend(result.as_ref().map(|e| &*e.mesh));
             crate::items::deformer_influence_ui::section(ui, &meshes, values, changes);
         }
-        if def_id == operandi_core::meshop_cage::CAGE_ID
-            && let Some(e) =
-                crate::cage_ui::section(ui, &self.editor.scene, values, item.id, op_id, changes)
+        if let Some(bind) = crate::cage_ui::binder(def_id)
+            && let Some(e) = crate::cage_ui::section(
+                ui,
+                &self.editor.scene,
+                values,
+                item.id,
+                op_id,
+                bind,
+                changes,
+            )
         {
             self.status = e;
         }

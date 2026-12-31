@@ -1383,8 +1383,8 @@ Built readings, all *provisional* until they are observed:
   budget). Cycles renders get the angle rule but not the amount.
 - SS-Q05 Material boundaries: there is only one default material, so
   polygons with different material tags still blend.
-- SS-Q07 Two untagged polygons blend by angle; an untagged and a tagged one
-  never blend (Crease and Force).
+- SS-Q07 (answered 2026-12-30, SMG-50/51) Two untagged polygons blend by
+  angle; an untagged and a tagged one never blend (Crease and Force).
 - SS-Q09 The subdivision preview keeps its fully smooth normals; the angle
   rule only applies to cage polygons.
 - SS-Q-OP01 (Operandi) Polygons carry an older per-polygon `smooth` flag (from
@@ -2245,12 +2245,16 @@ the spec side. Starting state for each: a scene with a mesh, Cycles build.
 - **RP-Q7** Picture: letterboxed in the render frame's aspect (720 × 480 with
   a scene camera; the viewport's shape without one). Shift+wheel zooms in
   25/50/100/200/400 % steps, double-click fits again.
-- **RP-Q8** Navigation: dragging in the picture (or on the Pan/Orbit/Zoom
-  icons) moves a preview-only camera, starting from the chosen camera;
-  the scene's camera item is not changed. Plain drag orbits, Shift pans,
-  Ctrl zooms, wheel zooms; camera roll is not kept once you navigate.
-  Choosing a camera in the popup resets it. Trackball Rotation offers Off
-  only (viewports have no trackball yet).
+- **RP-Q8** Navigation (answered by Jason, 2026-12-31; as the Preview spec
+  2.3 says): dragging in the picture (or on the Pan/Orbit/Zoom icons) moves
+  the camera the Preview looks through, as navigating in a Camera view does:
+  the picture shows the move at once, and the camera item moves when the drag
+  ends (or the wheel holds still) as one undo step. Plain drag orbits, Shift
+  pans, Ctrl zooms, wheel zooms; camera roll is kept. A locked camera stays
+  and the picture goes back to it. A scene without a camera has nothing to
+  move, so the Preview keeps a view of its own there, reset by choosing in
+  the popup. Trackball Rotation offers Off only (viewports have no trackball
+  yet).
 - **RP-Q9** F9 while the Preview renders pauses the Preview until the final
   render ends, then resumes it; the Preview doesn't restart while a final
   render runs (it catches up afterwards).
@@ -6380,7 +6384,12 @@ From the coordinator's brief (no spec folder yet).
   pre-v44 environment locators saved as Light Probe (drawn as
   latitude-longitude then) open as Spherical. Light Probe draws in the
   viewport and Cycles through `environment_probe_uv`.
-- **ETL-Q02b Mirror ball or angular map.** *Open, provisional.* Light
+- **ETL-Q02b Mirror ball or angular map.** *Answered (research,
+  2026-12-31, LEV-10, 11): the angular map, -Z in the middle, +X on the
+  left.* Skies read from LXO scenes draw that way
+  (`TextureLocator::measured_sky`). A Light Probe chosen in Operandi still
+  draws as before, so saved scenes keep their look; moving it over is
+  LEV-Q01 in `docs/questions/lxo-environments.md`. As first asked: Light
   Probe is built as a true mirror ball (the photo taken along -Z of the
   locator frame, centre = +Z, rim = -Z, +Y up). Is it that, or the angular
   (Debevec) map, where the radius is linear in angle? And which way does
@@ -6389,7 +6398,9 @@ From the coordinator's brief (no spec folder yet).
   latitude-longitude sky read mirrored (text backwards) in the viewport
   and in Cycles alike; u now grows toward -X from +Z, so looking down -Z
   the picture reads left to right. Every scene's sky flips to the correct
-  orientation.
+  orientation. Skies read from LXO scenes are the exception since
+  2026-12-31: they lie as in the file, where the picture reads mirrored
+  (LEV-13).
 - **ETL-Q03 Mapping on the sky.** Horizontal/Vertical Repeat, Repeat U/V,
   U/V Tile Offset, UV Rotation, Texture Offset Strength and Falloff are
   saved but don't change the sky in the viewport or Cycles (Cycles would
@@ -11003,7 +11014,7 @@ No spec; behaviour follows Leonard Billeke's PassMonkey kit (render_passes.rs).
 - RP-Q6 Rec leaves out selection, lock, label, tooltip, user tag, pick-walk, drop, redirect and target channels, and scene time.
 - RP-Q11 Items of a pass group (GitHub #188): an ordered item list saved with the group (native version 78). Membership changes no value; it feeds the Channels picker, Passes From Items with nothing selected, and selecting the group's items. Removing an item keeps its channels unless asked (`channels:true`); deleting an item drops it.
 - RP-Q12 Pass groups show in the Groups panel below the item groups, each with Passes / Items / Channels under it; clicking a pass activates it, its eye shows the active one. Drag and drop: items from the Items list or the 3D view, and channels by their label in Properties or the Channels panel, join the pass group they are let go over, anywhere on its rows (items go to Items, channels to Channels).
-- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, pass values on channels the group does not carry (left out), and a pass's render camera (`cameraIndex` on the render item, left out).
+- RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, and pass values on channels the group does not carry (left out). A pass's render camera (answered: `cameraIndex` counts the render item's camera links, graph `shadeLoc`, in file order, not the scene's cameras or the item list. Measured 2026-12-28 on six scenes made for it: list order against item order, a pass over keys, and keys, which are cuts. With an empty list the first camera is used and its keys are left out). Open: what an index past the end of a list that isn't empty does (left out and reported), and a camera stored by an action, which is read like a pass's but wasn't measured.
 - RP-Q15 Render Passes panel List view (GitHub #2009, Leo 2026-12-22): a third tab beside Passes and Combinations shows RP-Q12's rows (groups, Passes / Items / Channels, no values) with the same clicks, menus, renames and drops. ⋯ gets Export CSV…, Export CSV for Excel (Semicolons)…, Import CSV… (a dry run shows what changes, Import applies it with missing passes made), Passes From Selected Items and Snapshot; Rec sits beside + Pass. CSV import reads `;` with decimal commas when the header has semicolons and no commas, skips a byte order mark, and finds a channel whose item id isn't in the scene by the item's name (label column or `Name:channel`; a name two items share finds neither).
 
 ## Steve's bug batch (GitHub #85 #86 #90-#93, 2026-11-28)
@@ -11896,7 +11907,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Setup Value entries and Assign Channel as Input/Output are left out
   (Operandi has none of those features); Add Channel to Schematic puts the
   channels on the Schematic's current page, making a first page when there
-  is none. CHL-83: Key Set is left out (no key sets).
+  is none. CHL-83: Key Set is in since
+  2026-12-30 (docs/questions/key-sets.md).
 - CHL-87 (provisional): Bake runs the current range with no range dialog and
   no ellipsis in its label.
 - CHL-91 (provisional): Input Items are the targets of the piece that

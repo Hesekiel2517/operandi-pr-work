@@ -2,7 +2,8 @@
 //! function per group of rows. The tool itself is in mesh_paint_ui.rs.
 use crate::create_utility::Utility;
 use crate::form::Unit;
-use crate::tool_form::{self as tf, ToolForm};
+use crate::tool_form::{self as tf, Field, ToolForm};
+use operandi_core::Scene;
 use operandi_core::duplicate_items::ParentMode;
 use operandi_core::mesh_paint::{
     GeometrySource, MeshPaintSettings, PaintEffect, PaintMode, PaintParameter, RotationMode,
@@ -10,7 +11,7 @@ use operandi_core::mesh_paint::{
 };
 
 /// Mesh Paint's Tool Properties (the spec's settings).
-pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
     brush_rows(f);
     f.separator();
     size_rows(f);
@@ -21,6 +22,7 @@ pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) 
     f.separator();
     count_rows(f);
     f.separator();
+    source_rows(f, s, scene);
     copy_rows(f, s);
     f.note(mode_note(s.mode));
 }
@@ -293,8 +295,49 @@ fn count_rows(f: &mut ToolForm<Utility>) {
     ));
 }
 
-/// What is copied, and what each copy is (MP-14, MP-15).
-fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+/// Geometry Source's choices, in the reference's words and order for the
+/// variant (MPS-01). Random from Group is our own (#53). The Instancer has no
+/// Random BG: All BG Meshes gives each point one of them at random (MPS-47).
+fn source_choices(s: &MeshPaintSettings) -> Vec<(GeometrySource, &'static str)> {
+    use GeometrySource as G;
+    let mut choices = if s.replicas {
+        vec![
+            (G::Active, "Active Item"),
+            (G::SpecificMesh, SPECIFIC_ITEM),
+            (G::AllLayers, "All BG Meshes"),
+        ]
+    } else if s.instances {
+        vec![
+            (G::Active, "Active Items"),
+            (G::SpecificMesh, SPECIFIC_ITEM),
+            (G::AllLayers, "All BG"),
+            (G::RandomLayer, "Random BG"),
+        ]
+    } else {
+        vec![
+            (G::Active, "Active Meshes"),
+            (G::SpecificMesh, SPECIFIC_MESH),
+            (G::AllLayers, "All BG"),
+            (G::RandomLayer, "Random BG"),
+        ]
+    };
+    choices.push((G::Group, "Random from Group"));
+    choices
+}
+
+const SPECIFIC_MESH: &str = "Specific Mesh";
+const SPECIFIC_ITEM: &str = "Specific Item";
+
+/// 3D Brush, and what is copied (MPS-01..11, #53): the item and the group
+/// only count with their own Geometry Source, so they're grey with another
+/// (UIC-117).
+fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
+    let choices = source_choices(s);
+    let (item_label, specific) = if s.instances || s.replicas {
+        ("Item", SPECIFIC_ITEM)
+    } else {
+        ("Mesh Item", SPECIFIC_MESH)
+    };
     f.field(tf::check(
         "mp_3d",
         "3D Brush",
@@ -304,14 +347,70 @@ fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
     .field(tf::choice(
         "mp-source",
         "Geometry Source",
-        &[
-            (GeometrySource::AllLayers, "All BG Layers"),
-            (GeometrySource::RandomLayer, "Random BG Layer"),
-        ],
+        &choices,
         |u: &Utility| read(u).source,
         |u, g| edit(u, |s| s.source = g),
     ))
     .field(
+        picker(
+            "mp-source-mesh",
+            item_label,
+            source_items(scene, s).into_iter(),
+            |u: &Utility| read(u).source_mesh,
+            |u, id| edit(u, |s| s.source_mesh = id),
+        )
+        .enabled_if(
+            s.source == GeometrySource::SpecificMesh,
+            format!("Set Geometry Source to {specific} first"),
+        ),
+    )
+    .field(
+        picker(
+            "mp-source-group",
+            "Group",
+            scene.groups.iter().map(|g| (g.id, g.name.as_str())),
+            |u: &Utility| read(u).source_group,
+            |u, id| edit(u, |s| s.source_group = id),
+        )
+        .enabled_if(
+            s.source == GeometrySource::Group,
+            "Set Geometry Source to Random from Group first",
+        ),
+    );
+}
+
+/// The items the pick offers. While the row is grey only the picked one: the
+/// panel is built every frame, and a big scene has thousands.
+fn source_items<'a>(scene: &'a Scene, s: &MeshPaintSettings) -> Vec<(u64, &'a str)> {
+    if s.source == GeometrySource::SpecificMesh {
+        return scene.mesh_paint_choices(s);
+    }
+    (s.source_mesh.and_then(|id| scene.item(id)))
+        .map(|i| (i.id, i.name.as_str()))
+        .into_iter()
+        .collect()
+}
+
+/// A dropdown of `entries` (id and name) with "(none)" first. A pick that
+/// has been deleted shows as "(missing)".
+fn picker<'a>(
+    key: &str,
+    label: &str,
+    entries: impl Iterator<Item = (u64, &'a str)>,
+    get: impl Fn(&Utility) -> Option<u64> + 'static,
+    set: impl Fn(&mut Utility, Option<u64>) + 'static,
+) -> Field<Utility> {
+    let options: Vec<(Option<u64>, &str)> = std::iter::once((None, "(none)"))
+        .chain(entries.map(|(id, name)| (Some(id), name)))
+        .collect();
+    tf::choice(key, label, &options, get, set)
+        .otherwise("(missing)")
+        .searchable()
+}
+
+/// What each copy is (MP-15).
+fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+    f.field(
         tf::check(
             "mp_instances",
             "Create Instances",

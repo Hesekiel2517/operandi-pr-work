@@ -31,7 +31,9 @@
 //! no source (bevel/extrude cuts, new polygons) are refused while a map holds
 //! values there, exactly as for the M2 Edge commands. New points made from a
 //! selected point copy its point records (weights, morphs, point UVs).
-use crate::edge_commands::{CornerBlend, OutFace, finish, rebuild, weld, weld_keeping, weld_with};
+use crate::edge_commands::{
+    CornerBlend, OutFace, Welded, finish, rebuild, weld, weld_keeping, weld_traced, weld_with,
+};
 use crate::polygons::vertex_curve_points as curve_points;
 use crate::{EdgeCommand, Face, Mesh, PolygonRepresentation, Result};
 use glam::DVec3;
@@ -454,18 +456,31 @@ fn merge(
     if groups.is_empty() {
         return Ok((mesh.clone(), Vec::new()));
     }
-    let (mut out, remap) = weld_with(mesh, &groups, options.keep_small, "Merge")?;
+    Ok((weld_merged(mesh, &groups, options)?.mesh, Vec::new()))
+}
+
+/// Merge's weld: each group becomes one point at its position.
+fn weld_merged(mesh: &Mesh, groups: &[(Vec<u32>, DVec3)], options: MergeOptions) -> Result<Welded> {
+    let mut out = weld_traced(mesh, groups, options.keep_small, "Merge")?;
     // Morphs: each group's mean (MRF-45).
     let means: Vec<_> = groups.iter().map(|(g, _)| (&g[..], None)).collect();
-    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &means);
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out.mesh, &out.points, &means);
     if options.merge_uvs {
         let merged: Vec<u32> = groups
             .iter()
-            .filter_map(|(members, _)| remap[members[0] as usize])
+            .filter_map(|(members, _)| out.points[members[0] as usize])
             .collect();
-        share_matching_uvs(&mut out, &merged);
+        share_matching_uvs(&mut out.mesh, &merged);
     }
-    Ok((finish(out, "Merge")?, Vec::new()))
+    out.mesh = finish(out.mesh, "Merge")?;
+    Ok(out)
+}
+
+/// JC-24: chosen `pairs` joined as Merge joins points that are close.
+pub(crate) fn join_pairs(mesh: &Mesh, pairs: &[(Vec<u32>, DVec3)]) -> Result<Welded> {
+    let points: Vec<u32> = pairs.iter().flat_map(|(p, _)| p).copied().collect();
+    ordered(mesh, &points, "Join at Center")?;
+    weld_merged(mesh, pairs, MergeOptions::default())
 }
 
 /// The polygons around point `v` in fan order, with each one's corner of `v`.

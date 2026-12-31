@@ -170,6 +170,12 @@ pub(crate) fn set_line(scene: &operandi_core::Scene, key: &ChannelKey, value: f6
     } else if key.transform_part().is_some() {
         format!("transform.channel item:{item} name:{c} value:{value}")
     } else {
+        let base = c.split('.').next().unwrap_or("");
+        let ty = operandi_core::channels::find(scene, Target::Item(item), base).map(|c| c.ty);
+        let value = match ty {
+            Some(ChannelType::Distance) => operandi_core::channels::distance_value(value),
+            _ => value.to_string(),
+        };
         format!("item.channel item:{item} name:{c} value:{value}")
     }
 }

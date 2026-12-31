@@ -263,6 +263,10 @@ impl AppPaths {
     pub fn kits(&self) -> PathBuf {
         self.data_root.join("Kits")
     }
+    /// The user's stored macros, one file each (UIC-235).
+    pub fn macros(&self) -> PathBuf {
+        self.data_root.join("Macros")
+    }
     /// The kits shipped inside the app (Hydra): `Contents/Resources/kits`
     /// in a macOS app, `kits` beside `Operandi.exe` in a Windows build,
     /// `usr/lib/operandi/kits` in the Linux AppImage, or

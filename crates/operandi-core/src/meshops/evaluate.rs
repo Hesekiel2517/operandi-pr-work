@@ -309,14 +309,13 @@ impl crate::Editor {
     /// rig pieces), without Mesh Stacks: what the Schematic's live values
     /// read (NG-137). Borrowed when nothing is rigged.
     pub fn posed(&self) -> Cow<'_, Scene> {
-        match pose_step(
-            &self.scene,
-            &self.eval,
-            self.scene.time.current,
-            Purpose::Pick,
-        ) {
+        self.posed_on(&self.scene)
+    }
+    /// [`Self::posed`] of `scene`: the document, or one kept from it.
+    pub(crate) fn posed_on<'a>(&self, scene: &'a Scene) -> Cow<'a, Scene> {
+        match pose_step(scene, &self.eval, scene.time.current, Purpose::Pick) {
             Some(s) => Cow::Owned(s),
-            None => Cow::Borrowed(&self.scene),
+            None => Cow::Borrowed(scene),
         }
     }
 

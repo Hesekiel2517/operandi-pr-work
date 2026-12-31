@@ -58,6 +58,8 @@ pub(crate) mod environment_preset_tests;
 #[cfg(test)]
 pub(crate) mod environment_ui_tests;
 #[cfg(test)]
+pub(crate) mod light_field_tests;
+#[cfg(test)]
 pub(crate) mod light_preview_tests;
 #[cfg(test)]
 pub(crate) mod light_properties_tests;
@@ -75,10 +77,15 @@ pub(crate) mod preview;
 pub(crate) mod preview_kit;
 #[cfg(test)]
 pub(crate) mod preview_kit_tests;
+mod preview_navigation;
+#[cfg(test)]
+mod preview_navigation_tests;
 pub(crate) mod preview_ui;
 pub(crate) mod render_bake_items;
 #[cfg(test)]
 pub(crate) mod render_bake_items_tests;
+#[cfg(test)]
+mod render_camera_channel_tests;
 #[cfg(test)]
 pub(crate) mod render_camera_highlight_tests;
 pub(crate) mod render_item_command;
@@ -94,6 +101,9 @@ pub(crate) mod render_outputs_save_tests;
 pub(crate) mod render_passes_ui;
 #[cfg(test)]
 pub(crate) mod render_passes_ui_tests;
+pub(crate) mod render_rows;
+#[cfg(test)]
+pub(crate) mod render_rows_tests;
 pub(crate) mod render_selected;
 #[cfg(test)]
 pub(crate) mod render_selected_tests;

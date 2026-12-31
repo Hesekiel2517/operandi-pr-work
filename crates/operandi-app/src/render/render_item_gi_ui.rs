@@ -5,6 +5,7 @@
 //! irradiance cache, photon counts and per-kind samples have no row.
 use crate::form::Unit;
 use crate::form::rows::{check_d, choice_d, number_d, section};
+use crate::render::render_rows::RenderRows;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::render_settings::{Caustics, MAX_AMBIENT_INTENSITY, MAX_DEPTH, RenderSettings};
@@ -14,7 +15,7 @@ use operandi_core::render_settings::{Caustics, MAX_AMBIENT_INTENSITY, MAX_DEPTH,
 pub(crate) fn global_illumination_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     ambient_section(ui, s, defaults, note);
@@ -35,11 +36,12 @@ pub(crate) fn global_illumination_tab(
 fn ambient_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (g, d) = (&mut s.gi, &defaults.gi);
     section(ui, "Ambient Light", false, |ui| {
+        defaults.channel("ambientIntensity");
         note(number_d(
             ui,
             "Ambient Intensity",
@@ -53,6 +55,7 @@ fn ambient_section(
         ui.gated_ui(
             crate::unavailable::unless(g.ambient_intensity > 0.0, "Ambient Intensity is 0"),
             |ui| {
+                defaults.colour("ambientColor");
                 crate::form::rows::status(g.ambient_color != d.ambient_color);
                 ui.horizontal(|ui| {
                     crate::option_row::label(ui, "Ambient Color");
@@ -76,11 +79,12 @@ fn ambient_section(
 fn indirect_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     section(ui, "Indirect Illumination", false, |ui| {
         // UIC-87: a checkbox row has no left label.
+        defaults.channel("indirectIllumination");
         note(check_d(
             ui,
             "Enable",
@@ -91,6 +95,7 @@ fn indirect_section(
         ));
         let off = crate::unavailable::unless(s.gi.indirect, "Indirect Illumination is off");
         ui.gated_ui(off, |ui| {
+            defaults.channel("diffuseDepth");
             note(number_d(
                 ui,
                 "Bounces",
@@ -110,10 +115,11 @@ fn indirect_section(
 fn caustics_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     section(ui, "Caustics", false, |ui| {
+        defaults.channel("directCaustics");
         note(check_d(
             ui,
             "Direct Caustics",
@@ -125,6 +131,7 @@ fn caustics_section(
         ));
         let options: Vec<(Caustics, &str)> =
             Caustics::ALL.iter().map(|&c| (c, c.label())).collect();
+        defaults.channel("indirectCaustics");
         note(choice_d(
             ui,
             "Indirect Caustics",

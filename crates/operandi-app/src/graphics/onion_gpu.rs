@@ -44,27 +44,65 @@ impl Payload {
                     .iter()
                     .map(|v| item.world.transform_point3(*v))
                     .collect();
-                for (i, face) in mesh.faces.iter().enumerate() {
-                    // A face that can't be filled isn't in the view either.
-                    for triangle in mesh.surface_triangles(i).unwrap_or_default() {
-                        let at = triangle.map(|k| world[face.vertices[k] as usize]);
-                        let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
-                        for p in at {
-                            for v in p.to_array().into_iter().chain(normal.to_array()) {
-                                corners.extend_from_slice(&(v as f32).to_le_bytes());
-                            }
-                            corners.extend_from_slice(&look);
-                        }
-                    }
+                for i in 0..mesh.faces.len() {
+                    add_polygon(&mut corners, mesh, i, look, |k| world[k as usize]);
                 }
             }
         }
         (!corners.is_empty()).then_some(Payload { corners })
     }
 
+    /// The polygons of `mesh`, placed by `world`, that `look` gives a
+    /// color (red, green, blue, opacity), added to `self`.
+    pub fn add_polygons(
+        &mut self,
+        mesh: &operandi_core::Mesh,
+        world: glam::DMat4,
+        look: impl Fn(usize) -> Option<[u8; 4]>,
+    ) {
+        for i in 0..mesh.faces.len() {
+            let Some(color) = look(i) else { continue };
+            add_polygon(&mut self.corners, mesh, i, color, |k| {
+                world.transform_point3(mesh.vertices[k as usize])
+            });
+        }
+    }
+
+    pub fn empty() -> Self {
+        Payload {
+            corners: Vec::new(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.corners.is_empty()
+    }
+
     #[cfg(test)]
     pub(crate) fn triangles(&self) -> u64 {
         self.corners.len() as u64 / CORNER_BYTES / 3
+    }
+}
+
+/// Polygon `i` of `mesh` as triangles, its points where `at` puts them.
+fn add_polygon(
+    corners: &mut Vec<u8>,
+    mesh: &operandi_core::Mesh,
+    i: usize,
+    look: [u8; 4],
+    at: impl Fn(u32) -> glam::DVec3,
+) {
+    let points = &mesh.faces[i].vertices;
+    // A face that can't be filled isn't in the view either.
+    for triangle in mesh.surface_triangles(i).unwrap_or_default() {
+        let at = triangle.map(|k| at(points[k]));
+        let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
+        for p in at {
+            for v in p.to_array().into_iter().chain(normal.to_array()) {
+                corners.extend_from_slice(&(v as f32).to_le_bytes());
+            }
+            corners.extend_from_slice(&look);
+        }
     }
 }
 
@@ -123,8 +161,8 @@ struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f
 // How much nearer than a surface a copy has to be to show, so a face lying
 // on the live mesh doesn't flicker: a share of the distance, and the depth
 // buffer's own last digits.
-const NEARER: f32 = 1.0001;
-const ROUNDING: f32 = 3e-7;
+const NEARER: f32 = //{nearer};
+const ROUNDING: f32 = //{rounding};
 
 // The copy at `part` of the pixel, or nothing where the scene is in front.
 fn copy_at(p: vec2<i32>, part: i32) -> vec4<f32> {
@@ -147,7 +185,7 @@ fn copy_at(p: vec2<i32>, part: i32) -> vec4<f32> {
 }
 "#;
 
-fn over_source(samples: u32) -> String {
+fn over_source(samples: u32, in_front: bool) -> String {
     let (color, depth) = if samples > 1 {
         (
             "texture_multisampled_2d<f32>",
@@ -162,7 +200,15 @@ fn over_source(samples: u32) -> String {
 @group(0) @binding(3) var scene_depth: {depth};
 const PARTS: i32 = {samples};"
     );
-    OVER_SHADER.replace("//{textures}", &textures)
+    let (nearer, rounding) = if in_front {
+        ("0.9999", "-3e-7")
+    } else {
+        ("1.0001", "3e-7")
+    };
+    OVER_SHADER
+        .replace("//{textures}", &textures)
+        .replace("//{nearer}", nearer)
+        .replace("//{rounding}", rounding)
 }
 
 struct Pipelines {
@@ -188,7 +234,7 @@ const CAMERA: wgpu::BindingType = wgpu::BindingType::Buffer {
 };
 
 impl Pipelines {
-    fn new(device: &wgpu::Device, targets: Targets) -> Self {
+    fn new(device: &wgpu::Device, targets: Targets, in_front: bool) -> Self {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
@@ -273,7 +319,7 @@ impl Pipelines {
             ),
             over: make(
                 "Operandi onion skins, over",
-                over_source(targets.samples),
+                over_source(targets.samples, in_front),
                 &over_layout,
                 &[],
                 None,
@@ -300,6 +346,9 @@ struct Picture {
 }
 
 pub struct Renderer {
+    kind: &'static str,
+    /// Where a face lies on a surface of the scene, it shows.
+    in_front: bool,
     targets: Targets,
     /// Made the first time there are copies to draw, like the simulated
     /// points' (particle_gpu.rs, #1747).
@@ -312,7 +361,14 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(targets: Targets) -> Self {
+        Self::of_kind(KIND, false, targets)
+    }
+
+    /// The same pictures for another item kind.
+    pub fn of_kind(kind: &'static str, in_front: bool, targets: Targets) -> Self {
         Self {
+            kind,
+            in_front,
             targets,
             pipelines: None,
             resident: None,
@@ -383,7 +439,7 @@ impl Renderer {
 
 impl KindRenderer for Renderer {
     fn kind(&self) -> &'static str {
-        KIND
+        self.kind
     }
 
     fn prepare(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder) {
@@ -405,7 +461,7 @@ impl KindRenderer for Renderer {
         self.picture(frame);
         let pipelines = self
             .pipelines
-            .get_or_insert_with(|| Pipelines::new(frame.device, self.targets));
+            .get_or_insert_with(|| Pipelines::new(frame.device, self.targets, self.in_front));
         let (Some(resident), Some(picture)) = (&self.resident, self.pictures.get(&frame.view))
         else {
             return;
@@ -502,7 +558,10 @@ mod tests {
     fn the_shaders_compile_for_every_sample_count() {
         crate::material_gpu::valid(SKIN_SHADER).expect("the skins' shader validates");
         for samples in [1, 4] {
-            crate::material_gpu::valid(&over_source(samples)).expect("the over shader validates");
+            for in_front in [false, true] {
+                crate::material_gpu::valid(&over_source(samples, in_front))
+                    .expect("the over shader validates");
+            }
         }
     }
 }

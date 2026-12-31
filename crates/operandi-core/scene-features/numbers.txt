@@ -51,3 +51,12 @@
 251 stack_end
 252 nested_layer_masks
 253 replica_centers
+254 bezier_nodes
+255 command_regions
+256 curve_constraint_falloff
+257 key_sets
+258 mesh_wrap
+259 spline_nodes
+260 render_camera_channel
+261 render_channels
+262 measured_skies

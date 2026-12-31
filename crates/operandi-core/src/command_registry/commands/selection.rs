@@ -48,6 +48,36 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("select.loop next additive:true").undo(),
     action("Add Previous Loop", Selection, "Grows the loop band on the Previous side, or takes back the Next side's outermost loop first.")
         .modo("select.loop prev additive:true").undo(),
+    // MGP-20..27.
+    script("select.element", Selection, "Selects one point, polygon or edge by number: layer: is the mesh's place among the scene's meshes, from 1; type: vertex, polygon or edge; mode: set, add, remove or toggle; index: counts from 0 (an edge takes its two points, index: and index2:, or its own number). The selection mode stays. A number that doesn't exist does nothing.")
+        .on_editor(
+            "Select one component by number. The mesh must be a selected item. A mesh or number that doesn't exist changes nothing and is no error. The component mode stays as it is.",
+            &[
+                jreq("layer", "number", "The mesh's number, from 1 in the order the meshes were made."),
+                jreq("type", "string", "vertex, polygon or edge (or 0, 1, 2)."),
+                jreq("mode", "string", "set, add, remove or toggle (or 0-3); set clears the others of the same type."),
+                jreq("index", "number", "The element's number, from 0; for an edge its first point, or alone the edge's own number."),
+                jopt("index2", "number", "An edge's second point."),
+                jopt("index3", "integer", "Accepted, not used yet: a polygon, for one side of a UV seam."),
+            ],
+            crate::select_element::run,
+        )
+        .undo()
+        .example("select.element 1 polygon set 2"),
+    script("operandi.select.elements", Selection, "select.element for many numbers at once, as one step: numbers:{0-5 8 12}. An edge goes by its own number. Without numbers, mode set clears the type.")
+        .on_editor(
+            "Select many components of one kind by number, as one step. The mesh must be a selected item. Numbers that don't exist are left out. The component mode stays as it is.",
+            &[
+                jreq("layer", "number", "The mesh's number, from 1 in the order the meshes were made."),
+                jreq("type", "string", "vertex, polygon or edge (or 0, 1, 2)."),
+                jreq("mode", "string", "set, add, remove or toggle (or 0-3); set clears the others of the same type."),
+                jopt("numbers", "string", "The elements' numbers, from 0, with ranges: 0-5 8 12."),
+            ],
+            crate::select_element::run,
+        )
+        .operandi()
+        .undo()
+        .example("operandi.select.elements layer:1 type:polygon mode:set numbers:{0-5 8 12}"),
     script("select.shortestPath", Selection, "Adds the shortest path between the first and last selected elements.")
         .spelled("Shortest Path").undo(),
     action("Shortest Path Mode", Selection, "Toggles Shortest Path Mode: Shift+click adds the element and the path to it.")
@@ -294,4 +324,9 @@ pub(super) const COMMANDS: &[Entry] = &[
             N,
         )])
         .example("action center origin").ui(),
+    // The World and Local buttons (WORLD-LOCAL.md, WLT-01..04).
+    action("operandi.transform.axes", Tools, "Turns the World or Local button on, or off when it is on: Move, Rotate and Scale then work along the World's axes, or along each item's own.")
+        .operandi()
+        .args(&[arg("to", ArgType::Choice(&["world", "local"]), N)])
+        .example("operandi.transform.axes world").ui(),
 ];

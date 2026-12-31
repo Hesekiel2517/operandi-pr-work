@@ -154,6 +154,11 @@ pub struct TextureLocator {
     /// placement they were made with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub measured: bool,
+    /// Lays its picture on the sky as the reference was measured to
+    /// (LEV-10 to 26, `render/sky_placement.rs`): set on skies read from
+    /// an LXO scene. Off on every other sky, which lies as it always has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub measured_sky: bool,
 }
 
 fn is_zero_pair(v: &[f64; 2]) -> bool {
@@ -196,6 +201,7 @@ impl TextureLocator {
             projection_camera: None,
             tile_offset: [0., 0.],
             measured: true,
+            measured_sky: false,
         }
     }
     /// The same settings placed as before the measurements: for readers of
@@ -708,6 +714,7 @@ impl Scene {
         for item in &mut self.items {
             if let Some(TextureItem::Locator(l)) = &mut item.texture {
                 l.measured = false;
+                l.measured_sky = false;
             }
         }
         let environments = self.items.iter_mut().filter_map(|i| i.environment.as_mut());

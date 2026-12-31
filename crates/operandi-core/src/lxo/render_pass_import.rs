@@ -23,10 +23,12 @@
 use super::actions::{Layer, Record};
 use super::anim_import::target;
 use super::phase1::{Extras, RawItem, Value, number, scene_kind};
+use super::render_camera_import;
 use super::shading_import::{self, Converting, Shaders};
 use super::{Control, Report, Result};
 use crate::Scene;
 use crate::channels::Target;
+use crate::render_camera_channel;
 use crate::render_passes::{
     self, AddrTarget, ChannelAddr, MAX_CHANNELS, MAX_GROUPS, MAX_NAME, MAX_PASSES, PassGroup,
     RenderPass,
@@ -182,6 +184,9 @@ fn visibility(modo: &str) -> Option<&'static str> {
 
 /// The Operandi item channel a Modo item channel maps to.
 fn item_channel(items: &BTreeMap<u32, RawItem>, modo: u32, channel: &str) -> Option<ChannelAddr> {
+    if render_camera_import::channel(items, modo, channel).is_some() {
+        return Some(render_camera_channel::addr());
+    }
     if channel == "visible" {
         return items
             .get(&modo)
@@ -192,8 +197,12 @@ fn item_channel(items: &BTreeMap<u32, RawItem>, modo: u32, channel: &str) -> Opt
 }
 
 /// A record's value as the text a pass stores.
-fn value_text(a: &ChannelAddr, value: &Value) -> Option<String> {
+fn value_text(items: &BTreeMap<u32, RawItem>, a: &ChannelAddr, value: &Value) -> Option<String> {
     match value {
+        Value::Number(n) if render_camera_channel::is_addr(a) => {
+            let id = render_camera_import::value(items, &render_camera_channel::key(), *n)?;
+            Some(format!("{id}"))
+        }
         Value::Text(t) if a.name == "visible" => visibility(t).map(str::to_owned),
         Value::Text(t) => Some(t.clone()),
         // Shortest text that reads back to the same number.
@@ -213,7 +222,7 @@ fn material_values(
     let (Some(&id), Some(item)) = (shaders.nodes.get(&modo), items.get(&modo)) else {
         return Ok(Vec::new());
     };
-    let Some(base) = shaders.tree.get(id) else {
+    let Some((tree, base)) = shaders.tree.as_ref().and_then(|t| Some((t, t.get(id)?))) else {
         return Ok(Vec::new());
     };
     let mut patched = shaders.source.settled(item).clone();
@@ -234,11 +243,11 @@ fn material_values(
         return Ok(Vec::new());
     };
     let before = Scene {
-        shader_tree: shaders.tree.clone().into(),
+        shader_tree: tree.clone().into(),
         ..Default::default()
     };
     let mut after = Scene {
-        shader_tree: shaders.tree.clone().into(),
+        shader_tree: tree.clone().into(),
         ..Default::default()
     };
     if let Some(slot) = after.shader_tree.nodes.iter_mut().find(|n| n.id == id) {
@@ -292,7 +301,7 @@ fn pass_values(
             if !carried.contains(&a) {
                 continue;
             }
-            match value_text(&a, v) {
+            match value_text(items, &a, v) {
                 Some(t) => {
                     c.charge(VALUE_COST)?;
                     values.insert(a, t);

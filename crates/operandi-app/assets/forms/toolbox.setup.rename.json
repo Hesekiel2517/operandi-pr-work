@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "toolbox.setup.rename",
+  "label": "Rename",
+  "exported": true,
+  "controls": [
+    {
+      "widget": "rename.fields"
+    },
+    {
+      "divider": "Utilities",
+      "id": "rename-utilities"
+    },
+    {
+      "command": "rename.toLower",
+      "label": "Convert to Lower Case",
+      "tooltip": "Turn the selected items' names into lower case · rename.toLower"
+    },
+    {
+      "command": "rename.toUpper",
+      "label": "Convert to Upper Case",
+      "tooltip": "Turn the selected items' names into upper case · rename.toUpper"
+    },
+    {
+      "command": "rename.removeWhitespace",
+      "label": "Remove Whitespace",
+      "tooltip": "Take the spaces out of the selected items' names · rename.removeWhitespace"
+    }
+  ]
+}

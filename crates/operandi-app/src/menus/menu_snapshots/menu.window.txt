@@ -16,6 +16,7 @@
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -53,6 +54,7 @@ Standard
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -90,6 +92,7 @@ Standard
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -127,6 +130,7 @@ Standard
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -164,6 +168,7 @@ Standard
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -201,6 +206,7 @@ Standard
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure
@@ -238,6 +244,7 @@ Standard
   Preset Browser (greyed: Finish the open dialog, menu or drag first)
   Command History (greyed: Finish the open dialog, menu or drag first)
   Vertex Normal Tools (greyed: Finish the open dialog, menu or drag first)
+  Smoothing Group Manager (greyed: Finish the open dialog, menu or drag first)
   Statistics (greyed: Finish the open dialog, menu or drag first)
   Tool Presets (greyed: Finish the open dialog, menu or drag first)
   Import Structure (greyed: Finish the open dialog, menu or drag first)
@@ -275,6 +282,7 @@ Standard (greyed: Finish the open dialog, menu or drag first)
   Preset Browser
   Command History
   Vertex Normal Tools
+  Smoothing Group Manager
   Statistics
   Tool Presets
   Import Structure

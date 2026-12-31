@@ -427,6 +427,7 @@ impl Operandi {
             roots: vec![PORTS.into(), NODES.into()],
             entries: add.entries.clone(),
             plain: false,
+            noted_roots: Vec::new(),
         };
         let picked = self.show_add_browser(ui.ctx(), KEY, "Add Node", catalog);
         let open = self.add_browsers.get(KEY).is_some_and(|(s, _)| s.open);
