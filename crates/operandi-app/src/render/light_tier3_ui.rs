@@ -356,7 +356,7 @@ impl Operandi {
             );
         }
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Add Image Layer");
             if ui.button("Add Image Layer...").clicked() {
                 let folder = crate::backdrop_ui::dirs_home().unwrap_or_default();
                 if !self.choose(
@@ -423,7 +423,7 @@ impl Operandi {
         }
         let key = egui::Id::new(("sun-store-name", id));
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Store Location");
             ui.menu_button("Store Location...", |ui| {
                 let mut name: String = ui.data_mut(|d| d.get_temp(key).unwrap_or_default());
                 let r =

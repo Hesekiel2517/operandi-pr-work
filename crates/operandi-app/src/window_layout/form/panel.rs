@@ -243,6 +243,9 @@ fn show_panel(
     if tabs.is_empty() {
         return changes;
     }
+    if super::find_rows::unseen(ui) {
+        return found_rows(ui, id, tabs, values, mixed);
+    }
     state.tab = state.tab.min(tabs.len() - 1);
     #[cfg(test)]
     crate::ui_inventory::push_scope(id);
@@ -339,6 +342,57 @@ fn show_panel(
     changes.text_ids = fields.text_ids.clone();
     ui.data_mut(|d| d.insert_temp(id, fields));
     ui.advance_cursor_after_rect(whole);
+    changes
+}
+
+/// The rows of every tab for a search (UIC-335): `find_rows` shows the ones
+/// that match. Tabs and folds stay as they are.
+fn found_rows(
+    ui: &mut Ui,
+    id: &str,
+    tabs: &[Tab],
+    values: &mut Values,
+    mixed: &BTreeSet<String>,
+) -> Changes {
+    let mut changes = Changes::default();
+    let id = Id::new(("form-panel", id));
+    let mut fields: Fields = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+    fields.text_ids.clear();
+    // Every tab's labels share the column, as rows of one page (UIC-111).
+    let width = ui.available_width();
+    let cap = layout::label_cap(width);
+    let longest = tabs
+        .iter()
+        .flat_map(Tab::rows)
+        .filter(|r| r.label_in_column())
+        .map(|r| widgets::text_width(ui, &r.label))
+        .filter(|w| *w <= cap)
+        .fold(0., f32::max);
+    let cols = layout::panel_layout(width, longest, false, 0.);
+    for tab in tabs {
+        for section in &tab.sections {
+            let name = section.name.as_deref().unwrap_or_default();
+            let mut draw = || {
+                for row in &section.rows {
+                    let why = values.why_disabled(row, tab.sections.iter().flat_map(|s| &s.rows));
+                    let (changed, rect) = super::find_rows::row(ui, &row.label, |ui| {
+                        draw_row(ui, cols, row, why, values, mixed, &mut fields)
+                    });
+                    changes.rects.insert(row.key.clone(), rect);
+                    if changed {
+                        changes.keys.push(row.key.clone());
+                    }
+                }
+            };
+            if name.is_empty() {
+                draw();
+            } else {
+                super::find_rows::section(name, draw);
+            }
+        }
+    }
+    changes.text_ids = fields.text_ids.clone();
+    ui.data_mut(|d| d.insert_temp(id, fields));
     changes
 }
 

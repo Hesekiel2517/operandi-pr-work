@@ -141,6 +141,7 @@ at the top of `src/`.
 | Shortcuts and the input map | `operandi-app/src/input_devices/input.rs`, `preferences.rs` |
 | Greyed-control reasons | `operandi-app/src/controls/unavailable.rs` |
 | Multiresolution sculpting (levels, detail, `operandi.multires.*`) | `operandi-core/src/sculpting/multires.rs`; Sculpt tab section `operandi-app/src/sculpting/multires_ui.rs` |
+| Search in Properties and Preferences (UIC-335) | `operandi-app/src/window_layout/form/find_rows.rs` (which rows show, and where), `window_layout/search_field.rs` (the field), `property_pages.rs` and `settings/preferences.rs` (the tabs and pages it searches) |
 | Properties tabs, several on show at once (UIC-100) | `operandi-app/src/window_layout/property_pages.rs` (picks, stacked headings), `side_tabs.rs` (the strip) |
 | Panel presets (Properties' Presets ⏷ / One Tab ⏷ / All Tabs ⏷, channel values per kind) | `operandi-core/src/preset/channel_presets.rs` (store, capture), `apply_channel_preset` there, `anim_edit.rs` `write_channels`, `operandi-app/src/window_layout/panel_presets.rs` (header, unseen tab capture via `form/rows.rs` `capture_channels`) |
 | Viewport header buttons / Properties popover | `operandi-app/src/view/viewport_buttons.rs`, `viewport_properties.rs` |

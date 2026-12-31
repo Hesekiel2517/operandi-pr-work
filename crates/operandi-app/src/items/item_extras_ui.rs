@@ -180,7 +180,7 @@ impl Operandi {
             // CP-D07 Draw Options.
             let toggle = |ui: &mut Ui, on: bool, add: &str, remove: &str| {
                 ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
+                    crate::option_row::no_label(ui, add);
                     ui.button(if on { remove } else { add }).clicked()
                 })
                 .inner

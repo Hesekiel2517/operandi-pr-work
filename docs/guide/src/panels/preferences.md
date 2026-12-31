@@ -8,6 +8,16 @@ kept between sessions. On a Mac it is in the application menu,
 
 ![The Preferences window on its Input page](../images/panel-preferences.png)
 
+## Search
+
+Type in the box beside the magnifying glass, at the top of the window, to
+find a setting without knowing its page. The list shows the settings from
+every page whose name has all the words you type, and you can change them
+right there. Click a page's name in the list to go to that page. **Esc** or
+**×** clears the search.
+
+**Reset Panel** works on one page, so it is off while you search.
+
 ## Pages
 
 | Group | Pages |

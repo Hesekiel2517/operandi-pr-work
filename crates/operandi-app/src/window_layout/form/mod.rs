@@ -16,6 +16,7 @@
 pub(crate) mod captions;
 pub(crate) mod command_form;
 mod dialog;
+pub(crate) mod find_rows;
 pub(crate) mod inline_path;
 pub(crate) mod layout;
 pub(crate) mod node_ports;
