@@ -23,6 +23,7 @@ use crate::panel_registry::PanelKind;
 use crate::tests::{PLATFORM_CMD, box_app, draw, draw_held, key, pointer};
 use glam::DVec3;
 use operandi_core::shader_tree::{NewLayer, Node, NodeId, NodeKind, ShaderTree, TagMask};
+use operandi_python::kit_jobs;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 const AT: Pos2 = pos2(500., 200.);
@@ -759,9 +760,11 @@ fn add_example_kit(root: &std::path::Path, id: &str) {
 
 #[test]
 fn what_a_kit_adds_is_found_while_it_is_on() {
-    let _turn = crate::render_kit_tests::TABLE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    // Two of the kits run Python as they turn on and off. One script runs
+    // at a time in the whole test process, and any test that draws a frame
+    // takes a job from the shared queue.
+    let _turns = crate::kits::kit_tutorial_tests::kit_table_and_python_turns();
+    kit_jobs::own_queue_on_this_thread();
     let root = crate::layouts_tests::data_root();
     let kits = ["block_shop", "line_up", "mesh_toys"];
     for id in kits {
@@ -810,6 +813,12 @@ fn what_a_kit_adds_is_found_while_it_is_on() {
     t.frame(vec![]);
     t.open();
     assert_eq!(from_kits(&t), []);
+    // Their last scripts end before the next test's turn.
+    let started = std::time::Instant::now();
+    while t.a.python.running() || kit_jobs::waiting() {
+        assert!(started.elapsed().as_secs() < 30, "{}", t.a.status);
+        t.frame(vec![]);
+    }
 }
 
 #[test]
