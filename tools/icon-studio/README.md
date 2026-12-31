@@ -457,7 +457,7 @@ active state (UIC-22, UIC-23).
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-through,lasso-partial,shortest-path-mode,auto-select}.opscene
 ```
 
-## Bend++
+## DForm
 
 `bend-plus-plus` is Bend's silver elbow with two raised ivory rings
 (maintainer's pick, 2026-12-30; UIC-22, UIC-23). Its installed renders came

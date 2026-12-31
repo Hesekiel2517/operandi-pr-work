@@ -857,7 +857,7 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
-    /// Deform tab: Bend++.
+    /// Deform tab: DForm.
     BendPlusPlus,
     DropAction,
     MeshConstraint,

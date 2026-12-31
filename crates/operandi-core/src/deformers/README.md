@@ -17,7 +17,7 @@ interactive-tool side.
   one from a kit is `Falloff::Kit` (`kits/kit_falloffs.rs`).
 - `deform.rs`: the Deform tab presets (transform + falloff).
 - `bend.rs`: Bend (`xfrm.bend`).
-- `bend_box.rs`: Bend++ (`operandi.bendBox`, a pilot); `bend_rings.rs`: size and
+- `bend_box.rs`: DForm (`operandi.bendBox`, a pilot); `bend_rings.rs`: size and
   twist along it; `deform_box.rs`: the box it works in.
 - `deform_finish.rs`: Jitter, Quantize, Radial and Linear Align, Relax.
 - `tweak.rs`: Tweak (key T), grab an element under the pointer without

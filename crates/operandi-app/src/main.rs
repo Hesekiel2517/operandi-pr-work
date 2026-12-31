@@ -680,7 +680,7 @@ operandi_state! {
     falloff_weights_memo: viewport::FalloffWeightsMemo,
     /// Its dots and lines, as lists for the graphics card.
     falloff_marks_memo: viewport::FalloffMarksMemo,
-    /// Bend++'s ring shading, the same way.
+    /// DForm's ring shading, the same way.
     ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
@@ -1378,10 +1378,10 @@ operandi_state! {
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
-    /// The last press on Bend++'s curve, so the next one can make it a
+    /// The last press on DForm's curve, so the next one can make it a
     /// double-click that adds a ring.
     last_curve_press: Option<(f64, Pos2)>,
-    /// The Bend++ ring last pointed at, whose handles stay up while the
+    /// The DForm ring last pointed at, whose handles stay up while the
     /// pointer is near it.
     bend_ring_pointed: std::cell::Cell<Option<usize>>,
     polygon_click_seeds: Option<PolygonClickSeeds>,

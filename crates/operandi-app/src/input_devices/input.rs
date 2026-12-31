@@ -110,7 +110,7 @@ pub enum GestureKind {
     },
     /// A Bend drag: Angle, or the spine's end (bend_view.rs).
     Bend(crate::viewport::bend_view::BendDrag),
-    /// A Bend++ drag: Strength, Direction or an end of its box
+    /// A DForm drag: Strength, Direction or an end of its box
     /// (bend_box_view.rs).
     DeformBox(crate::viewport::bend_box_view::BoxDrag),
     /// A right-drag changing Steps of the Selection falloff at stack

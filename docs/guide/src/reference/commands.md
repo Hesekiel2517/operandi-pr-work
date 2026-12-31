@@ -604,7 +604,6 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `B-Spline Instancer` | Starts B-Spline Instancer: one Instancer of the selected items, a point per copy (missing-tools-g8 RP-6). Starts a tool. Also: `B-Spline Replica`. | `B-Spline Instancer` |
 | `B-Spline Transform` | Starts B-Spline Transform: moves the selected items along a B-Spline path. Starts a tool. | `B-Spline Transform` |
 | `Bend` | Starts Bend: curls the selection into an arc along its spine. Starts a tool. | `Bend` |
-| `Bend++` | Starts Bend++: bends the selection in a box fitted to it, with a handle for how much and one for which way. Starts a tool. | `Bend++` |
 | `Bevel` | Starts Bevel. Starts a tool. | `Bevel` |
 | `Bezier Clone` | Starts Bezier Clone: copies along a Bezier path. Starts a tool. | `Bezier Clone` |
 | `Bezier Curve` | Starts the Bezier draw tool. Starts a tool. Also: `Bezier`. | `Bezier Curve` |
@@ -637,6 +636,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `curve.clone` | Starts the bare Curve Clone tool (the buttons are its presets). Starts a tool. | `curve.clone` |
 | `curve.extrude` | Starts the bare Curve Extrude tool (the buttons are its presets). Starts a tool. | `curve.extrude` |
 | `Cylinder` | Starts the Cylinder tool. Starts a tool. | `Cylinder` |
+| `DForm` | Starts DForm: bends, twists, tapers and bulges the selection in a box fitted to it. Starts a tool. Also: `Bend++`. | `DForm` |
 | `Dimensions` | Starts Dimensions. Starts a tool. | `Dimensions` |
 | `Drag Snap` | Element Move with snapping: drag an element onto another. Starts a tool. | `Drag Snap` |
 | `Drag Snap Rigid` | Drag Snap moving everything connected rigidly. Starts a tool. | `Drag Snap Rigid` |

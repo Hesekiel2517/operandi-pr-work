@@ -72,7 +72,7 @@ pub enum Tool {
     /// Deform tab Bend (`xfrm.bend`): `bend` options; curls the target into
     /// an arc (bend.rs).
     Bend,
-    /// Bend++ (`operandi.bendBox`): `bend_box` options; bends the target in
+    /// DForm (`operandi.bendBox`): `bend_box` options; bends the target in
     /// a box fitted to it (bend_box.rs).
     BendBox,
     /// Symmetry Tool (symmetry-2026-11-13 section 9, SYM-B3-09): dragging
@@ -384,7 +384,9 @@ impl Tool {
             Self::RadialAlign => "Radial Align",
             Self::LinearAlign => "Linear Align",
             Self::Bend => "Bend",
-            Self::BendBox => "Bend++",
+            // Bend++ until 2026-12-31 (Jason); the variant and the ids keep
+            // their old name.
+            Self::BendBox => "DForm",
             Self::SymmetryTool => "Symmetry Tool",
             Self::LoopSlice => "Loop Slice",
             Self::EdgeSlice => "Edge Slice",

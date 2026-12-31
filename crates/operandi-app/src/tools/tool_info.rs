@@ -308,7 +308,7 @@ pub(crate) const TOOLS: [ToolInfo; 66] = [
         icon: icons::Icon::BendPlusPlus,
         tooltip: "Bends, tapers and twists the selection in a box fitted to it. Drag the ball to bend, a green square to size and a ring to turn; double-click the curve to add a ring",
         command_id: "operandi.bendBox",
-        names: &["bend++"],
+        names: &["dform", "bend++"],
     },
     ToolInfo {
         tool: Tool::SymmetryTool,

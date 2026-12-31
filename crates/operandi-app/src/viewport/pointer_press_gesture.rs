@@ -36,7 +36,7 @@ impl Operandi {
             // A selected Bezier node's tangents.
             input::GestureKind::NodeTangent(grab)
         } else if let Some(kind) = self.bend_step_press(&press) {
-            // The picked Bend++ step's handles.
+            // The picked DForm step's handles.
             kind
         } else if modifiers.is_none()
             && !self.free_handle_hit(pos, r)
