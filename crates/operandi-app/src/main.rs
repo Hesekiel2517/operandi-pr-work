@@ -4068,16 +4068,10 @@ impl Operandi {
         self.uv_dialogs(ctx);
         self.bake_dialogs(ctx);
         self.painting_frame(ctx);
-        self.boolean_dialog(ctx);
-        self.drill_dialog(ctx);
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
-        self.show_lattice_dialog(ctx);
-        self.show_assign_region_dialog(ctx);
-        self.show_wrap_dialog(ctx);
-        self.show_constraint_dialog(ctx);
-        self.show_spline_dialog(ctx);
+        self.item_tab_dialogs(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
@@ -4097,6 +4091,18 @@ impl Operandi {
     }
     /// The frame's end for packed meshes: the idle packer's turn, then
     /// what this frame opened of a packed mesh is let go again.
+    /// Boolean and Drill's windows, and the Deformers, Constraints and
+    /// Controls tabs' windows.
+    fn item_tab_dialogs(&mut self, ctx: &Context) {
+        self.boolean_dialog(ctx);
+        self.drill_dialog(ctx);
+        self.show_lattice_dialog(ctx);
+        self.show_assign_region_dialog(ctx);
+        self.show_wrap_dialog(ctx);
+        self.show_constraint_dialog(ctx);
+        self.show_spline_dialog(ctx);
+    }
+
     fn pack_and_shed(&mut self, ctx: &Context) {
         // What this frame opened of a Static Mesh to build or read it goes
         // back to its packed form (static_mesh.rs, HS-11). Undo steps share

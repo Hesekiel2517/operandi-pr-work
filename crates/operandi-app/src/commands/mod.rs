@@ -82,8 +82,8 @@ pub(crate) mod script_ask;
 mod script_ask_tests;
 #[cfg(test)]
 pub(crate) mod selection_with_tool_tests;
-pub(crate) mod transform_axes_commands;
 pub(crate) mod smoothing_group_commands;
+pub(crate) mod transform_axes_commands;
 #[cfg(test)]
 pub(crate) mod ui_inventory;
 pub(crate) mod undo_dropped_notice;
