@@ -113,6 +113,8 @@ pub(crate) mod snaps_panel;
 pub(crate) mod snaps_panel_tests;
 pub(crate) mod subdivision_view;
 pub(crate) mod trackball_offer;
+#[cfg(test)]
+pub(crate) mod transform_ring_axes_tests;
 pub(crate) mod turned_view;
 #[cfg(test)]
 pub(crate) mod turned_view_tests;
