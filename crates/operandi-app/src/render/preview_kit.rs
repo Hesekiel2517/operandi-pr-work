@@ -62,6 +62,7 @@ pub(crate) fn live_view(view: &operandi_cycles::View, width: u32, height: u32) -
         forward: v(view.forward),
         orthographic,
         half: [half_height * aspect, half_height],
+        shift: [0., 0.],
         near: view.clip.0,
         far: if view.clip == operandi_cycles::DEFAULT_CLIP {
             0.0

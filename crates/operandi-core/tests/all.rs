@@ -824,6 +824,8 @@ mod merge_align;
 mod merge_holes;
 #[path = "merge_instance_spec.rs"]
 mod merge_instance_spec;
+#[path = "merge_sources.rs"]
+mod merge_sources;
 #[path = "mesh_cleanup_basic.rs"]
 mod mesh_cleanup_basic;
 #[cfg(operandi_specs)]
@@ -1573,6 +1575,8 @@ mod shapes_on_work_plane;
 mod shared_payloads;
 #[path = "shots.rs"]
 mod shots;
+#[path = "shown_step.rs"]
+mod shown_step;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]

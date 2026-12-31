@@ -120,6 +120,8 @@ struct CameraSlice {
     up: Vec3,
     forward: Vec3,
     scale: [f32; 2],
+    /// How far the picture is slid on screen, in clip units.
+    slid: [f32; 2],
     perspective: bool,
     near: f32,
 }
@@ -134,6 +136,7 @@ impl CameraSlice {
             up: column(8),
             forward: column(12),
             scale: [camera[16], camera[17]],
+            slid: [camera[7], camera[11]],
             perspective,
             near: if perspective { camera[19] } else { camera[3] },
         }
@@ -143,11 +146,11 @@ impl CameraSlice {
         std::array::from_fn(|i| {
             let depth = if i & 4 == 0 { start } else { end };
             let width = if self.perspective { depth } else { 1. };
-            let side = |bit| if i & bit == 0 { -width } else { width };
+            let side = |bit, slid| (if i & bit == 0 { -1. } else { 1. } - slid) * width;
             self.eye
                 + self.forward * depth
-                + self.right * side(1) / self.scale[0]
-                + self.up * side(2) / self.scale[1]
+                + self.right * side(1, self.slid[0]) / self.scale[0]
+                + self.up * side(2, self.slid[1]) / self.scale[1]
         })
     }
 }

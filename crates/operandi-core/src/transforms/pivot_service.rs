@@ -46,6 +46,11 @@ pub struct Resolved {
     /// twin's frame (S-09), which is left-handed. In Item mode the primary
     /// item's frame.
     pub handle: ActionFrame,
+    /// The axes the handle's rings turn about when rotations turn about
+    /// world axes (`world_turn`): the turn of the group the handle sits
+    /// on (`Group::turn`), or its mirror image across the Symmetry plane.
+    /// `None` otherwise: the rings then turn about `handle`'s own axes.
+    pub ring_axes: Option<DMat3>,
     /// World displacement per unit of a lone child's Move channels.
     channel_axes: Option<DMat3>,
     /// The primary side under Symmetry (Positive or Negative, never
@@ -355,16 +360,13 @@ impl PivotRequest<'_> {
     /// in place; a point from the other side of the Symmetry plane is
     /// mirrored over, turned about its twin's axes and mirrored back.
     /// Transform keeps its frames for Move and Scale and turns about the
-    /// groups' turns by `world_turn`.
+    /// groups' turns by `world_turn`, which its rings show (`ring_axes`).
     fn with_world_turn(&self, mut resolved: Resolved) -> Resolved {
         if !self.turns_about_world() {
             return resolved;
         }
         resolved.world_turn = true;
-        if self.tool != Tool::Rotate {
-            return resolved;
-        }
-        // The handle shows the turn of the group it sits on.
+        // The rings show the turn of the group the handle sits on.
         let mut handle_basis = None;
         for item in &resolved.items {
             for group in &item.groups {
@@ -382,7 +384,7 @@ impl PivotRequest<'_> {
         // S-09: a handle across the Symmetry plane stays the mirror image
         // (left-handed), so a ring drag there still turns the cluster under
         // it the way the drag goes.
-        resolved.handle.basis = handle_basis.unwrap_or_else(|| {
+        let ring_axes = handle_basis.unwrap_or_else(|| {
             if resolved.handle.basis.determinant() < 0. {
                 let m = |d: DVec3| self.symmetry.mirror_vector(d);
                 DMat3::from_cols(m(DVec3::X), m(DVec3::Y), m(DVec3::Z))
@@ -390,6 +392,12 @@ impl PivotRequest<'_> {
                 DMat3::IDENTITY
             }
         });
+        resolved.ring_axes = Some(ring_axes);
+        // Transform's arrows and boxes keep the frame (GitHub #2281).
+        if self.tool != Tool::Rotate {
+            return resolved;
+        }
+        resolved.handle.basis = ring_axes;
         for item in &mut resolved.items {
             for group in &mut item.groups {
                 group.frame.basis = group.turn;
@@ -595,6 +603,7 @@ impl PivotRequest<'_> {
         let scene = self.scene;
         let mut resolved = Resolved {
             handle: primary,
+            ring_axes: None,
             channel_axes: None,
             primary: self
                 .mesh_symmetry()
@@ -1199,6 +1208,17 @@ impl crate::Editor {
             return None;
         }
         Some(self.live_pivots()?.ok()?.handle)
+    }
+
+    /// The axes the live Rotate or Transform tool's rings turn about when
+    /// rotations turn about world axes ([`Resolved::ring_axes`], AFS-01).
+    /// `None` when the rings turn about the handle frame's own axes, and
+    /// in a UV view.
+    pub fn handle_ring_axes(&self) -> Option<DMat3> {
+        if self.session.live.as_ref()?.params.uv.is_some() {
+            return None;
+        }
+        self.live_pivots()?.ok()?.ring_axes
     }
 
     /// The live translation handle's parent-space channels in Item mode.
