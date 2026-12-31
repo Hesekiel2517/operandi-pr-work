@@ -33,15 +33,26 @@ fn rank(text: &str, at: usize) -> usize {
 }
 
 /// A command's score for `words`, lower first; `None` when it doesn't
-/// match. `more` is what else finds it: its tab, its other names. A
+/// match. `place` is its tab and `also` its other names: one of those whole
+/// counts as a word inside the name, so a renamed tool isn't buried. A
 /// shorter name wins a tie.
-pub(super) fn command_score(name: &str, more: &[&str], words: &[String]) -> Option<(usize, usize)> {
-    let (name, more) = (name.to_lowercase(), more.join(" ").to_lowercase());
+pub(super) fn command_score(
+    name: &str,
+    place: &str,
+    also: &str,
+    words: &[String],
+) -> Option<(usize, usize)> {
+    let (name, place, also) = (
+        name.to_lowercase(),
+        place.to_lowercase(),
+        also.to_lowercase(),
+    );
     let mut score = 0;
     for word in words {
         score += match name.find(word.as_str()) {
             Some(at) => rank(&name, at),
-            None if more.contains(word.as_str()) => IN_PLACE_NAME,
+            None if also.split_whitespace().any(|other| other == word) => AT_WORD,
+            None if place.contains(word.as_str()) || also.contains(word.as_str()) => IN_PLACE_NAME,
             None => return None,
         };
     }
