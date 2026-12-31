@@ -1368,6 +1368,9 @@ fn scene_and_project_commands(r: &mut Commands) {
             }
         },
     );
+    on_words(r, &[crate::files::scene_revert::COMMAND], |a, _| {
+        a.request_revert()
+    });
     on_words(r, &["operandi.scene.clearRecent"], |a, _| {
         a.clear_recent_scenes()
     });
@@ -1443,6 +1446,10 @@ fn file_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.openRecent", |a, _| {
         CommandState::unless(a.recent_scenes.is_empty().then_some("No recent scenes yet"))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(crate::files::scene_revert::COMMAND, |a, _| {
+        CommandState::unless(a.revert_unavailable())
     })
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.clearRecent", |a, _| {

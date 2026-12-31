@@ -447,6 +447,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("index", INT, N, None)])
         .example("operandi.scene.openRecent index:0")
         .ui(),
+    script("operandi.scene.revert", Files, "Goes back to the current scene's last saved version (asks first when changes or undo steps would be lost).")
+        .operandi()
+        .example("operandi.scene.revert")
+        .side_effect(),
     script("operandi.project.new", Files, "Makes a project folder at path: called name: and sets it; without path: opens the New Project dialog.")
         .operandi()
         .args(&[opt("path", ArgType::Path, N, None), opt("name", TEXT, N, None)])
