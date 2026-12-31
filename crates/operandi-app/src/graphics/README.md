@@ -71,6 +71,9 @@ watching.
   drawn over the scene through the item-kind hook.
 - `splat_*.rs`, `volume_*.rs`, `item_kinds_gpu.rs`: non-mesh items, read
   in the background.
+- `kit_raymarch_gpu.rs`: the ray marched surfaces (`sdf` entries) of kit
+  item drawings, from the kit's own WGSL (tests in
+  `kits/kit_item_draw/tests/surface_tests.rs`).
 - `storm_gpu.rs`: Storm and Cycles pictures in a view. Storm supplies depth and Cycles uses raster depth.
 - `reuse_light.rs` + `.wgsl`: moves the live Cycles view's last clean
   picture along with the camera, by each pixel's distance.
