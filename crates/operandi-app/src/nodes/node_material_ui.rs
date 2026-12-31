@@ -239,7 +239,7 @@ impl Operandi {
         // The same way in as a double-click on the layer (NM-15).
         if ui
             .button("Show Graph")
-            .on_hover_text("Open the graph read-only in the Schematic")
+            .on_hover_text("Open the graph in the Schematic")
             .clicked()
         {
             self.open_graph_window(graph.id, Some(edited.id));
@@ -301,11 +301,9 @@ impl Operandi {
             }
             let _ = crate::form::rows::take_reset();
         }
-        // The read-only view draws Blender-shaped and MaterialX graphs
-        // (node editor slice 1).
         if ui
             .button("Show Graph")
-            .on_hover_text("Open the graph read-only in the Schematic")
+            .on_hover_text("Open the graph in the Schematic")
             .clicked()
         {
             self.open_graph_window(id, None);
@@ -320,8 +318,8 @@ impl Operandi {
         self.graph_window.reveal = true;
     }
 
-    /// The current Schematic panel shows graph `graph` (from `layer`),
-    /// read only: a new graph starts with its own view.
+    /// The current Schematic panel shows graph `graph` (from `layer`):
+    /// a new graph starts with its own view.
     pub(crate) fn show_graph_level(&mut self, graph: u64, layer: Option<NodeId>) {
         let w = &mut self.graph_window;
         if w.graph != Some(graph) || w.group.is_some() {

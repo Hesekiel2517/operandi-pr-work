@@ -159,7 +159,7 @@ Zoomed out below 60%, values are plain text. Compact nodes have no value column:
 
 ## Values in a material graph
 
-The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it.
+The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it (see [Layers that share a graph](#layers-that-share-a-graph)).
 
 - Drag or type a number, click a checkbox or type a text, as on the rig. A drag is one undo step, and **Esc** while you drag puts the old value back.
 - A colour shows as a swatch. Click it to open the color picker.
@@ -182,9 +182,19 @@ On a Node Material's graph:
 - **Delete** removes the selected nodes and wires. The columns at the canvas's edges always stay.
 - **Arrange** in the toolbar lays out the selected nodes, or all of them if none is selected, from left to right. The space between them is the **Gap** set in **Preferences > Node Graph**.
 
-Each of these is one undo step. A graph that can't be edited says why in the panel on the right.
+Each of these is one undo step. A graph that can't be edited says why on a line above it.
 
-Some imported graphs can only be looked at: the panel on the right says why.
+## Layers that share a graph
+
+Several Node Material layers can use one graph: duplicating a layer does that. A line above the graph then says **Used by 3 layers**, and an edit changes them all.
+
+- Click **Used by 3 layers** to see which ones. Pick one to select it in the Shader Tree.
+- **Make Unique** gives the layer selected in the Shader Tree its own copy of the graph, so editing it leaves the others alone. The layer looks the same and keeps its own values, and the Schematic shows the copy in the same tab. If the selected layer doesn't use this graph, **Make Unique ▾** asks which layer gets the copy. It is one undo step.
+
+## When a graph can't be edited or doesn't render
+
+- **Read only**: some imported graphs can only be looked at. A line above the graph says why, the nodes have a padlock and the wires are dashed. The line lights up when you try to change something.
+- **Not rendering**: a node the renderer can't show is red, and a line above the graph names it. **Show** selects it and brings it into view. When the line knows of several, **Next** goes to the next one; otherwise it names the next once you've fixed the first. Point at a red node to read why.
 
 ## Live values
 
