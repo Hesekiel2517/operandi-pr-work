@@ -21,3 +21,4 @@
   one picked; at most 15 parts a side; MDD File opens the cache command we had.
 - Open: `docs/questions/deformers-tab.md`.
 - Tests: `tests/add_deformer.rs`, `deformers_tab_tests.rs`.
+- Every button has a rendered icon (`deformer-*`).
