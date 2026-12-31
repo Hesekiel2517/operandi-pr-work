@@ -433,7 +433,8 @@ impl Camera {
         (self.target + toward * self.distance, right, up, forward)
     }
     /// Yaw and pitch for an eye looking along `toward` (world), in the Up
-    /// Axis frame: what Camera view and the Preview take from a camera.
+    /// Axis frame.
+    #[cfg(test)]
     pub fn yaw_pitch_of(toward: DVec3) -> (f64, f64) {
         let t = up_frame().transpose() * toward;
         (t.x.atan2(t.z), t.y.clamp(-1.0, 1.0).asin())

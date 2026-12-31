@@ -2245,12 +2245,16 @@ the spec side. Starting state for each: a scene with a mesh, Cycles build.
 - **RP-Q7** Picture: letterboxed in the render frame's aspect (720 × 480 with
   a scene camera; the viewport's shape without one). Shift+wheel zooms in
   25/50/100/200/400 % steps, double-click fits again.
-- **RP-Q8** Navigation: dragging in the picture (or on the Pan/Orbit/Zoom
-  icons) moves a preview-only camera, starting from the chosen camera;
-  the scene's camera item is not changed. Plain drag orbits, Shift pans,
-  Ctrl zooms, wheel zooms; camera roll is not kept once you navigate.
-  Choosing a camera in the popup resets it. Trackball Rotation offers Off
-  only (viewports have no trackball yet).
+- **RP-Q8** Navigation (answered by Jason, 2026-12-31; as the Preview spec
+  2.3 says): dragging in the picture (or on the Pan/Orbit/Zoom icons) moves
+  the camera the Preview looks through, as navigating in a Camera view does:
+  the picture shows the move at once, and the camera item moves when the drag
+  ends (or the wheel holds still) as one undo step. Plain drag orbits, Shift
+  pans, Ctrl zooms, wheel zooms; camera roll is kept. A locked camera stays
+  and the picture goes back to it. A scene without a camera has nothing to
+  move, so the Preview keeps a view of its own there, reset by choosing in
+  the popup. Trackball Rotation offers Off only (viewports have no trackball
+  yet).
 - **RP-Q9** F9 while the Preview renders pauses the Preview until the final
   render ends, then resumes it; the Preview doesn't restart while a final
   render runs (it catches up afterwards).

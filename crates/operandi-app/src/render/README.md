@@ -17,7 +17,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   shutter for motion blur; `camera_motion_ui.rs`: the Motion Blur rows
   (camera) and a mesh item's Render section; `render_selected.rs`: Render
   Selected and Render Visible.
-- `preview.rs`, `preview_ui.rs`: the Preview window; `preview_kit.rs`:
+- `preview.rs`, `preview_ui.rs`: the Preview window;
+  `preview_navigation.rs`: moving its camera from the picture; `preview_kit.rs`:
   the Preview drawing with a kit's live renderer (Storm, other Hydra
   renderers).
 - `render_bake_items.rs`: runs bake items (bakes of render outputs into

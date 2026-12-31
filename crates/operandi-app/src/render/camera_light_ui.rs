@@ -1794,6 +1794,8 @@ impl Operandi {
     /// now: before Undo or Redo (which would otherwise act on the step
     /// before it) and on leaving the view.
     pub(crate) fn flush_camera_view(&mut self) {
+        // So does a move made in the Preview's picture.
+        self.flush_preview_view();
         if self.camera.settling.is_none() || self.pointer_held || self.navigation.is_some() {
             return;
         }
