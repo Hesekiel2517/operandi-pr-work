@@ -22,8 +22,11 @@ fn quads(points: &[[f64; 3]], quads: &[[u32; 4]]) -> Mesh {
     m
 }
 
-/// Walls along X from `x.0` to `x.1` over the lines of a (y, z) picture.
-fn walls(x: (f64, f64), lines: &[[(f64, f64); 2]]) -> Mesh {
+/// A line of a (y, z) picture.
+type Line = [(f64, f64); 2];
+
+/// Walls along X from `x.0` to `x.1` over `lines`.
+fn walls(x: (f64, f64), lines: &[Line]) -> Mesh {
     let mut points = Vec::new();
     let mut faces = Vec::new();
     for [a, b] in lines {
@@ -245,7 +248,7 @@ fn an_open_box_encloses_what_its_end_covers() {
 fn walls_right_on_an_edge_or_a_side_leave_no_gap() {
     // Ending exactly at the sides, lying on one, and through a corner; also
     // turned about the axis, where rounding decides what "exactly" is.
-    let cases: [(&str, Vec<[(f64, f64); 2]>, usize); 5] = [
+    let cases: [(&str, Vec<Line>, usize); 5] = [
         ("ends at both sides", vec![[(0.1, -1.), (0.1, 1.)]], 10),
         ("ends at one side", vec![[(0.1, 0.2), (0.1, 1.)]], 9),
         ("corner to corner", vec![[(-1., -1.), (1., 1.)]], 8),
@@ -351,7 +354,7 @@ fn random_walls_cut_ordinary_polygons() {
             random() * 6.,
             random() * 6.,
         );
-        let mut lines: Vec<[(f64, f64); 2]> = Vec::new();
+        let mut lines: Vec<Line> = Vec::new();
         for i in 0..1 + run % 9 {
             // Every third wall starts where the last one ended.
             let from = match lines.last() {
