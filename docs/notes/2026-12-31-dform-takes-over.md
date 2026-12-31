@@ -16,3 +16,9 @@
   over the UV view is still Bend. Tests:
   `dform_takes_bends_key_but_not_the_users_own`,
   `deform_tab_lists_its_rows_in_order`.
+- Read every form that ships for the four tools: tabs, each group of the
+  Dynamic Toolbox (also what holding Space shows), menus, pies, pop-outs,
+  nested buttons and the Option, Ctrl and Shift swaps. Only the UV tab's two
+  are left. The Setup tab's Bend and Twist stay: they add Mesh Stack steps
+  with an effector. Test:
+  `only_the_uv_tab_still_starts_the_tools_dform_replaced`.
