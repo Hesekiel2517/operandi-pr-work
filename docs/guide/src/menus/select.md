@@ -23,8 +23,8 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
   - **Edges by Polygon Angle...** · `Edges by Polygon Angle...`
   - **Polygons by Area...** · `Polygons by Area...`
   - **Colinear by Angle...** · `Colinear by Angle...`
-  - **Select Non-Adjacent Polygons...** · `Select Non-Adjacent Polygons...`
   - **Random Selection...** · `Random Selection...`
+  - **Non-Adjacent Polygons...** · `Select Non-Adjacent Polygons...`
 - **Lasso Style ▸**
   - **Freeform** · `operandi.lasso.style style:freeform`
   - **Rectangle** · `operandi.lasso.style style:rectangle`
