@@ -12139,6 +12139,9 @@ until Research answers.
   (or twice in one direction) fails the mesh check, so that Copy is
   refused. Should the copy keep the record for the edges it takes (and
   the current UV map when the copy has that map)?
+  The bad-edge half is answered (#3109, 2026-12-31): a tester's scene is
+  mirrored whole in the reference app, so a copy keeps the record for the
+  edges it takes. The UV map choice and Solid Sketch are still open.
 - MC-Q5: a polygon that keeps only some of its corners in such a copy (Cut
   in Vertex mode) keeps its material, part, smoothing, kind and smoothing
   label but leaves its polygon sets and the degenerate-polygon list

@@ -159,6 +159,8 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bad_edges.rs"]
+mod bad_edges;
 #[path = "bake_items.rs"]
 mod bake_items;
 #[path = "bake_textures.rs"]

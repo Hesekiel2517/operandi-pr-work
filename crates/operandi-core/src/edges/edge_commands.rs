@@ -387,8 +387,28 @@ pub(crate) fn weld_traced(
             keep_small,
             keep_flat: false,
         },
+        NewBadEdges::Refuse,
         what,
     )
+}
+
+/// `weld` for the copy tools' Merge Vertices: every copied point joins the
+/// one it lands on, however many polygons that puts on an edge (BED-03,
+/// BED-04).
+pub(crate) fn weld_copies(
+    mesh: &Mesh,
+    groups: &[(Vec<u32>, DVec3)],
+    what: &str,
+) -> Result<(Mesh, Vec<Option<u32>>)> {
+    weld_options(
+        mesh,
+        groups,
+        |members| members.iter().min().copied(),
+        Squashed::default(),
+        NewBadEdges::Keep,
+        what,
+    )
+    .map(Welded::mesh_and_points)
 }
 
 /// A welded mesh.
@@ -415,7 +435,15 @@ pub(crate) fn weld_keeping(
     keep: impl Fn(&[u32]) -> Option<u32>,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
-    weld_options(mesh, groups, keep, Squashed::default(), what).map(Welded::mesh_and_points)
+    weld_options(
+        mesh,
+        groups,
+        keep,
+        Squashed::default(),
+        NewBadEdges::Refuse,
+        what,
+    )
+    .map(Welded::mesh_and_points)
 }
 
 /// `weld` for Join: a polygon the join folds flat stays, marked as meant,
@@ -435,6 +463,7 @@ fn weld_joined(
         groups,
         |members| members.iter().min().copied(),
         squashed,
+        NewBadEdges::Refuse,
         what,
     )
     .map(Welded::mesh_and_points)
@@ -449,6 +478,14 @@ struct Squashed {
     keep_flat: bool,
 }
 
+/// What a weld does when it puts three or more polygons on one edge, or
+/// two facing opposite ways.
+#[derive(Clone, Copy)]
+enum NewBadEdges {
+    Refuse,
+    Keep,
+}
+
 fn weld_options(
     mesh: &Mesh,
     groups: &[(Vec<u32>, DVec3)],
@@ -457,6 +494,7 @@ fn weld_options(
         keep_small,
         keep_flat,
     }: Squashed,
+    new_bad_edges: NewBadEdges,
     what: &str,
 ) -> Result<Welded> {
     let mut to: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
@@ -550,6 +588,12 @@ fn weld_options(
             if !healed.is_polyline(f) && healed.normal(f) == DVec3::ZERO {
                 healed.attributes.degenerate_faces.insert(f as u32);
             }
+        }
+    }
+    match new_bad_edges {
+        NewBadEdges::Refuse => healed.keep_bad_edges_of(mesh, |v| Some(to[v as usize])),
+        NewBadEdges::Keep => {
+            healed.attributes.extrude_edge_uses = crate::interchange::edge_exceptions(&healed);
         }
     }
     healed
