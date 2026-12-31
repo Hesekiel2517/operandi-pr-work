@@ -763,7 +763,12 @@ fn what_a_kit_adds_is_found_while_it_is_on() {
     // Two of the kits run Python as they turn on and off. One script runs
     // at a time in the whole test process, and any test that draws a frame
     // takes a job from the shared queue.
+    #[cfg(feature = "python")]
     let _turns = crate::kits::kit_tutorial_tests::kit_table_and_python_turns();
+    #[cfg(not(feature = "python"))]
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     kit_jobs::own_queue_on_this_thread();
     let root = crate::layouts_tests::data_root();
     let kits = ["block_shop", "line_up", "mesh_toys"];
