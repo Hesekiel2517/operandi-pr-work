@@ -67,7 +67,7 @@ fn the_new_tabs_hold_their_planned_buttons() {
         (
             Category::Setup,
             &[
-                "Action Center origin",
+                "operandi.transform.axes world",
                 "item.create camera",
                 "Duplicate Item",
                 "Bezier Curve",
@@ -129,8 +129,8 @@ fn the_animation_set_is_one_form_without_a_strip() {
     assert_eq!(a.shown_category(), Some(Category::Animation));
     assert!(!a.toolbox_rects.keys().any(|k| k.starts_with("Category ")));
     for line in [
-        "Action Center origin",
-        "Action Center local",
+        "operandi.transform.axes world",
+        "operandi.transform.axes local",
         "item.create camera",
         "Duplicate Item",
         "Instance",
@@ -260,11 +260,14 @@ fn uv_choice_is_the_only_form_that_repeats_shared_transforms() {
             );
         }
     }
-    assert!(a.form_rects.contains_key("Action Center origin"), "World");
+    assert!(
+        a.form_rects.contains_key("operandi.transform.axes world"),
+        "World"
+    );
     a.execute("operandi.toolbox.set setup");
     shows(&mut a, &ctx);
     assert!(
-        a.form_rects.contains_key("Action Center local"),
+        a.form_rects.contains_key("operandi.transform.axes local"),
         "Setup's Local"
     );
 }

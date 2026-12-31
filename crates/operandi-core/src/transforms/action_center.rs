@@ -44,6 +44,10 @@ pub enum CenterMode {
     Parent,
     /// The mesh item's own pivot (its world position). Rulebook ACS table.
     Pivot,
+    /// The World button (WLT-01..24): in Items mode the center of the item
+    /// selected last, which the other selected items turn and spread about.
+    /// In a component mode, `Origin`, until that is measured.
+    LastItem,
 }
 
 /// A world point stored in nanometre steps, so contexts stay comparable.
@@ -80,6 +84,7 @@ impl CenterMode {
             Self::Part(_) => "Part",
             Self::Parent => "Parent",
             Self::Pivot => "Pivot",
+            Self::LastItem => "World",
         }
     }
 }
@@ -346,7 +351,7 @@ impl ActionContext {
             } else {
                 box_centre(border.iter().map(|&v| item.mesh.vertices[v as usize]))
             }
-        } else if self.center == CenterMode::Origin {
+        } else if matches!(self.center, CenterMode::Origin | CenterMode::LastItem) {
             scene.workplane_origin()
         } else {
             // None is like Automatic (rulebook ACS table); Selection, its

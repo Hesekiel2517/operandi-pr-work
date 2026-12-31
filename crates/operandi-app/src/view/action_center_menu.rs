@@ -25,8 +25,26 @@ pub(crate) fn centre_word(rule: CentreRule) -> &'static str {
 /// (UIC-330).
 pub(crate) fn action_center_words() -> Vec<&'static str> {
     let mut words: Vec<_> = CentreRule::LIST.into_iter().map(centre_word).collect();
-    words.extend([AC_BUTTON_OFF, "Part"]);
+    words.extend([AC_BUTTON_OFF, "Part", CenterMode::LastItem.label()]);
     words
+}
+
+/// The World button's Action Center (WLT-01).
+pub(crate) const WORLD_AXIS: ActionContext = ActionContext {
+    center: CenterMode::LastItem,
+    axis: AxisOrientation::Origin,
+};
+
+/// The `action center` line one of the two buttons turns on, and whether it
+/// is on in `current`.
+pub(crate) fn axes_button(words: &str, current: ActionContext) -> Option<(&'static str, bool)> {
+    let word = words.trim();
+    let word = word.strip_prefix("to:").unwrap_or(word);
+    if word.eq_ignore_ascii_case("world") {
+        return Some(("action center world axis", current == WORLD_AXIS));
+    }
+    let local = NamedMode::named("local").filter(|_| word.eq_ignore_ascii_case("local"))?;
+    Some(("action center local", current.is(local)))
 }
 
 /// One choice of Action Center.
@@ -128,6 +146,9 @@ pub(crate) fn lines(context: &ActionContext) -> Vec<String> {
     }
     if *context == part {
         return vec!["action center part".to_owned()];
+    }
+    if *context == WORLD_AXIS {
+        return vec!["action center world axis".to_owned()];
     }
     if let Some(mode) = context.named_mode() {
         return vec![format!("action center {}", mode.phrase())];

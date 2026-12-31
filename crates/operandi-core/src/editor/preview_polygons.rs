@@ -282,7 +282,7 @@ impl Editor {
                 crate::SmoothShiftPivot::SelectionBox
             }
             (None, C::SelectionBorder) => crate::SmoothShiftPivot::SelectionBorder,
-            (None, C::Origin) => point(DVec3::ZERO),
+            (None, C::Origin | C::LastItem) => point(DVec3::ZERO),
             (None, C::Element(at) | C::Screen(at)) => point(to_local.transform_point3(at.point())),
             (None, C::Parent | C::Pivot) => point(
                 to_local.transform_point3(live.action_frame.map_or(DVec3::ZERO, |f| f.center)),

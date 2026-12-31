@@ -1679,6 +1679,8 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
         "selection_auto_axis" | "selection_center_auto_axis" => CenterMode::SelectionAutoAxis,
         "border" | "selection_border" => CenterMode::SelectionBorder,
         "origin" => CenterMode::Origin,
+        // The World button (WLT-01).
+        "world_axis" => CenterMode::LastItem,
         "local" => CenterMode::Local,
         "part" => {
             let word = |key: &str| o.get(key).and_then(Value::as_str);
@@ -1712,7 +1714,7 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
         }
         _ => {
             return Err(format!(
-                "Unknown action center mode {mode}; use none, auto, selection, selection_auto_axis, border, element, screen, origin, local, part, parent, pivot, pivot_center_parent_axis, item_world, item_local or item_parent"
+                "Unknown action center mode {mode}; use none, auto, selection, selection_auto_axis, border, element, screen, origin, local, part, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent or world_axis"
             ));
         }
     };
@@ -1749,6 +1751,7 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
             }
             CenterMode::Pivot if mode == "item_local" => AxisOrientation::Local,
             CenterMode::Pivot => AxisOrientation::Item,
+            CenterMode::LastItem => AxisOrientation::Origin,
             // Local is each cluster's own centre and its own axes.
             CenterMode::Local => AxisOrientation::Local,
             _ => AxisOrientation::World,
