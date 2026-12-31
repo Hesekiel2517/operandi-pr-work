@@ -23,7 +23,8 @@ picture plane plays without being selected; **Make Inactive Same as Active** in
 **Viewport Properties** turns that off. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
-never opens straight into **Quality**.
+never opens straight into **Quality**. Other settings you
+changed in **Viewport Properties** stay as you left them.
 
 To see the active meshes' polygons flat in one view, press **Numpad =** (on
 keyboards that have it) with the pointer over the view; press it again for
@@ -94,8 +95,10 @@ To put everything back, open **Viewport Properties** (**O**) and choose
 preset. Cycles options stay in your preferences and kit renderer settings
 stay with the scene.
 
-Operandi forgets which settings you changed when it closes. To keep a look,
-save it as a preset or as your **Default for 3D Viewport**.
+The settings you've changed are kept when you close Operandi and open it again.
+What starts fresh is the viewport preset: each viewport opens in **Performance**,
+or in your own **Default for 3D Viewport** if you saved one, so a heavy scene never
+opens straight into a slow view. To use a look in other layouts, save it as a preset.
 
 Every preset starts with
 **Default + Environment** lighting, which leaves out the scene's own lights.
