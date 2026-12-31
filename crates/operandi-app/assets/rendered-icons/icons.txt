@@ -83,6 +83,7 @@ bake-curvature BakeCurvature
 bake-keys BakeKeys
 bake-thickness BakeThickness
 bake-weights BakeWeights
+bend-plus-plus BendPlusPlus
 bezier-instance BezierInstance
 bezier-replica BezierReplica
 bezier-tangent BezierTangent
