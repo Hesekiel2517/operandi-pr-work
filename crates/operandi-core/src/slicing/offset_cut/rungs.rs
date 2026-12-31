@@ -571,7 +571,10 @@ fn join_crowded(
             stuck.extend((from + 1..k).map(|j| rungs[j % n].stop));
             continue;
         }
-        if a.pos.distance(b.pos) > meet
+        // A cross line on a line the strip may not cross stays on it.
+        let free = (from + 1..k).all(|j| !rungs[j % n].end.on_line());
+        if free
+            && a.pos.distance(b.pos) > meet
             && let Some(at) = corner_between(s, seam, way, &first, &last)
         {
             for j in from + 1..k {
