@@ -110,6 +110,22 @@ impl Edit {
         edit
     }
 
+    /// A mesh from nothing, for an item a tool makes. Add points and give it
+    /// its polygons.
+    pub fn new() -> Self {
+        Self {
+            basis: 0,
+            names: Vec::new(),
+            entries: Vec::new(),
+            points: Vec::new(),
+            points_from: None,
+            input_points: 0,
+            points_changed: true,
+            polygons: Some(Polygons::new()),
+            changed: true,
+        }
+    }
+
     /// The points of the result, to move them.
     pub fn points_mut(&mut self) -> &mut [[f64; 3]] {
         self.points_changed = true;
@@ -302,11 +318,14 @@ impl Edit {
         });
     }
 
-    /// The result as a plan, or `None` when nothing changed.
-    pub(crate) fn plan(mut self) -> Option<Plan> {
-        if !(self.changed || self.points_changed || self.polygons.is_some()) {
-            return None;
-        }
+    /// The result, or `None` when nothing changed.
+    pub(crate) fn changes(self) -> Option<Packed> {
+        let changed = self.changed || self.points_changed || self.polygons.is_some();
+        changed.then(|| self.packed())
+    }
+
+    /// The result, changed or not.
+    pub(crate) fn packed(mut self) -> Packed {
         // Once polygons or the number of points change, nothing but the
         // sources says which point is which.
         if self.polygons.is_some() && self.points_from.is_none() {
@@ -335,7 +354,13 @@ impl Edit {
             self.set(stream::STRING_ENDS, domain::NONE, NONE, 0, ends);
             self.set(stream::STRING_BYTES, domain::NONE, NONE, 0, text);
         }
-        Some(Plan::new(self.basis, self.entries))
+        Packed::new(self.basis, self.entries)
+    }
+}
+
+impl Default for Edit {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -347,14 +372,14 @@ fn rows<T>(column: Vec<T>) -> Vec<[T; 1]> {
 
 /// A result packet with every array's place worked out, so that each is
 /// written once, into the memory Operandi gives.
-pub(crate) struct Plan {
+pub(crate) struct Packed {
     basis: u64,
     /// Each array with where its rows and its presence bytes go.
     entries: Vec<(Entry, usize, usize)>,
     pub(crate) bytes: usize,
 }
 
-impl Plan {
+impl Packed {
     fn new(basis: u64, entries: Vec<Entry>) -> Self {
         let mut at = HEADER_BYTES + entries.len() * ENTRY_BYTES;
         let mut place = |bytes: usize| {
@@ -375,7 +400,7 @@ impl Plan {
         }
     }
 
-    /// Writes the packet into `out`: [`Plan::bytes`] zeroed bytes.
+    /// Writes the packet into `out`: [`Packed::bytes`] zeroed bytes.
     pub(crate) fn write(&self, out: &mut [u8]) {
         let mut head = Vec::with_capacity(HEADER_BYTES + self.entries.len() * ENTRY_BYTES);
         head.extend_from_slice(&MAGIC);

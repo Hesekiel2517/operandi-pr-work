@@ -6,6 +6,7 @@ use operandi_kit_api::abi::{
     Buffer, HostV4, KitV4, MESH_EVALUATE_INTRODUCED_IN, MESH_EVALUATE_REVISION, MINOR, MeshCall,
     Status, Text,
 };
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::sync::{Mutex, Once, PoisonError};
 
@@ -54,6 +55,33 @@ pub unsafe fn run(
     name: &str,
     tool: fn(&Call) -> Result<Edit>,
 ) -> Status {
+    // SAFETY: the caller's promise.
+    unsafe {
+        guarded(host, call, name, |call, room| {
+            if let Some(result) = tool(call)?.changes() {
+                result.write(room(result.bytes)?);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Gives a call the memory for its result.
+pub(crate) type Room<'a> = dyn Fn(usize) -> Result<&'a mut [u8]> + 'a;
+
+/// Runs `work` on a call. An error or a panic becomes the sentence Operandi
+/// shows.
+///
+/// # Safety
+///
+/// `host` and `call` are what Operandi gave the kit's function, in a kit
+/// whose [`open`] said OK.
+pub(crate) unsafe fn guarded(
+    host: *const HostV4,
+    call: *const MeshCall,
+    name: &str,
+    work: impl FnOnce(&Call, &Room) -> Result<()>,
+) -> Status {
     // SAFETY: `open` checked that this host has the whole table.
     let host = unsafe { &*host };
     let (Some(reserve), Some(explain)) = (host.reserve_result, host.explain) else {
@@ -61,25 +89,27 @@ pub unsafe fn run(
     };
     // SAFETY: every call has its number.
     let number = unsafe { (&raw const (*call).call).read() };
-    let answer = || -> Result<Status> {
-        // SAFETY: Operandi keeps the call and what it points at until this
-        // function returns, and the `Call` doesn't leave it.
-        let call = unsafe { Call::read(call) }?;
-        let Some(plan) = tool(&call)?.plan() else {
-            return Ok(Status::OK);
-        };
+    let reserved = Cell::new(false);
+    let room = |bytes: usize| {
+        // Asking again would take the first memory away while it is in use.
+        assert!(!reserved.replace(true), "a call has one result");
         let mut out = Buffer {
             data: std::ptr::null_mut(),
             capacity: 0,
         };
         // SAFETY: `out` is a place for the answer.
-        let status = unsafe { reserve(number, plan.bytes as u64, &mut out) };
+        let status = unsafe { reserve(number, bytes as u64, &mut out) };
         if status != Status::OK {
             return Err("There isn't enough memory for the result".into());
         }
-        // SAFETY: Operandi gave this many zeroed bytes, for this call alone.
-        plan.write(unsafe { std::slice::from_raw_parts_mut(out.data, plan.bytes) });
-        Ok(Status::OK)
+        // SAFETY: Operandi gave this many zeroed bytes, for this call alone,
+        // and this is the only time it was asked.
+        Ok(unsafe { std::slice::from_raw_parts_mut(out.data, bytes) })
+    };
+    let answer = || -> Result<()> {
+        // SAFETY: Operandi keeps the call and what it points at until this
+        // function returns, and the `Call` doesn't leave it.
+        work(&unsafe { Call::read(call) }?, &room)
     };
     // A panic must not cross into Operandi's side: it would end the process.
     let answer = catch_unwind(AssertUnwindSafe(answer)).unwrap_or_else(|_| {
@@ -89,14 +119,15 @@ pub unsafe fn run(
             "{name} stopped on a mistake in the kit: {what}"
         )))
     });
-    answer.unwrap_or_else(|error| {
-        let sentence = error.to_string();
-        let text = Text {
-            data: sentence.as_ptr(),
-            count: sentence.len() as u64,
-        };
-        // SAFETY: the text lives through the call; Operandi copies it.
-        unsafe { explain(number, text) };
-        Status::FAILED
-    })
+    let Err(error) = answer else {
+        return Status::OK;
+    };
+    let sentence = error.to_string();
+    let text = Text {
+        data: sentence.as_ptr(),
+        count: sentence.len() as u64,
+    };
+    // SAFETY: the text lives through the call; Operandi copies it.
+    unsafe { explain(number, text) };
+    Status::FAILED
 }

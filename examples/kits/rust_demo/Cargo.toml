@@ -16,3 +16,5 @@ crate-type = ["cdylib"]
 # In a kit of your own, outside this repository:
 # operandi-kit = { git = "https://github.com/operandi3d/operandi" }
 operandi-kit = { path = "../../../crates/operandi-kit" }
+# For what the Pin tool remembers. A kit without such a tool doesn't need it.
+serde = { version = "1", features = ["derive"] }

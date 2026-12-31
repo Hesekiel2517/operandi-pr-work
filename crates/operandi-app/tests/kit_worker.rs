@@ -704,6 +704,7 @@ mod native_mesh {
     use operandi_core::{Face, Mesh};
     use operandi_kit_api::fixture::{EvaluationKind, Request, Target};
     use operandi_kit_api::interaction::Input;
+    use operandi_kit_api::tool_event::{pack, unpack};
     use serde_json::{Value, json};
 
     const BASIS: u64 = 41;
@@ -753,8 +754,10 @@ mod native_mesh {
         built
     }
 
-    /// The Rust example at `source` built in `folder`. It needs no crate
-    /// from outside this repository, so this takes a second and no network.
+    /// The Rust example at `source` built in `folder`. Without network: its
+    /// Cargo.lock names the versions Operandi's own does, which are here
+    /// already. After those change, copy Operandi's over the example's and
+    /// run `cargo metadata` there, which takes out what it doesn't need.
     fn compile_rust(source: &Path, folder: &Path) -> PathBuf {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let compiled = Command::new(cargo)
@@ -954,6 +957,10 @@ OP_EXPORT OpStatus op_mesh_evaluate_poke(const OpHostV4 *host, const OpMeshCall 
         /// packet `packet` (empty: one the kit already has).
         fn call(&mut self, callback: &str, arguments: Value, packet: &[u8]) -> Vec<u8> {
             let request = self.request(callback, arguments);
+            self.exchange(&request, packet)
+        }
+
+        fn exchange(&mut self, request: &Request, packet: &[u8]) -> Vec<u8> {
             let page = (!packet.is_empty()).then(|| {
                 let page = operandi_kit_worker::publish(
                     self.worker.pages(),
@@ -975,6 +982,17 @@ OP_EXPORT OpStatus op_mesh_evaluate_poke(const OpHostV4 *host, const OpMeshCall 
             let bytes = self.worker.pages().read(page).unwrap().as_ref().to_vec();
             self.worker.pages().release(page);
             bytes
+        }
+
+        /// What the event tool `callback` answers when it is told `told`.
+        fn hear(&mut self, callback: &str, told: &Value) -> Value {
+            let mut request = self.request(callback, json!({}));
+            request.target = Target::Evaluate {
+                callback: callback.into(),
+                kind: EvaluationKind::ToolEvent,
+            };
+            let answer = self.exchange(&request, &pack(&told.to_string(), &[]));
+            serde_json::from_str(unpack(&answer).unwrap().0).unwrap()
         }
 
         /// What `callback` makes of `mesh` with polygon 1 selected.
@@ -1076,6 +1094,45 @@ OP_EXPORT OpStatus op_mesh_evaluate_poke(const OpHostV4 *host, const OpMeshCall 
             assert_eq!(uvs[1][..2], mesh.uv_maps["Texture"][1][..2]);
             assert_eq!(uvs[1][2], None);
             assert_eq!(new.attributes.point_weights, mesh.attributes.point_weights);
+        }
+    }
+
+    /// Pin puts a locator where it is clicked. What it remembers comes back
+    /// from Operandi, so an older state is an Undo.
+    #[test]
+    fn a_compiled_tool_hears_clicks_and_remembers_only_its_state() {
+        // C writes 2.0 as 2.
+        let spot = |answer: &Value, entry: usize| -> [f64; 3] {
+            let position = &answer["plan"][entry]["position"];
+            std::array::from_fn(|axis| position[axis].as_f64().unwrap())
+        };
+        for language in DEMOS {
+            let mut kit = Session::new("pin", language);
+            let mut hear = |event: Value, state: &Value| {
+                let told = json!({"values": {}, "seconds": null, "input": null,
+                    "context": {"item": null}, "event": event, "state": state});
+                kit.hear("pin", &told)
+            };
+            let at = |x: f64| json!({"kind": "press", "position": [x, 0.5, 0.0]});
+            let first = hear(at(1.0), &Value::Null);
+            let second = hear(at(2.0), &first["state"]);
+            assert_eq!(second["plan"].as_array().unwrap().len(), 2, "{language}");
+            assert_eq!(spot(&second, 1), [2.0, 0.5, 0.0]);
+            assert_eq!(second["plan"][1]["type"], "locator");
+            assert_eq!(second["draw"][1]["role"], "handle");
+            let hold = json!({"kind": "press", "handle": 0, "position": [1.0, 0.5, 0.0]});
+            let held = hear(hold, &second["state"]);
+            let drag = json!({"kind": "drag", "handle": 0, "position": [7.0, 0.0, 0.0]});
+            let moved = hear(drag, &held["state"]);
+            assert_eq!(spot(&moved, 0), [7.0, 0.0, 0.0]);
+            assert_eq!(hear(json!({"kind": "release"}), &moved["state"]), json!({}));
+            let key = json!({"kind": "key", "key": "backspace"});
+            let fewer = hear(key, &moved["state"]);
+            assert_eq!(fewer["plan"].as_array().unwrap().len(), 1);
+            // Back at the first state, whatever came after it.
+            let again = hear(at(3.0), &first["state"]);
+            assert_eq!(spot(&again, 0), [1.0, 0.5, 0.0]);
+            assert_eq!(again["plan"].as_array().unwrap().len(), 2);
         }
     }
 
