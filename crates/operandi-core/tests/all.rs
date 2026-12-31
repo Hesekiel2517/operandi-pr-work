@@ -1596,6 +1596,8 @@ mod spikey_clean_spec;
 mod splat_deformers;
 #[path = "splat_items.rs"]
 mod splat_items;
+#[path = "spline_nodes.rs"]
+mod spline_nodes;
 #[path = "stab01_history_policy.rs"]
 mod stab01_history_policy;
 #[path = "stab02_ownership.rs"]

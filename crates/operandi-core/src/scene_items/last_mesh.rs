@@ -265,6 +265,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::AddLattice(_)
             | Command::CommandRegion(_)
             | Command::AddMeshWrap(_)
+            | Command::AddSplineNodes(_)
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

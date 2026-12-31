@@ -203,6 +203,7 @@ fn the_add_browser_offers_the_specs_deformers() {
         "Magnet",
         "Lattice",
         "Spline Deformer",
+        "Spline Nodes",
         "Bezier Deformer",
         "Curve Constraint",
         "Wrap",

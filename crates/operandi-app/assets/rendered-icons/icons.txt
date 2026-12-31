@@ -194,6 +194,7 @@ deformer-magnet DeformerMagnet
 deformer-mdd-file DeformerMddFile
 deformer-morph DeformerMorph
 deformer-rotation DeformerRotation
+deformer-spline DeformerSpline
 deformer-transform DeformerTransform
 deformer-twist DeformerTwist
 diagonal-redirect DiagonalRedirect

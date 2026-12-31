@@ -1,13 +1,16 @@
-//! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..15): its commands'
-//! state, and the Lattice and Wrap windows. The buttons are plain form buttons
+//! The Setup set's Deformers tab (DEFORMERS.md, DFT-01..19): its commands'
+//! state, and the Lattice, Wrap and Spline windows. The buttons are plain form buttons
 //! (`toolbox.setup.deformers.json`); core's `add_deformer.rs` does the work.
 use crate::command_handlers::{Commands, on_words};
 use crate::form::{Row, Unit};
 use crate::*;
-use operandi_core::add_deformer::{LatticeSetup, MOST_DIVISIONS, TabDeformer};
+use operandi_core::add_deformer::{
+    LatticeSetup, MOST_DIVISIONS, MOST_NODES, SplineSetup, TabDeformer,
+};
 use operandi_core::command_runtime::CommandState;
 
 const LATTICE: &str = "deform.lattice.create";
+const SPLINE: &str = "deform.spline.create";
 const WRAP: &str = "deform.wrap.create";
 
 /// The open Lattice window and the items its Parent to list names, after
@@ -60,7 +63,81 @@ impl WrapDialog {
     }
 }
 
+/// The command line the Spline window's values make.
+fn spline_line(v: &form::Values) -> String {
+    if v.bool("useMesh") {
+        return format!("{SPLINE} useMesh:true");
+    }
+    format!(
+        "{SPLINE} number:{} axis:{} length:{}",
+        v.number("number"),
+        ["x", "y", "z"][v.choice("axis").min(2)],
+        v.number("length"),
+    )
+}
+
 impl Operandi {
+    /// Opens the Spline window; nothing is made before OK (DFT-10).
+    fn ask_spline(&mut self) {
+        if self.spline_dialog.is_some() {
+            return;
+        }
+        if self.has_modal() {
+            self.status = "Close the open dialog before Spline".into();
+            return;
+        }
+        let (number, axis, length) = match self.editor.spline_start() {
+            Ok(SplineSetup::Along {
+                number,
+                axis,
+                length,
+            }) => (number, axis, length),
+            Ok(SplineSetup::MeshCurve) => return,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let along = form::When::Unchecked("useMesh");
+        let rows = vec![
+            Row::check("useMesh", "Use Selected Mesh", false)
+                .fresh()
+                .tip("Put a node on each point of the selected mesh's curve"),
+            Row::number("number", "Number", Unit::Count, f64::from(number))
+                .range(2., f64::from(MOST_NODES))
+                .when(along.clone())
+                .tip("How many nodes"),
+            Row::choice("axis", "Axis", &["X", "Y", "Z"], axis)
+                .fresh()
+                .when(along.clone())
+                .tip("The nodes lie along this axis, around the middle of the scene"),
+            Row::number("length", "Length", Unit::Distance, length)
+                .fresh()
+                .when(along)
+                .tip("From the first node to the last"),
+        ];
+        self.spline_dialog = Some(self.form_dialog("Spline", rows));
+    }
+
+    /// The open Spline window, once per frame.
+    pub(crate) fn show_spline_dialog(&mut self, ctx: &Context) {
+        let Some(mut form) = self.spline_dialog.take() else {
+            return;
+        };
+        match self.show_form(ctx, &mut form) {
+            form::Outcome::Cancel => self.status = "Spline canceled; nothing changed".into(),
+            form::Outcome::Ok => {
+                self.remember_form(&form);
+                let line = spline_line(&form.values);
+                if let Err(e) = self.execute_reporting(self.history.ui_source, &line) {
+                    form.error = Some(e);
+                    self.spline_dialog = Some(form);
+                }
+            }
+            _ => self.spline_dialog = Some(form),
+        }
+    }
+
     /// Opens the Wrap window; nothing is made before OK (DFT-10).
     fn ask_wrap(&mut self) {
         if self.wrap_dialog.is_some() {
@@ -195,6 +272,19 @@ pub(crate) fn register(r: &mut Commands) {
             a.headless_command(c.line);
         }
     });
+    on_words(r, &[SPLINE], |a, c| {
+        if c.rest.trim().is_empty() {
+            a.ask_spline();
+        } else {
+            a.headless_command(c.line);
+        }
+    });
+    r.answer(SPLINE, |a, _| {
+        let mut state = CommandState::unless(a.editor.lattice_target().err().as_deref());
+        state.on = a.spline_dialog.is_some();
+        state
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     on_words(r, &[WRAP], |a, c| {
         if c.rest.trim().is_empty() {
             a.ask_wrap();

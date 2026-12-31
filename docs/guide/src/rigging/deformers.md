@@ -1,4 +1,4 @@
-<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap, deform.spline.create, Spline ; template: panel ; since: 0.1.0 -->
 # Deformers
 
 A **deformer** bends, twists or moves a mesh without changing its own points, so
@@ -22,6 +22,7 @@ first the mesh looks the same, because the effector hasn't moved yet.
 | **Bind…** | Binds the mesh to a skeleton (needs **Setup**) |
 | **Transform** | Moves, turns and scales the mesh with the effector |
 | **Rotation** | Turns the mesh with the effector |
+| **Spline…** | Bends the mesh along a row of nodes you can drag |
 | **Bend** | Bends the mesh |
 | **Twist** | Twists the mesh around the effector |
 | **Magnet** | Pulls the points near the effector along with it |
@@ -33,6 +34,33 @@ first the mesh looks the same, because the effector hasn't moved yet.
 Each click is one undo step. The new deformer goes on top of the mesh's Mesh
 Stack, after the ones it already has. Its settings are in
 [Mesh Stack tool steps](../panels/mesh-stack-tool-steps.md).
+
+## The Spline window
+
+**Spline…** lays a row of **nodes** along the mesh, with a smooth curve through
+them. Drag a node and the mesh bends with the curve.
+
+| Name | What it does | Default |
+|---|---|---|
+| **Use Selected Mesh** | Puts a node on each point of the selected mesh's own curve instead; the other rows are then not used | off |
+| **Number** | How many nodes, 2 to 100 | 3 |
+| **Axis** | The direction the row runs in | the mesh's longest side |
+| **Length** | From the first node to the last | the mesh's length that way |
+
+The row is made around the middle of the scene. The nodes are ordinary locators:
+select one, then move it.
+
+- Each part of the mesh follows the nearest place on the curve. Parts past the ends
+  go straight on, so they move too.
+- If the curve doesn't lie right, turn on **Setup** and move the nodes there. That
+  moves the row without bending the mesh. Turn **Setup** off again to bend.
+- **Elastic** in the step's properties: at 100% the mesh stretches along with the
+  curve, at 0% it keeps its length.
+- The curve shows while the mesh or a node is selected. The dimmer line is the curve
+  from Setup.
+
+To follow a curve you drew in another mesh, add the **Spline Deformer** step in the
+Mesh Ops list instead.
 
 ## The Lattice window
 

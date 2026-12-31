@@ -117,6 +117,7 @@ pub(crate) mod meshop_set_vertex_normals;
 pub(crate) mod meshop_set_weight;
 pub(crate) mod meshop_smooth_weight;
 pub(crate) mod meshop_spline_deformer;
+pub mod meshop_spline_nodes;
 pub mod meshop_stash;
 pub(crate) mod meshop_strand_ground;
 pub mod meshop_strand_grow;

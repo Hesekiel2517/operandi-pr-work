@@ -947,6 +947,8 @@ operandi_state! {
     region_meshes: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
     /// Its Wrap window.
     wrap_dialog: Option<items::deformers_tab::WrapDialog>,
+    /// And its Spline window.
+    spline_dialog: Option<form::Dialog>,
     /// The Rename tab's fields (rename_tab.rs).
     rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
@@ -3208,6 +3210,7 @@ impl Operandi {
             (self.set_part.is_some(), "Set Part dialog"),
             (self.lattice_dialog.is_some(), "Lattice dialog"),
             (self.wrap_dialog.is_some(), "Wrap dialog"),
+            (self.spline_dialog.is_some(), "Spline dialog"),
             (
                 self.assign_region_dialog.is_some(),
                 "Assign Command Region dialog",
@@ -4055,6 +4058,7 @@ impl Operandi {
         self.show_lattice_dialog(ctx);
         self.show_assign_region_dialog(ctx);
         self.show_wrap_dialog(ctx);
+        self.show_spline_dialog(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);

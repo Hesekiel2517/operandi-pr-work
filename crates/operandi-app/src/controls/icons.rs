@@ -788,6 +788,8 @@ pub enum Icon {
     ExportObj,
     ExportUsdz,
     CageDeformer,
+    /// Deformers tab: Spline.
+    DeformerSpline,
     /// Deformers tab: MDD File.
     DeformerMddFile,
     /// Deformers tab: Morph.
@@ -1694,6 +1696,7 @@ icon_files! {
     ExportObj => "export-obj",
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
+    DeformerSpline => "deformer-spline",
     DeformerMddFile => "deformer-mdd-file",
     DeformerMorph => "deformer-morph",
     DeformerLattice => "deformer-lattice",

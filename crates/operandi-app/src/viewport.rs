@@ -140,6 +140,7 @@ mod select_through_tests;
 mod selection_highlight_tests;
 #[cfg(test)]
 mod sketch_extrude_stroke_tests;
+pub(crate) mod spline_nodes_view;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;

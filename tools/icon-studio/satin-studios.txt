@@ -176,6 +176,7 @@ deformer-lattice satin-charcoal
 deformer-magnet satin-charcoal
 deformer-morph satin-charcoal
 deformer-rotation satin-charcoal
+deformer-spline satin-charcoal
 deformer-transform satin-charcoal
 deformer-twist satin-charcoal
 diagonal-redirect satin-silver
