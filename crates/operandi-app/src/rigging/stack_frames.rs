@@ -903,7 +903,8 @@ impl Operandi {
         // flow's sides (the mockup's Fixed sides on a stack).
         built.model.fixed_sides.extend(carried.iter().cloned());
         built.model.moves_alone.extend(carried.iter().cloned());
-        built.model.carries.insert(BoxId::new(&key), carried);
+        let carries = &mut built.model.carries;
+        carries.entry(BoxId::new(&key)).or_default().extend(carried);
         for w in built.model.wires.iter_mut() {
             for end in [&mut w.from, &mut w.to] {
                 if end.node.0 == key

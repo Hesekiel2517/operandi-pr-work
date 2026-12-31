@@ -56,6 +56,7 @@ pub mod graph_group_arrange;
 pub mod graph_group_ports;
 pub mod graph_groups;
 pub mod graph_names;
+pub mod graph_port_attach;
 pub mod graph_ports;
 pub mod graph_query;
 pub mod ik;

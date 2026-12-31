@@ -16,55 +16,34 @@
 //! cut and deleted. The receiving one gone, the port is unbound; a giving
 //! one gone, that input is no longer fed.
 
-use crate::controls::unavailable::Gate;
 use crate::node_canvas::canvas::BoxFrame;
 use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
 };
-use crate::node_canvas::view::Transform;
 use crate::*;
 use operandi_core::rigging::composed_ports;
+use operandi_core::rigging::graph_port_attach::{self, LABEL_GAP, LABEL_SIZE, pin_size};
 use operandi_core::rigging::graph_ports::{self, GraphPort};
 use operandi_core::rigging::schematic_elbows;
 use operandi_core::schematic_layout::ADD;
 use operandi_core::schematic_pages::{PageId, PageView};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A port being named, before Create.
+/// A port to make from an output (NG-188).
 #[derive(Clone, Debug)]
 pub(crate) struct PortDraft {
     /// The output it is made from.
     pub(crate) from: PortRef,
-    /// Where the wire was dropped, on the page and on screen.
+    /// Where the wire was dropped, on the page.
     pub(crate) at: [f32; 2],
-    pub(crate) screen: Pos2,
     pub(crate) name: String,
     pub(crate) global: bool,
-}
-
-/// An input looking for a nodegraph port to use (NG-189): the list of
-/// ports, opened where its wire was let go.
-#[derive(Clone, Debug)]
-pub(crate) struct PortChoice {
-    /// The input to feed.
-    pub(crate) to: PortRef,
-    pub(crate) at: [f32; 2],
-    pub(crate) screen: Pos2,
-    pub(crate) search: String,
 }
 
 /// The instance's port name on its box: a receiving one's input, a
 /// giving one's output.
 const IN_PORT: &str = "in";
 const OUT_PORT: &str = "out";
-/// The instance's height in a horizontal flow, in page units.
-const BOX_H: f32 = 20.;
-/// The name's text size, and the room between the ring and the name, in
-/// page units.
-const LABEL_SIZE: f32 = 12.;
-const LABEL_GAP: f32 = 4.;
-/// Average width of a name character, in page units, to size the pin.
-const CHAR_W: f32 = 7.;
 /// The dashed ring around the instance's dot: radius, dash and gap, in
 /// page units, and how much wider a global port's ring is (NG-127c).
 const RING_RADIUS: f32 = 8.;
@@ -72,8 +51,6 @@ const RING_DASH: f32 = 2.5;
 const RING_GAP: f32 = 2.;
 const RING_GLOBAL: f32 = 2.5;
 const RING_STROKE: f32 = 1.2;
-/// The dialog's width, in points.
-const DIALOG_W: f32 = 180.;
 /// The port properties box's width, and its room from the canvas's
 /// edges, in points.
 const PROPS_W: f32 = 200.;
@@ -151,20 +128,6 @@ fn ring_radius(global: bool) -> f32 {
     RING_RADIUS + if global { RING_GLOBAL } else { 0. }
 }
 
-/// A pin's page size: the ring beside its name in a horizontal flow, above
-/// or below it in a vertical one, so the name never crosses the ring.
-fn pin_size(name: &str, vertical: bool) -> [f32; 2] {
-    let text = CHAR_W * name.chars().count() as f32;
-    let ring = RING_RADIUS + RING_GLOBAL;
-    if vertical {
-        // The dashed link starts at the label end of the box. Leave room
-        // for the font's line height and a gap before that edge.
-        [text.max(2. * ring), ring + LABEL_SIZE + 2. * LABEL_GAP]
-    } else {
-        [ring + LABEL_GAP + text, BOX_H]
-    }
-}
-
 /// A feed's node and channel.
 fn split_feed(f: &str) -> Option<(&str, &str)> {
     f.split_once('|')
@@ -225,6 +188,11 @@ pub(super) fn add_instances(
                 continue;
             }
             let key = graph_ports::instance_key(p.id, n);
+            // NG-189a: it goes along when its node is dragged.
+            if let Some(node) = graph_port_attach::owner(p, i) {
+                let carried = built.model.carries.entry(BoxId::new(node)).or_default();
+                carried.push(BoxId::new(key.clone()));
+            }
             let picked = selected.contains(&key);
             built
                 .model
@@ -398,75 +366,6 @@ pub(super) fn paint_ring(f: &BoxFrame, ring: RingLook, vertical: bool) {
     );
 }
 
-/// What the new port's dialog was closed with.
-enum DraftPick {
-    None,
-    Close,
-    Create,
-    /// Another instance of the port this output already feeds (NG-188).
-    Another(u64),
-    /// Bind this unbound port to the output (NG-69).
-    Bind(u64),
-}
-
-/// The output already feeds a port: offer another instance of it.
-fn another_form(ui: &mut Ui, id: u64, name: &str) -> DraftPick {
-    ui.strong("Nodegraph port");
-    let label = format!("Place another instance of \"{name}\"");
-    if ui.button(label).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        return DraftPick::Another(id);
-    }
-    if ui.button("Cancel").clicked() {
-        return DraftPick::Close;
-    }
-    DraftPick::None
-}
-
-/// A new port's name and scope, then the unbound ports it could bind.
-fn new_port_form(ui: &mut Ui, draft: &mut PortDraft, unbound: &[(u64, String)]) -> DraftPick {
-    let mut pick = DraftPick::None;
-    ui.strong("New nodegraph port");
-    let field = ui.add(
-        crate::controls::field_edit::singleline(&mut draft.name)
-            .hint_text("Name")
-            .desired_width(f32::INFINITY),
-    );
-    crate::controls::numeric_tab::register(ui, &field, Some(&draft.name));
-    field.request_focus();
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut draft.global, false, "Local")
-            .on_hover_text("Usable on this level only");
-        ui.radio_value(&mut draft.global, true, "Global")
-            .on_hover_text("Also usable inside the groups on this level");
-    });
-    let empty = draft.name.trim().is_empty();
-    ui.horizontal(|ui| {
-        let ok = ui.gated(
-            empty.then_some("Give the port a name"),
-            egui::Button::new("Create"),
-        );
-        if ok.clicked() {
-            pick = DraftPick::Create;
-        }
-        if ui.button("Cancel").clicked() {
-            pick = DraftPick::Close;
-        }
-    });
-    if !empty && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        pick = DraftPick::Create;
-    }
-    if !unbound.is_empty() {
-        ui.separator();
-        ui.weak("Or bind an unbound port");
-        for (id, name) in unbound {
-            if ui.button(format!("Bind \"{name}\"")).clicked() {
-                pick = DraftPick::Bind(*id);
-            }
-        }
-    }
-    pick
-}
-
 /// The line mapping a channel dragged out of the "+" menu as an output
 /// when it isn't on the node yet.
 fn map_first(view: &PageView, from: &PortRef) -> Vec<String> {
@@ -485,86 +384,26 @@ fn map_first(view: &PageView, from: &PortRef) -> Vec<String> {
 }
 
 impl Operandi {
-    /// A wire from an output let go on empty background: ask for the new
-    /// port's name and scope (NG-188).
-    pub(super) fn schematic_port_draft(&mut self, from: &PortRef, screen: Pos2, t: Transform) {
-        if from.side != Side::Output {
-            return;
-        }
-        let at = t.to_page(screen);
-        let name = graph_ports::default_name(&self.editor.scene, &from.node.0, &from.port);
-        self.schematic.port_draft = Some(PortDraft {
-            from: from.clone(),
-            at: [at.x.round(), (at.y - BOX_H / 2.).round()],
-            screen,
-            name,
-            global: false,
-        });
-    }
-
-    /// The new port's dialog: name, Local or Global, Create or Cancel;
-    /// Enter creates, Esc cancels. An output that already feeds a port
-    /// offers another instance of it instead (NG-188), and unbound ports
-    /// can be bound to it (NG-69).
-    pub(super) fn schematic_port_dialog(
+    /// Another instance of port `id`, feeding nothing yet, at `at`.
+    pub(super) fn schematic_port_another_lines(
         &mut self,
-        ui: &Ui,
+        page: PageId,
         view: &PageView,
-        page: Option<PageId>,
-        lines: &mut Vec<String>,
-    ) {
-        let (Some(mut draft), Some(page)) = (self.schematic.port_draft.take(), page) else {
-            return;
-        };
-        let scene = &self.editor.scene;
-        let from = (&draft.from.node.0, &draft.from.port);
-        let existing =
-            graph_ports::port_from(scene, from.0, from.1).map(|p| (p.id, p.name.clone()));
-        let unbound: Vec<(u64, String)> = graph_ports::ports(scene)
-            .iter()
-            .filter(|p| !p.is_bound(&view.schematic))
-            .map(|p| (p.id, p.name.clone()))
-            .collect();
-        let mut pick = DraftPick::None;
-        egui::Area::new(egui::Id::new("schematic-ng-port"))
-            .fixed_pos(draft.screen)
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                super::schematic_menu_list::menu_frame(ui).show(ui, |ui| {
-                    ui.set_width(DIALOG_W);
-                    pick = match &existing {
-                        Some((id, name)) => another_form(ui, *id, name),
-                        None => new_port_form(ui, &mut draft, &unbound),
-                    };
-                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        pick = DraftPick::Close;
-                    }
-                });
-            });
-        let out = match pick {
-            DraftPick::None => {
-                self.schematic.port_draft = Some(draft);
-                return;
-            }
-            DraftPick::Close => return,
-            DraftPick::Create => self.schematic_port_create_lines(page, view, &draft),
-            DraftPick::Another(id) => {
-                let mut out = vec![];
-                let line = format!(
-                    "operandi.graph.ngPortPlace port:{id} workspace:{{ws}} at:{}/{}",
-                    draft.at[0], draft.at[1]
-                );
-                self.schematic_on_page(page, view, line, &mut out);
-                out
-            }
-            DraftPick::Bind(id) => self.schematic_port_bind_lines(page, view, id, &draft),
-        };
-        lines.extend(out);
+        id: u64,
+        at: [f32; 2],
+    ) -> Vec<String> {
+        let mut out = vec![];
+        let line = format!(
+            "operandi.graph.ngPortPlace port:{id} workspace:{{ws}} at:{}/{}",
+            at[0], at[1]
+        );
+        self.schematic_on_page(page, view, line, &mut out);
+        out
     }
 
     /// Create: the port, with its source mapped as an output first when
     /// it came from the "+" menu and isn't on the node yet. One undo step.
-    fn schematic_port_create_lines(
+    pub(super) fn schematic_port_create_lines(
         &mut self,
         page: PageId,
         view: &PageView,
@@ -587,7 +426,7 @@ impl Operandi {
     /// Bind: the unbound port takes this output as its source, with its
     /// receiving instance at the drop, and the source is wired again to
     /// every input its giving instances fed (NG-67, NG-69). One undo step.
-    fn schematic_port_bind_lines(
+    pub(super) fn schematic_port_bind_lines(
         &mut self,
         page: PageId,
         view: &PageView,
@@ -647,21 +486,6 @@ impl Operandi {
         });
     }
 
-    /// An input's wire let go on empty background: list the ports it can
-    /// use (NG-173, NG-189).
-    pub(super) fn schematic_port_choice_open(&mut self, to: &PortRef, screen: Pos2, t: Transform) {
-        if to.side != Side::Input || graph_ports::ports(&self.editor.scene).is_empty() {
-            return;
-        }
-        let at = t.to_page(screen);
-        self.schematic.port_choice = Some(PortChoice {
-            to: to.clone(),
-            at: [at.x.round(), (at.y - BOX_H / 2.).round()],
-            screen,
-            search: String::new(),
-        });
-    }
-
     /// The lines that feed `to` from port `id`: the rig wire from the
     /// port's source (NG-67), then a new giving instance at `at`, or one
     /// more input for `instance`. One undo step.
@@ -715,110 +539,6 @@ impl Operandi {
             ),
         }
         super::schematic_select::folded("Use Nodegraph Port", out)
-    }
-
-    /// The list of ports for an input: search, then the ports by name,
-    /// greyed with the reason when they can't feed it. Picking one places
-    /// a giving instance where the wire was let go.
-    pub(super) fn schematic_port_choice(
-        &mut self,
-        ui: &Ui,
-        view: &PageView,
-        page: Option<PageId>,
-        lines: &mut Vec<String>,
-    ) {
-        use super::schematic_channel_pick::PickRow;
-        use super::schematic_menu_list::{MENU_W, RowLook, menu_frame, menu_row, scrolled_rows};
-        let (Some(mut choice), Some(page)) = (self.schematic.port_choice.take(), page) else {
-            return;
-        };
-        let needle = choice.search.to_lowercase();
-        let rows: Vec<(u64, PickRow, Color32)> = graph_ports::ports(&self.editor.scene)
-            .iter()
-            .filter(|p| p.name.to_lowercase().contains(&needle))
-            .map(|p| {
-                let refused = (p.node == choice.to.node.0)
-                    .then(|| "It comes from this node: it would read itself back".to_owned());
-                let colour = view
-                    .schematic
-                    .nodes
-                    .iter()
-                    .find(|n| n.key == p.node)
-                    .map_or(ui.visuals().weak_text_color(), |n| {
-                        let look = super::schematic_display::NodeLook {
-                            scene: &self.editor.scene,
-                            compact: false,
-                            expanded: None,
-                            metrics: &Default::default(),
-                            vertical: false,
-                        };
-                        crate::node_canvas::port_icons::card_colour(
-                            &look.port_type(n, &p.channel, true),
-                        )
-                    });
-                (
-                    p.id,
-                    PickRow {
-                        name: p.name.clone(),
-                        refused,
-                    },
-                    colour,
-                )
-            })
-            .collect();
-        let pointer = ui.input(|i| i.pointer.latest_pos());
-        let mut chosen = None;
-        let shown = egui::Area::new(egui::Id::new("schematic-ng-port-choice"))
-            .fixed_pos(choice.screen)
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                menu_frame(ui).show(ui, |ui| {
-                    ui.set_width(MENU_W);
-                    let field = ui.add(
-                        crate::controls::field_edit::singleline(&mut choice.search)
-                            .hint_text("Search ports")
-                            .frame(false)
-                            .desired_width(f32::INFINITY),
-                    );
-                    crate::controls::numeric_tab::register(ui, &field, Some(&choice.search));
-                    field.request_focus();
-                    ui.separator();
-                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        chosen = rows.iter().find(|r| r.1.refused.is_none()).map(|r| r.0);
-                    }
-                    scrolled_rows(ui, rows.len(), |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.;
-                        if rows.is_empty() {
-                            ui.weak("No nodegraph ports");
-                        }
-                        for (id, row, colour) in &rows {
-                            let look = RowLook {
-                                input: false,
-                                held: false,
-                                pointer,
-                                dot: Some(*colour),
-                            };
-                            if menu_row(ui, row, &look).clicked {
-                                chosen = Some(*id);
-                            }
-                        }
-                    });
-                });
-            });
-        let menu = shown.response.rect;
-        if let Some(id) = chosen {
-            let out = self.schematic_port_feed_lines(page, view, id, None, &choice.to, choice.at);
-            lines.extend(out);
-            return;
-        }
-        let cancel = ui.input(|i| {
-            i.key_pressed(egui::Key::Escape)
-                || (i.pointer.any_pressed()
-                    && i.pointer.press_origin().is_some_and(|p| !menu.contains(p)))
-        });
-        if !cancel {
-            self.schematic.port_choice = Some(choice);
-        }
     }
 
     /// A wire from a giving instance let go on an input: one more input

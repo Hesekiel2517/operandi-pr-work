@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 21, 2026-12-29** (a stack's Result node isn't drawn: a step is wired straight to its `mesh` output, and wiring an earlier one there ends the stack at it, NG-467a; Turn Off / Turn On and Freeze All in the menus, NG-288; **Draft 20, 2026-12-29**: a Node Material level's ports in two columns, built, NG-272; **Draft 19, 2026-12-28**: values edit on a Node Material's graph, a colour's row showing its swatch, NG-311c; **Draft 18, 2026-12-28**: a stack in its own tab shows its ports in two columns at the canvas's edges like a group, Result always on `mesh`, in place of the linked mesh and item nodes, NG-467; the same for material levels, ending in the material output, NG-272; **Draft 17, 2026-12-27**: a Mesh Stack level selects like the rig: Shift / Cmd click, box, lasso, moving a selection, Cut, Delete on several, NG-462a; **Draft 16, 2026-12-27**: tool presets select like the rig: click, Shift / Cmd click, box, lasso, moving a selection, Delete on several layers, NG-297; **Draft 15, 2026-12-27**: a selection or falloff node shows its settings in Properties, NG-287b; double-click never opens a stack, only the go-in mark does, NG-464, NG-465; a step value can be mapped on both sides, NG-17b; a step value's Properties / Channels menu maps it on its step, NG-288c; a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 22, 2026-12-31** (Operation is a row and an `integer` port, NG-261b; Expression takes inputs A, B, C… and a multi-line formula, NG-261c; the Add lists for a stack's selection and falloff wires, NG-284; **Draft 21, 2026-12-29**: a stack's Result node isn't drawn: a step is wired straight to its `mesh` output, and wiring an earlier one there ends the stack at it, NG-467a; Turn Off / Turn On and Freeze All in the menus, NG-288; **Draft 20, 2026-12-29**: a Node Material level's ports in two columns, built, NG-272; **Draft 19, 2026-12-28**: values edit on a Node Material's graph, a colour's row showing its swatch, NG-311c; **Draft 18, 2026-12-28**: a stack in its own tab shows its ports in two columns at the canvas's edges like a group, Result always on `mesh`, in place of the linked mesh and item nodes, NG-467; the same for material levels, ending in the material output, NG-272; **Draft 17, 2026-12-27**: a Mesh Stack level selects like the rig: Shift / Cmd click, box, lasso, moving a selection, Cut, Delete on several, NG-462a; **Draft 16, 2026-12-27**: tool presets select like the rig: click, Shift / Cmd click, box, lasso, moving a selection, Delete on several layers, NG-297; **Draft 15, 2026-12-27**: a selection or falloff node shows its settings in Properties, NG-287b; double-click never opens a stack, only the go-in mark does, NG-464, NG-465; a step value can be mapped on both sides, NG-17b; a step value's Properties / Channels menu maps it on its step, NG-288c; a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -78,9 +78,34 @@ disagree, the specs win until we've talked.
   scale.
 - **NG-261** A modifier's settings (Math operation, Expression formula,
   Clamp limits) show in Properties (NG-221). PR #1196 adds the first
-  two on the canvas. On an expanded node, an unwired input shows and edits
+  two on the canvas; NG-261b and NG-261c say how both show now. On an
+  expanded node, an unwired input shows and edits
   the setting it reads (NG-95), and a wired one shows the number it
   receives. An input with no setting reads 0 and shows no value.
+- **NG-261b** **Operation is a row and a port** (Sylvain, 2026-12-31). A
+  Math, Math Multi or Logic node shows its Operation on the node
+  (NG-95a), and it can be wired as an `integer` (NG-25b), so one channel
+  can switch what several nodes compute. The wire is stored with the
+  node's other wires.
+- **NG-261c** **Expression** (Sylvain, 2026-12-31; replaces one input per
+  name found in the formula). The node takes inputs **A, B, C…** that
+  grow like a Math Multi's (NG-25a), and one text, its **formula**, that
+  uses them as variables:
+  - `Out` is what the formula gives with the values A, B, C… have at that
+    moment. Capital letters are the inputs; `e`, `pi`, `time` and `frame`
+    stay built in. A letter with no wire reads its own value, 0 at first;
+  - the formula is edited in Properties, in a **text field of several
+    lines**; a line break counts as a space. It is applied when the field
+    is left or with Cmd+Enter (Ctrl+Enter), as one undo step; Esc puts
+    the old text back;
+  - a formula **with a mistake is kept as typed**: the node is drawn
+    broken (red, NG-100), its tooltip and Properties say what is wrong
+    and where. Until it is fixed the node counts as turned off, so the
+    channels it drives show their own value. An empty formula gives 0
+    and isn't a mistake;
+  - a scene made before this rule keeps its formula, its named inputs
+    (`speed`) and their wires, and gives the same result. A named input
+    stays until its wire is removed and the formula no longer uses it.
 - **NG-261a** **A plain link is a wire** (Sylvain, 2026-12-16). A direct
   link (one channel copies another) has no node: it is drawn as a wire
   from the driver item's channel to the driven item's channel. Deleting
@@ -168,7 +193,9 @@ disagree, the specs win until we've talked.
     **Color**, so Value's Math is the only "Math" in the menu
     (Sylvain, 2026-12-26). Invert (a number node) moves to Value.
   - **Expression isn't offered on materials**: MaterialX has no node
-    for a formula.
+    for a formula. An option of a material node shows as a row
+    (NG-95a); it is a fixed setting of a MaterialX node, so it can't be
+    wired (NG-25b).
   - **They calculate as MaterialX does** (Sylvain, 2026-12-25), which
     differs from the rig only at the edges: Blend isn't held between 0
     and 1; when Min is above Max, Max wins; Switch picks among A … J by
@@ -487,6 +514,10 @@ second view of that stack.
   `falloff` input, chained the same way (several falloffs multiply).
   Sharing works as for selections. Deformers' **Influence** stays a
   setting of the deformer, not a wire.
+  A selection's or falloff's wire let go on empty space lists the ones
+  that can feed it, as the Mesh Stack list's own add rows do (NG-173;
+  Sylvain, 2026-12-31): on a step's input the one picked goes on top of
+  its chain, on a row's input right below that row.
 - **NG-285** **Tool pipe steps** (Symmetry, Set Work Plane) don't change
   the mesh; they set something for every step after them, up to the next
   step of the same kind. They stay on the **main chain** and pass the

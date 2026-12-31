@@ -19,6 +19,7 @@ use super::stack_frames::{frame_names, in_frame, item_of};
 use crate::*;
 use eframe::egui::{Rect, pos2};
 use operandi_core::rigging::graph_group_arrange::Shape;
+use operandi_core::rigging::graph_port_attach;
 use operandi_core::rigging::schematic_pages::{self, PageId};
 use operandi_core::stack_level;
 use serde_json::{Map, Value};
@@ -170,6 +171,18 @@ impl Operandi {
                 "operandi.rig.schematicPlace workspace:{ws} place:{}",
                 place_arg(places.iter().map(|(k, p)| (k, p)))
             ));
+            // Their nodegraph ports go along (NG-189a).
+            let moves: Vec<_> = places
+                .iter()
+                .filter_map(|(k, to)| Some((k.clone(), *view.positions.get(k)?, *to)))
+                .collect();
+            for (id, n, [x, y]) in graph_port_attach::followers(&self.editor.scene, ws, &moves) {
+                lines.push(format!(
+                    "operandi.graph.ngPortMove port:{id} instance:{n} at:{}/{}",
+                    x.round(),
+                    y.round()
+                ));
+            }
         }
         lines.push(FOLD_END.to_owned());
         lines

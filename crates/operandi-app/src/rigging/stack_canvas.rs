@@ -102,6 +102,8 @@ pub(crate) struct StackLevel {
     /// The open Add browser: where the picked step goes (NG-170, NG-457,
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
+    /// The open list of what can feed a selection or falloff wire (NG-173).
+    pub(super) chain_add: Option<super::stack_chain_add::ChainAdd>,
     /// The tab's port columns as last drawn (NG-467); none in a frame on
     /// a rig page, whose banks are the rig's.
     pub(super) columns: Option<Columns>,
@@ -770,8 +772,11 @@ impl Operandi {
                     address(&at)
                 )),
                 // NG-173: a chain wire let go on empty space adds a step
-                // there.
+                // there, a selection's or falloff's what can feed it.
                 (WireDrop::Empty, None) => {
+                    if self.stack_chain_add_open(g, &from) {
+                        return;
+                    }
                     if let Some(after) = super::stack_add::after_for_wire(g, &from) {
                         self.stack_add_open(
                             AddTo::After(after),

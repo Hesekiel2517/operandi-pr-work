@@ -750,6 +750,8 @@ impl Operandi {
         self.schematic_track_menu_wire(shown);
         self.schematic_events(shown, built, page, view, metrics, lines);
         self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
+        let over = shown.response.hovered();
+        self.schematic_add_browser(ui, (built, page, view), over);
         self.schematic_hover(shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
@@ -1062,6 +1064,14 @@ impl Operandi {
                 CanvasEvent::DoubleClicked(hits) => {
                     self.schematic_double_clicked(view, metrics, page, hits, mods, lines);
                 }
+                // NG-458: a wire's right-click puts a node into it.
+                CanvasEvent::ContextMenu { hits, screen, .. }
+                    if hits.node.is_none()
+                        && hits.port.is_none()
+                        && let Some(wire) = &hits.wire =>
+                {
+                    self.schematic_add_into(view, wire, *screen);
+                }
                 CanvasEvent::ContextMenu { hits, screen, .. } => {
                     let node = hits.node.as_ref().map(|b| b.0.clone()).unwrap_or_default();
                     self.schematic.menu = Some((node, *screen));
@@ -1117,9 +1127,8 @@ impl Operandi {
     }
 
     /// A wire let go on no port: on a group's bank it makes a port there,
-    /// wired to it (NG-127e); elsewhere an output's offers a new
-    /// nodegraph port (NG-188) and an input's lists the ports it can use
-    /// (NG-189).
+    /// wired to it (NG-127e); elsewhere the Add list opens with what fits
+    /// the wire (NG-173).
     fn schematic_empty_drop(
         &mut self,
         shown: &CanvasOutput,
@@ -1137,12 +1146,10 @@ impl Operandi {
             }
             return;
         }
-        if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_some() {
-            return;
-        }
-        if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
-            self.schematic_port_draft(from, at, shown.transform);
-            self.schematic_port_choice_open(from, at, shown.transform);
+        if let Some(screen) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
+            let at = shown.transform.to_page(screen);
+            let to = super::schematic_add::AddTo::From(from.clone(), [at.x, at.y]);
+            self.schematic_add_open(to, screen);
         }
     }
 
@@ -1306,20 +1313,7 @@ impl Operandi {
                 super::schematic_group_drag::drop_line(&self.editor.scene, built, id, to, &others)
             })
             .flatten();
-        // A group's members move with it (NG-127).
-        self.schematic_group_moves(built, view, &mut places);
-        // Elbows of wires whose both ends moved go with them (NG-135c).
-        let elbows =
-            super::schematic_elbows_ui::move_lines(&self.editor.scene, page, view, &places);
-        // Nodegraph port instances move by their own command.
-        Self::schematic_port_moves(page, &mut places, lines);
-        // Notes too (NG-184c).
-        Self::schematic_note_moves(&mut places, lines);
-        let mut step = vec![];
-        if !places.is_empty() {
-            step.push(self.schematic_save_line(page, view, &places));
-        }
-        step.extend(elbows);
+        let mut step = self.schematic_place_lines(built, view, page, places);
         if let Some((line, status)) = regroup {
             step.push(line);
             // The status bar is rewritten when the lines run; the canvas
@@ -1329,6 +1323,32 @@ impl Operandi {
         } else {
             lines.extend(super::schematic_select::folded("Move Nodes", step));
         }
+    }
+
+    /// The lines that save the places of moved boxes, each kind its own
+    /// way, with what goes along with them.
+    pub(super) fn schematic_place_lines(
+        &mut self,
+        built: &RigModel,
+        view: &PageView,
+        page: PageId,
+        mut places: Vec<(String, [f32; 2])>,
+    ) -> Vec<String> {
+        let mut step = vec![];
+        // A group's members move with it (NG-127).
+        self.schematic_group_moves(built, view, &mut places);
+        // Elbows of wires whose both ends moved go with them (NG-135c).
+        let elbows =
+            super::schematic_elbows_ui::move_lines(&self.editor.scene, page, view, &places);
+        // Notes too (NG-184c).
+        Self::schematic_note_moves(&mut places, &mut step);
+        // Nodegraph port instances move by their own command.
+        Self::schematic_port_moves(page, &mut places, &mut step);
+        if !places.is_empty() {
+            step.push(self.schematic_save_line(page, view, &places));
+        }
+        step.extend(elbows);
+        step
     }
 }
 

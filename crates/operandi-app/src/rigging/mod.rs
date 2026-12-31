@@ -41,7 +41,8 @@ pub(crate) mod rig_tab_tests;
 #[cfg(test)]
 pub(crate) mod rig_ui_tests;
 pub(crate) mod rig_user_channels_ui;
-pub(crate) mod schematic_arrange;
+pub(crate) mod schematic_add;
+mod schematic_arrange;
 #[cfg(test)]
 pub(crate) mod schematic_arrange_tests;
 pub(crate) mod schematic_bar_groups;
@@ -118,6 +119,7 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_chain_add;
 mod stack_columns;
 #[cfg(test)]
 mod stack_columns_tests;

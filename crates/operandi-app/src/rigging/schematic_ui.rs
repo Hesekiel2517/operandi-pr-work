@@ -125,11 +125,8 @@ pub(crate) struct SchematicView {
     /// the canvas last frame.
     pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
     pub(super) wire_target: Option<crate::node_canvas::model::PortRef>,
-    /// A nodegraph port being named (NG-188), and the canvas's last
-    /// page-to-screen transform, to place one from a menu wire.
-    pub(super) port_draft: Option<super::schematic_ng_ports::PortDraft>,
-    /// An input's list of nodegraph ports to use (NG-189).
-    pub(super) port_choice: Option<super::schematic_ng_ports::PortChoice>,
+    /// The open Add list (NG-173, NG-457, NG-458).
+    pub(super) adding: Option<super::schematic_add::RigAdd>,
     /// The nodegraph port under the pointer last frame: its instances
     /// and source are lit (NG-127c).
     pub(super) port_hover: Option<u64>,
@@ -844,8 +841,6 @@ impl Operandi {
     ) {
         self.schematic_context_menu(ui, view, page, lines);
         self.schematic_channel_menu(ui, Some(&view.schematic), lines);
-        self.schematic_port_dialog(ui, view, page, lines);
-        self.schematic_port_choice(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
     }
@@ -908,6 +903,9 @@ impl Operandi {
                             && let Some(ws) = saved
                         {
                             let at = self.schematic.transform.map(|t| t.to_page(at_pos));
+                            if self.schematic_add_menu(ui, at, at_pos) {
+                                close = true;
+                            }
                             if let Some(at) = at
                                 && self.schematic_note_menu(ui, (ws, at), lines)
                             {

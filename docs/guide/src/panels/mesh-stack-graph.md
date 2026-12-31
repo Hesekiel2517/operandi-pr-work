@@ -243,6 +243,12 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   pick goes right after that one. Dragging from a step's mesh input puts
   the new step right before it; from the stack's **mesh** output, at the
   end.
+- **Add a selection or a falloff from a wire:** drag from a step's
+  `selection` or `falloff` input and let go on empty space. The list has
+  the new ones you can make and the ones already in the scene. The one you
+  pick lands there, wired to the step on top of the ones it has. Dragging
+  from the input of a selection or falloff puts it right below that one.
+  It's one undo step.
 - **Move a box:** drag any box, Base Mesh too: it stays where
   you let it go, and the places are saved with the scene. Moving a box
   is an undo step, and doesn't change the stack order.

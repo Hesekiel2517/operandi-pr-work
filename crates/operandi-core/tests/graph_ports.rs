@@ -335,3 +335,66 @@ fn ng130c_a_giving_wire_goes_alone_and_elbows_follow_their_instance() {
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(elbowed(&e), [key(1)]);
 }
+
+/// Port 0's instance `n`, and node `key`, on the first workspace.
+fn beside(e: &Editor, n: usize, key: &str) -> ([f32; 2], [f32; 2]) {
+    let rig = &e.scene.animation.rig;
+    let i = &rig.graph_ports[0].instances[n];
+    let at = rig.workspaces[0].nodes.iter().find(|k| k.key == key);
+    let at = at.expect("on the page");
+    ([i.x, i.y], [at.x, at.y])
+}
+
+#[test]
+fn ng189a_arrange_keeps_a_port_beside_the_node_it_is_made_from() {
+    let mut e = Editor::default();
+    let (a, ws) = scene(&mut e);
+    let a = format!("item:{a}");
+    e.scene.new_mesh().unwrap();
+    let b = format!("item:{}", e.scene.items.last().unwrap().id);
+    ok(
+        &mut e,
+        &format!("operandi.rig.schematicPlace workspace:{ws} place:{{{a}@900/700,{b}@50/20}}"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.ngPortAdd workspace:{ws} node:{a} channel:pos.X name:H at:1300/760"
+        ),
+    );
+    let arrange = format!("operandi.rig.schematicArrange workspace:{ws} nodes:{{{a},{b}}}");
+    let (port, node) = beside(&e, 0, &a);
+    ok(&mut e, &arrange);
+    let (port2, node2) = beside(&e, 0, &a);
+    assert_ne!(node, node2, "Arrange moved the node");
+    for k in 0..2 {
+        let (was, now) = (port[k] - node[k], port2[k] - node2[k]);
+        assert!((was - now).abs() <= 1., "kept beside it: {was} {now}");
+    }
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(beside(&e, 0, &a), (port, node), "one undo step");
+
+    // A port the node covers comes out on its downstream side.
+    let id = e.scene.animation.rig.graph_ports[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.ngPortMove port:{id} at:905/705"),
+    );
+    ok(&mut e, &arrange);
+    let (port, node) = beside(&e, 0, &a);
+    assert!(port[0] > node[0] + 60., "{port:?} {node:?}");
+}
+
+#[test]
+fn ng189a_an_instance_feeding_two_nodes_belongs_to_none() {
+    use operandi_core::rigging::graph_port_attach::owner;
+    use operandi_core::rigging::graph_ports::{GraphPort, PortInstance};
+    let p = GraphPort::default();
+    let giving = |feeds: &[&str]| PortInstance {
+        feeds: feeds.iter().map(|f| (*f).to_owned()).collect(),
+        ..Default::default()
+    };
+    assert_eq!(owner(&p, &giving(&["item:3|pos.X"])), Some("item:3"));
+    assert_eq!(owner(&p, &giving(&["item:3|pos.X", "item:4|pos.X"])), None);
+    assert_eq!(owner(&p, &giving(&[])), None);
+}
