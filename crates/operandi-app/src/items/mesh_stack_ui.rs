@@ -793,6 +793,15 @@ fn other_rule_rows(
         } => {
             rows::number_d(
                 ui,
+                "Seed",
+                seed,
+                0,
+                Unit::Count,
+                0..=u32::MAX,
+                "Changes the repeatable selection order",
+            );
+            rows::number_d(
+                ui,
                 "Number",
                 number,
                 0,
@@ -817,15 +826,6 @@ fn other_rule_rows(
                 allow_shared_vertex,
                 false,
                 "Allow polygons to touch at points, but never along an edge",
-            );
-            rows::number_d(
-                ui,
-                "Seed",
-                seed,
-                0,
-                Unit::Count,
-                0..=u32::MAX,
-                "Changes the repeatable selection order",
             );
         }
         SelKind::RandomCount {

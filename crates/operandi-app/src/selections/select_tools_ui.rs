@@ -112,13 +112,14 @@ impl SelectDialogKind {
                 rows
             }
             Self::NonAdjacent => vec![
+                Row::number("seed", "Seed", Unit::Count, 0.).range(0., u32::MAX as f64),
                 Row::number("number", "Number", Unit::Count, 0.).range(0., u32::MAX as f64)
                     .tip("Number of polygons to select. Zero uses Percentage"),
                 Row::number("percentage", "Percentage", Unit::Percent, 50.).range(0., 100.)
                     .when(form::When::NumberZero("number")),
                 Row::check("allow_shared_vertex", "Allow Shared Vertex", false)
                     .tip("Polygons may touch at a vertex but cannot share an edge"),
-                Row::number("seed", "Seed", Unit::Count, 0.).range(0., u32::MAX as f64),
+                deselect(),
             ],
             Self::RandomSelection => vec![
                 Row::number("seed", "Seed", Unit::Count, 0.).range(0., 4.29e9),
@@ -254,14 +255,15 @@ impl SelectDialog {
                 keep_sets: v.bool("keep_sets"),
                 ..Default::default()
             }),
-            SelectDialogKind::NonAdjacent => SelectRequest::NonAdjacent(
-                operandi_core::non_adjacent_selection::NonAdjacentOptions {
+            SelectDialogKind::NonAdjacent => SelectRequest::NonAdjacent {
+                options: operandi_core::non_adjacent_selection::NonAdjacentOptions {
                     number: v.number("number").round().clamp(0., u32::MAX as f64) as u32,
                     percentage: v.number("percentage").clamp(0., 100.),
                     allow_shared_vertex: v.bool("allow_shared_vertex"),
                     seed: v.number("seed").round().clamp(0., u32::MAX as f64) as u32,
                 },
-            ),
+                deselect: v.bool("deselect"),
+            },
             SelectDialogKind::ConditionalLoop => {
                 SelectRequest::ConditionalLoop(ConditionalLoopOptions {
                     both_directions: v.bool("both"),
