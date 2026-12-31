@@ -852,6 +852,8 @@ mod mesh_stack_selops;
 mod mesh_stack_stress;
 #[path = "mesh_stack_tools.rs"]
 mod mesh_stack_tools;
+#[path = "mesh_step_measured.rs"]
+mod mesh_step_measured;
 #[path = "mesh_wrap.rs"]
 mod mesh_wrap;
 #[path = "meshblend.rs"]

@@ -10,3 +10,7 @@ Rules: BRIDGE-OPERATION-POLYGONS.md (BMO-01..20).
   Type with a number of its own (BMO-03): a four-letter code, `POLY` for
   polygons. The import of Mesh Operations reads it
   (`lxo/mesh_stack_import.rs`).
+- **BMO-Q03 (open, being measured).** Curve mode where an end tangent comes out
+  zero. Measured: with none at the second section the column runs straight
+  (`p4-bridge` in LXO-MESH-OPERATIONS). Not measured: none at the first
+  section, and Smooth. Those keep their curve (`edges/bridge.rs`, 2026-12-31).

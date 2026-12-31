@@ -449,6 +449,10 @@ fn plan_spans(m: &Mesh, sections: &[Section], p: &BridgeParameters) -> Result<Ve
     Ok(plans)
 }
 
+/// An end tangent shorter than this share of its column counts as zero: only
+/// rounding is left of it.
+const NO_DIRECTION: f64 = 1e-9;
+
 /// End tangents for the column from `av` (on section `a`) to `bv` (on `b`).
 fn column_tangents(
     m: &Mesh,
@@ -470,7 +474,18 @@ fn column_tangents(
         {
             (a.normal * d.length(), -b.normal * d.length())
         }
-        BridgeMode::Curve => derivatives(d, a.normal, b.normal),
+        BridgeMode::Curve => {
+            let (m0, m1) = derivatives(d, a.normal, b.normal);
+            // A column that would arrive at the second section without a
+            // direction runs straight (measured: LXO-MESH-OPERATIONS
+            // `p4-bridge`). Without one at the first section, or in Smooth,
+            // isn't measured (docs/questions/bridge-step.md).
+            if m1.length() <= NO_DIRECTION * d.length() {
+                (d, d)
+            } else {
+                (m0, m1)
+            }
+        }
         BridgeMode::Smooth => {
             let u = departure(m, a, av, d)?;
             let v = departure(m, b, bv, d)?;

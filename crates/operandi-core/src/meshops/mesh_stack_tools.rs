@@ -578,6 +578,9 @@ pub struct EdgeBevelOp {
     pub sharp: bool,
     /// 0 Round, 1 Square, 2 Sharp.
     pub shape: u32,
+    /// Mitering Offset: an edge this far beyond the bevel, all round it, in
+    /// the mesh's own units, as the tool's (measured 2026-12-22 and
+    /// LXO-MESH-OPERATIONS `p4-edgebevel-shape`). 0 adds none.
     pub mitering: f64,
     pub coplanar: bool,
     /// Fraction (1 = 100%).
@@ -662,7 +665,10 @@ fn bevel_shape(shape: u32) -> Result<crate::EdgeBevelShape> {
 }
 impl TypedOp for EdgeBevelOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        finite(&[self.inset, self.depth], "Value and Depth")?;
+        finite(
+            &[self.inset, self.depth, self.mitering],
+            "Value, Depth and Mitering Offset",
+        )?;
         if self.inset == 0. {
             return Ok(ctx.input.clone());
         }
@@ -676,6 +682,7 @@ impl TypedOp for EdgeBevelOp {
                 shape: bevel_shape(self.shape)?,
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
+                support: self.mitering,
                 stack_step: true,
                 ..Default::default()
             },
@@ -944,10 +951,11 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("segments", "Segments", FieldKind::Count { min: 1, max: 64 }),
         choice("shape", "Edge Shape", &["Round", "Square", "Sharp"]),
         Field::new("depth", "Depth", FieldKind::Percent),
+        distance("mitering", "Mitering Offset"),
     ];
     bevel.extend(material());
     // Saved and kept, not built yet (MOQ-26).
-    bevel.extend(["sharp", "mitering", "coplanar", "boundExtend"].map(hidden));
+    bevel.extend(["sharp", "coplanar", "boundExtend"].map(hidden));
     let mut chamfer = vec![
         distance("offset", "Offset"),
         distance("mitering", "Mitering"),
