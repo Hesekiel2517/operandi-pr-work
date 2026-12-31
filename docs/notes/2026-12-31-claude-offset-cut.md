@@ -14,5 +14,6 @@
   `offset_cut.rs` on the fifteen shapes of `offset_cut_shapes.rs`.
   Left for step 3: strips in tight places are refused, not narrowed. Left for
   step 4: rows of polygons and a Mesh Stack step. It refuses a
-  falloff. Studio icon `edge-offset-cut` (UIC-22, UIC-23), rendered in the
-  cloud; Jason hasn't seen it. Not hand-checked.
+  falloff. The icon `edge-offset-cut` is a PLACEHOLDER:
+  a studio render (UIC-22, UIC-23), accepted by Jason 2026-12-31 only until a
+  new design replaces it. Not hand-checked.

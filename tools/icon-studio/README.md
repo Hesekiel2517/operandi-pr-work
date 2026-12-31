@@ -120,7 +120,8 @@ between points silver and omit hidden edges and rendering triangulation.
 Render at 512 samples without an exterior outline. Both themes use the
 same PNGs and the theme supplies the active button color (UIC-23).
 
-`edge-offset-cut` is a gold seam with a strip of ice blue quads on each side.
+`edge-offset-cut` is a placeholder until its new design is ready: a gold seam
+with a strip of ice blue quads on each side.
 Its scene carries the shipped silver and ink shades, so it is its own studio:
 
 ```sh
