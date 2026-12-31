@@ -230,24 +230,42 @@
       "id": "Scatter Clone"
     },
     {
-      "command": "Mesh Paint",
-      "label": "Mesh Paint",
-      "icon": "mesh-paint",
-      "tooltip": "Mesh Paint{binding} · paint copies of a background mesh onto the selected mesh: click, stroke, line, grid or ring\n{variants}",
-      "variants": {
-        "alt": {
-          "line": "Mesh Paint Instance",
-          "label": "Mesh Paint Instance",
-          "icon": "mesh-paint-instance",
-          "tooltip": "Mesh Paint Instance{binding} · the same, making instance items of the background mesh\n{variants}"
-        },
-        "ctrl": {
-          "line": "Mesh Paint Instancer",
-          "label": "Mesh Paint Instancer",
-          "icon": "mesh-paint-replica",
-          "tooltip": "Mesh Paint Instancer{binding} · the same, each stroke making one Instancer of the background meshes\n{variants}"
-        }
-      }
+      "form": {
+        "style": "flyout",
+        "controls": [
+          {
+            "command": "Mesh Paint",
+            "label": "Mesh Paint",
+            "icon": "mesh-paint",
+            "tooltip": "Mesh Paint{binding} · paint copies of a background mesh onto the selected mesh: click, stroke, line, grid or ring\n{variants}",
+            "variants": {
+              "alt": {
+                "line": "Mesh Paint Instance",
+                "label": "Mesh Paint Instance",
+                "icon": "mesh-paint-instance",
+                "tooltip": "Mesh Paint Instance{binding} · the same, making instance items of the background mesh\n{variants}"
+              },
+              "ctrl": {
+                "line": "Mesh Paint Instancer",
+                "label": "Mesh Paint Instancer",
+                "icon": "mesh-paint-replica",
+                "tooltip": "Mesh Paint Instancer{binding} · the same, each stroke making one Instancer of the background meshes\n{variants}"
+              }
+            }
+          },
+          {
+            "command": "Mesh Paint Instance",
+            "label": "Mesh Paint Instance",
+            "icon": "mesh-paint-instance"
+          },
+          {
+            "command": "Mesh Paint Instancer",
+            "label": "Mesh Paint Instancer",
+            "icon": "mesh-paint-replica"
+          }
+        ]
+      },
+      "id": "Mesh Paint"
     },
     {
       "heading": "Array",

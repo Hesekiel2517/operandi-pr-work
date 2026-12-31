@@ -221,15 +221,17 @@ fn without_a_background_it_says_so() {
 /// variant its own.
 #[test]
 fn the_buttons_wear_their_rendered_icons() {
-    use crate::form::command_form::{Control, Variant};
+    use crate::form::command_form::{FormRef, Variant};
     let a = Operandi::empty();
     for form in ["toolbox.create", "toolbox.duplicate"] {
-        fn find(controls: &[Control]) -> Option<&Control> {
-            controls
-                .iter()
-                .find(|c| c.command.as_deref() == Some("Mesh Paint"))
-        }
-        let control = find(&a.forms.get(form).unwrap().controls).expect(form);
+        // #2217: the first entry of the Mesh Paint menu.
+        let menu = a.forms.get(form).unwrap().controls.iter();
+        let mut menu = menu.filter_map(|c| match &c.form {
+            Some(FormRef::Inline(menu)) => menu.controls.first(),
+            _ => None,
+        });
+        let control = menu.find(|c| c.label == "Mesh Paint").expect(form);
+        assert_eq!(control.command.as_deref(), Some("Mesh Paint"), "{form}");
         assert_eq!(control.icon.as_deref(), Some("mesh-paint"), "{form}");
         assert!(icons::Icon::from_slug("mesh-paint").is_some());
         match &control.variants.alt {
