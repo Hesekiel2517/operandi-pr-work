@@ -57,8 +57,12 @@ To see how far the picture is, turn on **Live Renderer Progress** in
 
 Paint on an image shows after each brush stroke, before you save the image.
 
-Quick edits can also update live. During edits that take longer to prepare,
-the view uses regular shading and resumes Cycles when the edit settles.
+While you reshape or move a mesh, the wire, selection and tool handles stay
+visible, and Cycles only shows sharp, denoised pictures. When it can't draw
+those in time, or **Denoise** is off, the view uses regular shading, so you
+always see the mesh as it is, and goes back to Cycles when you pause or let go.
+While you change a material or a light, the pictures can be coarse, as when you
+orbit.
 A final render takes priority and the viewport preview resumes afterwards.
 
 One view at a time can use Cycles. Orthographic and scene-camera views use

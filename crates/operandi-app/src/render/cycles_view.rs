@@ -41,8 +41,15 @@ pub(crate) const STATUS_FONT_SIZE: f32 = 12.;
 // Match the largest viewport texture the graphics path allocates.
 const MAX_RENDER_SIZE: u32 = 8192;
 // Only restart for a scene edit while dragging when the last mesh export
-// fits the motion budget; slower scenes wait until the edit settles.
-const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(20);
+// (on the worker) fits this; slower scenes wait until the edit settles.
+const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(50);
+// During an edit the last picture stays up until the next one arrives. One
+// this far behind the edit makes way for the regular shading, which always
+// shows the mesh as it is.
+const EDIT_LAG: Duration = Duration::from_millis(300);
+// Pictures come back once Cycles makes one this fast. A drag shows a
+// picture up to two of these behind.
+const LIVE_EDIT_PICTURE: Duration = Duration::from_millis(150);
 // The worker takes the newest request once it has handed over the last.
 const WORKER_POLL: Duration = Duration::from_millis(4);
 // Pictures of these many recent restarts can still arrive.
@@ -115,8 +122,10 @@ struct ViewRequest {
 }
 
 impl ViewRequest {
-    fn picture_compatible_with(&self, next: &Self) -> bool {
-        self.preview.scene_serial == next.preview.scene_serial
+    /// A picture of this request can stay up until one of `next` arrives,
+    /// if the scene is the same or changed only a moment ago.
+    fn picture_fits(&self, next: &Self) -> bool {
+        self.plain == next.plain
             && self.preview.width == next.preview.width
             && self.preview.height == next.preview.height
     }
@@ -162,13 +171,13 @@ impl ViewRequest {
     /// size (no start resolution of its own). Whether it keeps sizes never
     /// changes while the setting and device stay: changing it starts a
     /// new Cycles session.
-    fn live(&self, moving: bool, gpu_divider: Option<u32>) -> (Self, u32, bool) {
+    fn live(&self, moving: bool, editing: bool, gpu_divider: Option<u32>) -> (Self, u32, bool) {
         let auto = self.quality.navigation == Navigation::Auto;
         let fixed = !auto || gpu_divider.is_some();
         let divider = gpu_divider
             .unwrap_or(1)
             .min(auto_divider_limit(&self.preview));
-        let block = if moving {
+        let block = if moving && !editing {
             self.quality.navigation.divider(divider)
         } else {
             1
@@ -181,9 +190,33 @@ impl ViewRequest {
             // samples of a pose already left behind.
             live.preview.samples = 1;
             live.preview.denoise = false;
+        } else if editing {
+            // See `CyclesView::editing`. One sample is enough to denoise,
+            // and Cycles then stops for the next change.
+            live.quality.denoise_start_sample = 1;
+            if moving {
+                live.preview.samples = 1;
+            }
         }
         (live, block, fixed)
     }
+}
+
+/// Whether `new` moves or reshapes a mesh of `old`, rather than changing how
+/// it looks or is lit.
+fn shape_changed(old: &Scene, new: &Scene) -> bool {
+    let same_shape = |a: &operandi_core::Mesh, b: &operandi_core::Mesh| {
+        // A material can sit on the polygons, so they may differ.
+        a.vertices == b.vertices && a.faces.len() == b.faces.len() && a.attributes == b.attributes
+    };
+    old.time != new.time
+        || old.items.len() != new.items.len()
+        || old.items.iter().zip(new.items.iter()).any(|(a, b)| {
+            let lights = b.light.is_some() || b.environment.is_some();
+            a.id != b.id
+                || (a.transform != b.transform && !lights && b.texture.is_none())
+                || (a.mesh != b.mesh && !same_shape(&a.mesh, &b.mesh))
+        })
 }
 
 fn capped_scene(scene: &Scene, cap: u8) -> Cow<'_, Scene> {
@@ -260,7 +293,18 @@ pub(crate) struct CyclesView {
     wanted: Option<(ViewRequest, Instant)>,
     // The camera or an edit is moving: within SETTLE of the last change.
     motion: bool,
-    cover: bool,
+    // The last change was to a shape, not to the camera, a material or a
+    // light. Pictures of it are at full size and denoised only, with the
+    // wire and selection drawn over them: in coarse blocks or raw grain
+    // nobody can see what they are editing (Jason, 2026-12-31).
+    editing: bool,
+    // The last new scene (`scene_serial`) changed a shape.
+    shape_changed: bool,
+    // The oldest scene change the shown picture may lack.
+    unshown_edit: Option<Instant>,
+    // Cycles fell behind an edit: the regular shading shows edits until a
+    // picture comes quickly again (the first after a start can be slow).
+    edits_lag: bool,
     sent: Vec<SentJob>,
     next_job: u64,
     // Pictures of jobs before this one are dropped (scene or size changed).
@@ -276,7 +320,6 @@ pub(crate) struct CyclesView {
     // The current picture converged (Cycles stopped adding samples).
     finished: bool,
     next_key: u64,
-    background: ViewportPicture,
     error: Option<String>,
     export_time: Duration,
     // The live session renders on a graphics card (its last report).
@@ -302,7 +345,10 @@ impl CyclesView {
             scene_serial: 0,
             wanted: None,
             motion: false,
-            cover: false,
+            editing: false,
+            shape_changed: false,
+            unshown_edit: None,
+            edits_lag: false,
             sent: Vec::new(),
             next_job: 1,
             first_job: 1,
@@ -313,20 +359,6 @@ impl CyclesView {
             picture_current: false,
             finished: false,
             next_key: 0,
-            // Replace raster fill while waiting for the current camera.
-            // Transparent colour reveals the regular viewport background.
-            background: ViewportPicture {
-                pixel_size: 1,
-                hide_overlays: true,
-                key: 0,
-                width: 1,
-                height: 1,
-                rgba: Arc::new(vec![0; 4]),
-                depth: None,
-                perspective: true,
-                near_or_range: 0.,
-                own_sky: true,
-            },
             error: None,
             export_time: Duration::ZERO,
             gpu: false,
@@ -354,7 +386,7 @@ impl CyclesView {
         self.picture_generation = None;
         self.picture_current = false;
         self.finished = false;
-        self.cover = false;
+        self.unshown_edit = None;
         self.motion = false;
         self.wanted = None;
         self.error = None;
@@ -382,6 +414,10 @@ impl CyclesView {
                 || preview::render_settings_differ(old, scene)
         });
         if changed {
+            self.shape_changed = self
+                .last_scene
+                .as_ref()
+                .is_some_and(|old| shape_changed(old, scene));
             self.scene_serial += 1;
         }
         if changed || !same_stamp {
@@ -406,8 +442,10 @@ impl CyclesView {
         }
     }
 
-    /// Notes the view's request for this frame. A scene or size change
-    /// drops the pictures of earlier requests, even ones on their way.
+    /// Notes the view's request for this frame. A size change or an edit
+    /// too slow to follow drops the pictures of earlier requests, even
+    /// ones on their way. A quick edit keeps them: dropping them left an
+    /// empty view for as long as a drag kept changing the scene.
     fn update_request(&mut self, request: ViewRequest, now: Instant) {
         self.note = None;
         if let Some((old, _)) = &self.wanted {
@@ -415,14 +453,26 @@ impl CyclesView {
                 return;
             }
             let edited = old.preview.scene_serial != request.preview.scene_serial;
-            let compatible = old.picture_compatible_with(&request);
+            let fits = old.picture_fits(&request);
             let camera_changed = old.preview.view != request.preview.view;
+            if edited || camera_changed {
+                self.editing = edited && self.shape_changed;
+            }
+            let live_edit = self.export_time <= LIVE_EXPORT_BUDGET
+                && (!self.editing || request.quality.denoise);
             let moving = if edited {
-                self.export_time <= LIVE_EXPORT_BUDGET
+                live_edit
             } else {
-                compatible && camera_changed
+                fits && camera_changed
             };
-            if !compatible {
+            if edited {
+                self.unshown_edit.get_or_insert(now);
+                let coarse = self.picture.as_ref().is_some_and(|p| p.pixel_size != 1);
+                if self.edits_lag || (self.editing && coarse) {
+                    self.picture = None;
+                }
+            }
+            if !fits || (edited && !live_edit) {
                 self.picture = None;
                 self.held = None;
                 self.first_job = self.next_job;
@@ -431,12 +481,53 @@ impl CyclesView {
                 self.divider = INITIAL_DIVIDER;
             }
             self.motion = moving;
-            self.cover = moving;
         }
         self.picture_current = false;
         self.finished = false;
         self.progress.changed(now);
         self.wanted = Some((request, now));
+    }
+
+    /// Hands an edit Cycles can't keep up with to the regular shading, so
+    /// the mesh never looks frozen. Cycles goes on with the edit unseen, so
+    /// it can take over again (`shows_edit`).
+    fn drop_lagging_picture(&mut self, now: Instant, ctx: &egui::Context) {
+        let Some(since) = self.unshown_edit.filter(|_| self.picture.is_some()) else {
+            return;
+        };
+        let left = EDIT_LAG.saturating_sub(now.saturating_duration_since(since));
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+            return;
+        }
+        self.picture = None;
+        self.edits_lag = true;
+    }
+
+    /// Whether `job`'s picture may show. Once Cycles fell behind an edit,
+    /// only a picture that came quickly does, or one of the settled scene.
+    fn shows_edit(&mut self, job: &SentJob, now: Instant) -> bool {
+        if self.edits_lag && now.saturating_duration_since(job.sent_at) <= LIVE_EDIT_PICTURE {
+            self.edits_lag = false;
+        }
+        !self.edits_lag || (!self.motion && self.is_of_this_scene(job))
+    }
+
+    fn is_of_this_scene(&self, job: &SentJob) -> bool {
+        self.wanted.as_ref().is_some_and(|(wanted, _)| {
+            wanted.preview.scene_serial == job.wanted.preview.scene_serial
+        })
+    }
+
+    /// `job`'s picture is up: notes since when it lacks an edit.
+    fn note_edit_shown(&mut self, job: &SentJob) {
+        let current = self.is_of_this_scene(job);
+        // Later edits came after the job was sent. A picture from before
+        // the edit says nothing new.
+        self.unshown_edit = self
+            .unshown_edit
+            .filter(|_| !current)
+            .map(|since| since.max(job.sent_at));
     }
 
     /// The job to hand the live session now, if any: the newest request
@@ -456,8 +547,11 @@ impl CyclesView {
         if edited && last.is_some() && !self.motion && !remaining.is_zero() {
             return None;
         }
-        let (live, block, fixed) =
-            wanted.live(self.motion, self.own_blocks().then_some(self.divider));
+        let (live, block, fixed) = wanted.live(
+            self.motion,
+            self.editing,
+            self.own_blocks().then_some(self.divider),
+        );
         if last.is_some_and(|j| j.request == live) {
             return None;
         }
@@ -616,7 +710,15 @@ impl CyclesView {
         // Cycles' start resolution shrinks the whole frame; stretch it back.
         let stretch = (job.request.preview.width as f32 / picture.width as f32).round() as u32;
         self.next_key += 1;
+        let coarse = picture.width != view_width;
+        if self.editing && coarse && job.block == 1 {
+            return; // Cycles' own start resolution: full size comes next.
+        }
         self.pictured_job = self.pictured_job.max(job.id);
+        if (self.editing && coarse) || !self.shows_edit(&job, now) {
+            return;
+        }
+        self.note_edit_shown(&job);
         self.picture_generation = Some(picture.generation);
         self.picture_current = self.is_wanted(&job) && picture.width == view_width;
         self.picture = Some(ViewportPicture {
@@ -640,20 +742,16 @@ impl CyclesView {
     fn hide_overlays(&self) -> bool {
         // Raster depth is at the current pose and full resolution. The
         // enlarged colour blocks can still cross its silhouette after settle.
-        self.picture
-            .as_ref()
-            .map_or(self.cover && self.error.is_none(), |frame| {
-                self.motion || !self.picture_current || frame.pixel_size != 1
-            })
+        self.picture.as_ref().is_some_and(|frame| {
+            let behind = !self.editing && (self.motion || !self.picture_current);
+            behind || frame.pixel_size != 1
+        })
     }
 
     fn displayed_picture(&self) -> Option<ViewportPicture> {
-        if let Some(mut frame) = self.picture.clone() {
-            frame.hide_overlays = self.hide_overlays();
-            Some(frame)
-        } else {
-            (self.cover && self.error.is_none()).then(|| self.background.clone())
-        }
+        let mut frame = self.picture.clone()?;
+        frame.hide_overlays = self.hide_overlays();
+        Some(frame)
     }
 }
 
@@ -689,7 +787,26 @@ fn cycles_raster_look(look: &mut crate::gpu::Look) {
     }
 }
 
+/// The regular shading while Cycles has no picture to show: Cycles gives
+/// every group a surface, so a Wireframe group keeps one here. Without it
+/// those meshes left the view during an edit.
+fn cycles_stand_in_look(look: &mut crate::gpu::Look) {
+    use crate::view_display::Style;
+    if look.style == Style::Wireframe {
+        look.fade_small_wire = false;
+        look.style = Style::Default;
+    }
+}
+
 impl Operandi {
+    /// The view being drawn waits for a Cycles picture (an edit too slow to
+    /// follow, or the first one). A suspended view doesn't: it keeps its own look.
+    fn cycles_awaits_picture(&self) -> bool {
+        self.storm_views.cycles.as_ref().is_some_and(|cycles| {
+            cycles.view == self.drawing_view && cycles.wanted.is_some() && cycles.picture.is_none()
+        })
+    }
+
     pub(crate) fn cycles_hides_overlays(&self) -> bool {
         self.storm_views
             .cycles
@@ -823,6 +940,7 @@ impl Operandi {
         };
         cycles.update_request(request, now);
         cycles.take_picture(ctx, now);
+        cycles.drop_lagging_picture(now, ctx);
         if let Some(job) = cycles.ready(now, ctx) {
             cycles.start(&self.editor, &mut self.painting.files, job, ctx);
         }
@@ -889,7 +1007,8 @@ impl Operandi {
             triangles.clear();
         }
         if let Some(world) = world {
-            if storm || raster_depth {
+            let stand_in = picture.is_none() && self.cycles_awaits_picture();
+            if storm || raster_depth || stand_in {
                 self.wire_group_over_picture(&mut world.looks);
             }
             if storm {
@@ -907,6 +1026,10 @@ impl Operandi {
                     cycles_raster_look(look);
                 }
                 world.shadows = false;
+            } else if stand_in {
+                for look in &mut world.looks {
+                    cycles_stand_in_look(look);
+                }
             }
         }
         (picture, triangles)
@@ -1213,14 +1336,14 @@ mod tests {
     }
 
     #[test]
-    fn cycles_view_scene_and_size_changes_discard_pictures_on_their_way() {
+    fn cycles_view_size_and_material_kind_changes_discard_pictures_on_their_way() {
         let mut app = app();
         let ctx = egui::Context::default();
         enable_test_view(&mut app);
         app.cycles_frame(&ctx, app.active_view, PIXELS);
         let request = requested(&app);
         let changes: [fn(&mut ViewRequest); 2] = [
-            |request| request.preview.scene_serial += 1,
+            |request| request.plain ^= true,
             |request| request.preview.width += 1,
         ];
         for change in changes {
@@ -1238,8 +1361,221 @@ mod tests {
             cycles.update_request(changed, now);
             assert!(cycles.take_picture(&ctx, now).is_none());
             assert!(cycles.picture.is_none());
-            assert!(cycles.displayed_picture().is_none_or(|p| p.key == 0));
+            assert!(cycles.displayed_picture().is_none());
         }
+    }
+
+    /// A Cycles view that shows a picture of the returned request.
+    fn pictured_view(ctx: &egui::Context) -> (CyclesView, ViewRequest, Instant) {
+        let mut app = app();
+        enable_test_view(&mut app);
+        app.cycles_frame(ctx, app.active_view, PIXELS);
+        let request = requested(&app);
+        let mut cycles = CyclesView::new(app.active_view);
+        cycles.worker = Some(LiveWorker::held());
+        let now = Instant::now();
+        cycles.update_request(request.clone(), now);
+        let job = cycles.ready(now, ctx).unwrap();
+        let generation = took(&mut cycles, job);
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(ctx, now).is_some());
+        (cycles, request, now)
+    }
+
+    /// Reported 2026-12-31: the meshes left the view while a drag edited
+    /// them, as every change threw away the picture and any on its way.
+    #[test]
+    fn cycles_view_always_shows_a_picture_during_a_live_edit() {
+        const FRAME: Duration = Duration::from_millis(8);
+        // Cycles needs a few of the drag's frames for each picture.
+        const FRAMES_PER_PICTURE: usize = 5;
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, start) = pictured_view(&ctx);
+        let mut keys = vec![cycles.picture.as_ref().unwrap().key];
+        let mut rendering = None;
+        for frame in 1..=60 {
+            let now = start + FRAME * frame;
+            request.preview.scene_serial += 1;
+            cycles.update_request(request.clone(), now);
+            if let Some((generation, size, sent)) = rendering
+                && frame as usize >= sent + FRAMES_PER_PICTURE
+            {
+                let [w, h]: [u32; 2] = size;
+                send(&cycles, generation, w, h);
+                rendering = None;
+            }
+            cycles.take_picture(&ctx, now);
+            cycles.drop_lagging_picture(now, &ctx);
+            if let Some(job) = cycles.ready(now, &ctx) {
+                assert!(rendering.is_none(), "no restart before the picture");
+                let size = [job.0.preview.width, job.0.preview.height];
+                let generation = took(&mut cycles, job);
+                cycles.sent.last_mut().unwrap().sent_at = now;
+                rendering = Some((generation, size, frame as usize));
+            }
+            let shown = cycles.displayed_picture().expect("never an empty view");
+            keys.push(shown.key);
+        }
+        keys.dedup();
+        assert!(keys.len() > 10, "the drag shows as it goes: {keys:?}");
+    }
+
+    /// Reported 2026-12-31: in a coarse picture nobody can tell which
+    /// polygons a drag moves.
+    #[test]
+    fn cycles_view_shows_a_reshaped_mesh_sharp_with_its_selection() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, now) = pictured_view(&ctx);
+        cycles.gpu = true;
+        cycles.shape_changed = true;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), now);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
+        let job = cycles.ready(now, &ctx).unwrap();
+        let sent = &job.0;
+        assert_eq!([sent.preview.width, sent.preview.height], PIXELS);
+        assert_eq!((sent.preview.samples, job.1), (1, 1));
+        assert!(sent.preview.denoise && sent.for_device(true).quality.denoise_start_sample == 1);
+        // Cycles' own coarse start stays hidden; the full picture shows.
+        let before = cycles.next_key;
+        let generation = took(&mut cycles, job);
+        send(&cycles, generation, 100, 60);
+        assert_eq!(cycles.take_picture(&ctx, now).unwrap().key, before);
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, now).unwrap().key > before);
+        assert!(!cycles.displayed_picture().unwrap().hide_overlays);
+
+        // A material or light change may show coarse pictures, as orbiting.
+        cycles.shape_changed = false;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), now);
+        assert!(cycles.displayed_picture().unwrap().hide_overlays);
+        assert!(cycles.ready(now, &ctx).unwrap().1 > 1);
+
+        // Raw grain is no better: without Denoise, the regular shading.
+        cycles.shape_changed = true;
+        request.quality.denoise = false;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request, now);
+        assert!(cycles.displayed_picture().is_none());
+    }
+
+    #[test]
+    fn cycles_view_tells_a_reshaped_mesh_from_a_new_look() {
+        let mut app = app();
+        app.editor.scene.add_environment().unwrap();
+        let old = app.editor.scene.clone();
+        let changed = |change: fn(&mut Scene)| {
+            let mut scene = old.clone();
+            change(&mut scene);
+            assert!(old.items != scene.items || old.time != scene.time);
+            shape_changed(&old, &scene)
+        };
+        assert!(changed(|s| s.items[0].mesh.vertices[0].x += 1.));
+        assert!(changed(|s| s.items[0].transform.translation.x += 1.));
+        assert!(!changed(|s| {
+            let mut items = s.items.iter_mut();
+            let sky = items.find_map(|item| item.environment.as_mut());
+            sky.unwrap().intensity = 0.5;
+        }));
+        assert!(!changed(|s| {
+            s.items[0].mesh.faces[0].material = "Paint".into();
+        }));
+    }
+
+    /// A scene Cycles can't redraw in time: the regular shading, which
+    /// follows the drag, takes over instead of a frozen picture.
+    #[test]
+    fn cycles_view_hands_a_lagging_edit_to_the_regular_shading() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, start) = pictured_view(&ctx);
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), start);
+        let job = cycles.ready(start, &ctx).unwrap();
+        took(&mut cycles, job);
+        cycles.drop_lagging_picture(start + EDIT_LAG / 2, &ctx);
+        assert!(cycles.displayed_picture().is_some());
+        let late = start + EDIT_LAG;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), late);
+        cycles.drop_lagging_picture(late, &ctx);
+        assert!(cycles.displayed_picture().is_none());
+
+        // Cycles goes on unseen: a slow picture of the drag stays hidden...
+        let generation = cycles.sent.last().unwrap().generation.unwrap();
+        cycles.sent.last_mut().unwrap().sent_at = start;
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, late).is_none());
+        // ...and a quick one brings Cycles back during the drag.
+        let mut drag_picture_after = |cycles: &mut CyclesView, sent: Instant, wait: Duration| {
+            let job = cycles.ready(sent, &ctx).expect("the last one arrived");
+            let size = [job.0.preview.width, job.0.preview.height];
+            let generation = took(cycles, job);
+            cycles.sent.last_mut().unwrap().sent_at = sent;
+            request.preview.scene_serial += 1;
+            cycles.update_request(request.clone(), sent + wait);
+            send(cycles, generation, size[0], size[1]);
+            cycles.take_picture(&ctx, sent + wait).is_some()
+        };
+        assert!(!drag_picture_after(&mut cycles, late, EDIT_LAG));
+        let sent = late + EDIT_LAG;
+        assert!(drag_picture_after(&mut cycles, sent, LIVE_EDIT_PICTURE));
+        assert!(!cycles.edits_lag);
+    }
+
+    /// The settled scene gets its picture however long that takes, and the
+    /// next edit goes straight to the regular shading.
+    #[test]
+    fn cycles_view_shows_a_slow_picture_of_the_settled_scene() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, start) = pictured_view(&ctx);
+        cycles.edits_lag = true;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), start);
+        assert!(cycles.displayed_picture().is_none());
+        let settled = settled(&cycles);
+        let job = cycles.ready(settled, &ctx).unwrap();
+        let generation = took(&mut cycles, job);
+        cycles.sent.last_mut().unwrap().sent_at = settled;
+        send(&cycles, generation, PIXELS[0], PIXELS[1]);
+        assert!(cycles.take_picture(&ctx, settled + EDIT_LAG).is_some());
+        request.preview.scene_serial += 1;
+        cycles.update_request(request, settled + EDIT_LAG);
+        assert!(cycles.displayed_picture().is_none());
+    }
+
+    /// Orbiting before there is a picture keeps the meshes in view too.
+    #[test]
+    fn cycles_view_without_a_picture_leaves_the_regular_shading() {
+        let ctx = egui::Context::default();
+        let (mut cycles, mut request, now) = pictured_view(&ctx);
+        cycles.export_time = LIVE_EXPORT_BUDGET * 2;
+        request.preview.scene_serial += 1;
+        cycles.update_request(request.clone(), now);
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request, now);
+        assert!(cycles.motion);
+        assert!(cycles.displayed_picture().is_none());
+
+        // New views draw their inactive meshes in Wireframe: they keep a
+        // surface as well, with the wire over it.
+        use crate::view_display::Style;
+        let mut app = app();
+        app.display = app.new_view_display();
+        cycles.view = app.active_view;
+        app.drawing_view = app.active_view;
+        app.storm_views.cycles = Some(cycles);
+        assert!(app.cycles_awaits_picture());
+        let mode = app.editor.scene.selection.mode;
+        let mut looks = crate::gpu::Look::pair(&app.display, mode);
+        assert_eq!(looks[1].style, Style::Wireframe);
+        app.wire_group_over_picture(&mut looks);
+        looks.iter_mut().for_each(cycles_stand_in_look);
+        assert!(looks.iter().all(|look| look.style != Style::Wireframe));
+        // Without a request (an orthographic view) the view's own look stays.
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        cycles.suspend(PERSPECTIVE_ONLY);
+        assert!(!app.cycles_awaits_picture());
     }
 
     /// A picture can arrive before the worker says which restart it is:
@@ -1381,7 +1717,7 @@ mod tests {
         assert_eq!(settings.texture_size_limit, 512);
         // Fixed navigation blocks keep every setting but the size, and take
         // one undenoised sample per pose.
-        let (blocks, block, _) = request.live(true, None);
+        let (blocks, block, _) = request.live(true, false, None);
         assert_eq!(block, 16);
         let nav = blocks.settings(scene);
         assert_eq!(nav.samples, 1);
@@ -1403,17 +1739,17 @@ mod tests {
         // The block never gets so coarse the long side drops under 128.
         let limit = auto_divider_limit(&request.preview);
         assert!(limit >= 2);
-        let (moving, block, fixed) = request.live(true, Some(limit));
+        let (moving, block, fixed) = request.live(true, false, Some(limit));
         assert_eq!((block, fixed), (limit, true));
         assert_eq!(moving.preview.samples, 1);
         assert!(!moving.preview.denoise);
         assert_eq!(moving.preview.width, PIXELS[0].div_ceil(limit));
-        assert_eq!(request.live(true, Some(64)).1, limit);
-        let (settled, block, fixed) = request.live(false, Some(limit));
+        assert_eq!(request.live(true, false, Some(64)).1, limit);
+        let (settled, block, fixed) = request.live(false, false, Some(limit));
         assert_eq!((block, fixed), (1, true));
         assert_eq!(settled.preview.width, PIXELS[0]);
         // On the processor Cycles keeps choosing (not a fixed size).
-        let (_, block, fixed) = request.live(true, None);
+        let (_, block, fixed) = request.live(true, false, None);
         assert_eq!((block, fixed), (1, false));
     }
 
@@ -1814,7 +2150,11 @@ mod tests {
             height: h,
             key: 1,
             rgba: Arc::new(rgba),
-            ..cycles.background.clone()
+            hide_overlays: true,
+            depth: None,
+            perspective: true,
+            near_or_range: 0.,
+            own_sky: true,
         });
         app.camera.yaw += 0.1;
         draw(&mut app, &ctx, window, vec![]);
