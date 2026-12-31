@@ -147,6 +147,98 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
     assert_eq!(a.properties_tab, FRAME_TAB);
 }
 
+/// The app on the Render item's Frame tab, at 1920 by 1080.
+fn frame_tab_app() -> (Operandi, Context) {
+    let (mut a, ctx) = app();
+    let row = render_row(&a).center();
+    click(&mut a, &ctx, row);
+    a.properties_tab = FRAME_TAB.into();
+    assert_eq!(a.editor.scene.render.frame, [1920, 1080]);
+    (a, ctx)
+}
+
+/// Types `text` into the field `label` and presses Enter with `held`.
+fn type_and_enter(a: &mut Operandi, ctx: &Context, label: &str, text: &str, held: Modifiers) {
+    let field = field_rects(a, ctx)[label];
+    click(a, ctx, pos2(field.left() + 20., field.center().y));
+    let key = |key, modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let cmd = Modifiers::COMMAND;
+    crate::tests::draw_held(a, ctx, SIZE, vec![key(Key::A, cmd)], cmd);
+    draw(a, ctx, SIZE, vec![Event::Text(text.into())]);
+    crate::tests::draw_held(a, ctx, SIZE, vec![key(Key::Enter, held)], held);
+    draw(a, ctx, SIZE, vec![]);
+}
+
+#[test]
+fn the_frame_link_scales_height_with_width() {
+    let (mut a, ctx) = frame_tab_app();
+    let none = Modifiers::NONE;
+    // Off at first: only the typed side.
+    type_and_enter(&mut a, &ctx, "Frame Width", "1280", none);
+    assert_eq!(a.editor.scene.render.frame, [1280, 1080], "{}", a.status);
+    a.run(Command::Undo);
+    // UIC-56: two clicks on the link button, left of the arrows.
+    for _ in 0..2 {
+        let rects = field_rects(&mut a, &ctx);
+        let link = rects["Frame Width link"];
+        assert!(rects["Frame Width"].contains_rect(link));
+        assert!(!rects.contains_key("Frame Height link"));
+        click(&mut a, &ctx, link.center());
+    }
+    let steps = a.editor.history.undo.len();
+    type_and_enter(&mut a, &ctx, "Frame Width", "3840", none);
+    assert_eq!(a.editor.scene.render.frame, [3840, 2160], "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one undo step");
+    type_and_enter(&mut a, &ctx, "Frame Height", "1080", none);
+    assert_eq!(a.editor.scene.render.frame, [1920, 1080], "{}", a.status);
+}
+
+#[test]
+fn enter_with_modifiers_links_one_entry() {
+    let (mut a, ctx) = frame_tab_app();
+    let cmd = Modifiers::COMMAND;
+    type_and_enter(&mut a, &ctx, "Frame Width", "3840", cmd);
+    assert_eq!(a.editor.scene.render.frame, [3840, 2160], "{}", a.status);
+    type_and_enter(&mut a, &ctx, "Frame Width", "4000", Modifiers::ALT);
+    assert_eq!(a.editor.scene.render.frame, [4000, 2320], "{}", a.status);
+    type_and_enter(&mut a, &ctx, "Frame Height", "512", cmd | Modifiers::ALT);
+    assert_eq!(a.editor.scene.render.frame, [512, 512], "{}", a.status);
+    // The button itself stayed off.
+    type_and_enter(&mut a, &ctx, "Frame Width", "640", Modifiers::NONE);
+    assert_eq!(a.editor.scene.render.frame, [640, 512], "{}", a.status);
+}
+
+#[test]
+fn a_linked_width_drag_keeps_the_proportion_in_one_undo_step() {
+    let (mut a, ctx) = frame_tab_app();
+    let key = crate::render::frame_size_link::KEY;
+    let mode = crate::link_mode::LinkMode::Proportional;
+    a.link_modes.insert(key.into(), mode);
+    let field = field_rects(&mut a, &ctx)["Frame Width"];
+    let at = pos2(field.left() + 20., field.center().y);
+    let steps = a.editor.history.undo.len();
+    let move_to = |x: f32| Event::PointerMoved(at + vec2(x, 0.));
+    let down = vec![move_to(0.), pointer(at, true, Modifiers::NONE)];
+    draw(&mut a, &ctx, SIZE, down);
+    for x in 1..=30 {
+        draw(&mut a, &ctx, SIZE, vec![move_to(-7. * x as f32)]);
+    }
+    let end = at - vec2(210., 0.);
+    frames(&mut a, &ctx, vec![pointer(end, false, Modifiers::NONE)]);
+    let [w, h] = a.editor.scene.render.frame;
+    assert!(w < 1920, "the drag lowered the width: {w}");
+    assert_eq!(h, (f64::from(w) * 1080. / 1920.).round() as u32);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.render.frame, [1920, 1080]);
+}
+
 #[test]
 fn a_field_drag_is_one_undo_step() {
     let (mut a, ctx) = app();

@@ -11,10 +11,11 @@
 //! Ray Tracing Engine, Resolution Unit / DPI, Pixel Aspect Ratio, Render
 //! Region, the reference's Geometry and Displacement rows (Settings ▸
 //! Geometry holds Cycles' own, render_item_geometry_ui.rs), and
-//! the frame size's value presets and link (UIC-55/56, which the form
-//! doesn't have yet).
+//! the frame size's value presets (UIC-55, which the form doesn't have
+//! yet).
 use crate::form::Unit;
-use crate::form::rows::{choice_d, number_d};
+use crate::form::rows::{choice_d, linked_edit_mode, linked_number_d, number_d};
+use crate::render::frame_size_link;
 use crate::render::renderer_settings_ui;
 use crate::unavailable::Gate;
 use crate::*;
@@ -192,20 +193,19 @@ impl Operandi {
     /// The Frame tab (RI-F01, RI-F03). Returns a newly picked render
     /// camera.
     fn frame_tab(
-        &self,
+        &mut self,
         ui: &mut Ui,
         s: &mut RenderSettings,
         defaults: &RenderSettings,
         note: &mut impl FnMut(Response),
     ) -> Option<u64> {
-        let scene = &self.editor.scene;
         let cameras = self.camera_items();
         let mut picked = None;
         crate::form::rows::section(ui, "Camera", false, |ui| {
             ui.gated_ui(
                 crate::unavailable::unless(!cameras.is_empty(), "The scene has no camera"),
                 |ui| {
-                    let current = scene.render_camera();
+                    let current = self.editor.scene.render_camera();
                     let mut chosen = current;
                     let options: Vec<(Option<u64>, &str)> = cameras
                         .iter()
@@ -230,6 +230,7 @@ impl Operandi {
             );
         });
         crate::form::rows::section(ui, "Frame Options", false, |ui| {
+            let scene = &self.editor.scene;
             let override_on = scene
                 .render_camera()
                 .and_then(|id| scene.item(id))
@@ -240,27 +241,43 @@ impl Operandi {
             } else {
                 ""
             };
-            note(number_d(
-                ui,
-                "Frame Width",
-                &mut s.frame[0],
-                defaults.frame[0],
-                Unit::Suffix(" px"),
-                1..=MAX_FRAME,
-                &format!("Width of the rendered picture in pixels.{tip}"),
-            ));
-            note(number_d(
-                ui,
-                "Frame Height",
-                &mut s.frame[1],
-                defaults.frame[1],
-                Unit::Suffix(" px"),
-                1..=MAX_FRAME,
-                &format!("Height of the rendered picture in pixels.{tip}"),
-            ));
+            self.frame_size_rows(ui, s, defaults, tip, note);
             crate::render::render_item_cycles_ui::transparent_background_row(ui, s, defaults, note);
         });
         picked
+    }
+
+    /// Frame Width and Height with their link button (UIC-56, #1479).
+    /// `more` ends both tooltips.
+    fn frame_size_rows(
+        &mut self,
+        ui: &mut Ui,
+        s: &mut RenderSettings,
+        defaults: &RenderSettings,
+        more: &str,
+        note: &mut impl FnMut(Response),
+    ) {
+        let before = s.frame;
+        let mode = self.link_modes.entry(frame_size_link::KEY.into());
+        let mode = mode.or_default();
+        let sides = [("Frame Width", "Width"), ("Frame Height", "Height")];
+        for (side, (label, what)) in sides.into_iter().enumerate() {
+            note(linked_number_d(
+                ui,
+                label,
+                &mut s.frame[side],
+                defaults.frame[side],
+                Unit::Suffix(" px"),
+                1..=MAX_FRAME,
+                &format!("{what} of the rendered picture in pixels.{more}"),
+                (side == 0).then_some(&mut *mode),
+            ));
+        }
+        if let Some(side) = (0..2).find(|&k| s.frame[k] != before[k]) {
+            let mode = linked_edit_mode(ui, *mode);
+            let last = &mut self.shading.frame_link;
+            s.frame = frame_size_link::linked(last, mode, before, side, s.frame[side]);
+        }
     }
 }
 

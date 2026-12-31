@@ -13,6 +13,7 @@ pub(crate) mod cycles_view_settings;
 pub(crate) mod environment_preset_ui;
 pub(crate) mod environment_ui;
 pub(crate) mod exr_multilayer;
+pub(crate) mod frame_size_link;
 pub(crate) mod item_icons;
 pub(crate) mod light_preview;
 pub(crate) mod light_tier2_ui;

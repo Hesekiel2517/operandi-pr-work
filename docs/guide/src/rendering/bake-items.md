@@ -1,4 +1,4 @@
-<!-- help-ids: Bake Items, operandi.bake.item.add, operandi.bake.item.delete, operandi.bake.item.set, operandi.bake.item.link, operandi.bake.item.query, operandi.bake.item.bake ; template: panel ; since: 0.1.2 -->
+<!-- help-ids: Bake Items, operandi.bake.item.add, operandi.bake.item.delete, operandi.bake.item.duplicate, operandi.bake.item.set, operandi.bake.item.link, operandi.bake.item.query, operandi.bake.item.bake ; template: panel ; since: 0.1.2 -->
 # Bake items
 
 Baking renders the look of a mesh into pictures laid out by its UV map: the final colour with its lighting, or any other render output, such as the diffuse colour or the depth. Use the pictures as textures in a game engine or another program, or to copy the look of a detailed mesh onto a simple one.
@@ -93,6 +93,8 @@ On skewed UVs, **Tangent Type** in the Texture Locator decides how a normal map'
 
 Click a bake item to see its settings; Shift-click and Ctrl-click (Cmd-click on a Mac) pick several. Double-click its name, or right-click it, to rename it.
 
+To make a similar bake, right-click a bake item and choose **Duplicate**. The copy has the same settings and lists and is picked, ready to change. It also has the same **File Name**, so change that, or both bakes save to the same file.
+
 ## Settings
 
 A texture bake item has the settings of **Bake Into** and **Bake from Source**, without **UV Map**, and one list of its own:
@@ -159,9 +161,12 @@ The size comes from each texture's image and the UV map from its Texture Locator
 | `<output>` | The render output's name. |
 | `<FFFF>` | The frame number, with as many digits as there are Fs. |
 | `<pass>` | The render pass's name. |
+| `<mesh>` | The name of the mesh baked into. When several share the picture, the first one's name and how many others there are: `Wall+2`. |
+| `<map>` | The name of the UV map baked into. |
+| `<file>` | The scene's name: its file name without the extension, or **Untitled** and a number before you save it. |
 | `[ ]` | A part in brackets is left out when what is inside doesn't apply. |
 
-So `wall_<output>[_<pass>]` gives `wall_Final Color Output.png`, and adds the pass's name while a render pass is active. With **UDIM** on, the tile's number comes last: `wall_1001.png`. When several outputs are baked, put `<output>` in the name so that each gets its own file.
+So `wall_<output>[_<pass>]` gives `wall_Final Color Output.png`, and adds the pass's name while a render pass is active. `<file>_<mesh>_<output>` gives `House_Wall_Final Color Output.png`. In a mesh, map or scene name, characters that a file name can't have become `_`. With **UDIM** on, the tile's number comes last: `wall_1001.png`. When several outputs are baked, put `<output>` in the name so that each gets its own file.
 
 ## Good to know
 
