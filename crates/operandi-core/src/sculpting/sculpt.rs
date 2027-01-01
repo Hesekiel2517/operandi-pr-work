@@ -135,8 +135,12 @@ pub const ATTENUATED_LIMIT: f64 = 0.92;
 pub const MAX_STROKE_LIMIT: f64 = 0.75;
 /// SF-16: full neighbour-averaging steps per Smooth sample.
 pub const SMOOTH_STEPS_PER_SAMPLE: usize = 2;
-/// SF-18: Smooth's strength per sample across the radius (d = 0, 0.1 …
-/// 1) with the default tip: wider and flatter than the dab curve.
+/// SML-03: how far one Smooth sample moves a point at most, as a fraction
+/// of radius × Amount × the tip weight.
+pub const SMOOTH_LIMIT: f64 = 0.1;
+/// SF-18: a wide, flat strength across the radius (d = 0, 0.1 … 1) with
+/// the default tip. Smooth uses it with Ctrl only (SML-06, SML-11); Scar's
+/// sideways pull always does.
 pub const SMOOTH_PROFILE: [f64; 11] = [
     0.96, 1.0, 0.98, 0.96, 0.94, 0.87, 0.73, 0.40, 0.19, 0.09, 0.,
 ];
@@ -1587,6 +1591,27 @@ impl Target {
         }
     }
 
+    /// SML-02, SML-03: one full averaging step that moves each point no
+    /// further than its entry in `limits` (one per touch, in metres). The
+    /// touch's weight (pressure, falloff, mask) scales the limited move
+    /// (SML-08).
+    fn limited_smooth_step(&mut self, touches: &[Touch], limits: &[f64]) {
+        let moves: Vec<(u32, DVec3)> = touches
+            .iter()
+            .zip(limits)
+            .filter(|&(_, &limit)| limit > 0.)
+            .filter_map(|(t, &limit)| {
+                let avg = self.neighbour_average(t.v)?;
+                let p = self.world[t.v as usize];
+                let full = brushes::smooth(p, avg, 1.).clamp_length_max(limit);
+                Some((t.v, p + full * t.weight.clamp(-1., 1.)))
+            })
+            .collect();
+        for (v, p) in moves {
+            self.set(v, p);
+        }
+    }
+
     /// Writes the changed points into the scene's mesh; false when the
     /// item is gone.
     fn flush(&mut self, scene: &mut Scene) -> bool {
@@ -1754,10 +1779,10 @@ fn default_tip(tip: &Tip) -> bool {
 }
 
 /// The weight `acting` gives a point at `t` (0 centre, 1 rim). With the
-/// default tip, Fold and Smooth use their own measured profiles (SF-20,
-/// SF-18); with any other tip they follow the tip (provisional, SF-Q6).
-/// `smooth_sample`: the Smooth brush or Shift smoothing, not a Low
-/// Pressure dab.
+/// default tip, Fold, Scar and Ctrl with Smooth use their own measured
+/// profiles (SF-20, SF-18); with any other tip they follow the tip
+/// (provisional, SF-Q6). `smooth_sample`: a Smooth or Shift-smoothing
+/// sample with Ctrl, not a Low Pressure dab.
 fn brush_weight(acting: SculptBrush, smooth_sample: bool, tip: &Tip, t: f64) -> f64 {
     if !(t.is_finite() && t <= 1.) {
         return 0.;
@@ -2133,7 +2158,16 @@ impl Stroke {
         // SF-15..19: the Smooth brush and Shift smoothing; a Low Pressure
         // dab (acting differs from the stroke's brush) keeps the old pass.
         let smooth_sample = acting == SculptBrush::Smooth && self.acting == SculptBrush::Smooth;
-        let weight = |t: f64| brush_weight(acting, smooth_sample, &tip, t);
+        // SML-11: Ctrl wasn't measured with the limit and keeps its sample.
+        let limited = smooth_sample && !self.setup.ctrl;
+        let weight = |t: f64| {
+            if limited {
+                // SML-06: the tip scales the limit, not the averaging.
+                1.
+            } else {
+                brush_weight(acting, smooth_sample, &tip, t)
+            }
+        };
         let touches =
             self.targets[i].touches(dab, &weight, Reach::FacingAcrossView, &mut self.scratch);
         let touches = self.painted(i, dab, touches, acting.is_vertex_map());
@@ -2144,8 +2178,12 @@ impl Stroke {
             self.weight_dab(i, &touches, acting);
             return;
         }
+        if limited {
+            self.limited_smooth_sample(i, dab, &touches, &tip);
+            return;
+        }
         if smooth_sample {
-            self.smooth_sample(i, &touches);
+            self.smooth_sample_keeping_volume(i, &touches);
             return;
         }
         if acting == SculptBrush::Smooth {
@@ -2249,18 +2287,44 @@ impl Stroke {
         peak * settings.step_gain()
     }
 
-    /// SF-15..18: one Smooth sample: two full neighbour-averaging steps,
-    /// each point moved all the way to its neighbours' mean at full weight.
-    /// Offset Amount and Smooth Amount don't change it (SF-17, SF-19).
-    /// Ctrl inflates back after each step to keep the volume (SC-63).
-    fn smooth_sample(&mut self, i: usize, touches: &[Touch]) {
-        let ctrl = self.setup.ctrl;
+    /// The Amount that limits Smooth (SML-04): the Smooth brush's Offset
+    /// Amount, or the Smooth Amount of the brush Shift is held with.
+    fn smooth_limit_amount(&self) -> f64 {
+        let settings = &self.setup.settings;
+        if self.setup.brush == SculptBrush::Smooth {
+            settings.offset_amount
+        } else {
+            settings.smooth_amount
+        }
+    }
+
+    /// SML-01..06: one Smooth sample: full neighbour-averaging steps that
+    /// together move no point further than `SMOOTH_LIMIT` × Amount ×
+    /// radius × the tip weight at its 3-D distance from the centre.
+    fn limited_smooth_sample(&mut self, i: usize, dab: &Dab, touches: &[Touch], tip: &Tip) {
+        let step_limit =
+            SMOOTH_LIMIT * self.smooth_limit_amount() * dab.radius / SMOOTH_STEPS_PER_SAMPLE as f64;
+        let t = &mut self.targets[i];
+        let limits: Vec<f64> = touches
+            .iter()
+            .map(|touch| {
+                let distance = t.world[touch.v as usize].distance(dab.center);
+                step_limit * tip.weight(distance / dab.radius)
+            })
+            .collect();
+        for _ in 0..SMOOTH_STEPS_PER_SAMPLE {
+            t.limited_smooth_step(touches, &limits);
+        }
+    }
+
+    /// SF-15..18, SML-11: one Smooth sample with Ctrl: two full
+    /// neighbour-averaging steps, each inflated back to keep the volume
+    /// (SC-63). No limit, and neither amount changes it.
+    fn smooth_sample_keeping_volume(&mut self, i: usize, touches: &[Touch]) {
         let t = &mut self.targets[i];
         for _ in 0..SMOOTH_STEPS_PER_SAMPLE {
             t.smooth_pass(touches, 1.);
-            if ctrl {
-                t.smooth_pass(touches, -TAUBIN_MU);
-            }
+            t.smooth_pass(touches, -TAUBIN_MU);
         }
     }
 
@@ -3642,23 +3706,9 @@ mod tests {
         }
     }
 
-    /// SF-17: Offset Amount doesn't change Smooth; SF-05: dabs are
-    /// Interpolation Step × the tip's diameter apart.
+    /// SF-05: dabs are Interpolation Step × the tip's diameter apart.
     #[test]
-    fn smooth_ignores_offset_amount_and_dabs_space_by_diameter() {
-        let run = |amount: f64| {
-            let (mut e, id) = editor_with_grid(20);
-            e.scene.active_mut().unwrap().mesh.vertices[10 * 21 + 10].z = 0.05;
-            let mut scene = e.scene.clone();
-            let mut st = setup(SculptBrush::Smooth);
-            st.settings.offset_amount = amount;
-            let mut s = Stroke::begin(&scene, &[id], st).unwrap().unwrap();
-            s.dab(dab_at(0., 0.));
-            s.flush(&mut scene);
-            z_at(&scene, id, 10 * 21 + 10)
-        };
-        assert_eq!(run(0.1), run(1.0));
-        assert!(run(0.25) < 0.05);
+    fn dabs_space_by_diameter() {
         assert!((BrushSettings::default().spacing() - 0.1).abs() < 1e-12);
     }
 }

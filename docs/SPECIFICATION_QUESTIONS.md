@@ -11404,7 +11404,9 @@ Emboss press (SF-25). 75 of the 146 reference cases match
   lines); pen pressure unchanged; pinch 0.17 and spin 0.062 rad per sample
   at 100 % (fitted to the 25 % dabs only; the 10 % and 100 % cases are off by
   up to 40 %). *Provisional.*
-- **SF-Q6** Fold's and Smooth's own profiles (SF-18, SF-20) were measured
+- **SF-Q6** (Smooth answered 2027-01-01 by SML-05 and SML-06: the tip's curve
+  scales a limit; only Ctrl with Smooth still uses the SF-18 profile.)
+  Fold's and Smooth's own profiles (SF-18, SF-20) were measured
   with the default tip only. Built: with any other tip shape or Bias, both
   follow the tip's curve. *Provisional.*
 - **SF-Q7** Scar: the sideways pull follows SF-18's wide profile (fits the

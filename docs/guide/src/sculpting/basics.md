@@ -25,6 +25,9 @@ If the mesh has long, thin or uneven polygons, use
 
 Each stroke is one step to undo.
 
+If **Smooth** flattens too much or too little, change its **Offset Amount**. For
+smoothing with **Shift**, change the **Smooth Amount** of the brush you're using.
+
 ## Pick a brush
 
 | Brush | Drag | With **Control** |

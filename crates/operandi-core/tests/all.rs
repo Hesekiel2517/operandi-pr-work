@@ -1553,6 +1553,8 @@ mod sculpt_brush_engine;
 mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
+#[path = "sculpt_smooth_limit.rs"]
+mod sculpt_smooth_limit;
 #[path = "section_cut_geometry.rs"]
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
