@@ -2166,6 +2166,32 @@ fn uvs_nobody_reads_dont_keep_corners_apart() {
     assert!(kept > all / 2, "{kept} of {all} corners");
 }
 
+/// UVC-05: the Checker shows through the selected UV map, and with none
+/// selected through no map, rather than one picked for the user.
+#[test]
+fn no_selected_uv_map_means_no_checker() {
+    let mut mesh = wavy_grid(4);
+    let row = vec![Some(glam::DVec2::splat(0.25)); 4];
+    mesh.uv_maps
+        .insert("Texture".into(), vec![row; mesh.faces.len()]);
+    let shows = |mesh: &operandi_core::Mesh| {
+        let (_, mut item, _) = source_and_instance();
+        item.mesh = mesh.clone().into();
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            checker: true,
+            ..Default::default()
+        });
+        let uvs = crate::gpu_scene::checker_uvs_for_tests(&item);
+        crate::gpu_scene::set_tints(Default::default());
+        assert!(!uvs.is_empty());
+        uvs.iter().all(|uv| *uv != crate::uv_checker::NO_UV)
+    };
+    assert!(shows(&mesh));
+    mesh.attributes.current_uv_map = Some(String::new());
+    assert!(operandi_core::uv_maps::none_selected(&mesh));
+    assert!(!shows(&mesh));
+}
+
 /// Runs of a fill close together go in one draw call, and a mesh's fill
 /// never takes more than a few dozen calls however its clusters alternate
 /// (a 47-million-triangle scene's fill was 34,000 calls a frame).

@@ -2275,18 +2275,34 @@ impl Operandi {
         }
     }
 
-    /// UVT-114 Checker in the UV view: the numbered check in every tile in
-    /// sight (up to a few dozen), under the UVs. The image is made once
-    /// and kept by egui.
+    /// The picture behind the UVs: the one on the models, from the first 3D
+    /// view that shows the Checker.
+    fn uv_checker_picture(&self) -> crate::graphics::checker_picture::Picture {
+        self.view_rects
+            .keys()
+            .filter(|&&view| !self.is_uv_view(view))
+            .filter_map(|view| self.displays.get(view))
+            .map(|display| &display.settings.drawing)
+            .find(|drawing| drawing.checker)
+            .map_or_else(Default::default, |drawing| drawing.checker_picture)
+    }
+
+    /// UVT-114 Checker in the UV view: its picture in every tile in sight
+    /// (up to a few dozen), under the UVs. The image is made once and kept
+    /// by egui.
     fn paint_uv_checker(&self, painter: &egui::Painter, r: Rect, uv: &UvView) {
         let ctx = painter.ctx();
-        let id = egui::Id::new("uv-checker-texture");
+        let picture = self.uv_checker_picture();
+        let id = egui::Id::new(("uv-checker-texture", picture));
         let texture = ctx
             .data_mut(|d| d.get_temp::<egui::TextureHandle>(id))
             .unwrap_or_else(|| {
                 let t = ctx.load_texture(
                     "uv-checker",
-                    crate::uv_checker::image(512),
+                    picture
+                        .pixels()
+                        .filter(|_| picture != Default::default())
+                        .map_or_else(|| crate::uv_checker::image(512), |p| p.image()),
                     egui::TextureOptions::LINEAR,
                 );
                 ctx.data_mut(|d| d.insert_temp(id, t.clone()));

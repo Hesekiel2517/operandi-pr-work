@@ -6792,7 +6792,8 @@ impl<'a> Source<'a> {
             distortion: None,
             distortion_by_number: shown.distortion_looked_up == Some(item.id),
         };
-        source.checker = shown.checker;
+        // UVC-05: no UV map selected, no picture.
+        source.checker = shown.checker && !operandi_core::uv_maps::none_selected(&item.mesh);
         source.weights = shown
             .weights
             .as_ref()

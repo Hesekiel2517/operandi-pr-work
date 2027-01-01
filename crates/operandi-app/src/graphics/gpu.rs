@@ -11,6 +11,7 @@ pub(crate) mod point_values;
 mod progressive_aa;
 mod raster_aa;
 pub(crate) use progressive_aa::{Aperture, DOF_FRAMES, ProgressiveSampling};
+pub(crate) mod checker_pictures;
 mod render_device;
 mod render_stills;
 mod screen_reflections;
@@ -84,6 +85,8 @@ pub struct Look {
     /// extra, uv_checker.rs): fills show the numbered check through their
     /// UVs.
     pub checker: bool,
+    /// Which picture the Checker shows (graphics/checker_picture.rs).
+    pub checker_picture: crate::graphics::checker_picture::Picture,
     /// HT-5 Show Weightmaps and HT-6 Show UV Distortion: the fills' baked
     /// tints show (gpu_scene.rs `Tint`; weights win where both are).
     pub weights: bool,
@@ -219,6 +222,7 @@ impl Look {
             env: EnvLook::default(),
             fade_small_wire: false,
             checker: false,
+            checker_picture: Default::default(),
             weights: false,
             distortion: false,
             material_transparency: false,
@@ -440,7 +444,11 @@ impl Look {
         ])
         .chain([
             if self.glass_on() { 1. } else { 0. },
-            if self.checker { 1. } else { 0. },
+            if self.checker {
+                self.checker_picture.shader_code()
+            } else {
+                0.
+            },
             if self.weights { 1. } else { 0. },
             if self.distortion { 1. } else { 0. },
         ])
@@ -1394,6 +1402,7 @@ pub struct ViewportGpu {
     reflection_placeholder: screen_reflections::Snapshot,
     /// The OCIO table, or its stand-in (view_colour.rs).
     colour_lut: view_colour::Lut,
+    checker_pictures: checker_pictures::CheckerPictures,
     point_lists: point_values::PointLists,
     /// Configs whose OCIO table failed to bake (each logged once).
     colour_lut_failed: std::collections::HashSet<String>,
@@ -1638,6 +1647,7 @@ impl ViewportGpu {
         let behind = BehindGpu::new(device, [1, 1]);
         let reflection_placeholder = screen_reflections::Snapshot::new(device, [0, 0]);
         let colour_lut = view_colour::Lut::placeholder(device);
+        let checker_pictures = checker_pictures::CheckerPictures::placeholder(device);
         let point_lists = point_values::PointLists::placeholder(device);
         let [patch_scene_group, scene_group] =
             [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
@@ -1653,6 +1663,7 @@ impl ViewportGpu {
                         &behind.view,
                         &reflection_placeholder,
                         &colour_lut,
+                        &checker_pictures,
                         &point_lists,
                     ),
                 )
@@ -1677,6 +1688,7 @@ impl ViewportGpu {
             optional_surface_headroom: u64::MAX,
             reflection_placeholder,
             colour_lut,
+            checker_pictures,
             point_lists,
             colour_lut_failed: Default::default(),
             progressive_aa: None,
@@ -2794,7 +2806,8 @@ impl ViewportGpu {
         // the card (`card_state`).
         if opaque_world.is_some_and(|world| {
             let table = self.sync_colour_lut(world);
-            self.sync_point_values(world) || table
+            let pictures = self.sync_checker_pictures(world);
+            self.sync_point_values(world) || table || pictures
         }) {
             self.rebuild_scene_group();
         }
@@ -4747,6 +4760,7 @@ fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLay
     });
     scene_entries.push(screen_reflections::layout_entry());
     scene_entries.push(view_colour::layout_entry());
+    scene_entries.push(checker_pictures::layout_entry());
     scene_entries.extend(point_values::layout_entries());
     (uniform_entry, scene_entries)
 }
@@ -5564,6 +5578,7 @@ fn world_shader(materials: &str) -> String {
                 + &wire_marks::wgsl()
                 + &picked_wire::wgsl()
                 + &view_colour::world_shader()
+                + &checker_pictures::world_shader()
                 + &point_values::world_shader()),
         )
         .replace(
@@ -6048,7 +6063,7 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (style == 10 && place.random_key != 0u) { base = op_random(place.random_key); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
   // the polygon's UVs replaces its colour; polygons without UVs keep it.
-  if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker(in.uv); }
+  if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker_shown(in.uv, dux, duy); }
   // HT-5/HT-6: the weight map's or UV distortion's tint, lit like the
   // colour it covers (gpu_scene.rs TINT_WGSL).
   base = op_tint(base, in.tint_w, in.tint_d, !own_surface);
@@ -7291,12 +7306,14 @@ fn scene_group(
     materials: &crate::material_gpu::MaterialGpu,
     matcaps: &MatcapGpu,
     // The environment light's picture and the picture behind glass.
-    // The OCIO table (view_colour.rs) and the values per point.
-    (env, behind, reflections, colour_lut, point_lists): (
+    // The OCIO table (view_colour.rs), the Checker's pictures and the
+    // values per point.
+    (env, behind, reflections, colour_lut, checker_pictures, point_lists): (
         &EnvLightGpu,
         &wgpu::TextureView,
         &screen_reflections::Snapshot,
         &view_colour::Lut,
+        &checker_pictures::CheckerPictures,
         &point_values::PointLists,
     ),
 ) -> wgpu::BindGroup {
@@ -7338,6 +7355,7 @@ fn scene_group(
     });
     entries.push(reflections.binding());
     entries.push(colour_lut.binding());
+    entries.push(checker_pictures.binding());
     entries.extend(point_lists.bindings());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
@@ -7400,6 +7418,7 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
+                &self.checker_pictures,
                 &self.point_lists,
             ),
         );
@@ -7415,6 +7434,7 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
+                &self.checker_pictures,
                 &self.point_lists,
             ),
         );

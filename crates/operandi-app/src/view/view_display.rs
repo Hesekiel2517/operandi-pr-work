@@ -350,6 +350,9 @@ pub struct Drawing {
     /// uv_checker.rs). Off by default.
     #[serde(default)]
     pub checker: bool,
+    /// The picture it shows (UVC-11, 16: each view's own, kept while off).
+    #[serde(default)]
+    pub checker_picture: crate::graphics::checker_picture::Picture,
     /// HT-5 Show Weightmaps (`view3d.showweights`): meshes with the
     /// selected weight map tinted by its value (VMT-30 colours) over their
     /// shading. Off by default.
@@ -646,6 +649,7 @@ impl Default for Drawing {
             show_vertices: ShowVertices::default(),
             uv_seams: false,
             checker: false,
+            checker_picture: Default::default(),
             weights: false,
             distortion: false,
             edge_weights: false,
