@@ -11,9 +11,9 @@
 //! cells on a line through the light look the same way along it, so seven
 //! passes of one lookup reach as far as 256 steps.
 //!
-//! Only the lights that moved are made again. While the window is busy (a
-//! light dragged, playback) a changed grid is made at half the cells per
-//! axis, and at full size in the first frame after.
+//! Only the lights that moved are made again. While a light or the smoke
+//! keeps changing (dragged, playback) the grid is made at half the cells
+//! per axis, and at full size in the first frame after.
 use super::volume_gpu::shader_source;
 use super::volume_light::{Made, Sources};
 use super::volume_scene_lights::{MOST_LIGHTS, SceneRows};
