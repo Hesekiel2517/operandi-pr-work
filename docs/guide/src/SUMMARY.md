@@ -216,6 +216,7 @@
     - [Inflate brush](sculpting/inflate-brush.md)
     - [Move brush](sculpting/move-brush.md)
     - [Multiresolution](sculpting/multiresolution.md)
+    - [Sculpt HUD](sculpting/sculpt-hud.md)
 - [Materials](materials/basics.md)
     - [How materials are saved](materials/how-materials-are-saved.md)
     - [Online libraries](materials/online-libraries.md)

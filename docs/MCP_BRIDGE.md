@@ -564,6 +564,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `keepMaps` (boolean): Operandi only: weight and colour maps carry over (default true).
   - `vertNormals` (boolean): Operandi only: smooth shade the result (default true).
 - **`operandi.multires.subdivide`** — Add a multiresolution level above the top one (Catmull-Clark) and step to it; the first one makes the mesh multiresolution, with its current shape as the base. One undo step.
+  - `levels` (integer): How many levels to add at once (default 1).
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.level`** — Step a multiresolution mesh to level (0 = base), or step:up / step:down. Detail sculpted at higher levels rides along on changes made at lower ones. One undo step.
   - `level` (integer): The level to show, 0 (the base) up to the top.
@@ -572,6 +573,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.multires.deleteHigher`** — Delete the multiresolution levels above the current one (at the base, the mesh becomes plain again). One undo step.
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.apply`** — Keep the mesh as it is at its current level as a plain mesh, dropping the base and the other levels. One undo step.
+  - `item` (integer): The mesh item (default the active one).
+- **`operandi.multires.off`** — Go back to a multiresolution mesh's base as a plain mesh, dropping every level and the detail sculpted on it (operandi.multires.apply keeps the current shape instead). One undo step.
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.query`** — Read a mesh's multiresolution state as JSON: multiresolution (bool), level, levels, polygons per level (base first) and in_step (false once the mesh's polygons changed under it).
   - `item` (integer): The mesh item (default the active one).

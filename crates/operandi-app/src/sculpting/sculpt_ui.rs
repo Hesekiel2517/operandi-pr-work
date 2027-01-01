@@ -229,6 +229,8 @@ pub(crate) struct SculptState {
     /// The New Weight Map form's fields (VM-03).
     pub new_map: NewMapDraft,
     hover: std::cell::RefCell<Option<(HoverKey, Option<Hover>)>>,
+    /// The HUD in the 3D view (sculpt_hud.rs).
+    pub hud: crate::sculpting::sculpt_hud::SculptHud,
 }
 
 impl SculptState {

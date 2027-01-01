@@ -56,6 +56,7 @@ map commands; unchanged), toolbox config (labels only).
 | FlipIt, FlipItOrigin (Operandi's own) | tool-presets spec v0.2 [OP] | "Flip It [x\|y\|z]", "Flip It Origin [x\|y\|z]"; no axis opens the dialog | axis x/y/z |
 | brush.smooth / brush.hard (new) | same | new; sets the active brush's tip | – |
 | sculpt.borderLock / sculpt.cornerLock (new) | same | new; bare toggles, `on`/`off`/`?` | – |
+| operandi.sculpt.hud (Operandi's own) | the reference names the Sculpt HUD button but no command (BHD-19) | `operandi.sculpt.hud on:true`; bare toggles | – |
 
 ## Commands
 

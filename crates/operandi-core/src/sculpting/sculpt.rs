@@ -656,6 +656,9 @@ pub struct SculptSettings {
     /// Vertex Map Tools' Live Deformers (VMT-20): on, what the map drives
     /// updates during a stroke; off, once on release.
     pub live_deformers: bool,
+    /// The Sculpt HUD in the 3D view (BHD-10): on, it shows with every
+    /// sculpt brush. Its × turns it off for all of them.
+    pub hud: bool,
 }
 
 impl Default for SculptSettings {
@@ -685,6 +688,7 @@ impl Default for SculptSettings {
             lock_corners: true,
             pinch_face: SculptBrush::TangentPinch,
             live_deformers: true,
+            hud: true,
         }
     }
 }

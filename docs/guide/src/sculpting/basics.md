@@ -25,6 +25,9 @@ If the mesh has long, thin or uneven polygons, use
 
 Each stroke is one step to undo.
 
+The small panel at the bottom of the view is the [Sculpt HUD](sculpt-hud.md). It
+has the brush's strength and the mesh's levels, close to where you work.
+
 ## Pick a brush
 
 | Brush | Drag | With **Control** |
