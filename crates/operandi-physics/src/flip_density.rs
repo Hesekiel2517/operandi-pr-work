@@ -20,9 +20,9 @@
 //! viscous step (`flip_viscosity.rs`) weighs each face's mass by its
 //! density and each stress sample by its viscosity, both against the
 //! liquid's own, so honey stays thick inside water. A force in newtons
-//! pushes a voxel's worth of liquid at its own density. With different
-//! densities the pressure is solved on the processor, not the graphics
-//! card. *Provisional*, our own design (PHYS-Q66).
+//! pushes a voxel's worth of liquid at its own density. The graphics
+//! card solves the pressure too: the lightness is in the rows it takes
+//! (`flip_gpu_pressure.rs`). *Provisional*, our own design (PHYS-Q66).
 //!
 //! [`DENSITY`]: crate::values::DENSITY
 //! [`VISCOSITY`]: crate::values::VISCOSITY
