@@ -24,6 +24,9 @@ watching.
 -   `gpu/screen_reflections.rs` captures the opaque color and depth for
   optional screen-space reflections. The material shader uses these
   samples for visible hits, and the snapshot yields to mesh residency.
+- `checker_picture.rs`: the pictures the UV Checker can show, ours and any
+  file; `gpu/checker_pictures.rs` and `gpu/checker_pictures.wgsl` keep them
+  on the card.
 - `gpu/view_colour.rs` and `gpu/view_colour.wgsl`: each Advanced view's
   Color Space (sRGB, Linear, OCIO). OCIO's display transform is baked once
   with the `ocio` crate into a table in the scene group; it is optional

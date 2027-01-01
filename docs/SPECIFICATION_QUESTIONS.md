@@ -7668,7 +7668,8 @@ reading below is built and marked *provisional* in code.
 - **UV-B07 UV Editor window** (UVT-200): one at a time; its tool strip has
   Move, Rotate, Scale, Transform, Unwrap, Pack and the island buttons
   ("the common UV tools", our pick). *Provisional.*
-- **UV-B05 Checker** (UVT-114, approved Operandi extra, Jason 2026-11-16):
+- **UV-B05 Checker** (UVT-114, Jason 2026-11-16; the reference has one too,
+  with pictures to choose from, rules UVC-05..18, 2027-01-01):
   plain polygons show it through the selected map; a polygon whose
   material reads an image shows it through the map that material names.
   *Provisional.*

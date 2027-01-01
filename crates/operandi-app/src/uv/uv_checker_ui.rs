@@ -5,8 +5,8 @@
 use crate::Operandi;
 use eframe::egui::Ui;
 
-const CHECKER_TIP: &str = "A numbered grey and white check, 8 × 8 per tile, behind the UVs and on the models in the 3D views. \
-     One 3D view alone: UV Checker in its Analysis list";
+const CHECKER_TIP: &str = "A check behind the UVs and on the models in the 3D views. Other pictures: Checker Image in a 3D view's \
+     Viewport Properties. One 3D view alone: UV Checker in its Analysis list";
 
 impl Operandi {
     /// `on`: whether the UV view shows the check.

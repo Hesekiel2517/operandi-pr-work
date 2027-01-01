@@ -11,6 +11,7 @@ pub(crate) mod backdrop_gpu;
 pub(crate) mod budget_depth;
 pub(crate) mod budget_visibility;
 pub(crate) mod build_behind;
+pub(crate) mod checker_picture;
 #[cfg(test)]
 pub(crate) mod close_zoom_grid_tests;
 #[cfg(test)]
