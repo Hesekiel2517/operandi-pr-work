@@ -586,6 +586,10 @@ pub struct EdgeBevelOp {
     /// Fraction (1 = 100%).
     pub depth: f64,
     pub bound_extend: bool,
+    /// The bevel stops where its points meet, and joins them, as the tool's
+    /// Auto Weld (2026-12-31). Older scenes read off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_weld: bool,
 }
 impl Default for EdgeBevelOp {
     fn default() -> Self {
@@ -601,6 +605,7 @@ impl Default for EdgeBevelOp {
             coplanar: false,
             depth: 1.,
             bound_extend: true,
+            auto_weld: false,
         }
     }
 }
@@ -625,6 +630,8 @@ struct EdgeBevelOpSaved {
     coplanar: bool,
     depth: f64,
     bound_extend: bool,
+    #[serde(default)]
+    auto_weld: bool,
     #[serde(default, rename = "loopSlide")]
     _loop_slide: Option<bool>,
 }
@@ -645,9 +652,19 @@ impl From<EdgeBevelOpSaved> for EdgeBevelOp {
             coplanar: s.coplanar,
             depth: s.depth,
             bound_extend: s.bound_extend,
+            auto_weld: s.auto_weld,
         }
     }
 }
+/// Whether a scene has an Edge Bevel step with Auto Weld on: it is only
+/// saved then.
+pub(crate) fn has_edge_bevel_auto_weld(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|item| item.mesh_stack.as_ref())
+        .flat_map(|stack| &stack.ops)
+        .any(|op| op.kind.type_id() == EDGE_BEVEL && op.kind.values().get("autoWeld").is_some())
+}
+const EDGE_BEVEL: &str = "edge.bevel.item";
 fn bevel_mode(mode: u32) -> Result<crate::EdgeBevelMode> {
     match mode {
         0 => Ok(crate::EdgeBevelMode::Inset),
@@ -683,6 +700,7 @@ impl TypedOp for EdgeBevelOp {
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
                 support: self.mitering,
+                auto_weld: self.auto_weld,
                 stack_step: true,
                 ..Default::default()
             },
@@ -952,6 +970,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         choice("shape", "Edge Shape", &["Round", "Square", "Sharp"]),
         Field::new("depth", "Depth", FieldKind::Percent),
         distance("mitering", "Mitering Offset"),
+        check("autoWeld", "Auto Weld"),
     ];
     bevel.extend(material());
     // Saved and kept, not built yet (MOQ-26).
@@ -1007,7 +1026,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
     );
     vec![
         Arc::new(
-            Typed::<EdgeBevelOp>::new("edge.bevel.item", "Edge Bevel", "Edge", true, bevel)
+            Typed::<EdgeBevelOp>::new(EDGE_BEVEL, "Edge Bevel", "Edge", true, bevel)
                 .with_groups(NEW_POLYGON),
         ),
         Arc::new(
