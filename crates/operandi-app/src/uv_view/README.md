@@ -22,6 +22,8 @@ the active mesh's UV map and handles selection there; this folder's
   3D: the view under the pointer, the one clicked last, or the one pressed.
 - `uv_grid.rs` paints the backdrop: the grid from -1 to 2 (or the whole view
   with Fill Grid), the axes, their numbers and the tile numbers.
+- `uv_header.rs`: the header's map button and switches; the ones that don't
+  fit go into its "»" menu.
 - `uv_pointer.rs`: the pointer over the view (the mode's, or a tool's).
 - `speed_tests.rs`: regression tests and the opt-in big-mesh speed probe.
 
