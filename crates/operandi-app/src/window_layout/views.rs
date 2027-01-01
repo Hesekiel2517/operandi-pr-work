@@ -857,10 +857,11 @@ impl Operandi {
         if let Some(view) = requests.close.and_then(Pane::view_key) {
             self.close_view(view);
         }
-        // Side and registry panels stay available when their window closes.
+        // The Toolbox, Tool Properties and the side columns' groups dock
+        // back: a layout always has them.
         // View-only windows keep their existing close behaviour (LAY-52).
         for id in closed {
-            // The Node View closes with its window (panel_close.rs).
+            // Other panels close with their window (panel_close.rs).
             if self.close_panels_with_window(id) {
                 continue;
             }
