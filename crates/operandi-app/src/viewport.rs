@@ -51,6 +51,7 @@ pub(crate) mod replica_boxes;
 mod scale_haul;
 mod select_click;
 mod select_through;
+mod selection_normals;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
@@ -89,6 +90,7 @@ use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
+pub(crate) use selection_normals::SelectionNormalsMemo;
 pub(crate) use sketch_pen::PenPlane;
 pub(crate) use unpaired_points::UnpairedPointsMemo;
 #[cfg(test)]

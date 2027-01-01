@@ -200,9 +200,8 @@ use view::{
 use view::{
     action_center_click, camera, cursor_wrap, duplicate_view, fixed_grid_overlay, handle_ids,
     handle_tips, haul_view, orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking,
-    selection_normals, slice_view, snap_kinds, snap_service, snapping, snaps_panel,
-    subdivision_view, trackball_offer, view_display, view_display_ui, view_fov, view_nav,
-    viewport_buttons, viewport_properties,
+    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
+    view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
 };
 mod menus;
 #[allow(unused_imports)]
@@ -680,6 +679,7 @@ operandi_state! {
     falloff_weights_memo: viewport::FalloffWeightsMemo,
     /// Its dots and lines, as lists for the graphics card.
     falloff_marks_memo: viewport::FalloffMarksMemo,
+    selection_normals_memo: viewport::SelectionNormalsMemo,
     stack_ghost_memo: viewport::FalloffMarksMemo,
     unpaired_points_memo: viewport::UnpairedPointsMemo,
     /// DForm's ring shading, the same way.

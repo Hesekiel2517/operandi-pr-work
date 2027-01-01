@@ -14,7 +14,8 @@
 //!
 //! Symmetry's unpaired points are drawn here too, as squares of one colour
 //! (`unpaired_points.rs`), and so is the Mesh Stack's Shade ghost, as polygons
-//! of one colour (`stack_ghost.rs`).
+//! of one colour (`stack_ghost.rs`), and Show Selection Normals' dashed lines
+//! (`selection_normals.rs`).
 use crate::theme::viewport as palette;
 use crate::view::camera::{PlacedProjector, Projector};
 use eframe::egui::Rect;
@@ -116,15 +117,7 @@ impl FalloffMarksMemo {
         if self.0.take().points.is_none() {
             return;
         }
-        if let Some(gpu) = card
-            && let Some(res) =
-                (gpu.state.renderer.write().callback_resources).get_mut::<Resources>()
-        {
-            // The views are made again each frame. Lists another display
-            // still draws stay.
-            res.views.clear();
-            res.lists.retain(|_, (list, _)| list.strong_count() > 0);
-        }
+        forget_dropped(card);
     }
     /// The lists that draw `marks` on `mesh`: its points, `weights` (none for
     /// marks of one colour) and the marks' own points (none for
@@ -171,6 +164,18 @@ impl FalloffMarksMemo {
     }
 }
 
+/// Lets go of the lists on the card that nothing here holds any more.
+fn forget_dropped(card: Option<&crate::gpu::ViewportGpu>) {
+    if let Some(gpu) = card
+        && let Some(res) = (gpu.state.renderer.write().callback_resources).get_mut::<Resources>()
+    {
+        // The views are made again each frame. Lists another display
+        // still draws stay.
+        res.views.clear();
+        res.lists.retain(|_, (list, _)| list.strong_count() > 0);
+    }
+}
+
 fn pairs(count: usize, of: impl Fn(usize) -> [u32; 2] + Sync) -> Arc<List> {
     let mut bytes = vec![0; count * PAIR_BYTES];
     (bytes.par_chunks_mut(PAIR_BYTES).enumerate())
@@ -213,10 +218,31 @@ fn facing(mesh: &Mesh, corners: &[u32]) -> [f64; 4] {
     normal.normalize_or_zero().extend(0.).to_array()
 }
 
+#[derive(Clone)]
 pub(crate) struct Lists {
     points: Arc<List>,
     weights: Arc<List>,
     marks: Option<Arc<List>>,
+}
+
+impl Lists {
+    /// Lines of their own, by their ends: for `Look::Dashed`.
+    pub fn lines(lines: &[[glam::Vec3; 2]]) -> Self {
+        let ends = lines.as_flattened();
+        Self {
+            points: rows(ends.len(), POINT_BYTES, |i, out| {
+                let p = ends[i].extend(0.).to_array();
+                out.copy_from_slice(p.map(f32::to_le_bytes).as_flattened());
+            }),
+            weights: rows(0, WEIGHT_BYTES, |_, _| {}),
+            marks: None,
+        }
+    }
+    /// Lets go of these, also on the card.
+    pub fn release(self, card: Option<&crate::gpu::ViewportGpu>) {
+        drop(self);
+        forget_dropped(card);
+    }
 }
 
 /// How marks look. Each look keeps its own uniform in each view.
@@ -232,7 +258,14 @@ pub(crate) enum Look {
     /// Polygons filled with one colour, where they face the eye. Weights
     /// aren't read.
     Filled(eframe::egui::Color32),
+    /// Dashed lines of one colour, between each two points of
+    /// `Lists::lines`.
+    Dashed(eframe::egui::Color32),
 }
+
+/// A dashed line's width and the length of its dashes and gaps, in points.
+pub(crate) const DASHED_WIDTH: f32 = 1.;
+pub(crate) const DASH: f32 = 3.;
 
 /// One view's marks this frame.
 pub(crate) struct MarksPaint {
@@ -265,7 +298,7 @@ impl MarksPaint {
         };
         let (one_colour, across) = match self.look {
             Look::Squares(colour, across) => (colour, f32::from(across)),
-            Look::Filled(colour) => (colour, 0.),
+            Look::Filled(colour) | Look::Dashed(colour) => (colour, 0.),
             Look::Dots | Look::Lines => (Default::default(), 0.),
         };
         let srgb = if self.format.is_srgb() { 1. } else { 0. };
@@ -381,6 +414,24 @@ fn square(n: u32, corner: u32) -> Mark {
   out.size = vec2<f32>(-2.0, 0.0);
   return out;
 }
+// A line between two points from `seen`, with room for soft rims.
+fn line(pa: vec3<f32>, pb: vec3<f32>, half_width: f32, colour: vec4<f32>, corner: u32) -> Mark {
+  var out: Mark;
+  out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  if (pa.z * pb.z == 0.0) { return out; }
+  let d = pb.xy - pa.xy;
+  let len = length(d);
+  if (len <= 1e-4) { return out; }
+  let along = d / len;
+  var s = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
+  var t = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+  out.local = vec2<f32>(mix(-1.0, len + 1.0, s[corner]), t[corner] * (half_width + 0.5));
+  let px = pa.xy + along * out.local.x + vec2<f32>(-along.y, along.x) * out.local.y;
+  out.position = vec4<f32>(px.x / view.port.z * 2.0 - 1.0, 1.0 - px.y / view.port.w * 2.0, 0.0, 1.0);
+  out.colour = colour;
+  out.size = vec2<f32>(len, half_width);
+  return out;
+}
 fn mark(a: u32, b: u32, dot_mark: bool, corner: u32) -> Mark {
   var out: Mark;
   out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
@@ -437,6 +488,24 @@ fn linear_from_gamma(c: vec3<f32>) -> vec3<f32> {
   out.size = vec2<f32>(-2.0, 0.0);
   return out;
 }
+@vertex fn dashed(@builtin(vertex_index) corner: u32, @builtin(instance_index) n: u32) -> Mark {
+  return line(seen(2u * n), seen(2u * n + 1u), DASHED_WIDTH * 0.5 * view.warm.w, view.one_colour, corner);
+}
+// As egui's dashes: full along their length, then gone over a pixel.
+@fragment fn dashes(in: Mark) -> @location(0) vec4<f32> {
+  let dash = DASH_LENGTH * view.warm.w;
+  let x = in.local.x;
+  let start = max(floor(x / (2.0 * dash)), 0.0) * 2.0 * dash;
+  var outside = max(start - x, x - min(start + dash, in.size.x));
+  let next = start + 2.0 * dash;
+  if (next < in.size.x) { outside = min(outside, next - x); }
+  let cover = clamp(min(in.size.y + 0.5 - abs(in.local.y), 1.0 - outside), 0.0, 1.0);
+  return target_colour(in.colour * cover);
+}
+fn target_colour(c: vec4<f32>) -> vec4<f32> {
+  if (view.cool.w > 0.5) { return vec4<f32>(linear_from_gamma(c.rgb), c.a); }
+  return c;
+}
 @fragment fn covered(in: Mark) -> @location(0) vec4<f32> {
   var cover = 0.0;
   if (in.size.x < -1.5) {
@@ -447,14 +516,14 @@ fn linear_from_gamma(c: vec3<f32>) -> vec3<f32> {
     let ends = clamp(in.local.x + 0.5, 0.0, 1.0) * clamp(in.size.x + 0.5 - in.local.x, 0.0, 1.0);
     cover = clamp(in.size.y + 0.5 - abs(in.local.y), 0.0, 1.0) * ends;
   }
-  let c = in.colour * cover;
-  if (view.cool.w > 0.5) { return vec4<f32>(linear_from_gamma(c.rgb), c.a); }
-  return c;
+  return target_colour(in.colour * cover);
 }
 "#;
 
 fn shader_source() -> String {
     [
+        ("DASHED_WIDTH", DASHED_WIDTH),
+        ("DASH_LENGTH", DASH),
         ("LINE_WIDTH", super::falloff_drag::LINE_WIDTH),
         ("DOT_LEAST", super::falloff_drag::DOT_RADIUS[0]),
         ("DOT_MORE", super::falloff_drag::DOT_RADIUS[1]),
@@ -478,6 +547,7 @@ struct Resources {
     every_point: wgpu::RenderPipeline,
     listed: wgpu::RenderPipeline,
     filled: wgpu::RenderPipeline,
+    dashed: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     views: HashMap<(u32, Look), (wgpu::Buffer, wgpu::BindGroup)>,
     /// By the list's address, which its `Weak` keeps from being used again.
@@ -519,7 +589,7 @@ impl Resources {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
+        let pipeline = |entry: &str, colours: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Operandi falloff marks"),
                 layout: Some(&pipeline_layout),
@@ -531,7 +601,7 @@ impl Resources {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("covered"),
+                    entry_point: Some(colours),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
@@ -559,9 +629,10 @@ impl Resources {
             attributes: &wgpu::vertex_attr_array![0 => Uint32x3, 1 => Snorm16x4],
         };
         Self {
-            every_point: pipeline("every_point", &[]),
-            listed: pipeline("listed", &[pair]),
-            filled: pipeline("filled", &[triangle]),
+            every_point: pipeline("every_point", "covered", &[]),
+            listed: pipeline("listed", "covered", &[pair]),
+            filled: pipeline("filled", "covered", &[triangle]),
+            dashed: pipeline("dashed", "dashes", &[]),
             layout,
             views: HashMap::new(),
             lists: HashMap::new(),
@@ -674,7 +745,7 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
         });
         let stride = match self.look {
             Look::Filled(_) => TRIANGLE_BYTES,
-            Look::Dots | Look::Lines | Look::Squares(..) => PAIR_BYTES,
+            Look::Dots | Look::Lines | Look::Squares(..) | Look::Dashed(_) => PAIR_BYTES,
         };
         if let Some(marks) = marks {
             res.hold(marks, |list| send_marks(device, list, stride));
@@ -716,14 +787,19 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
         };
         pass.set_bind_group(0, group, &[]);
         let Some(marks) = &self.lists.marks else {
-            pass.set_pipeline(&res.every_point);
-            pass.draw(0..6, 0..self.lists.points.count as u32);
+            let points = self.lists.points.count as u32;
+            let (pipeline, count) = match self.look {
+                Look::Dashed(_) => (&res.dashed, points / 2),
+                _ => (&res.every_point, points),
+            };
+            pass.set_pipeline(pipeline);
+            pass.draw(0..6, 0..count);
             return;
         };
         if let Some((_, OnCard::Pieces(pieces))) = res.lists.get(&address(marks)) {
             let (pipeline, corners) = match self.look {
                 Look::Filled(_) => (&res.filled, 3),
-                Look::Dots | Look::Lines | Look::Squares(..) => (&res.listed, 6),
+                Look::Dots | Look::Lines | Look::Squares(..) | Look::Dashed(_) => (&res.listed, 6),
             };
             pass.set_pipeline(pipeline);
             for (buffer, count) in pieces {
@@ -736,4 +812,4 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
 
 #[cfg(test)]
 #[path = "falloff_marks_gpu_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
