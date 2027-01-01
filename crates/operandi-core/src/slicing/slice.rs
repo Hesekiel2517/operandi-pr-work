@@ -1048,7 +1048,8 @@ pub fn loop_slice_geometry(
     o: &LoopSlice,
     selected_faces: &[u32],
 ) -> Result<SliceResult> {
-    loop_slice_cut(mesh, o, selected_faces, false).map(|r| (r.mesh, r.new_edges, r.pieces))
+    loop_slice_cut(mesh, o, selected_faces, RingReach::Picked)
+        .map(|r| (r.mesh, r.new_edges, r.pieces))
 }
 
 /// Slice Selected with edges selected (GitHub #23, provisional, LS-Q20):
@@ -1091,6 +1092,27 @@ fn edge_selection_rings(mesh: &Mesh, edges: &[(u32, u32)], ngon: bool) -> Result
     Ok(rings)
 }
 
+/// What `LoopSlice::rings` are, for how far each one reaches.
+#[derive(Clone, Copy)]
+pub(crate) enum RingReach<'a> {
+    /// Picked edges: each ring runs as far as it can.
+    Picked,
+    /// The selected edges (Edge mode), which Slice Selected keeps to (#23).
+    SelectedEdges,
+    /// Picked edges whose rings stay inside these polygons (Add Loop,
+    /// SAS-30).
+    Within(&'a BTreeSet<usize>),
+}
+impl RingReach<'_> {
+    fn of_selection(scene: &Scene) -> Self {
+        if scene.selection.mode == Mode::Edge && !scene.selection.edges.is_empty() {
+            Self::SelectedEdges
+        } else {
+            Self::Picked
+        }
+    }
+}
+
 /// The rings `loop_slice_cut` cuts: the selection's own (Slice Selected),
 /// the selected edges' (Slice Selected in Edge mode, #23), or each picked
 /// ring walked round the mesh.
@@ -1098,7 +1120,7 @@ fn rings_to_cut(
     mesh: &Mesh,
     o: &LoopSlice,
     selected_faces: &[u32],
-    edge_selection: bool,
+    reach: RingReach,
     allowed: Option<&BTreeSet<usize>>,
 ) -> Result<Vec<Ring>> {
     // LSC-23/D2/28: tip triangles or a cap cut the same way whether Slice
@@ -1114,7 +1136,10 @@ fn rings_to_cut(
         // Slice Selected follows the selection itself, whichever ring was
         // picked (LS-75: pick order doesn't matter).
         Some(selected) => selection_rings(mesh, selected, o.slice_ngon),
-        None if o.slice_selected && edge_selection && !o.rings.is_empty() => {
+        None if o.slice_selected
+            && matches!(reach, RingReach::SelectedEdges)
+            && !o.rings.is_empty() =>
+        {
             if o.rings
                 .iter()
                 .any(|&(a, b)| !counts.contains_key(&edge_key(a, b)))
@@ -1149,7 +1174,9 @@ fn rings_to_cut(
                 }
                 // LSC-09..15 are measured for a picked edge; polygon
                 // selections not covered by LSC-D2/28 keep the plain walk.
-                let ring = if selected_faces.is_empty() {
+                let ring = if let RingReach::Within(faces) = reach {
+                    walk_ring(mesh, a, b, Some(faces), o.slice_ngon)?
+                } else if selected_faces.is_empty() {
                     super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
                 } else {
                     walk_ring(mesh, a, b, None, o.slice_ngon).map_err(|e| {
@@ -1186,13 +1213,12 @@ pub(crate) struct LoopSliceCut {
     pub faces_after: Option<FacesAfter>,
 }
 
-/// `loop_slice_geometry`, with `edge_selection` set when the rings are the
-/// selected edges (Edge mode), which Slice Selected then keeps to (#23).
+/// `loop_slice_geometry`, with how far the rings reach.
 pub(crate) fn loop_slice_cut(
     mesh: &Mesh,
     o: &LoopSlice,
     selected_faces: &[u32],
-    edge_selection: bool,
+    reach: RingReach,
 ) -> Result<LoopSliceCut> {
     if !o.tension.is_finite() || !(-10. ..=10.).contains(&o.tension) {
         return Err("Tension must be between -1000% and 1000%".into());
@@ -1211,7 +1237,7 @@ pub(crate) fn loop_slice_cut(
     let mut rings: Vec<RingCuts> = Vec::new();
     // Split with no Gap: where each cut point goes once the strip is gone.
     let mut snap: Vec<(usize, DVec3)> = Vec::new();
-    let walked = rings_to_cut(mesh, o, selected_faces, edge_selection, allowed.as_ref())?;
+    let walked = rings_to_cut(mesh, o, selected_faces, reach, allowed.as_ref())?;
     for ring in walked {
         // How many of the ring's cut polygons use each ring edge: an edge
         // with another polygon beside it is where the cut stops inside the
@@ -1511,8 +1537,26 @@ fn split_loops(
 /// joins the cut once the path leaves its polygon through an edge; until
 /// then it changes nothing (provisional, SL-Q07).
 pub fn edge_slice_geometry(mesh: &Mesh, o: &EdgeSlice) -> Result<(Mesh, Vec<(u32, u32)>)> {
+    edge_slice_cut(mesh, o).map(|r| (r.mesh, r.new_edges))
+}
+
+/// What `edge_slice_cut` made.
+#[derive(Default)]
+struct EdgeSliceCut {
+    mesh: Mesh,
+    new_edges: Vec<(u32, u32)>,
+    /// Every appended piece with the polygon it was cut from, (new, source),
+    /// in the order they were cut: a source may be an earlier piece.
+    piece_sources: Vec<(u32, u32)>,
+}
+
+/// `edge_slice_geometry`, with where each new piece came from.
+fn edge_slice_cut(mesh: &Mesh, o: &EdgeSlice) -> Result<EdgeSliceCut> {
     if o.points.is_empty() {
-        return Ok((mesh.clone(), Vec::new()));
+        return Ok(EdgeSliceCut {
+            mesh: mesh.clone(),
+            ..Default::default()
+        });
     }
     let (cuts, nodes) = edge_slice_nodes(mesh, o)?;
     if let Some((face, at)) = loop_inside_one_polygon(o)? {
@@ -1530,7 +1574,12 @@ pub fn edge_slice_geometry(mesh: &Mesh, o: &EdgeSlice) -> Result<(Mesh, Vec<(u32
         .chain(&r.inner_points)
         .copied()
         .collect();
-    with_support(o, r.mesh, r.new_edges, &new_points)
+    let made = EdgeSliceCut {
+        mesh: r.mesh,
+        new_edges: r.new_edges,
+        piece_sources: r.piece_sources,
+    };
+    with_support(o, made, &new_points)
 }
 
 /// The cuts Edge Slice's points make on edges, and each point's node in the
@@ -1717,20 +1766,25 @@ fn edge_slice_chords(
 /// Add Support Edges (SL-Q18) on a cut's result when it is on.
 fn with_support(
     o: &EdgeSlice,
-    mesh: Mesh,
-    mut new_edges: Vec<(u32, u32)>,
+    made: EdgeSliceCut,
     new_points: &BTreeSet<u32>,
-) -> Result<(Mesh, Vec<(u32, u32)>)> {
+) -> Result<EdgeSliceCut> {
     if !(o.support_edges && o.split_polygons) {
-        return Ok((mesh, new_edges));
+        return Ok(made);
     }
-    let support = crate::support_edges::support_chords(&mesh, new_points);
+    let support = crate::support_edges::support_chords(&made.mesh, new_points);
     if support.is_empty() {
-        return Ok((mesh, new_edges));
+        return Ok(made);
     }
-    let s = cut(&mesh, &[], &[], &support)?;
+    let s = cut(&made.mesh, &[], &[], &support)?;
+    let (mut new_edges, mut piece_sources) = (made.new_edges, made.piece_sources);
     new_edges.extend(s.new_edges);
-    Ok((s.mesh, new_edges))
+    piece_sources.extend(s.piece_sources);
+    Ok(EdgeSliceCut {
+        mesh: s.mesh,
+        new_edges,
+        piece_sources,
+    })
 }
 
 /// A closed Edge Slice loop lying wholly inside polygon `face` (SL-Q16,
@@ -1744,7 +1798,7 @@ fn closed_inside_loop(
     face: usize,
     at: &[DVec3],
     o: &EdgeSlice,
-) -> Result<(Mesh, Vec<(u32, u32)>)> {
+) -> Result<EdgeSliceCut> {
     let n = at.len();
     let corners = &mesh.faces[face].vertices;
     let distance = |i: usize, c: u32| at[i].distance(mesh.vertices[c as usize]);
@@ -1826,15 +1880,21 @@ fn closed_inside_loop(
             through: (0..inner.len()).collect(),
         }],
     )?;
-    let mut new_edges = first.new_edges;
+    let (mut new_edges, mut piece_sources) = (first.new_edges, first.piece_sources);
     new_edges.extend(second.new_edges);
+    piece_sources.extend(second.piece_sources);
     let new_points: BTreeSet<u32> = first
         .inner_points
         .iter()
         .chain(&second.inner_points)
         .copied()
         .collect();
-    with_support(o, second.mesh, new_edges, &new_points)
+    let made = EdgeSliceCut {
+        mesh: second.mesh,
+        new_edges,
+        piece_sources,
+    };
+    with_support(o, made, &new_points)
 }
 
 /// How far each side of a Split's cut moves away from the plane.
@@ -2516,22 +2576,36 @@ pub(crate) fn preview(
             // from the mirrored edge so the cut lands at the mirror position.
             let mut o = p.loop_slice.clone();
             o.rings = mirrored_rings(&item.mesh, &o.rings, symmetry);
-            let edge_selection = mode == Mode::Edge && !scene.selection.edges.is_empty();
-            let made = loop_slice_cut(&item.mesh, &o, &selected_faces, edge_selection)?;
+            let made = loop_slice_cut(
+                &item.mesh,
+                &o,
+                &selected_faces,
+                RingReach::of_selection(scene),
+            )?;
             super::loop_slice_select::publish(scene, &o, made)?;
         }
         // ESS-05: a chain started with Shift leaves no point on its own.
         Tool::EdgeSlice if p.edge_slice.new_chain && p.edge_slice.points.len() < 2 => {}
         Tool::EdgeSlice => {
             let welded = p.edge_slice.with_ends_welded();
-            let (mut mesh, _) = edge_slice_geometry(&item.mesh, &welded)?;
+            let made = edge_slice_cut(&item.mesh, &welded)?;
+            let (mut mesh, mut piece_sources) = (made.mesh, made.piece_sources);
             // SYM3-10 / class D: the mirrored path is cut too, found again
             // in the first cut's result by position.
             if let Some(o) = mirrored_edge_slice(&item.mesh, &mesh, &welded, symmetry) {
-                mesh = edge_slice_geometry(&mesh, &o)?.0;
+                let mirrored = edge_slice_cut(&mesh, &o)?;
+                mesh = mirrored.mesh;
+                piece_sources.extend(mirrored.piece_sources);
             }
             scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
             keep_valid_selection(scene);
+            // SAS-41: every piece of a selected polygon is selected, in
+            // whichever mode (SAS-43: only of those). SAS-40: the new points
+            // and edges never are.
+            let s = &mut scene.selection;
+            if !s.faces.is_empty() {
+                s.faces = super::loop_slice_select::with_pieces(&s.faces, &piece_sources).into();
+            }
         }
         Tool::PolygonSlice => {
             let world = scene.world_matrix(item.id)?;
@@ -2600,8 +2674,12 @@ pub fn loop_slice_current_loop(
     one.current = 0;
     one.keep_quads = false;
     one.rings = mirrored_rings(&item.mesh, &o.rings, symmetry);
-    let edge_selection = mode == Mode::Edge && !scene.selection.edges.is_empty();
-    let made = loop_slice_cut(&item.mesh, &one, &selected_faces, edge_selection)?;
+    let made = loop_slice_cut(
+        &item.mesh,
+        &one,
+        &selected_faces,
+        RingReach::of_selection(scene),
+    )?;
     let at = |i: u32| made.mesh.vertices[i as usize];
     Ok(made
         .new_edges
