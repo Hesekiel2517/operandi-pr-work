@@ -1,7 +1,7 @@
 //! Selection falloff right-drags (Steps and radius) and the falloff drawn on
 //! screen: its handles, shape and per-point weights (drawn as surface
 //! shading, FS-01).
-use super::falloff_marks_gpu::{Marks, MarksPaint};
+use super::falloff_marks_gpu::{Look, Marks, MarksPaint};
 use super::falloff_weights::{FALLOFF_PAINTED_POINTS, FalloffWeights, shows};
 use super::*;
 
@@ -13,7 +13,7 @@ pub(super) const DOT_RADIUS: [f32; 2] = [2., 2.];
 pub(super) const FAINTEST: f32 = 0.25;
 /// From this many the graphics card draws the marks. Fewer are painted as
 /// shapes, which costs nothing worth saving.
-const MARKS_ON_CARD: usize = 1_000;
+pub(super) const MARKS_ON_CARD: usize = 1_000;
 
 impl Operandi {
     /// Falloff handles in world space: Linear Start (0) and End (1); Radial
@@ -147,7 +147,12 @@ impl Operandi {
     ) -> Option<MarksPaint> {
         let format = self.viewport_gpu.as_ref()?.state.target_format;
         Some(MarksPaint {
-            view: (self.drawing_view, marks == Marks::Edges),
+            view: self.drawing_view,
+            look: if marks == Marks::Edges {
+                Look::Lines
+            } else {
+                Look::Dots
+            },
             projector: self.camera.projector(r),
             world: self.editor.scene.world_matrix(item.id).ok()?,
             format,

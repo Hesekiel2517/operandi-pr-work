@@ -9,15 +9,15 @@ use eframe::egui;
 use glam::DVec3;
 use operandi_core::{LinearFalloff, SoftSelectionFalloff};
 
-const SIZE: [u32; 2] = [640, 480];
+pub(in crate::viewport) const SIZE: [u32; 2] = [640, 480];
 
-fn view() -> Rect {
+pub(in crate::viewport) fn view() -> Rect {
     // Off the corner, as a view beside a panel is.
     Rect::from_min_max(pos2(40., 30.), pos2(SIZE[0] as f32, SIZE[1] as f32))
 }
 
 /// What `paint` draws over black, with egui's own shapes and the card's.
-fn picture(
+pub(in crate::viewport) fn picture(
     state: &egui_wgpu::RenderState,
     pixels_per_point: f32,
     paint: impl Fn(&egui::Painter),
@@ -42,7 +42,7 @@ fn picture(
 }
 
 /// Pixels further apart than `most` in some colour, and the lit ones in `a`.
-fn differing(a: &[u8], b: &[u8], most: u8) -> (usize, usize) {
+pub(in crate::viewport) fn differing(a: &[u8], b: &[u8], most: u8) -> (usize, usize) {
     let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
     let far = |(a, b): &(&[u8; 4], &[u8; 4])| (0..3).any(|k| a[k].abs_diff(b[k]) > most);
     let lit = |a: &&[u8; 4]| a[..3].iter().any(|&v| v > 0);

@@ -11,6 +11,9 @@
 //!
 //! Points and weights are pictures the vertex stage reads, as the shading's
 //! weights are (graphics/gpu/point_values.rs): every card has those.
+//!
+//! Symmetry's unpaired points are drawn here too, as squares of one colour
+//! (`unpaired_points.rs`).
 use crate::theme::viewport as palette;
 use crate::view::camera::Projector;
 use eframe::egui::Rect;
@@ -101,8 +104,10 @@ impl FalloffMarksMemo {
             && let Some(res) =
                 (gpu.state.renderer.write().callback_resources).get_mut::<Resources>()
         {
+            // The views are made again each frame. Lists another display
+            // still draws stay.
             res.views.clear();
-            res.lists.clear();
+            res.lists.retain(|_, (list, _)| list.strong_count() > 0);
         }
     }
     /// The lists that draw `marks` on `mesh`: its points, `weights` and the
@@ -155,10 +160,22 @@ pub(crate) struct Lists {
     pairs: Option<Arc<List>>,
 }
 
-/// One view's dots or lines this frame.
+/// How marks look. Each look keeps its own uniform in each view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Look {
+    /// Dots sized and coloured by weight.
+    Dots,
+    /// Lines coloured by weight.
+    Lines,
+    /// Squares of one colour and this many points across. Weights aren't
+    /// read.
+    Squares(eframe::egui::Color32, u8),
+}
+
+/// One view's dots, lines or squares this frame.
 pub(crate) struct MarksPaint {
-    /// The view, and whether these are its lines: each keeps its own uniform.
-    pub view: (u32, bool),
+    pub view: u32,
+    pub look: Look,
     pub projector: Projector,
     /// The item's place in the world.
     pub world: glam::DMat4,
@@ -184,6 +201,10 @@ impl MarksPaint {
                 .into_iter()
                 .chain([last])
         };
+        let (square, across) = match self.look {
+            Look::Squares(colour, across) => (colour, f32::from(across)),
+            Look::Dots | Look::Lines => (Default::default(), 0.),
+        };
         let srgb = if self.format.is_srgb() { 1. } else { 0. };
         let mut out = [0.; VIEW_NUMBERS];
         let numbers = (place.rows.iter().flat_map(|r| r.as_vec4().to_array()))
@@ -199,8 +220,9 @@ impl MarksPaint {
                 place.scale as f32 * ppp,
                 if place.perspective { 1. } else { 0. },
                 place.nearest as f32,
-                0.,
-            ]);
+                across * 0.5 * ppp,
+            ])
+            .chain(square.to_array().map(|v| f32::from(v) / 255.));
         for (to, from) in out.iter_mut().zip(numbers) {
             *to = from;
         }
@@ -220,9 +242,11 @@ struct View {
   warm: vec4<f32>,
   // The view's centre and the viewport's size, in pixels.
   port: vec4<f32>,
-  // Pixels a metre (at depth 1 in perspective), perspective, nearest depth.
+  // Pixels a metre (at depth 1 in perspective), perspective, nearest depth,
+  // and half a square's side in pixels (0 draws dots and lines).
   lens: vec4<f32>,
-  spare: vec4<f32>,
+  // The squares' colour.
+  square: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var points: texture_2d<f32>;
@@ -250,9 +274,23 @@ struct Mark {
   @location(0) colour: vec4<f32>,
   // Along the line and across it, in pixels from its start.
   @location(1) local: vec2<f32>,
-  // The line's length and half its width; a dot's length is -1.
+  // The line's length and half its width; a dot's length is -1, a square's -2.
   @location(2) size: vec2<f32>,
 };
+// A square on point `n`, its sides on whole pixels as egui puts them.
+fn square(n: u32, corner: u32) -> Mark {
+  var out: Mark;
+  out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  let p = seen(n);
+  if (p.z == 0.0) { return out; }
+  var s = array<f32, 6>(-1.0, 1.0, 1.0, -1.0, 1.0, -1.0);
+  var t = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+  let px = floor(p.xy + vec2<f32>(s[corner], t[corner]) * view.lens.w + vec2<f32>(0.5));
+  out.position = vec4<f32>(px.x / view.port.z * 2.0 - 1.0, 1.0 - px.y / view.port.w * 2.0, 0.0, 1.0);
+  out.colour = view.square;
+  out.size = vec2<f32>(-2.0, 0.0);
+  return out;
+}
 fn mark(a: u32, b: u32, dot_mark: bool, corner: u32) -> Mark {
   var out: Mark;
   out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
@@ -283,6 +321,7 @@ fn mark(a: u32, b: u32, dot_mark: bool, corner: u32) -> Mark {
   return mark(n, n, true, corner);
 }
 @vertex fn listed(@builtin(vertex_index) corner: u32, @location(0) ends: vec2<u32>) -> Mark {
+  if (view.lens.w > 0.0) { return square(ends.x, corner); }
   return mark(ends.x, ends.y, ends.x == ends.y, corner);
 }
 fn linear_from_gamma(c: vec3<f32>) -> vec3<f32> {
@@ -292,7 +331,9 @@ fn linear_from_gamma(c: vec3<f32>) -> vec3<f32> {
 }
 @fragment fn covered(in: Mark) -> @location(0) vec4<f32> {
   var cover = 0.0;
-  if (in.size.x < 0.0) {
+  if (in.size.x < -1.5) {
+    cover = 1.0;
+  } else if (in.size.x < 0.0) {
     cover = clamp(in.size.y + 0.5 - length(in.local), 0.0, 1.0);
   } else {
     let ends = clamp(in.local.x + 0.5, 0.0, 1.0) * clamp(in.size.x + 0.5 - in.local.x, 0.0, 1.0);
@@ -329,7 +370,7 @@ struct Resources {
     every_point: wgpu::RenderPipeline,
     listed: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    views: HashMap<(u32, bool), (wgpu::Buffer, wgpu::BindGroup)>,
+    views: HashMap<(u32, Look), (wgpu::Buffer, wgpu::BindGroup)>,
     /// By the list's address, which its `Weak` keeps from being used again.
     lists: HashMap<usize, (Weak<List>, OnCard)>,
 }
@@ -537,7 +578,7 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
                 bind(2, wgpu::BindingResource::TextureView(weights)),
             ],
         });
-        res.views.insert(self.view, (buffer, group));
+        res.views.insert((self.view, self.look), (buffer, group));
         Vec::new()
     }
 
@@ -550,7 +591,7 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
         let Some(res) = resources.get::<Resources>() else {
             return;
         };
-        let Some((_, group)) = res.views.get(&self.view) else {
+        let Some((_, group)) = res.views.get(&(self.view, self.look)) else {
             return;
         };
         pass.set_bind_group(0, group, &[]);
@@ -571,4 +612,4 @@ impl egui_wgpu::CallbackTrait for MarksPaint {
 
 #[cfg(test)]
 #[path = "falloff_marks_gpu_tests.rs"]
-mod tests;
+pub(super) mod tests;
