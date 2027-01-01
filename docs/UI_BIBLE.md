@@ -421,8 +421,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   out of reach (#445; same idea as the tab row's ▾, UIC-155).
   [The maintainer's OK, 2026-12-03]
   Update (2026-12-17): the zone buttons at the bar's right end reserve
-  their room first and never move into the **»** menu; the tool set
-  segment at the left end has its own ▾ (UIC-197).
+  their room first and never move into the **»** menu; nor does the tool
+  set segment at the left end (UIC-197).
 - **UIC-330** A mode bar button whose text changes with its state is
   always as wide as its longest text, so it and the parts after it never
   move or resize. The icon stays at the left; the text is centred in the
@@ -1418,6 +1418,9 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   with the tool bar. In Compact and Collapsed (TMB-01) their segment stays
   as wide as Open's shipped column, so all of them show and the selection
   switches don't move.
+  Update (the maintainer, 2027-01-01): the same in Open at any width.
+  Dragging the tool bar's edge never moves or hides the set buttons or the
+  selection switches, so the set buttons no longer have a ▾ menu.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
