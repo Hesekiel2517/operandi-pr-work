@@ -2015,14 +2015,9 @@ impl Operandi {
         self.paint_status();
     }
 
-    /// PNT-52: the ring at the pointer, and where a Hard tip's Soft Border
-    /// begins.
-    pub(crate) fn draw_paint_cursor(&self, painter: &Painter, hover: Option<Pos2>, r: Rect) {
-        // The sculpt mask in red (PNT-260).
-        self.draw_sculpt_mask(painter, r);
-        self.draw_inks(painter, r);
-        let b = &self.painting.brush;
-        if let Some((text, at)) = &b.notice
+    /// Why nothing paints, for a few seconds at the top of the view.
+    fn draw_paint_notice(&self, painter: &Painter, r: Rect) {
+        if let Some((text, at)) = &self.painting.brush.notice
             && at.elapsed() < std::time::Duration::from_secs(4)
         {
             let pos = pos2(r.center().x, r.top() + 40.);
@@ -2038,6 +2033,42 @@ impl Operandi {
                 .ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
         }
+    }
+
+    /// The tip's rim around `at`, and where a Hard tip's Soft Border begins.
+    fn draw_tip_rings(&self, painter: &Painter, at: Pos2, r: Rect, ring: Stroke, faint: Stroke) {
+        let b = &self.painting.brush;
+        let px = match &b.live {
+            Some(live) => live.radius as f32,
+            None => {
+                let tip = b.tip();
+                let tip = &tip;
+                if tip.auto_scale && tip.scale_reference > 0. {
+                    let item = self.editor.scene.selection.item;
+                    let mpp = item
+                        .and_then(|i| self.paint_hit(i, at, r))
+                        .and_then(|p| self.camera.metres_per_pixel(p, r))
+                        .unwrap_or(tip.scale_reference);
+                    (tip.size * tip.scale_reference / mpp.max(1e-12)) as f32
+                } else {
+                    tip.size as f32
+                }
+            }
+        };
+        painter.circle_stroke(at, px, ring);
+        if b.tip().kind == TipKind::Hard && b.tip().soft_border > 0.02 {
+            painter.circle_stroke(at, px * (1. - b.tip().soft_border as f32), faint);
+        }
+    }
+
+    /// PNT-52: the ring at the pointer, and where a Hard tip's Soft Border
+    /// begins.
+    pub(crate) fn draw_paint_cursor(&self, painter: &Painter, hover: Option<Pos2>, r: Rect) {
+        // The sculpt mask in red (PNT-260).
+        self.draw_sculpt_mask(painter, r);
+        self.draw_inks(painter, r);
+        let b = &self.painting.brush;
+        self.draw_paint_notice(painter, r);
         let color = palette::tweak_range();
         let ring = Stroke::new(1.5_f32, color);
         let faint = Stroke::new(1_f32, color.gamma_multiply(0.45));
@@ -2149,27 +2180,7 @@ impl Operandi {
             (None, Some(h)) => h,
             _ => return,
         };
-        let px = match &b.live {
-            Some(live) => live.radius as f32,
-            None => {
-                let tip = b.tip();
-                let tip = &tip;
-                if tip.auto_scale && tip.scale_reference > 0. {
-                    let item = self.editor.scene.selection.item;
-                    let mpp = item
-                        .and_then(|i| self.paint_hit(i, at, r))
-                        .and_then(|p| self.camera.metres_per_pixel(p, r))
-                        .unwrap_or(tip.scale_reference);
-                    (tip.size * tip.scale_reference / mpp.max(1e-12)) as f32
-                } else {
-                    tip.size as f32
-                }
-            }
-        };
-        painter.circle_stroke(at, px, ring);
-        if b.tip().kind == TipKind::Hard && b.tip().soft_border > 0.02 {
-            painter.circle_stroke(at, px * (1. - b.tip().soft_border as f32), faint);
-        }
+        self.draw_tip_rings(painter, at, r, ring, faint);
         // PNT-97: a crosshair at the clone source.
         if tool == PaintTool::Clone {
             let src = match b.clone_offset {
