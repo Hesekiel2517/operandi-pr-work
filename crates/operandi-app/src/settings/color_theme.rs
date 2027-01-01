@@ -408,9 +408,9 @@ mod tests {
             assert_eq!(
                 colors.len(),
                 match preset {
-                    // Accent followers but Selection, Curves (CTC-03),
-                    // Field Text and the two falloff colours.
-                    Preset::ClassicGrey => COLORS.len() - 8,
+                    // Accent followers but Selection, Field Text and the
+                    // two falloff colours.
+                    Preset::ClassicGrey => COLORS.len() - 7,
                     Preset::Steel => 39,
                     Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(imported.scheme, Scheme::Saved("Hazy Night".into()));
         assert_eq!(imported.colors.get(&ColorId::Grid), Some(&grid));
         // Followers left out of the file keep following.
-        assert!(!imported.colors.contains_key(&ColorId::Curve));
+        assert!(!imported.colors.contains_key(&ColorId::FieldText));
         assert_eq!(imported.skipped, 0);
         assert_eq!(
             Scheme::Saved("Hazy Night".into()).colors(&dir),
