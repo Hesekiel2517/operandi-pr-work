@@ -790,12 +790,7 @@ impl Operandi {
                 } else if pre {
                     palette::rollover()
                 } else {
-                    // Set Curves Color (CC-30) wins, then the theme's
-                    // Curves colour once set, then the item's plain wire (CTC-03).
-                    self.curve_override()
-                        .or_else(palette::curve)
-                        .or_else(|| crate::item_extras_ui::draw_options_color(item))
-                        .unwrap_or_else(|| self.plain_wire_as(active_now.contains(&item.id)))
+                    self.plain_curve_color(item, active_now.contains(&item.id))
                 };
                 // Smooth curves draw their sampled shape; the keys are
                 // made up so samples never merge with real edges.
