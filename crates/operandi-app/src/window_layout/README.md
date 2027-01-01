@@ -33,6 +33,7 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   docked tab.
 - `workspace.rs`, `views.rs`, `floating.rs`, `floating_level.rs`,
   `window_state.rs`: the main window and its views.
+- `center_bar.rs`: the line of tool instructions under the views (UIC-05).
 - `layouts_edit.rs`, `layout_keys.rs`, `palettes.rs`, `workbench.rs`,
   `window_pie.rs`: layouts stages 2-7; `zone_toggles.rs`: the top bar's
   buttons for the Left, Lower and Right Viewport (#809).

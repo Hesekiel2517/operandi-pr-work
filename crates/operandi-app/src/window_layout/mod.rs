@@ -6,6 +6,9 @@ pub(crate) mod button_badge;
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
+pub(crate) mod center_bar;
+#[cfg(test)]
+pub(crate) mod center_bar_tests;
 #[cfg(test)]
 mod create_tab_tests;
 pub(crate) mod diagnostics_window;

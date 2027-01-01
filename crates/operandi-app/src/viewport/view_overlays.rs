@@ -267,38 +267,25 @@ impl Operandi {
         }
     }
 
-    /// How to finish or leave the active tool, with the user's own keys
-    /// (tool_exit_hint.rs); live tools lead with what they do.
+    /// The tool's instructions inside the view, for a layout without the
+    /// center bar (center_bar.rs).
     pub(super) fn draw_tool_hint_line(&self, painter: &Painter, r: Rect) {
-        // How to finish or leave the active tool, with the user's own
-        // keys (tool_exit_hint.rs); live tools lead with what they do.
-        let exit = self.tool_exit_hint();
-        let lead = self.editor.session.live.as_ref().map(|l| {
-            if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
-                "Handles edit this stage · Shift-click continues on caps"
-            } else {
-                "Live tool · drag handles or edit properties"
-            }
-        });
-        let line = match (lead, exit) {
-            (Some(lead), Some(exit)) => Some(format!("{lead} · {exit}")),
-            (Some(lead), None) => Some(lead.to_owned()),
-            (None, exit) => exit,
-        };
-        if let Some(line) = line {
-            let font = FontId::proportional(11.);
-            let line = painter.layout_no_wrap(line, font, palette::label());
-            let at = r.left_bottom() + vec2(100., -16. - line.size().y);
-            // It gives way while the value strip stands on it (UIC-332).
-            let area = Rect::from_min_size(at, line.size());
-            let left = self.opacity_beside_value_strip(area);
-            if left > 0. {
-                painter.galley_with_override_text_color(
-                    at,
-                    line,
-                    palette::label().gamma_multiply(left),
-                );
-            }
+        let line = self.tool_instructions(None);
+        if self.layouts.mixed_dock || line.is_empty() {
+            return;
+        }
+        let font = FontId::proportional(11.);
+        let line = painter.layout_no_wrap(line, font, palette::label());
+        let at = r.left_bottom() + vec2(100., -16. - line.size().y);
+        // It gives way while the value strip stands on it (UIC-332).
+        let area = Rect::from_min_size(at, line.size());
+        let left = self.opacity_beside_value_strip(area);
+        if left > 0. {
+            painter.galley_with_override_text_color(
+                at,
+                line,
+                palette::label().gamma_multiply(left),
+            );
         }
     }
 
