@@ -107,8 +107,14 @@ fn run(c: &Case) -> u64 {
     settings.tip.shape = operandi_core::brush_engine::TipShape::Smooth;
     settings.opacity = c.opacity;
     settings.density = c.density;
+    // These numbers as the image stores them: an 8-bit one encodes FG.
+    let fg = [1., 0.5, 0.25];
     settings.fg = PaintColor {
-        color: [1., 0.5, 0.25],
+        color: if c.float {
+            fg
+        } else {
+            fg.map(operandi_core::colour_math::srgb_to_linear)
+        },
         ..settings.fg
     };
     let mut s = PaintStroke::begin(StrokeSetup {
