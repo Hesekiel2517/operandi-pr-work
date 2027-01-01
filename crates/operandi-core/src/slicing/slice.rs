@@ -1048,7 +1048,7 @@ pub fn loop_slice_geometry(
     o: &LoopSlice,
     selected_faces: &[u32],
 ) -> Result<SliceResult> {
-    loop_slice_cut(mesh, o, selected_faces, false)
+    loop_slice_cut(mesh, o, selected_faces, false).map(|r| (r.mesh, r.new_edges, r.pieces))
 }
 
 /// Slice Selected with edges selected (GitHub #23, provisional, LS-Q20):
@@ -1168,6 +1168,20 @@ fn rings_to_cut(
     })
 }
 
+/// What `loop_slice_cut` made.
+#[derive(Default)]
+pub(crate) struct LoopSliceCut {
+    pub mesh: Mesh,
+    /// The new loops' edges (and Keep Quads' extra ones).
+    pub new_edges: Vec<(u32, u32)>,
+    /// Every piece of every cut polygon; Split's caps aren't among them
+    /// (SAS-10).
+    pub pieces: Vec<u32>,
+    /// Where each polygon of the cut mesh went when Split took its strips
+    /// away and renumbered the rest. `None`: nothing was renumbered.
+    pub faces_after: Option<Vec<Option<u32>>>,
+}
+
 /// `loop_slice_geometry`, with `edge_selection` set when the rings are the
 /// selected edges (Edge mode), which Slice Selected then keeps to (#23).
 pub(crate) fn loop_slice_cut(
@@ -1175,7 +1189,7 @@ pub(crate) fn loop_slice_cut(
     o: &LoopSlice,
     selected_faces: &[u32],
     edge_selection: bool,
-) -> Result<SliceResult> {
+) -> Result<LoopSliceCut> {
     if !o.tension.is_finite() || !(-10. ..=10.).contains(&o.tension) {
         return Err("Tension must be between -1000% and 1000%".into());
     }
@@ -1291,21 +1305,30 @@ pub(crate) fn loop_slice_cut(
         });
     }
     if cuts.is_empty() {
-        return Ok((mesh.clone(), Vec::new(), Vec::new()));
+        return Ok(LoopSliceCut {
+            mesh: mesh.clone(),
+            ..Default::default()
+        });
     }
     if let (true, Some(within)) = (o.keep_quads, &allowed) {
         chords.extend(keep_quads_chords(mesh, &point_faces, &cuts, &rings, within));
     }
     let r = cut(mesh, &cuts, &[], &chords)?;
-    let (mut out, mut pieces) = (r.mesh, r.pieces);
+    let (mut out, mut pieces, mut faces_after) = (r.mesh, r.pieces, None);
     if o.split {
-        (out, pieces) = split_loops(out, pieces, &r.cut_points, &rings, &snap, o.cap_sections)?;
+        (out, pieces, faces_after) =
+            split_loops(out, pieces, &r.cut_points, &rings, &snap, o.cap_sections)?;
     }
     // Edges a later step took away (Split's gap strips) aren't new edges.
     let existing: BTreeSet<(u32, u32)> = out.edges().into_iter().collect();
     let mut new_edges = r.new_edges;
     new_edges.retain(|e| existing.contains(e));
-    Ok((out, new_edges, pieces))
+    Ok(LoopSliceCut {
+        mesh: out,
+        new_edges,
+        pieces,
+        faces_after,
+    })
 }
 
 /// Keep Quads: the polygons inside the selection that take slice points
@@ -1373,7 +1396,8 @@ fn keep_quads_chords(
 /// Split: take away the strip between each slice's two loops (with no Gap
 /// it has no area), then put the two loops of a slice with no Gap back on
 /// one spot, and with Cap Sections close each side of a closed ring with a
-/// polygon. Returns the mesh and the cut pieces (renumbered, with caps).
+/// polygon. Returns the mesh and the cut pieces, renumbered
+/// (caps aren't among them), and the renumbering.
 fn split_loops(
     mut mesh: Mesh,
     pieces: Vec<u32>,
@@ -1381,7 +1405,7 @@ fn split_loops(
     rings: &[RingCuts],
     snap: &[(usize, DVec3)],
     caps: bool,
-) -> Result<(Mesh, Vec<u32>)> {
+) -> Result<(Mesh, Vec<u32>, Option<Vec<Option<u32>>>)> {
     // Every slice point: (ring, loop, side).
     let mut group: std::collections::BTreeMap<u32, (usize, usize, usize)> = Default::default();
     for (ri, rc) in rings.iter().enumerate() {
@@ -1414,6 +1438,7 @@ fn split_loops(
         })
         .collect();
     let mut pieces = pieces;
+    let mut faces_after = None;
     if !strip.is_empty() {
         let removal = crate::polygon_remove::remove_faces(&mesh, &strip)?;
         let mut remap = vec![None; mesh.faces.len()];
@@ -1422,6 +1447,7 @@ fn split_loops(
         }
         pieces = pieces.iter().filter_map(|&f| remap[f as usize]).collect();
         mesh = removal.mesh;
+        faces_after = Some(remap);
     }
     for &(c, at) in snap {
         mesh.vertices[cut_points[c] as usize] = at;
@@ -1466,7 +1492,6 @@ fn split_loops(
                         ring_points,
                         template.map(|f| f as usize),
                     );
-                    pieces.push(mesh.faces.len() as u32 - 1);
                 }
             }
         }
@@ -1475,7 +1500,7 @@ fn split_loops(
         .map_err(|e| format!("Split produced an invalid mesh ({e}); nothing changed"))?;
     pieces.sort_unstable();
     pieces.dedup();
-    Ok((mesh, pieces))
+    Ok((mesh, pieces, faces_after))
 }
 
 /// Edge Slice geometry for the placed `points` (base mesh). An inside point
@@ -1983,7 +2008,7 @@ fn split_sides(
     on_plane: &[u32],
     new_edges: &[(u32, u32)],
     o: &PolygonSlice,
-) -> Result<Vec<u32>> {
+) -> Result<()> {
     let on: BTreeSet<u32> = on_plane.iter().copied().collect();
     let side_of = |mesh: &Mesh, f: usize| normal.dot(mesh.center(f) - origin);
     let mut copy: std::collections::BTreeMap<u32, u32> = Default::default();
@@ -2056,7 +2081,6 @@ fn split_sides(
             mesh.vertices[v as usize] = p;
         }
     }
-    let mut caps: Vec<u32> = Vec::new();
     if o.cap_sections {
         // Loops of new edges on the negative side; the positive side's caps
         // use the copies and face the other way.
@@ -2109,7 +2133,6 @@ fn split_sides(
                 loop_points.reverse();
             }
             crate::vertex_commands::append_face(mesh, loop_points.clone(), template);
-            caps.push(mesh.faces.len() as u32 - 1);
             if !copy.is_empty() {
                 let mut other: Vec<u32> = loop_points
                     .iter()
@@ -2117,13 +2140,12 @@ fn split_sides(
                     .collect();
                 other.reverse();
                 crate::vertex_commands::append_face(mesh, other, template);
-                caps.push(mesh.faces.len() as u32 - 1);
             }
         }
     }
     mesh.validate()
         .map_err(|e| format!("Split produced an invalid mesh ({e}); nothing changed"))?;
-    Ok(caps)
+    Ok(())
 }
 
 /// Polygon Slice geometry: every cut in turn, each on the selected polygons
@@ -2181,8 +2203,7 @@ pub fn polygon_slice_geometry(
         out = mesh;
         considered.extend(before..out.faces.len());
         if o.split && !pieces.is_empty() {
-            let caps = split_sides(&mut out, start, normal, &pieces, &on_plane, &edges, o)?;
-            all_pieces.extend(caps);
+            split_sides(&mut out, start, normal, &pieces, &on_plane, &edges, o)?;
         }
         all_edges.extend(edges);
         all_pieces.extend(pieces);
@@ -2196,7 +2217,7 @@ pub fn polygon_slice_geometry(
 }
 
 /// Remove selected edges and polygons that the cut renumbered away.
-fn keep_valid_selection(scene: &mut Scene) {
+pub(super) fn keep_valid_selection(scene: &mut Scene) {
     let Some(item) = scene.active() else {
         return;
     };
@@ -2434,7 +2455,7 @@ fn preview_axis_slice(
         }
     }
     scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
-    // The selected polygons' pieces stay selected (provisional).
+    // The selected polygons' pieces stay selected (SAS-21).
     if mode == Mode::Polygon && !selected_faces.is_empty() {
         let mut faces = selected_faces.to_vec();
         faces.extend(pieces);
@@ -2467,17 +2488,8 @@ pub(crate) fn preview(
             let mut o = p.loop_slice.clone();
             o.rings = mirrored_rings(&item.mesh, &o.rings, symmetry);
             let edge_selection = mode == Mode::Edge && !scene.selection.edges.is_empty();
-            let (mesh, edges, pieces) =
-                loop_slice_cut(&item.mesh, &o, &selected_faces, edge_selection)?;
-            scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
-            keep_valid_selection(scene);
-            if p.loop_slice.select_new && !edges.is_empty() {
-                match mode {
-                    Mode::Edge => scene.selection.edges = edges.into(),
-                    Mode::Polygon => scene.selection.faces = pieces.into(),
-                    _ => {}
-                }
-            }
+            let made = loop_slice_cut(&item.mesh, &o, &selected_faces, edge_selection)?;
+            super::loop_slice_select::publish(scene, &o, made)?;
         }
         // ESS-05: a chain started with Shift leaves no point on its own.
         Tool::EdgeSlice if p.edge_slice.new_chain && p.edge_slice.points.len() < 2 => {}
@@ -2510,9 +2522,15 @@ pub(crate) fn preview(
                     }
                 }
             }
-            let (mesh, _, _) = polygon_slice_geometry(&item.mesh, world, &o, &selected_faces)?;
+            let (mesh, _, pieces) = polygon_slice_geometry(&item.mesh, world, &o, &selected_faces)?;
             scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
             keep_valid_selection(scene);
+            // SAS-21: a selected polygon that is cut leaves every piece
+            // selected. SAS-20: the new points and edges never are.
+            if !selected_faces.is_empty() {
+                let s = &mut scene.selection;
+                s.faces = super::loop_slice_select::added(&s.faces, pieces).into();
+            }
         }
         Tool::PenSlice | Tool::CurveSlice | Tool::PrimitiveSlice => {
             preview_path_slice(tool, scene, p, symmetry, &selected_faces)?;
@@ -2554,9 +2572,13 @@ pub fn loop_slice_current_loop(
     one.keep_quads = false;
     one.rings = mirrored_rings(&item.mesh, &o.rings, symmetry);
     let edge_selection = mode == Mode::Edge && !scene.selection.edges.is_empty();
-    let (mesh, edges, _) = loop_slice_cut(&item.mesh, &one, &selected_faces, edge_selection)?;
-    let at = |i: u32| mesh.vertices[i as usize];
-    Ok(edges.iter().map(|&(a, b)| (at(a), at(b))).collect())
+    let made = loop_slice_cut(&item.mesh, &one, &selected_faces, edge_selection)?;
+    let at = |i: u32| made.mesh.vertices[i as usize];
+    Ok(made
+        .new_edges
+        .iter()
+        .map(|&(a, b)| (at(a), at(b)))
+        .collect())
 }
 
 /// Starting parameters of a Slice session: the kept options, with Loop

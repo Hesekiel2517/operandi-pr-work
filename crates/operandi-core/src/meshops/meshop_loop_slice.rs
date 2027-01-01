@@ -173,8 +173,7 @@ impl TypedOp for LoopSliceOp {
             return Ok(ctx.input.clone());
         }
         let edges_chosen = ctx.selection.is_some() && ctx.element == SelElement::Edge;
-        let (mesh, _, _) = crate::slice::loop_slice_cut(ctx.input, &t, &[], edges_chosen)?;
-        Ok(mesh)
+        Ok(crate::slice::loop_slice_cut(ctx.input, &t, &[], edges_chosen)?.mesh)
     }
 }
 
