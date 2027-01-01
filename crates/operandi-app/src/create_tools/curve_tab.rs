@@ -127,20 +127,6 @@ impl Operandi {
     pub(crate) fn curve_override(&self) -> Option<Color32> {
         self.curve_color.map(|[r, g, b]| Color32::from_rgb(r, g, b))
     }
-
-    /// The colour `item`'s unselected curves draw in: Set Curves Color
-    /// (CC-30), then a picked Curves colour, then a wire colour set for the
-    /// item or this view (CTC-03), then what the Curves swatch shows. Never
-    /// the black wire that filled and inactive meshes take: a curve has no
-    /// surface behind it, so black vanished on a dark background.
-    pub(crate) fn plain_curve_color(&self, item: &operandi_core::Item, active: bool) -> Color32 {
-        use theme::viewport as palette;
-        self.curve_override()
-            .or_else(palette::picked_curve)
-            .or_else(|| crate::item_extras_ui::draw_options_color(item))
-            .or_else(|| self.display.own_wire_color(active))
-            .unwrap_or_else(palette::curve)
-    }
 }
 
 #[cfg(test)]
@@ -162,36 +148,6 @@ mod tests {
         assert_eq!(a.curve_color, None);
         a.execute("curves.setColor");
         assert!(a.curves_color.is_some(), "bare opens the dialog");
-    }
-
-    /// Jason, 2026-12-31: the Curves swatch showed light grey while the
-    /// curve drew black. Unpicked, a curve draws what the swatch shows, in
-    /// active and inactive meshes and in every display style; a colour set
-    /// for the view, picked in Preferences or overridden wins, in that order.
-    #[test]
-    fn a_curve_draws_the_colour_its_swatch_shows() {
-        use crate::theme::ColorId;
-        use crate::view_display::Style;
-        let mut a = Operandi::empty();
-        a.run(Command::NewMesh);
-        let item = a.editor.scene.items[0].clone();
-        let swatch = theme::color(ColorId::Curve);
-        for style in [Style::Shaded, Style::Wireframe] {
-            a.display.settings.active.style = style;
-            for active in [true, false] {
-                assert_eq!(a.plain_curve_color(&item, active), swatch, "{active}");
-            }
-        }
-        a.execute("pref.value color.viewport.curve ?");
-        assert_eq!(a.status, crate::color_theme::hex(swatch), "scripts agree");
-        a.display.settings.active.wire_color = Some([1, 2, 3]);
-        assert_eq!(a.plain_curve_color(&item, true), Color32::from_rgb(1, 2, 3));
-        let picked = Color32::from_rgb(4, 5, 6);
-        theme::set_override(ColorId::Curve, Some(picked));
-        assert_eq!(a.plain_curve_color(&item, true), picked);
-        a.curve_color = Some([7, 8, 9]);
-        assert_eq!(a.plain_curve_color(&item, true), Color32::from_rgb(7, 8, 9));
-        theme::set_override(ColorId::Curve, None);
     }
 
     /// The Curve tab is in the toolbox strip, and clicking it shows its
