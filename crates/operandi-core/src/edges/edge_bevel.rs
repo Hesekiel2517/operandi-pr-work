@@ -17,7 +17,7 @@
 //! maps are interpolated the same way, and new polygons join their
 //! template polygon's sets.
 use crate::edges::bad_edge_work::BadEdgeWork;
-use crate::edges::{edge_chamfer_rim, edge_chamfer_stop};
+use crate::edges::{edge_bevel_hold, edge_chamfer_rim, edge_chamfer_stop};
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -110,8 +110,9 @@ pub struct EdgeBevelOptions {
     /// meet on an unselected edge, or one reaches its far end; in Mode Width
     /// each point stops by itself (CSE-01..13, `edge_chamfer_stop.rs`).
     pub stop_at_edge: bool,
-    /// New points that land on another point merge with it (provisional,
-    /// EBC-Q10).
+    /// New points that land on another point merge with it. Edge Chamfer:
+    /// provisional (EBC-Q10). Edge Bevel: the whole bevel also stops where
+    /// its points first meet (`edge_bevel_hold.rs`).
     pub auto_weld: bool,
     pub edge_end: EdgeEnd,
     /// The new polygons get `material` (provisional, EBC-Q05).
@@ -360,6 +361,8 @@ pub fn edge_bevel_with(
         });
     }
     mesh_can_be_bevelled(mesh, weights, what)?;
+    let held = edge_bevel_hold::held(mesh, &selected, settings, weights, what);
+    let settings = held.as_ref().unwrap_or(settings);
     if settings.chamfer && !mesh.attributes.extrude_edge_uses.is_empty() {
         // Not measured: docs/questions/tools-near-bad-edges.md.
         return Err(format!(

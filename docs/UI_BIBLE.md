@@ -48,8 +48,16 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-04** Every button shows a tooltip on hover: its name, its keyboard
   shortcut if it has one, and for some commands a one-line usage hint.
   Modifier alternates (UIC-27) are listed in the tooltip too. [ref]
-- **UIC-05** Hovering a tool handle that is highlighted shows a tooltip for
-  that handle, saying what dragging it does. [ref]
+- **UIC-05** Hovering a tool handle that is highlighted shows a tooltip that
+  only names it, in a few words ("Strength", "Move X"). [ref] It shows
+  beside the pointer, just above or below the handle on the side away from
+  what the tool works on, and stays inside the view: white text on black at
+  50%, so the model shows through. One handle, one tooltip. What dragging it
+  does, and any Ctrl or right-drag, goes in the **center bar**: one line of
+  tool instructions at the bottom, between the message line and Command,
+  each mouse action with what it does, split by dots, ending in "…" where
+  there is no room. It covers no view. Messages stay in the message line.
+  (The maintainer, 2026-12-31.) [OP]
 - **UIC-06** Context help: F1, or a Help menu entry, enters help mode. The
   cursor becomes a question mark and the next click on any control opens
   the help page for that control instead of using it. Esc or right-click
@@ -567,9 +575,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   run with the tool on drops the tool first, and the status line says so.
   Builders don't add a "drop the tool first" guard to a panel or command;
   if one seems needed, log a spec question. One exception: Convert
-  (Alt+1, 2, 3 or the buttons) closes Bevel and Edge Bevel, keeps the
-  bevel, and shows the converted selection. [ref] (#2472, Jason
-  2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
+  (Alt+1, 2, 3 or the buttons, Boundary included) closes Bevel and Edge
+  Bevel, keeps the bevel, and shows the converted selection. [ref]
+  (#2472, Jason 2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
 - **UIC-316** Item mode: a selected item shows only its outer silhouette
   outline in accent (UIC-01); no fill tint, interior edges keep their
   normal colour; rollover outlines in the rollover colour. Preferences >

@@ -10405,6 +10405,8 @@ mod snapshot_bake_tests;
 #[cfg(test)]
 mod snapshot_displacement_tests;
 #[cfg(test)]
+mod snapshot_kit_shader_tests;
+#[cfg(test)]
 mod snapshot_light_tests;
 #[cfg(test)]
 mod snapshot_stack_tests;

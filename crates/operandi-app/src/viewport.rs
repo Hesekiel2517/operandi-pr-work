@@ -23,6 +23,9 @@ mod falloff_drag;
 mod frozen_view;
 mod gesture;
 mod handle_drag;
+mod handle_tip_place;
+#[cfg(test)]
+mod handle_tip_place_tests;
 mod handles;
 pub(crate) mod instance_batches;
 mod item_frame_markers;

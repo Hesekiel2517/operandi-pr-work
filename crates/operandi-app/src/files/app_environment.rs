@@ -361,6 +361,10 @@ impl AppPaths {
     pub fn kit_library_preferences(&self) -> PathBuf {
         self.data_root.join("kit-library-preferences.json")
     }
+    /// User choices for renderer kit updates.
+    pub fn kit_update_preferences(&self) -> PathBuf {
+        self.data_root.join("kit-updates.json")
+    }
     /// Rendering (render_preferences.rs).
     pub fn render_preferences(&self) -> PathBuf {
         self.data_root.join("render-preferences.json")

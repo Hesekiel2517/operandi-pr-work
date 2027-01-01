@@ -878,6 +878,13 @@ impl ViewDisplay {
             Some(s.inactive)
         }
     }
+    /// The drawn group's own Wireframe Color, when one is set.
+    pub fn own_wire_color(&self, active: bool) -> Option<eframe::egui::Color32> {
+        self.group(active)
+            .unwrap_or(self.settings.inactive)
+            .wire_color
+            .map(|[r, g, b]| eframe::egui::Color32::from_rgb(r, g, b))
+    }
     /// The colour the active (or inactive) meshes' plain wire takes in this
     /// view instead of the theme's Wireframe: the drawn group's own
     /// `wire_color` if set; otherwise the theme's Inactive Wireframe for
@@ -885,9 +892,7 @@ impl ViewDisplay {
     /// the active look); otherwise `None`, Wireframe as baked.
     pub fn plain_wire_color(&self, active: bool) -> Option<eframe::egui::Color32> {
         let group = self.group(active).unwrap_or(self.settings.inactive);
-        group
-            .wire_color
-            .map(|[r, g, b]| eframe::egui::Color32::from_rgb(r, g, b))
+        self.own_wire_color(active)
             .or_else(|| {
                 (!active && !self.settings.one_look())
                     .then(crate::theme::viewport::inactive_wireframe)

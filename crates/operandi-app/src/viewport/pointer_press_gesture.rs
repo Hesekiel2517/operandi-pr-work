@@ -39,8 +39,7 @@ impl Operandi {
             // The picked DForm step's handles.
             kind
         } else if modifiers.is_none()
-            && !self.free_handle_hit(pos, r)
-            && let Some(axis) = self.center_grip_hit(pos, r)
+            && let Some(axis) = self.center_grip_press(pos, r)
         {
             // UIC-328: the move cross's arms move the handle itself; the
             // centre square keeps its own press.

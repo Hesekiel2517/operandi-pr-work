@@ -143,6 +143,7 @@ fn the_selection_menu_keeps_its_order() {
         "Select by Selection Set",
         "Select Randomly",
         "Select N Randomly",
+        "Select Non-Adjacent Vertices",
         "Select Non-Adjacent Polygons",
         "Select Random Parts",
         "Select Triangles",

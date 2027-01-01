@@ -74,3 +74,8 @@
 274 uv_to_mesh_keeps_mesh
 275 curve_extrude_pivot
 276 step_switch_channel
+277 liquid_interface
+278 non_adjacent_vertices
+279 solid_cloth
+280 world_items
+281 edge_bevel_step_auto_weld
