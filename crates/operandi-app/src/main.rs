@@ -3215,6 +3215,7 @@ impl Operandi {
             (self.usd_import.is_some(), "USD import options"),
             (self.obj_import.is_some(), "OBJ import options"),
             (self.export_selected.is_some(), "Export Selected Layers"),
+            (self.sculpt.hud.asks_off(), "Turn Off MultiRes question"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -4036,6 +4037,8 @@ impl Operandi {
         overlay_rects.extend(self.channel_panel(ctx));
         overlay_rects.extend(self.mini_properties_window(ctx));
         overlay_rects.extend(self.floating_props_frame(ctx));
+        // First: the value strip stands on the Sculpt HUD.
+        overlay_rects.extend(self.sculpt_hud_frame(ctx));
         overlay_rects.extend(self.value_strip_frame(ctx));
         overlay_rects.extend(self.space_offer_ui(ctx));
         overlay_rects.extend(self.panel_popover_frame(ctx));

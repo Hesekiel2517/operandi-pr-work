@@ -150,6 +150,7 @@ row's code has moved. It can't notice new state by itself.
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
+| The Sculpt HUD, shown or hidden | `enabled()` | - | `operandi.sculpt.hud` | No event. |
 | Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |

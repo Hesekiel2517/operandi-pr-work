@@ -495,6 +495,7 @@ fn polygon_answers(r: &mut Commands) {
     edit_answers(r);
     sculpt_answers(r);
     crate::multires_ui::multires_answers(r);
+    crate::sculpting::sculpt_hud::hud_answer(r);
     create_answers(r);
     // A placeholder is never runnable: it says what isn't built.
     r.answer("operandi.notBuilt", |_, c| CommandState {
@@ -1257,6 +1258,9 @@ fn menu_commands(r: &mut Commands) {
     });
     on_words(r, &["operandi.view.showFalloffs"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.show_falloffs)
+    });
+    on_words(r, &["operandi.sculpt.hud"], |a, c| {
+        set_flag(a, c.rest, |a| &mut a.sculpt.settings.hud)
     });
     on(r, &["operandi.viewport.close"], |a, _| {
         a.close_view(a.active_view)

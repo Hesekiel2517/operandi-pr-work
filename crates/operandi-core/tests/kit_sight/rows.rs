@@ -314,6 +314,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/painting_ui/painting_brush.rs", "\"operandi.paint.set\""),
     },
     Sight {
+        state: "The Sculpt HUD, shown or hidden",
+        read: "enabled()",
+        hear: &[],
+        change: "operandi.sculpt.hud",
+        gap: "No event.",
+        anchor: ("crates/operandi-app/src/sculpting/sculpt_hud.rs", "pub(crate) fn hud_answer("),
+    },
+    Sight {
         state: "Render settings",
         read: "render_settings_get()",
         hear: &["render_settings_changed"],

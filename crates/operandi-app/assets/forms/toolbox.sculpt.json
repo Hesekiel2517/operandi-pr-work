@@ -9,6 +9,13 @@
       "id": "sculpt-tools"
     },
     {
+      "command": "operandi.sculpt.hud",
+      "compactIcon": "sculpt",
+      "label": "Sculpt HUD",
+      "look": "check",
+      "tooltip": "operandi.sculpt.hud · a small panel in the 3D view while a sculpt brush is on: MultiRes, levels, Offset and Step"
+    },
+    {
       "form": {
         "style": "horizontal",
         "controls": [

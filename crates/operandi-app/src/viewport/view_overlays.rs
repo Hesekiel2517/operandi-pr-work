@@ -7,6 +7,8 @@ use crate::input_devices::mode_pointer;
 
 /// The flat base's height handle: a square this many points across.
 const HEIGHT_HANDLE_SIZE: f32 = 9.;
+/// Between the tool's instructions and the Sculpt HUD under them, points.
+const HINT_GAP: f32 = 4.;
 const HEIGHT_HANDLE_COLOR: Color32 = Color32::from_rgb(80, 200, 90);
 /// Edge Insert's sliding readout sits up and right of the pointer.
 const EDGE_INSERT_LABEL_OFFSET: Vec2 = vec2(12., -14.);
@@ -276,7 +278,11 @@ impl Operandi {
         }
         let font = FontId::proportional(11.);
         let line = painter.layout_no_wrap(line, font, palette::label());
-        let at = r.left_bottom() + vec2(100., -16. - line.size().y);
+        let mut at = r.left_bottom() + vec2(100., -16. - line.size().y);
+        // Above the Sculpt HUD, which stays.
+        if let Some(hud) = self.sculpt_hud_over(Rect::from_min_size(at, line.size())) {
+            at.y = hud.top() - HINT_GAP - line.size().y;
+        }
         // It gives way while the value strip stands on it (UIC-332).
         let area = Rect::from_min_size(at, line.size());
         let left = self.opacity_beside_value_strip(area);

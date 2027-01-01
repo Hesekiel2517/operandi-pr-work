@@ -552,6 +552,18 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   panel (UIC-66) and shows no strip. (Approved deviations, Jason
   2026-12-24: every tool and drag shows it, also where the reference shows
   none; Tab opens the dragged value, where the reference opens the first.)
+- **UIC-336** Sculpt HUD: while a sculpt or weight map brush is on, the active 3D view
+  shows a small panel at its bottom centre with MultiRes, Level Down and
+  Up, a button per level, Offset, Step and an × at its right end. It is an
+  in-view panel like UIC-188's, but fixed in place, with no name strip, and
+  it goes with the brush. Offset and Step are tracks: the value fills the
+  track, a click jumps there, and a drag changes the brush's own Tool
+  Properties value live (an exception to UIC-113's "No long sliders", for
+  this panel only). The fill is neutral; only MultiRes on and the current
+  level are in accent (UIC-01). The × hides it for every brush until Sculpt
+  HUD in the Sculpt Tools tab turns it on again, also after a restart. The
+  value strip (UIC-332) stands above it, and presses on it never reach the
+  brush. [OP]
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -1813,3 +1825,4 @@ UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab 
 UIC-333 · 13 Popovers · Find: one search for commands, items and Shader Tree rows.
 UIC-334 · 13 Popovers · Tips: a tip at launch, from Help > Tips and as a panel.
 UIC-335 · 9 Property panels · Search field in Properties and Preferences.
+UIC-336 · 7 Viewports · Sculpt HUD: MultiRes, levels, Offset and Step in the 3D view.
