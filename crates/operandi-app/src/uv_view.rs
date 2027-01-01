@@ -41,6 +41,7 @@ mod uv_context_menu;
 mod uv_copy_pick;
 mod uv_falloff;
 mod uv_gpu;
+mod uv_grid;
 mod uv_islands;
 pub(crate) use tool_view::ToolView;
 #[cfg(test)]
@@ -118,6 +119,9 @@ pub(super) struct UvView {
     /// UVT-114 Checker (approved Operandi extra, 2026-11-16): off by
     /// default.
     pub show_checker: bool,
+    /// UVG-04 Fill Grid: the grid covers the whole view instead of -1 to 2.
+    /// Off by default.
+    pub fill_grid: bool,
     /// UVT-110: tint flipped UV polygons yellow (off by default, build
     /// guess).
     pub show_flipped: bool,
@@ -275,6 +279,7 @@ impl Default for UvView {
             show_image: None,
             unread_image: None,
             show_checker: false,
+            fill_grid: false,
             show_flipped: false,
             coverage: std::cell::Cell::new(None),
             drag: None,
@@ -1970,99 +1975,6 @@ impl Operandi {
             .flatten()
     }
 
-    /// The UV view's backdrop: background, the 0-1 tile, Checker, the
-    /// paint image, grid, axes, labels and tile numbers.
-    fn paint_uv_grid(&self, painter: &egui::Painter, r: Rect, uv: &UvView) {
-        use theme::viewport as palette;
-        painter.rect_filled(r, 0., palette::background());
-        let tile = Rect::from_two_pos(uv.to_screen(r, DVec2::ZERO), uv.to_screen(r, DVec2::ONE));
-        painter.rect_filled(tile, 0., palette::background_top());
-        if uv.show_checker {
-            self.paint_uv_checker(painter, r, uv);
-        }
-        // PNT-215: the paint target's image, flat behind the UV map.
-        if self.uv_shows_image(uv) {
-            self.paint_uv_backdrop(painter, tile);
-        }
-        // Grid every 0.1 over the tile (spec §4 Grid, extent 0-1).
-        let grid = Stroke::new(1.0_f32, palette::grid().gamma_multiply(0.35));
-        for k in 0..=10 {
-            let t = k as f64 / 10.;
-            let (a, b) = (
-                uv.to_screen(r, DVec2::new(t, 0.)),
-                uv.to_screen(r, DVec2::new(t, 1.)),
-            );
-            painter.line_segment([a, b], grid);
-            let (a, b) = (
-                uv.to_screen(r, DVec2::new(0., t)),
-                uv.to_screen(r, DVec2::new(1., t)),
-            );
-            painter.line_segment([a, b], grid);
-        }
-        // Axis: U = 0 and V = 0, each in its own colour (UV scheme).
-        let [u_axis, v_axis] = palette::uv_axes();
-        painter.line_segment(
-            [
-                uv.to_screen(r, DVec2::new(-1e4, 0.)),
-                uv.to_screen(r, DVec2::new(1e4, 0.)),
-            ],
-            Stroke::new(1.5_f32, u_axis),
-        );
-        painter.line_segment(
-            [
-                uv.to_screen(r, DVec2::new(0., -1e4)),
-                uv.to_screen(r, DVec2::new(0., 1e4)),
-            ],
-            Stroke::new(1.5_f32, v_axis),
-        );
-        // Labels inside, every 0.5; the UDIM number at the tile's centre.
-        let font = FontId::proportional(11.);
-        let label = palette::label().gamma_multiply(0.8);
-        for k in 0..=2 {
-            let t = k as f64 * 0.5;
-            painter.text(
-                uv.to_screen(r, DVec2::new(t, 0.)) + vec2(3., -3.),
-                Align2::LEFT_BOTTOM,
-                format!("{t}"),
-                font.clone(),
-                label,
-            );
-            if k > 0 {
-                painter.text(
-                    uv.to_screen(r, DVec2::new(0., t)) + vec2(3., 3.),
-                    Align2::LEFT_TOP,
-                    format!("{t}"),
-                    font.clone(),
-                    label,
-                );
-            }
-        }
-        // UVT-112: the tile numbers, each at its tile's centre: 1001
-        // always, the others once more than tile 1001 is in view.
-        let (lo, hi) = (uv.to_uv(r, r.left_bottom()), uv.to_uv(r, r.right_top()));
-        let shows_more = lo.x < 0. || lo.y < 0. || hi.x > 1. || hi.y > 1.;
-        let (u0, u1) = (lo.x.floor().max(0.) as i64, hi.x.ceil().min(10.) as i64);
-        let (v0, v1) = (lo.y.floor().max(0.) as i64, hi.y.ceil().min(99.) as i64);
-        for tu in u0..u1 {
-            for tv in v0..v1 {
-                if (tu, tv) != (0, 0) && !shows_more {
-                    continue;
-                }
-                if (u1 - u0) * (v1 - v0) > 60 {
-                    break;
-                }
-                let centre = uv.to_screen(r, DVec2::new(tu as f64 + 0.5, tv as f64 + 0.5));
-                painter.text(
-                    centre,
-                    Align2::CENTER_CENTER,
-                    format!("{}", 1001 + tu + 10 * tv),
-                    FontId::proportional(28.),
-                    label.gamma_multiply(0.25),
-                );
-            }
-        }
-    }
-
     /// The UV polygons: overlay and selection fills, wireframe and seams,
     /// drawn as shapes (the graphics card draws them when there is one,
     /// uv_layers.rs). Only polygons in view are drawn.
@@ -2519,6 +2431,10 @@ impl Operandi {
                 if let Some(s) = next {
                     self.run(Command::UvSymmetry(s));
                 }
+                // UVG-04.
+                crate::theme::lit::toggle(ui, &mut uv.fill_grid, "Fill Grid").on_hover_text(
+                    "Run the grid, its axes and numbers across the whole view instead of from -1 to 2",
+                );
                 crate::theme::lit::toggle(ui, &mut uv.show_distortion, "Distortion")
                     .on_hover_text(
                         "Colour polygons by UV size against 3D size: red too small, blue too large",
