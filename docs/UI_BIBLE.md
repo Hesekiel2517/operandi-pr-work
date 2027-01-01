@@ -575,9 +575,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   run with the tool on drops the tool first, and the status line says so.
   Builders don't add a "drop the tool first" guard to a panel or command;
   if one seems needed, log a spec question. One exception: Convert
-  (Alt+1, 2, 3 or the buttons) closes Bevel and Edge Bevel, keeps the
-  bevel, and shows the converted selection. [ref] (#2472, Jason
-  2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
+  (Alt+1, 2, 3 or the buttons, Boundary included) closes Bevel and Edge
+  Bevel, keeps the bevel, and shows the converted selection. [ref]
+  (#2472, Jason 2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
 - **UIC-316** Item mode: a selected item shows only its outer silhouette
   outline in accent (UIC-01); no fill tint, interior edges keep their
   normal colour; rollover outlines in the rollover colour. Preferences >
