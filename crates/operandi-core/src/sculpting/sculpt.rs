@@ -38,7 +38,7 @@ pub use crate::brush_engine::{CustomProfile, SIZE_RANGE, Tip, TipKind, TipShape}
 /// | Push, Carve, Fold | Draw (`brushes::draw`); Fold with a signed profile |
 /// | Inflate | Inflate |
 /// | Smooth | Smooth |
-/// | Clay | Clay (plane from `plane::PlaneSampler`, never past it) |
+/// | Clay | Clay with Ctrl (plane from `plane::PlaneSampler`, never past it); its own build-up rule without (sculpt_clay.rs) |
 /// | Smudge | Nudge (`brushes::tangent_offset`) |
 /// | Scar | Crease: Draw plus a pinch toward the stroke line |
 /// | Flatten | Plane (Scrape, or Fill with Inverted Flatten) |
@@ -151,6 +151,9 @@ pub const SCAR_PULL: f64 = 0.467;
 /// stroke line (or the dab centre), so points close in on the crease
 /// without landing on top of each other (provisional).
 pub const SCAR_REACH: f64 = 0.5;
+/// CLB-06 Clay (fitted at Offset Amount 50 %): a point's rise fades to
+/// nothing as its rise in this stroke nears this many radii.
+pub const CLAY_RISE_LIMIT: f64 = 0.35;
 /// SF-22 Flatten (fitted): the share of the way to the plane a dab moves a
 /// full-weight point, per unit of Offset Amount.
 pub const FLATTEN_RATE: f64 = 0.97;
@@ -268,7 +271,7 @@ impl SculptBrush {
             Self::Inflate => "Swells the surface along each point's own normal.",
             Self::Move => "Grabs the surface under the brush and drags it.",
             Self::Fold => "Folds the surface into a hill and a valley.",
-            Self::Clay => "Builds the surface up to a set level.",
+            Self::Clay => "Builds the surface up as you drag.",
             Self::Smudge => "Drags points along with the brush, smearing the surface.",
             Self::Carve => "Pushes points sharply inward.",
             Self::Scar => "Cuts a pinched gash into the surface.",
@@ -520,8 +523,8 @@ pub struct BrushSettings {
     /// SC-42.
     pub continuous: bool,
     pub tip: Tip,
-    /// Clay's Level (SCT-14): the build-up plane's height above the brush
-    /// plane, a fraction of the radius.
+    /// Clay's Level (CLB-04, SCT-14): how far each dab's plane lies above
+    /// the surface (with Ctrl, below it), a fraction of the radius.
     pub level: f64,
     /// Flatten's Inverted Flatten (SCT-30): raise what's below the plane
     /// instead of lowering what's above.
@@ -993,6 +996,8 @@ struct Target {
     edge_counts: std::rc::Rc<crate::topology_cache::EdgeCounts>,
     /// SC-44: how far each point has moved in this stroke, and the cap.
     moved: Vec<f64>,
+    /// The furthest any point has been from its place at the press.
+    furthest: f64,
     /// Points changed since the last flush, and every point this stroke
     /// changed.
     dirty: Vec<u32>,
@@ -1304,6 +1309,7 @@ impl Target {
                 .map(|r| r.iter().map(|&p| world_m.transform_point3(p)).collect()),
             edge_counts,
             moved: vec![0.; n],
+            furthest: 0.,
             dirty: Vec::new(),
             is_dirty: vec![false; n],
             touched: vec![false; n],
@@ -1376,6 +1382,7 @@ impl Target {
         }
         let i = v as usize;
         self.world[i] = p;
+        self.furthest = self.furthest.max(p.distance(self.world_base[i]));
         let c = self.points.cell(p);
         if c != self.point_cell[i] {
             self.points.remove(self.point_cell[i], v);
@@ -1805,6 +1812,14 @@ fn rescaled(touch: &Touch, curve: f64, weight: f64) -> Option<f64> {
     (curve > 0.).then(|| touch.weight / curve * weight)
 }
 
+/// SF-14: one direction for a dab, the press normals of the points under it
+/// by their weights.
+fn weighted_press_normal(touches: &[Touch], dab: &Dab) -> DVec3 {
+    let sum: DVec3 = touches.iter().map(|t| t.base_normal * t.weight).sum();
+    let n = sum.normalize_or_zero();
+    if n == DVec3::ZERO { dab.normal } else { n }
+}
+
 /// How much of Smooth Amount a Uniform smooth applies after each dab
 /// (SC-62 "always smooth a bit"; provisional factor).
 const UNIFORM_SMOOTH: f64 = 0.2;
@@ -2153,6 +2168,10 @@ impl Stroke {
         mirrored: bool,
         acting: SculptBrush,
     ) {
+        if acting == SculptBrush::Clay && !self.setup.ctrl {
+            self.clay_dab(i, dab, mirrored);
+            return;
+        }
         let settings = self.setup.settings;
         let tip = self.dab_tip(settings.tip);
         // SF-15..19: the Smooth brush and Shift smoothing; a Low Pressure
@@ -2196,17 +2215,13 @@ impl Stroke {
         // over the radius).
         let strength = self.full_offset(dab) / r;
         // SF-14: one direction per dab, from the surface at the press.
-        let average = {
-            let s: DVec3 = touches.iter().map(|t| t.base_normal * t.weight).sum();
-            let s = s.normalize_or_zero();
-            if s == DVec3::ZERO { dab.normal } else { s }
-        };
+        let average = weighted_press_normal(&touches, dab);
         let moves: Vec<(u32, DVec3)> = match acting {
             SculptBrush::Push | SculptBrush::Inflate | SculptBrush::Carve | SculptBrush::Fold => {
                 self.draw_moves(i, dab, &touches, average, mirrored, acting)
             }
             SculptBrush::Clay => {
-                self.clay_moves(i, dab, &touches, average, mirrored, strength.abs())
+                self.clay_cut_moves(i, dab, &touches, average, mirrored, strength.abs())
             }
             SculptBrush::Smudge => {
                 self.smudge_moves(i, dab, &touches, motion, strength * ctrl, &tip)
@@ -2567,11 +2582,10 @@ impl Stroke {
         out
     }
 
-    /// SCT-14 Clay: points rise toward a plane Level × radius above the
-    /// brush plane (the surface at the press, so brushing longer doesn't
-    /// build higher), never past it; Ctrl cuts down to a plane Level below
-    /// (SCT-Q06).
-    fn clay_moves(
+    /// Clay with Ctrl (CLB-08, SCT-Q06): points sink toward a plane Level ×
+    /// radius below the brush plane (the surface at the press, so brushing
+    /// longer doesn't cut deeper), never past it.
+    fn clay_cut_moves(
         &self,
         i: usize,
         dab: &Dab,
@@ -2593,17 +2607,13 @@ impl Stroke {
             sampler.add(base, touch.normal, base.distance(dab.center));
         }
         let center = sampler.finish().center;
-        // The brush plane through the press surface, then Level along it.
-        let down = self.setup.ctrl;
-        let level = settings.level * r * if down { -1. } else { 1. };
-        let plane_point = center + n * level;
+        // The brush plane through the press surface, then Level below it.
+        let plane_point = center - n * (settings.level * r);
         touches
             .iter()
             .filter_map(|touch| {
                 let p = t.world[touch.v as usize];
-                let side = n.dot(p - plane_point);
-                let toward = if down { side > 0. } else { side < 0. };
-                toward.then(|| {
+                (n.dot(p - plane_point) > 0.).then(|| {
                     let k = (touch.weight * strength).clamp(0., 1.);
                     (touch.v, p + brushes::clay(plane_point, n, p, 1., k))
                 })
@@ -2918,6 +2928,8 @@ impl crate::editor::Editor {
     }
 }
 
+#[path = "sculpt_clay.rs"]
+mod clay;
 #[path = "sculpt_weights.rs"]
 mod weights;
 pub use weights::{SCALE_DOWN_RATE, WeightEdit, WeightItemEdit};

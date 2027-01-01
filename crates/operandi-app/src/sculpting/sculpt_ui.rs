@@ -542,8 +542,9 @@ fn row_field(
             |p, on| p.normalize_weights = on,
         )
         .tip("With several weight maps, lower the others so a point's total stays at 100 %"),
-        Row::Level => pct("sculpt_level", "Level", |p| p.level, |p, v| p.level = v)
-            .tip("How high Clay builds, as a percentage of the brush radius"),
+        Row::Level => pct("sculpt_level", "Level", |p| p.level, |p, v| p.level = v).tip(
+            "How far above the surface each dab builds toward, as a percentage of the brush radius",
+        ),
         Row::SmoothAmount => smooth_amount_field(brush),
         Row::SmoothMode => smooth_mode_field(ctx),
         Row::NormalMode => {

@@ -1548,6 +1548,8 @@ mod script_visibility_and_text_channels;
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]
 mod sculpt_brush_engine;
+#[path = "sculpt_clay_build.rs"]
+mod sculpt_clay_build;
 #[cfg(operandi_specs)]
 #[path = "sculpt_feel_cases.rs"]
 mod sculpt_feel_cases;

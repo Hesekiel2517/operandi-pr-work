@@ -29,6 +29,9 @@ Compare with the reference side by side if you can.
 8. **Fold.** A line digs a groove (it used to come out raised) (SF-20).
 9. **Scar.** A line pinches points in toward the stroke with a shallow dip:
    a crease rather than a dent (SF-21).
+    **Clay.** One drag over a flat area builds up clearly, about twice as high
+    as before, and slows down as you keep going over the same spot (CLB-06). A
+    new stroke builds on top. Ctrl still cuts down as before (CLB-08).
 10. **Flatten** on a bump: one dab already flattens its top a little (SF-22).
 11. **Emboss.** A press without moving raises the patch slightly (SF-25);
     dragging still raises or lowers it as before.

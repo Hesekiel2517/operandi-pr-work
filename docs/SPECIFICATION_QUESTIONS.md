@@ -5367,7 +5367,8 @@ chosen for them.
   the centre, 0 at half the radius (`FOLD_CROSSOVER`), +1 at the rim, where
   the tip fades it to nothing. Additive, along the Average normal
   [provisional].
-- **SCB-02 Clay (SCT-Q06, Q07).** The plane is the surface at the press
+- **SCB-02 Clay (SCT-Q06, Q07).** (Since 2027-01-01 this is Clay with Ctrl
+  only; the plain stroke builds up by CLB-01..07.) The plane is the surface at the press
   (sampled with Blender's plane sampler from the press positions) moved
   Level × radius along the Normal Mode direction (Average). Points below
   move toward it by Offset Amount × weight per dab and never past it, so a
