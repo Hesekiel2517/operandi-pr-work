@@ -546,7 +546,7 @@ fn row_field(
         .tip("With several weight maps, lower the others so a point's total stays at 100 %"),
         Row::Level => pct("sculpt_level", "Level", |p| p.level, |p, v| p.level = v)
             .tip("How high Clay builds, as a percentage of the brush radius"),
-        Row::SmoothAmount => smooth_amount_field(brush, p),
+        Row::SmoothAmount => smooth_amount_field(brush),
         Row::SmoothMode => smooth_mode_field(ctx),
         Row::NormalMode => {
             normal_mode_field(brush).enabled_if(!grab, "Move doesn't use a direction")
@@ -625,10 +625,6 @@ fn sculpt_mode_field(foundation: bool) -> tf::Field<BrushSettings> {
 /// alone for the same reason.
 fn offset_amount_unused(brush: SculptBrush, p: &BrushSettings) -> Option<&'static str> {
     match brush {
-        // SF-17.
-        SculptBrush::Smooth => {
-            Some("Smooth always works at full strength. Drag over an area again to smooth it more")
-        }
         SculptBrush::VmErase => Some("Erase always clears the weight completely"),
         // Move follows the pointer whatever Offset Mode says.
         SculptBrush::Move => None,
@@ -636,19 +632,6 @@ fn offset_amount_unused(brush: SculptBrush, p: &BrushSettings) -> Option<&'stati
             && toolbox_rows(brush).0.contains(&Row::OffsetMode))
         .then_some("Offset Mode is Absolute: Offset Distance sets the strength"),
     }
-}
-
-/// Why `brush` doesn't use Smooth Amount with the settings `p`, or `None`
-/// when it does: only Low Pressure and Uniform read it, never Shift
-/// (SF-19).
-fn smooth_amount_unused(brush: SculptBrush, p: &BrushSettings) -> Option<&'static str> {
-    if !toolbox_rows(brush).0.contains(&Row::SmoothMode) {
-        return Some("Only Shift smooths with this brush, and it always works at full strength");
-    }
-    (p.smooth_mode == SmoothMode::ShiftKey).then_some(
-        "Smooth Mode is Shift Key: Shift always smooths at full strength. \
-         Low Pressure and Uniform use this amount",
-    )
 }
 
 /// Offset Amount, relabelled per brush (SCT-45, VMT).
@@ -663,6 +646,9 @@ fn offset_amount_field(brush: SculptBrush, p: &BrushSettings) -> tf::Field<Brush
     };
     let tip = match brush {
         SculptBrush::Move => "How closely the grabbed points follow the pointer",
+        SculptBrush::Smooth => {
+            "How strongly the brush smooths as you drag. Middle-drag in the viewport to change it"
+        }
         _ => "Strength as a percentage of the brush size. Middle-drag in the viewport to change it",
     };
     let unused = offset_amount_unused(brush, p);
@@ -676,24 +662,25 @@ fn offset_amount_field(brush: SculptBrush, p: &BrushSettings) -> tf::Field<Brush
     .enabled_if(unused.is_none(), unused.unwrap_or_default())
 }
 
-/// Smooth Amount (SC-61), relabelled on Attenuate (SCT-45).
-fn smooth_amount_field(brush: SculptBrush, p: &BrushSettings) -> tf::Field<BrushSettings> {
+/// Smooth Amount (SC-61), relabelled on Attenuate (SCT-45). Never greyed:
+/// Shift reads it whatever Smooth Mode says (SML-10).
+fn smooth_amount_field(brush: SculptBrush) -> tf::Field<BrushSettings> {
     let label = match brush {
         SculptBrush::Attenuate => "Smooth",
         _ => "Smooth Amount",
     };
-    let unused = smooth_amount_unused(brush, p);
+    let tip = if toolbox_rows(brush).0.contains(&Row::SmoothMode) {
+        "How strongly the brush smooths while you hold Shift, and with Low Pressure and Uniform"
+    } else {
+        "How strongly the brush smooths while you hold Shift"
+    };
     pct(
         "sculpt_smooth_amount",
         label,
         |p| p.smooth_amount,
         |p, v| p.smooth_amount = v,
     )
-    .tip(
-        "How strongly Uniform smooths, and light pen strokes with Low Pressure. \
-         Shift always smooths at full strength",
-    )
-    .enabled_if(unused.is_none(), unused.unwrap_or_default())
+    .tip(tip)
 }
 
 /// Smooth Mode (SI-15); Low Pressure greys without a tablet.
