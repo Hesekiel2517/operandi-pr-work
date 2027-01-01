@@ -1108,6 +1108,7 @@ mod nits_batch_5;
 mod no_keyholes;
 #[path = "non_adjacent_selection.rs"]
 mod non_adjacent_selection;
+mod non_adjacent_vertices;
 #[path = "normal_bake_probe.rs"]
 mod normal_bake_probe;
 #[path = "numeric_session_guard.rs"]
@@ -1254,6 +1255,8 @@ mod physics_job;
 mod physics_liquid_asleep;
 #[path = "physics_liquid_field.rs"]
 mod physics_liquid_field;
+#[path = "physics_liquid_interface.rs"]
+mod physics_liquid_interface;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
@@ -1320,6 +1323,8 @@ mod physics_smoke_emit_from;
 mod physics_smoke_tiles;
 #[path = "physics_soft_sand.rs"]
 mod physics_soft_sand;
+#[path = "physics_solid.rs"]
+mod physics_solid;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]
@@ -1332,6 +1337,8 @@ mod physics_surface;
 mod physics_surface_blobs;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_stack.rs"]
+mod physics_surface_stack;
 #[path = "physics_surface_values.rs"]
 mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]

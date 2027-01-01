@@ -338,6 +338,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_status\""),
     },
     Sight {
+        state: "Renderer kit updates in Preferences",
+        read: "",
+        hear: &[],
+        change: "operandi.kit.get",
+        gap: "No event or query. Only the user can opt into daily checks or confirm an update.",
+        anchor: ("crates/operandi-app/src/kits/kit_updates.rs", "fn kit_updates_ui("),
+    },
+    Sight {
         state: "A live renderer's progress in a 3D view",
         read: "",
         hear: &[],

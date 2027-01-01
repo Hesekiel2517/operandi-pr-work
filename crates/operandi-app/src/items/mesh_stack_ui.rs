@@ -567,7 +567,8 @@ fn rule_kind_rows(
     active_falloff: Option<&operandi_core::ShapeWeights>,
 ) {
     match kind {
-        SelKind::NonAdjacent { .. }
+        SelKind::NonAdjacentVertices { .. }
+        | SelKind::NonAdjacent { .. }
         | SelKind::RandomCount { .. }
         | SelKind::RandomParts { .. }
         | SelKind::Symmetric { .. }
@@ -781,17 +782,34 @@ fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
 /// field limit only; more rings than a mesh has change nothing).
 const GROW_STEPS_LIMIT: i32 = 1000;
 
-/// Select Non-Adjacent Polygons' rows.
+/// The rows of Select Non-Adjacent Polygons and Vertices.
 fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
     use crate::form::{Unit, rows};
-    let SelKind::NonAdjacent {
-        number,
-        percent,
-        allow_shared_vertex,
-        seed,
-    } = kind
-    else {
-        return;
+    let (seed, number, percent, tip, shared) = match kind {
+        SelKind::NonAdjacent {
+            number,
+            percent,
+            allow_shared_vertex,
+            seed,
+        } => (
+            seed,
+            number,
+            percent,
+            "How many polygons; 0 uses Percentage",
+            Some(allow_shared_vertex),
+        ),
+        SelKind::NonAdjacentVertices {
+            number,
+            percent,
+            seed,
+        } => (
+            seed,
+            number,
+            percent,
+            "How many vertices; 0 uses Percentage",
+            None,
+        ),
+        _ => return,
     };
     rows::number_d(
         ui,
@@ -802,15 +820,7 @@ fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
         0..=u32::MAX,
         "Changes the repeatable selection order",
     );
-    rows::number_d(
-        ui,
-        "Number",
-        number,
-        0,
-        Unit::Count,
-        0..=u32::MAX,
-        "How many polygons; 0 uses Percentage",
-    );
+    rows::number_d(ui, "Number", number, 0, Unit::Count, 0..=u32::MAX, tip);
     let why = (*number != 0).then_some("Set Number to 0 first");
     ui.gated_ui(why, |ui| {
         rows::number_d(
@@ -823,13 +833,15 @@ fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
             "The share requested when Number is 0",
         );
     });
-    rows::check_d(
-        ui,
-        "Allow Shared Vertex",
-        allow_shared_vertex,
-        false,
-        "Allow polygons to touch at points, but never along an edge",
-    );
+    if let Some(shared) = shared {
+        rows::check_d(
+            ui,
+            "Allow Shared Vertex",
+            shared,
+            false,
+            "Allow polygons to touch at points, but never along an edge",
+        );
+    }
 }
 
 /// The other rule kinds: random picks, maps, tags and growing rules.
@@ -840,7 +852,9 @@ fn other_rule_rows(
 ) {
     use crate::form::{Unit, rows};
     match kind {
-        SelKind::NonAdjacent { .. } => non_adjacent_rows(ui, kind),
+        SelKind::NonAdjacentVertices { .. } | SelKind::NonAdjacent { .. } => {
+            non_adjacent_rows(ui, kind);
+        }
         SelKind::RandomCount {
             seed,
             number,

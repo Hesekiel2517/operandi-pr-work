@@ -242,6 +242,13 @@ pub enum SelKind {
         number: u32,
         percent: f64,
     },
+    /// Seeded vertex picks with no shared edge.
+    #[serde(rename = "operandi.nonAdjacentVertices.selop")]
+    NonAdjacentVertices {
+        number: u32,
+        percent: f64,
+        seed: u32,
+    },
     /// Seeded polygon picks that share no vertices or edges unless allowed.
     #[serde(rename = "operandi.nonAdjacent.selop")]
     NonAdjacent {
@@ -472,6 +479,14 @@ impl SelKind {
                 },
             ),
             (
+                "Select Non-Adjacent Vertices",
+                SelKind::NonAdjacentVertices {
+                    number: 0,
+                    percent: 10.,
+                    seed: 0,
+                },
+            ),
+            (
                 "Select Non-Adjacent Polygons",
                 SelKind::NonAdjacent {
                     number: 0,
@@ -624,6 +639,7 @@ impl SelKind {
             Self::Normal { .. } => "Select by Normal",
             Self::Plane { .. } => "Select by Plane",
             Self::Distance { .. } => "Select by Distance",
+            Self::NonAdjacentVertices { .. } => "Select Non-Adjacent Vertices",
             Self::NonAdjacent { .. } => "Select Non-Adjacent Polygons",
             Self::RandomCount { .. } => "Select N Randomly",
             Self::RandomParts { .. } => "Select Random Parts",
@@ -1048,6 +1064,7 @@ impl SelOp {
             | SelKind::Previous { .. }
             | SelKind::SelectionSet { .. }
             | SelKind::Random { .. }
+            | SelKind::NonAdjacentVertices { .. }
             | SelKind::NonAdjacent { .. }
             | SelKind::RandomCount { .. }
             | SelKind::RandomParts { .. } => self.set_picks(el),
@@ -1114,6 +1131,27 @@ impl SelOp {
             }
         }
         Ok(el.of_polygons(&faces))
+    }
+
+    /// Select Non-Adjacent Vertices' picks.
+    fn non_adjacent_vertex_picks(&self, el: &Elements) -> Result<Vec<bool>> {
+        let mut points = vec![false; el.mesh.vertices.len()];
+        if let SelKind::NonAdjacentVertices {
+            number,
+            percent,
+            seed,
+        } = &self.kind
+        {
+            let options = crate::non_adjacent_vertices::NonAdjacentVertexOptions {
+                number: *number,
+                percentage: *percent,
+                seed: *seed,
+            };
+            for vertex in crate::non_adjacent_vertices::select(el.mesh, options)? {
+                points[vertex as usize] = true;
+            }
+        }
+        Ok(el.of_points(&points))
     }
 
     /// The kinds that pick by number, set or chance.
@@ -1219,6 +1257,7 @@ impl SelOp {
                     *o = crate::vertex_map_texture::random01(key) < p;
                 }
             }
+            SelKind::NonAdjacentVertices { .. } => out = self.non_adjacent_vertex_picks(el)?,
             SelKind::NonAdjacent { .. } => out = self.non_adjacent_picks(el)?,
             SelKind::RandomCount {
                 seed,
@@ -1888,6 +1927,12 @@ fn fold(rows: &[SelOp], el: &Elements, space: &MeasureSpace) -> Result<Vec<bool>
 pub(crate) fn has_non_adjacent_selection(scene: &crate::Scene) -> bool {
     let mut rows = scene.selection_items.items.iter();
     rows.any(|row| matches!(row.kind, SelKind::NonAdjacent { .. }))
+}
+
+/// Whether a scene has a Select Non-Adjacent Vertices row.
+pub(crate) fn has_non_adjacent_vertices(scene: &crate::Scene) -> bool {
+    let mut rows = scene.selection_items.items.iter();
+    rows.any(|row| matches!(row.kind, SelKind::NonAdjacentVertices { .. }))
 }
 
 /// Select Coplanar Polygons with Connect: Edges: grows from each polygon
