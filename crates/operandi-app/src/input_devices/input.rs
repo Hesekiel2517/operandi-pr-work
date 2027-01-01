@@ -519,11 +519,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Transform", "Y"),
     ("Flex", "Shift+Y"),
     ("Flare", ""),
-    // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (Bend).
+    // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (DForm).
     ("Soft Drag", "Ctrl+T"),
     // SC-098: component modes; Shift+S keys the items in Items mode.
     ("Smooth", "Shift+S"),
-    ("Bend", "Ctrl+E"),
+    // DForm took Bend's key (Jason, 2026-12-31); over the UV view, where
+    // DForm can't work, Ctrl+E is still Bend (`default_extra_keys`).
+    ("DForm", "Ctrl+E"),
+    ("Bend", ""),
     ("Move", "W"),
     // TWK-01 / KEY-O-KEY-P06: plain T is Tweak (Element Move).
     ("Element Move", "T"),
@@ -1069,6 +1072,11 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         && stored.get("Layout Switcher").map(String::as_str) == Some("Ctrl+Shift+Tab")
     {
         stored.insert("Layout Switcher".into(), String::new());
+    }
+    // Ctrl+E went from Bend to DForm (Jason, 2026-12-31): a map that still
+    // has Bend's old factory key lets it go. A key of the user's own stays.
+    if stored.get("Bend").map(String::as_str) == Some("Ctrl+E") {
+        stored.remove("Bend");
     }
     // Select Next Mode moved off Alt+Shift+Space, the Windows window menu
     // (#2597): a map saved with the old factory key takes the new one.

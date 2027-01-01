@@ -68,7 +68,7 @@
     - [Select source and instances](selection/instances.md)
 - [Modeling](modeling/basics.md)
     - [Centers and Pivots](modeling/center-pivot.md)
-    - [Create tab](modeling/create-tab.md)
+    - [Main tab](modeling/create-tab.md)
         - [Cube](modeling/cube.md)
         - [Sphere](modeling/sphere.md)
         - [Ellipsoid](modeling/ellipsoid.md)

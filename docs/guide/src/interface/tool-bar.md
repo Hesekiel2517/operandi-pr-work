@@ -54,7 +54,10 @@ Order**.
 1. Open **System > Form Editor**.
 2. In the **Look** section, find **Tool Bar Buttons**.
 3. Pick **Icons only**, **Icons + Text** or **Text only** for **Compact** and for
-   **Collapsed**.
+   **Collapsed**. Each shows one tool to a row.
+
+For **Collapsed** you can also pick **Same as Open**, which puts the tools side by
+side.
 
 ## Keep Tool Properties somewhere else
 

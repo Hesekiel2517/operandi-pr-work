@@ -13,12 +13,15 @@
 //! start at the 3D view's left edge. A column too narrow for every glyph
 //! first tightens the buttons' padding, then moves the sets that still
 //! don't fit into a "▾" menu at the segment's end, like the tab row's
-//! overflow (UIC-155). With no toolbox column under the bar (the toolbox
+//! overflow (UIC-155). While the tool bar is Compact or Collapsed the
+//! segment keeps Open's shipped width, so every set stays in the bar and
+//! the selection modes stay where they are (Jason, 2026-12-31). With no toolbox column under the bar (the toolbox
 //! floats, its column is collapsed, or the bar sits beside the message
 //! line at the bottom) the buttons take their natural width.
 //!
 //! A click runs `operandi.toolbox.set <set>`, as the old row's buttons
 //! did: it only swaps the toolbox tabs, never the layout.
+use crate::toolbar_mode::{OPEN_DEFAULT, ToolbarMode};
 use crate::window_layout::toolbox::ToolSet;
 use crate::*;
 
@@ -170,6 +173,7 @@ impl Operandi {
 
     /// The screen x of the docked toolbox column's right edge (the 3D
     /// view's left edge), when that column starts at the bar's left end.
+    /// Compact and Collapsed count as Open's shipped width.
     fn toolbox_column_right(&self, ui: &Ui) -> Option<f32> {
         if self.is_floating(floating::Panel::Toolbox) || self.layouts.left_collapsed {
             return None;
@@ -193,7 +197,13 @@ impl Operandi {
                 window.y_range(),
             )
         });
-        (column.left() <= ui.max_rect().left() + COLUMN_SLACK).then_some(column.right())
+        let right = match self.toolbar_mode() {
+            ToolbarMode::Open => column.right(),
+            ToolbarMode::Compact | ToolbarMode::Collapsed => {
+                column.right().max(column.left() + OPEN_DEFAULT)
+            }
+        };
+        (column.left() <= ui.max_rect().left() + COLUMN_SLACK).then_some(right)
     }
 }
 

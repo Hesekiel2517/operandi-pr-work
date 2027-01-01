@@ -856,6 +856,43 @@ fn the_mode_row_is_centred_in_a_wide_window() {
     );
 }
 
+/// Jason, 2026-12-31: the tool set buttons don't fold away with the tool
+/// bar. In Compact and Collapsed all seven stay in the bar, and neither
+/// they nor the selection modes move, also in a small window.
+#[test]
+fn tool_sets_stay_in_the_bar_when_the_tool_bar_folds() {
+    use crate::toolbar_mode::ToolbarMode;
+    use crate::toolbox::ToolSet;
+    for size in [vec2(1100., 720.), vec2(1440., 900.)] {
+        let root = data_root();
+        let (mut a, ctx) = app(&root);
+        a.dock_mode_bar(false);
+        let mut seen = Vec::new();
+        for mode in [
+            ToolbarMode::Open,
+            ToolbarMode::Compact,
+            ToolbarMode::Collapsed,
+        ] {
+            a.set_toolbar_mode(mode);
+            a.layouts.tool_set_overflow_rect = None;
+            for _ in 0..4 {
+                crate::tests::draw(&mut a, &ctx, size, vec![]);
+            }
+            let sets = a.layouts.tool_set_rects.clone();
+            assert_eq!(sets.len(), ToolSet::ALL.len(), "{mode:?} {size:?}");
+            assert_eq!(a.layouts.tool_set_overflow_rect, None, "{mode:?}");
+            seen.push((
+                sets,
+                a.layouts.mode_bar_rects["part:Selection Modes"].left(),
+            ));
+        }
+        for (sets, modes) in &seen[1..] {
+            assert_eq!(sets, &seen[0].0, "{size:?}");
+            assert!((modes - seen[0].1).abs() < 1.5, "{size:?}: {seen:?}");
+        }
+    }
+}
+
 /// Clicks `set`'s button, in the mode bar or, when the toolbox column has
 /// no room for it, in the tool set "▾" menu.
 fn click_tool_set(a: &mut Operandi, ctx: &Context, set: crate::toolbox::ToolSet) {

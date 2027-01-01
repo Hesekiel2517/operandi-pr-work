@@ -3,12 +3,12 @@
 
 **DForm** bends, tapers, bulges and twists the selection inside a box that fits itself round it. A curve runs up the middle of the box, with a **ring** at each end; you can add more rings between them. Every part has its own handle.
 
-DForm sits beside [Bend](bend.md), which works as before. It was first called Bend++, and that name still works in Find, shortcuts and scripts.
+DForm has taken the place of [Bend](bend.md), [Taper](taper.md), [Twist](twist.md) and [Bulge](bulge.md) on the tool tab. Those tools still work: type their name on the command line. DForm was first called Bend++, and that name still works in Find, shortcuts and scripts.
 
 ## How to use
 
 1. Select what you want to change, or nothing to work on the whole mesh.
-2. Click **DForm** in the **Rotate Tools** section of the **Deform** tool tab, right below **Bend**. Its handles show at once.
+2. Click **DForm** in the **Rotate Tools** section of the **Deform** tool tab, or press **Control+E**. Its handles show at once.
 3. Drag the handles:
    - **The ball** past the end of the box: drag it the way you want it to lean. This is **Strength**.
    - **The bottom ring's line**: drag it to turn the way it bends. This is **Direction**; the arrow in the ring shows it.
