@@ -141,6 +141,8 @@ mod strand_guides;
 mod strand_run;
 mod strand_volume;
 pub mod strands;
+#[cfg(any(test, feature = "test-worlds"))]
+pub mod test_worlds;
 mod usd_samples;
 pub mod values;
 pub mod water_float;

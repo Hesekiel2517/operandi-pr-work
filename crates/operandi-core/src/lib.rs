@@ -57,6 +57,7 @@ pub use physics::{
     physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_start_size,
     physics_strands, physics_surface, physics_surface_cache, physics_surface_commands,
     physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_world, physics_world_commands, physics_world_kinds,
 };
 mod splats;
 #[allow(unused_imports)]

@@ -31,7 +31,7 @@ use crate::mpm_world::{Mover, Pushed};
 use crate::results::FrameState;
 use crate::rule_fields::Fields;
 use crate::rules::Rules;
-use crate::setup::{Pose, Vec3};
+use crate::setup::{BodyId, Pose, Vec3};
 use crate::solver::ComputePath;
 use crate::values::Values;
 
@@ -309,11 +309,86 @@ impl Grid {
 /// A triangle mesh of a world.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Mesh {
+    /// The scene item it shows on, when not the world's own: core puts
+    /// its `values` as weight maps on that item's mesh, in the item's
+    /// point order, and keeps the item's points (`positions` may then be
+    /// empty). `None`: it is the world item's mesh.
+    #[serde(default)]
+    pub item: Option<u64>,
     pub positions: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
     /// Per point.
     #[serde(default)]
     pub values: Values,
+}
+
+/// What core gives a world made from a scene item (the general World
+/// item, `operandi-core` physics_world.rs): its kind's settings, where the
+/// item is, its mesh when the kind takes one, and the items it links to.
+/// A kind reads it with `desc.read::<ItemDesc<Settings>>()`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemDesc<T> {
+    pub settings: T,
+    pub item: ItemPlace,
+    /// The item's mesh, world space at the start frame; only for a kind
+    /// that takes one.
+    pub mesh: Option<Mesh>,
+    pub links: Vec<Link>,
+    /// What the kind's own core hook adds (`WorldKind::extra`): settings
+    /// that live elsewhere in the scene, such as a Mesh Stack step's.
+    pub extra: serde_json::Value,
+}
+
+/// Where an item is at the start frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemPlace {
+    /// Its world matrix, column-major (glam's `DMat4::to_cols_array`).
+    pub matrix: [f64; 16],
+    /// Its mesh's bounds, world space; both zero without points.
+    pub bounds: [Vec3; 2],
+}
+
+impl Default for ItemPlace {
+    fn default() -> Self {
+        let mut matrix = [0.0; 16];
+        for i in 0..4 {
+            matrix[i * 5] = 1.0;
+        }
+        ItemPlace {
+            matrix,
+            bounds: [[0.0; 3]; 2],
+        }
+    }
+}
+
+/// An item a world reads.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Link {
+    pub item: u64,
+    /// Its body in this setup, when it is one (a body's id is its item's):
+    /// its pose in `Coupling::now` moves `mesh`.
+    pub body: Option<BodyId>,
+    /// Where it is, world space and unscaled, from `first_frame` on: one
+    /// pose a frame for an item that isn't a body and moves, else just its
+    /// start pose. Held at either end, like a kinematic track
+    /// (`Link::pose_at`).
+    pub first_frame: i32,
+    pub poses: Vec<Pose>,
+    /// Its mesh with its weight maps: for a body in the body's own frame,
+    /// scaled as its collider is; else world space at the start frame.
+    pub mesh: Option<Mesh>,
+}
+
+impl Link {
+    /// Where it is at `frame`, held at either end; `None` without poses.
+    pub fn pose_at(&self, frame: i32) -> Option<Pose> {
+        let last = self.poses.len().checked_sub(1)?;
+        let index = (i64::from(frame) - i64::from(self.first_frame)).clamp(0, last as i64);
+        Some(self.poses[index as usize])
+    }
 }
 
 /// Every water surface the registered worlds of `state` give, with the
