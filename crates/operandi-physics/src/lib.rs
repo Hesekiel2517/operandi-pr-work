@@ -103,6 +103,9 @@ mod mpm_world;
 pub mod ocean;
 pub mod opsim;
 mod opsim_read;
+mod packed_frames;
+#[cfg(test)]
+mod packed_frames_tests;
 mod particle_cohesion;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
@@ -206,6 +209,7 @@ pub use mpm::{
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
 };
 pub use mpm_melt::MpmMelting;
+pub use packed_frames::PackedFrames;
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };

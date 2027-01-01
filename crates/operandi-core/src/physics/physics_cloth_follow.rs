@@ -280,10 +280,10 @@ mod sampler {
         let bones = (shapes.into_iter().zip(&bone_ids))
             .map(|(shape, &b)| bone(scene, b, shape, follow.bone_margin))
             .collect::<Result<Vec<_>>>()?;
-        if frames[0].len() != cloth.points.len() {
+        if frames.points() != cloth.points.len() {
             return Err("Follow Animation: the animation changes the mesh's points".into());
         }
-        cloth.points = frames[0].clone();
+        cloth.points = frames.frame(0).to_vec();
         let desc = op::FollowDesc {
             frequency: follow.frequency as f32,
             damping: follow.damping as f32,
@@ -337,7 +337,7 @@ mod sampler {
                 .iter_mut()
                 .filter(|e| e.kind == op::FOLLOW_KIND)
             {
-                if let Ok(mut f) = ext.read::<op::FollowDesc>() {
+                if let Ok(mut f) = op::FollowDesc::read(ext) {
                     f.surface = Some(surface.clone());
                     *ext = f.extension();
                 }
@@ -356,8 +356,31 @@ mod sampler {
     /// also its line, tension and radius once per frame.
     struct Shape {
         triangles: Vec<[u32; 3]>,
-        frames: Vec<Vec<op::Vec3>>,
+        frames: op::PackedFrames,
         line: Vec<Option<([op::Vec3; 2], f64, f64)>>,
+    }
+
+    /// A [`Shape`] while its frames are being sampled: `places` has every
+    /// point of each frame so far, frame after frame.
+    struct Sampled {
+        triangles: Vec<[u32; 3]>,
+        points: usize,
+        places: Vec<op::Vec3>,
+        line: Vec<Option<([op::Vec3; 2], f64, f64)>>,
+    }
+
+    impl Sampled {
+        fn packed(self) -> Result<Shape> {
+            if self.points == 0 {
+                return Err("Follow Animation: a mesh has no points".into());
+            }
+            Ok(Shape {
+                triangles: self.triangles,
+                frames: op::PackedFrames::new(self.points, self.places)
+                    .map_err(|e| e.to_string())?,
+                line: self.line,
+            })
+        }
     }
 
     /// The fibres of a Muscle bone, shortening by `contraction` when
@@ -419,7 +442,8 @@ mod sampler {
         for &b in bones {
             scene.item(b).ok_or("a Follow bone is gone")?;
         }
-        let mut shapes: Vec<Shape> = Vec::new();
+        let mut shapes: Vec<Sampled> = Vec::new();
+        let frames = (last.max(first) - first) as usize + 1;
         for frame in first..=last.max(first) {
             let tick = scene.time.rate.tick_of(frame.into());
             let posed = crate::animation::evaluate_at(&unsimulated, tick);
@@ -427,36 +451,34 @@ mod sampler {
             for (n, &item_id) in ids.iter().enumerate() {
                 let world = shown.world_matrix(item_id)?;
                 let mesh = &shown.item(item_id).ok_or("a Follow item is gone")?.mesh;
-                let points: Vec<op::Vec3> = (mesh.vertices.iter())
-                    .map(|p| world.transform_point3(*p).as_vec3().to_array())
-                    .collect();
-                if !points.iter().flatten().all(|v| v.is_finite()) {
-                    return Err("Follow Animation: a point isn't finite".into());
-                }
+                let places =
+                    (mesh.vertices.iter()).map(|p| world.transform_point3(*p).as_vec3().to_array());
                 let line = if n > 0 {
                     muscle_line(&posed, item_id)
                 } else {
                     None
                 };
-                match shapes.get_mut(n) {
-                    None => shapes.push(Shape {
+                if shapes.len() == n {
+                    shapes.push(Sampled {
                         triangles: triangles(mesh),
-                        frames: vec![points],
-                        line: vec![line],
-                    }),
-                    Some(s) if s.frames[0].len() != points.len() => {
-                        return Err(
-                            "Follow Animation: the animation changes a mesh's points".into()
-                        );
-                    }
-                    Some(s) => {
-                        s.frames.push(points);
-                        s.line.push(line);
-                    }
+                        points: mesh.vertices.len(),
+                        places: Vec::with_capacity(mesh.vertices.len() * frames),
+                        line: Vec::with_capacity(frames),
+                    });
                 }
+                let shape = &mut shapes[n];
+                if shape.points != mesh.vertices.len() {
+                    return Err("Follow Animation: the animation changes a mesh's points".into());
+                }
+                let from = shape.places.len();
+                shape.places.extend(places);
+                if !shape.places[from..].iter().flatten().all(|v| v.is_finite()) {
+                    return Err("Follow Animation: a point isn't finite".into());
+                }
+                shape.line.push(line);
             }
         }
-        Ok(shapes)
+        shapes.into_iter().map(Sampled::packed).collect()
     }
 
     /// `mesh`'s polygons as a fan of triangles; lines are left out.

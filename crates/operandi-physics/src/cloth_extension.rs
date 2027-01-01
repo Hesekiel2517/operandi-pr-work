@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cloth::{ClothDesc, ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
+use crate::packed_frames::PackedFrames;
 
 /// One extension of a cloth: its kind and the kind's own settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -47,6 +48,10 @@ pub struct ClothExtensionDesc {
     pub kind: String,
     #[serde(default)]
     pub desc: serde_json::Value,
+    /// The moving points the settings name, kept packed and out of the
+    /// JSON (packed_frames.rs).
+    #[serde(skip)]
+    pub frames: Vec<PackedFrames>,
 }
 
 impl ClothExtensionDesc {
@@ -54,7 +59,16 @@ impl ClothExtensionDesc {
         ClothExtensionDesc {
             kind: kind.to_string(),
             desc: serde_json::to_value(settings).unwrap_or_default(),
+            frames: Vec::new(),
         }
+    }
+
+    /// This entry with the packed motion its settings hold: the JSON has
+    /// only its fingerprint, and the kind takes the points back with
+    /// [`PackedFrames::unpack`] after [`read`](Self::read).
+    pub fn with_frames(mut self, frames: Vec<PackedFrames>) -> ClothExtensionDesc {
+        self.frames = frames;
+        self
     }
 
     /// The settings as the kind's own type.

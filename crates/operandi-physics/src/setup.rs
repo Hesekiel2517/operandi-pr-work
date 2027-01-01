@@ -475,7 +475,8 @@ impl SimSetup {
 
     /// A fingerprint of the whole setup. A cache made with another hash is
     /// stale. Stable across runs and machines: FNV-1a over the canonical JSON
-    /// of the normalised setup.
+    /// of the normalised setup, where packed motion (packed_frames.rs)
+    /// stands as its own fingerprint.
     pub fn setup_hash(&self) -> u64 {
         hash_json(&self.clone().normalized())
     }
@@ -1006,8 +1007,11 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 pub(crate) fn hash_json<T: Serialize>(value: &T) -> u64 {
     // Serialising plain structs of numbers and vectors can't fail.
-    let bytes = serde_json::to_vec(value).unwrap_or_default();
-    bytes.iter().fold(FNV_OFFSET, |hash, &byte| {
+    hash_bytes(serde_json::to_vec(value).unwrap_or_default())
+}
+
+pub(crate) fn hash_bytes(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    (bytes.into_iter()).fold(FNV_OFFSET, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
     })
 }

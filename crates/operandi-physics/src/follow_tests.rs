@@ -29,7 +29,7 @@ fn follow(frames: Vec<Vec<Vec3>>, frequency: f32, damping: f32) -> FollowDesc {
         damping,
         weights: Vec::new(),
         first_frame: 1,
-        frames,
+        frames: PackedFrames::from_frames(&frames).unwrap(),
         bones: Vec::new(),
         slide: 0.0,
         fibres: Vec::new(),
@@ -169,7 +169,8 @@ fn bad_follow_settings_are_refused() {
     f.frequency = -1.0;
     bad.push(f);
     let mut f = good.clone();
-    f.frames[2].pop();
+    f.frames = PackedFrames::from_frames(&slid(&points[1..], 5, |_| 0.0)).unwrap();
+    f.weights = vec![1.0; points.len()];
     bad.push(f);
     let mut f = good.clone();
     f.weights = vec![1.0; 2];
@@ -178,7 +179,7 @@ fn bad_follow_settings_are_refused() {
     f.damping = f32::NAN;
     bad.push(f);
     let mut f = good.clone();
-    f.frames.clear();
+    f.frames = PackedFrames::default();
     bad.push(f);
     for f in bad {
         let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles.clone());
@@ -217,7 +218,7 @@ fn boned_box() -> (ClothDesc, FollowBone) {
     let (bone_points, bone_triangles) = boxed(1, [0.12; 3], [0.0, 1.0, 0.0]);
     let bone = FollowBone {
         triangles: bone_triangles,
-        frames: slid(&bone_points, last, slide),
+        frames: PackedFrames::from_frames(&slid(&bone_points, last, slide)).unwrap(),
         margin: 0.0,
     };
     let mut f = follow(slid(&points, last, |_| 0.0), 0.0, 0.0);
@@ -273,9 +274,10 @@ fn a_bone_inside_holds_its_flesh_and_carries_the_rest() {
 #[test]
 fn a_bone_has_to_match_its_frames() {
     let (mut desc, mut bone) = boned_box();
-    bone.frames.pop();
+    let fewer = vec![bone.frames.frame(0).to_vec(); bone.frames.len() - 1];
+    bone.frames = PackedFrames::from_frames(&fewer).unwrap();
     let e = desc.extensions.last_mut().unwrap();
-    let mut f: FollowDesc = e.read().unwrap();
+    let mut f = FollowDesc::read(e).unwrap();
     f.bones = vec![bone];
     *e = f.extension();
     assert!(Simulation::new(scene(desc, 5)).is_err());

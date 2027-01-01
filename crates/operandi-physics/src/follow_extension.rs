@@ -48,6 +48,7 @@ use crate::error::{PhysicsError, Result};
 use crate::follow_bones::{FollowBone, Held};
 use crate::follow_fibres::{FollowFibre, Pulled};
 use crate::follow_surface::{Bound, FollowSurface, Moving};
+use crate::packed_frames::PackedFrames;
 use crate::setup::Vec3;
 
 /// The kind name a cloth lists Follow Animation by. Never changes once a
@@ -77,7 +78,7 @@ pub struct FollowDesc {
     pub first_frame: i32,
     /// Per whole frame from `first_frame`, every mesh point's animated
     /// place, world space.
-    pub frames: Vec<Vec<Vec3>>,
+    pub frames: PackedFrames,
     /// Closed meshes moving with the rig that hold the flesh inside or
     /// near them exactly (`follow_bones.rs`), on the same frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -108,11 +109,22 @@ impl FollowDesc {
     /// This pull as an entry of `ClothDesc::extensions`; list it after a
     /// solid so its added points follow too.
     pub fn extension(&self) -> ClothExtensionDesc {
-        ClothExtensionDesc::new(KIND, self)
+        let frames = std::iter::once(&self.frames).chain(self.bones.iter().map(|b| &b.frames));
+        ClothExtensionDesc::new(KIND, self).with_frames(frames.cloned().collect())
+    }
+
+    /// The pull an entry of `ClothDesc::extensions` holds.
+    pub fn read(entry: &ClothExtensionDesc) -> Result<FollowDesc> {
+        let mut desc: FollowDesc = entry.read()?;
+        desc.frames.unpack(&entry.frames)?;
+        for bone in &mut desc.bones {
+            bone.frames.unpack(&entry.frames)?;
+        }
+        Ok(desc)
     }
 
     fn points(&self) -> usize {
-        self.frames.first().map_or(0, Vec::len)
+        self.frames.points()
     }
 
     fn validate(&self, id: u64, cloth_points: usize) -> Result<()> {
@@ -131,16 +143,7 @@ impl FollowDesc {
         if self.frames.is_empty() || n == 0 || n > cloth_points {
             return bad("it needs a place per mesh point for at least one frame");
         }
-        if self.frames.iter().any(|f| f.len() != n) {
-            return bad("every frame has a place for every mesh point");
-        }
-        if !self
-            .frames
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|v| v.is_finite())
-        {
+        if !self.frames.finite() {
             return bad("a target isn't finite");
         }
         if !(self.weights.is_empty() || self.weights.len() == n) {
@@ -174,13 +177,12 @@ impl FollowDesc {
 /// Makes a Follow Animation from its settings (`cloth_extension::KINDS`).
 pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>> {
     Ok(Box::new(Follow {
-        desc: desc.read()?,
+        desc: FollowDesc::read(desc)?,
         added: Vec::new(),
         weight: Vec::new(),
         unweighted: true,
         held: Vec::new(),
         pulled: Vec::new(),
-        normals: Vec::new(),
         bound: Vec::new(),
     }))
 }
@@ -207,9 +209,6 @@ struct Follow {
     held: Vec<Held>,
     /// The points the fibres pull (none the bones hold), in point order.
     pulled: Vec<Pulled>,
-    /// Per frame, each mesh point's surface normal (empty unless it
-    /// slides).
-    normals: Vec<Vec<Vector>>,
     /// Per mesh point, where it is bound on the followed surface (empty
     /// without one).
     bound: Vec<Bound>,
@@ -226,7 +225,7 @@ impl Follow {
         let last = self.desc.frames.len() as i32 - 1;
         let at = |f: i32| -> Vector {
             let k = (f - self.desc.first_frame).clamp(0, last) as usize;
-            self.desc.frames[k][j].into()
+            self.desc.frames.frame(k)[j].into()
         };
         let (a, b) = (at(frame - 1), at(frame));
         a + (b - a) * t
@@ -246,7 +245,7 @@ impl Follow {
             return self.mesh_target(frame, t, i, on);
         }
         let a = &self.added[i - n];
-        let start = |j: u32| -> Vector { self.desc.frames[0][j as usize].into() };
+        let start = |j: u32| -> Vector { self.desc.frames.frame(0)[j as usize].into() };
         let moved: Vector = (a.by.iter())
             .map(|&(j, w)| (self.mesh_target(frame, t, j as usize, on) - start(j)) * w)
             .sum();
@@ -264,7 +263,9 @@ impl ClothExtension for Follow {
                 .unwrap_or(1.0)
                 .clamp(0.0, 1.0)
         };
-        let start: Vec<Vector> = (self.desc.frames[0].iter()).map(|&p| p.into()).collect();
+        let start: Vec<Vector> = (self.desc.frames.frame(0).iter())
+            .map(|&p| p.into())
+            .collect();
         self.added = (cloth.points[n..].iter())
             .map(|&p| {
                 let rest: Vector = p.into();
@@ -286,10 +287,6 @@ impl ClothExtension for Follow {
         self.pulled = pulled;
         if let Some(surface) = &self.desc.surface {
             self.bound = crate::follow_surface::bind(&start, surface);
-        } else if self.desc.slide > 0.0 {
-            self.normals = (self.desc.frames.iter())
-                .map(|f| normals(f, &self.desc.triangles))
-                .collect();
         }
         Ok(())
     }
@@ -299,6 +296,7 @@ impl ClothExtension for Follow {
             follow: self,
             t: 0.0,
             on: None,
+            normals: None,
         })
     }
 
@@ -320,6 +318,7 @@ impl ClothExtension for Follow {
             follow: self,
             t: 0.0,
             on,
+            normals: None,
         })
     }
 }
@@ -367,6 +366,10 @@ struct FollowFrame<'a> {
     t: f32,
     /// The followed surface this frame, when there is one.
     on: Option<Moving>,
+    /// Each mesh point's surface normal where the step starts and where
+    /// it ends, when it slides along its own animation; worked out at the
+    /// first substep.
+    normals: Option<[Vec<Vector>; 2]>,
 }
 
 impl ClothExtensionFrame for FollowFrame<'_> {
@@ -377,6 +380,9 @@ impl ClothExtensionFrame for FollowFrame<'_> {
         let step = f.step(s.frame);
         if let Some(m) = self.on.as_mut() {
             m.time(s.h, s.t);
+        }
+        if self.normals.is_none() {
+            self.normals = f.step_normals(step);
         }
         let on = self.on.as_ref();
         let mut next_held = f.held.iter().peekable();
@@ -412,7 +418,7 @@ impl ClothExtensionFrame for FollowFrame<'_> {
                 let slip = (to - from) - (s.x[i] - s.prev[i]);
                 (off * a + slip * b) / (1.0 + a + b)
             };
-            s.x[i] += f.slid(pull, step, s.t, i);
+            s.x[i] += f.slid(pull, self.normals.as_ref(), s.t, i);
         }
         for p in &f.pulled {
             let i = p.point as usize;
@@ -466,10 +472,17 @@ impl Follow {
         Some(along_normal + along * (1.0 - self.desc.slide))
     }
 
+    /// The mesh points' normals at frame indices `k0` and `k1`, when they
+    /// slide along their own animation.
+    fn step_normals(&self, (k0, k1): (usize, usize)) -> Option<[Vec<Vector>; 2]> {
+        let slides = self.desc.slide > 0.0 && self.desc.surface.is_none();
+        slides.then(|| [k0, k1].map(|k| normals(self.desc.frames.frame(k), &self.desc.triangles)))
+    }
+
     /// `pull` on mesh point `i` with the share `slide` of it along the
     /// animated surface dropped; other points' pull is whole.
-    fn slid(&self, pull: Vector, (k0, k1): (usize, usize), t: f32, i: usize) -> Vector {
-        let Some((a, b)) = (self.normals.get(k0)).zip(self.normals.get(k1)) else {
+    fn slid(&self, pull: Vector, normals: Option<&[Vec<Vector>; 2]>, t: f32, i: usize) -> Vector {
+        let Some([a, b]) = normals else {
             return pull;
         };
         let Some(n) =

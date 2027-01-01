@@ -14,7 +14,7 @@ use rapier3d::math::{Matrix, Vector};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
-use crate::setup::Vec3;
+use crate::packed_frames::PackedFrames;
 
 /// Shorter than this a triangle has no direction.
 const TINY: f32 = 1.0e-12;
@@ -25,7 +25,7 @@ const TINY: f32 = 1.0e-12;
 pub struct FollowBone {
     pub triangles: Vec<[u32; 3]>,
     /// Per whole frame, every point of the bone, world space.
-    pub frames: Vec<Vec<Vec3>>,
+    pub frames: PackedFrames,
     /// Flesh this close outside the bone is held too, metres.
     #[serde(default)]
     pub margin: f32,
@@ -38,23 +38,17 @@ impl FollowBone {
                 "cloth {id}: follow bone: {m}"
             )))
         };
-        let n = self.frames.first().map_or(0, Vec::len);
+        let n = self.frames.points();
         if self.triangles.is_empty() || n == 0 {
             return bad("a bone needs triangles and points");
         }
-        if self.frames.len() != frames || self.frames.iter().any(|f| f.len() != n) {
+        if self.frames.len() != frames {
             return bad("a bone has a place per point for every frame of the follow");
         }
         if self.triangles.iter().flatten().any(|&v| v as usize >= n) {
             return bad("a triangle names a point the bone hasn't");
         }
-        if !self
-            .frames
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|v| v.is_finite())
-        {
+        if !self.frames.finite() {
             return bad("a bone point isn't finite");
         }
         if !(self.margin.is_finite() && self.margin >= 0.0) {
@@ -65,7 +59,7 @@ impl FollowBone {
 
     /// Point `j` of frame index `k`.
     fn at(&self, k: usize, j: u32) -> Vector {
-        self.frames[k][j as usize].into()
+        self.frames.frame(k)[j as usize].into()
     }
 }
 
