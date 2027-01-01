@@ -8988,7 +8988,7 @@ readings (numbering continues the spec's PNT-Q list where it named one):
 - **PNT-Q16** Bias is the sculpt tips' Schlick bias.
 - **PNT-Q17** Custom tip profile: a cubic Bézier from the centre (1) to
   the rim (0), handles set by In / Out Weight (length) and Slope (rise).
-  Paint's starting shape is Smooth (sculpt's stays Fat).
+  Paint's starting shape is Fat, as sculpt's (measured, PBF-05, 2027-01-01).
 - **PNT-Q18** Maximum Brush Size is 500 px, a constant (no preference page
   yet); right-drag and the Size row stop there.
 - **PNT-Q19** Live display re-sends the whole image to the GPU at most

@@ -39,6 +39,7 @@ fn stroke(tool: PaintTool, size: f64) -> PaintStroke {
     s.tip.size = size;
     PaintStroke::begin_uv(UvStrokeSetup {
         image: 1,
+        srgb: true,
         pixels: black(256),
         uv: view(),
         tool,
@@ -93,6 +94,7 @@ fn blur_runs_on_uv_pixels() {
     }
     let mut b = PaintStroke::begin_uv(UvStrokeSetup {
         image: 1,
+        srgb: true,
         pixels: Arc::new(px),
         uv: view(),
         tool: PaintTool::Blur,
