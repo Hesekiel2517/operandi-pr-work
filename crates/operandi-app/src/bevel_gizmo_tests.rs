@@ -321,17 +321,16 @@ fn edge_chamfer_boundary_extend_script_attribute() {
     assert_eq!(mesh(&a).faces.len(), 2);
 }
 
-/// Edge Bevel's Auto Weld (the maintainer, 2026-12-31): a row in the panel
-/// and a script attribute, sharing one setting; the typed Inset stays.
+/// Edge Bevel's Auto Weld (the maintainer, 2026-12-31) by script; the typed
+/// Inset stays. Its panel row: `auto_weld_is_on_both_tools` (live_fields.rs).
 #[test]
-fn edge_bevel_auto_weld_row_and_script_attribute() {
+fn edge_bevel_auto_weld_script_attribute() {
     let probe = box_app();
     let edges = mesh(&probe).edges().to_vec();
     let before = mesh(&probe).vertices.len();
     let mut a = live(Mode::Edge, Tool::EdgeBevel, |a| {
         a.editor.scene.selection.edges = edges.into();
     });
-    assert!(a.field_rects.contains_key("edge_bevel_weld"));
     a.execute("tool.attr edge.bevel autoWeld ?");
     assert_eq!(a.status, "0");
     a.execute("tool.attr edge.bevel autoWeld on");

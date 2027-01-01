@@ -14,5 +14,5 @@
   `edges/edge_bevel_hold.rs` finds the width, `edge_bevel_flat.rs` takes out
   polygons left without area, `join_met` in `edge_bevel_junctions.rs` joins.
   Tests: `edge_bevel_auto_weld.rs` and
-  `edge_bevel_auto_weld_row_and_script_attribute`. Not built: the same option
+  `edge_bevel_auto_weld_script_attribute`. Not built: the same option
   on the Edge Bevel Mesh Stack step. Not hand-checked.

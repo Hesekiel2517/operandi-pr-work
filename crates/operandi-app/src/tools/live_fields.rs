@@ -2734,4 +2734,16 @@ mod edge_profile_tests {
         assert_eq!(grey(true, Round), [false, true, false, false]);
         assert_eq!(grey(true, Square), [false, true, false, false]);
     }
+
+    /// Edge Bevel's Auto Weld (the maintainer, 2026-12-31) has the same row
+    /// as Edge Chamfer's, usable from the start.
+    #[test]
+    fn auto_weld_is_on_both_tools() {
+        for bevel in [false, true] {
+            let mut f = Form::new();
+            edge_bevel_form(&Parameters::default(), &mut f, bevel, &[]);
+            let row = f.field_mut("edge_bevel_weld").expect("an Auto Weld row");
+            assert!(row.disabled_tip.is_none());
+        }
+    }
 }
