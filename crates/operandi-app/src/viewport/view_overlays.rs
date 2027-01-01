@@ -653,14 +653,14 @@ impl Operandi {
             .filter(|_| self.navigation.is_none())
             .and_then(|p| self.bend_tooltip(p, r).or(self.bend_box_tooltip(p, r)))
         {
-            response.clone().on_hover_text(text);
+            self.show_handle_tip(response, r, text);
         }
         if let Some(text) = response
             .hover_pos()
             .filter(|_| self.navigation.is_none())
             .and_then(|p| self.primitive_slice_tooltip(p, r))
         {
-            response.clone().on_hover_text(text);
+            self.show_handle_tip(response, r, text);
         }
         // MN-09.1: falloff, camera/light, Tweak and Click to Start.
         if let Some(text) = response
@@ -668,7 +668,7 @@ impl Operandi {
             .filter(|_| self.navigation.is_none())
             .and_then(|p| self.other_handle_tip(p, r))
         {
-            response.clone().on_hover_text(text);
+            self.show_handle_tip(response, r, text);
         }
         self.draw_slice(
             painter,
@@ -715,7 +715,7 @@ impl Operandi {
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         // AAX-08: Automatic's axis handle, over the tool's handles.
         self.draw_axis_handle(
@@ -728,14 +728,14 @@ impl Operandi {
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         if let Some(tip) = self.draw_solid_sketch(
             painter,
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         self.draw_symmetry_guides(painter, r);
         self.draw_pen_draft(painter, r);

@@ -148,6 +148,13 @@ impl Operandi {
             .map(|(_, axis)| axis)
     }
 
+    /// The arm a plain press at `pos` takes: the centre square keeps its own
+    /// press, and so its own tooltip.
+    pub(super) fn center_grip_press(&self, pos: Pos2, r: Rect) -> Option<usize> {
+        self.center_grip_hit(pos, r)
+            .filter(|_| !self.free_handle_hit(pos, r))
+    }
+
     /// The arm being dragged, if the cross is.
     fn center_grip_dragged(&self) -> Option<usize> {
         match self.navigation.as_ref()?.kind {
@@ -166,7 +173,7 @@ impl Operandi {
         hover: Option<Pos2>,
     ) -> Option<String> {
         let dragged = self.center_grip_dragged();
-        let hovered = hover.and_then(|p| self.center_grip_hit(p, r));
+        let hovered = hover.and_then(|p| self.center_grip_press(p, r));
         let hot = dragged.or(hovered);
         for arm in self.center_grip_arms(r) {
             let colour = if hot == Some(arm.axis) {
