@@ -1168,6 +1168,10 @@ fn rings_to_cut(
     })
 }
 
+/// Where each polygon went when some were removed and the rest renumbered;
+/// `None` for one that was removed.
+pub(crate) type FacesAfter = Vec<Option<u32>>;
+
 /// What `loop_slice_cut` made.
 #[derive(Default)]
 pub(crate) struct LoopSliceCut {
@@ -1179,7 +1183,7 @@ pub(crate) struct LoopSliceCut {
     pub pieces: Vec<u32>,
     /// Where each polygon of the cut mesh went when Split took its strips
     /// away and renumbered the rest. `None`: nothing was renumbered.
-    pub faces_after: Option<Vec<Option<u32>>>,
+    pub faces_after: Option<FacesAfter>,
 }
 
 /// `loop_slice_geometry`, with `edge_selection` set when the rings are the
@@ -1405,7 +1409,7 @@ fn split_loops(
     rings: &[RingCuts],
     snap: &[(usize, DVec3)],
     caps: bool,
-) -> Result<(Mesh, Vec<u32>, Option<Vec<Option<u32>>>)> {
+) -> Result<(Mesh, Vec<u32>, Option<FacesAfter>)> {
     // Every slice point: (ring, loop, side).
     let mut group: std::collections::BTreeMap<u32, (usize, usize, usize)> = Default::default();
     for (ri, rc) in rings.iter().enumerate() {

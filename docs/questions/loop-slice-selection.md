@@ -8,10 +8,13 @@ first case also by Jason's own hand (2026-12-31).
   of the cut polygons to what was selected, from Edge and from Polygon mode.
   Select New Polygon off selects nothing new and drops what was cut.
   *Our own choice (SAS-08):* with Split, both sides of every gap are selected.
-- **LS-Q22 (partly answered, SAS-20..26).** Polygon Slice and Axis Slice never
-  select their new points or edges; a selected polygon that is cut keeps all
-  its pieces selected. Still open: Edge, Pen and Curve Slice and Add Loop.
-  Until they are measured they are left as they were.
+- **LS-Q22 (answered 2027-01-01, SAS-20..44).** Polygon, Axis, Edge, Pen and
+  Curve Slice never select their new points or edges; a selected polygon that
+  is cut keeps all its pieces selected. Add Loop selects what it made only when
+  started in Polygon mode with the polygons it cuts selected, and then cuts only
+  those. *Not built yet:* Edge Slice still leaves one piece of a cut polygon
+  selected, and Add Loop cuts the whole ring and selects its new loop in Edge
+  mode only (`slice.rs` `preview`, `add_loop_split.rs`).
 - **LS-Q23 (open).** Loop Slice with a profile: is every loop, with the pieces
   between, selected as with Count above 1? Built that way, as the same rule
   (both ends new) decides it; no test holds it (`loop_slice_select.rs`).
