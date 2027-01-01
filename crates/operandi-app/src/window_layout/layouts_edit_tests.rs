@@ -667,40 +667,46 @@ fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
     frames(a, ctx, 1);
 }
 
-/// A press on the tool set "▾" menu where it hangs over a 3D view runs
+/// A press on the mode bar's "»" menu where it hangs over a 3D view runs
 /// the menu, and doesn't make that view the active one (the Linux CI
-/// caught it after #1649: its wider font put the Workbench row's centre
-/// over the left view).
+/// caught it after #1649, in the tool sets' old "▾" menu).
 #[test]
-fn a_press_on_the_tool_set_menu_over_a_view_keeps_the_active_view() {
-    use crate::toolbox::ToolSet;
+fn a_press_on_the_mode_bar_menu_over_a_view_keeps_the_active_view() {
     let root = data_root();
     let (mut a, ctx) = app(&root);
+    a.dock_mode_bar(false);
     a.split_view();
     frames(&mut a, &ctx, 3);
-    // Every set's picture fits the shipped column (Jason, 2026-12-18), so
-    // narrow the column until the last sets move into the ▾ menu.
-    let now = toolbox_column(&a, &ctx).width();
-    let tree = &mut a.views.main;
-    let bar = crate::toolbar_mode::bar_column(tree).expect("the toolbox column");
-    crate::toolbar_mode::set_bar_width_at(tree, &bar, now, NARROW_TOOLBOX, None).expect("narrowed");
-    frames(&mut a, &ctx, 3);
-    let active = a.active_view;
     let more = a
         .layouts
-        .tool_set_overflow_rect
-        .expect("the narrow segment has a ▾ menu");
+        .mode_bar_overflow_rect
+        .expect("the bar has a » menu at this width");
+    // The view under the menu is the one not active.
+    let under = more.center() + vec2(0., 60.);
+    let active = a
+        .views
+        .main
+        .tiles
+        .iter()
+        .filter_map(|(id, tile)| match tile {
+            egui_tiles::Tile::Pane(Pane::Viewport(key)) => {
+                Some((*key, a.views.main.tiles.rect(*id)?))
+            }
+            _ => None,
+        })
+        .find(|(_, rect)| !rect.contains(under))
+        .expect("a view away from the menu")
+        .0;
+    a.active_view = active;
     click_at(&mut a, &ctx, more.center());
     frames(&mut a, &ctx, 1);
-    let (_, game) = *a
+    let at = a
         .layouts
-        .tool_set_rects
+        .mode_bar_menu_parts
         .iter()
-        .rev()
-        .find(|(set, _)| *set == ToolSet::Game)
-        .expect("Game in the ▾ menu");
-    // Just inside the 3D view, on the menu's Game row.
-    let at = pos2(toolbox_column(&a, &ctx).right() + 4., game.center().y);
+        .map(|(_, rect)| rect.center())
+        .max_by(|p, q| p.y.total_cmp(&q.y))
+        .expect("the menu's parts");
     assert!(
         ctx.layer_id_at(at)
             .is_some_and(|layer| layer.order == egui::Order::Foreground),
@@ -727,17 +733,9 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     let segment = a.layouts.tool_set_segment_rect.expect("the tool sets drew");
     let sets = a.layouts.tool_set_rects.clone();
     // As pictures (Jason, 2026-12-18), all seven sets fit the shipped
-    // toolbox column, in order, with no "▾" menu.
+    // toolbox column, in order.
     let shown: Vec<ToolSet> = sets.iter().map(|(set, _)| *set).collect();
     assert_eq!(shown, ToolSet::ALL, "in order");
-    let more = a.layouts.tool_set_overflow_rect;
-    assert_eq!(more.is_some(), shown.len() < ToolSet::ALL.len());
-    if let Some(more) = more {
-        assert!(
-            more.right() <= segment.right() + 0.5,
-            "{more:?} {segment:?}"
-        );
-    }
     for (set, rect) in &sets {
         assert!(bar.y_range().contains(rect.center().y), "{set:?} {rect:?}");
         assert!(rect.right() <= segment.right() + 0.5, "{set:?} {rect:?}");
@@ -789,21 +787,6 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     click_at(&mut a, &ctx, rect.center());
     frames(&mut a, &ctx, 2);
     assert_eq!(a.layouts.tool_set, set);
-    // The "▾" menu holds the rest, and they work the same.
-    if let Some(more) = more {
-        click_at(&mut a, &ctx, more.center());
-        frames(&mut a, &ctx, 2);
-        let game = a
-            .layouts
-            .tool_set_rects
-            .iter()
-            .find(|(set, _)| *set == ToolSet::Game)
-            .expect("Game in the menu")
-            .1;
-        click_at(&mut a, &ctx, game.center());
-        frames(&mut a, &ctx, 2);
-        assert_eq!(a.layouts.tool_set, ToolSet::Game);
-    }
 
     // Docked at the bottom, the tool sets go with the bar, and nothing is
     // left above the views.
@@ -874,13 +857,11 @@ fn tool_sets_stay_in_the_bar_when_the_tool_bar_folds() {
             ToolbarMode::Collapsed,
         ] {
             a.set_toolbar_mode(mode);
-            a.layouts.tool_set_overflow_rect = None;
             for _ in 0..4 {
                 crate::tests::draw(&mut a, &ctx, size, vec![]);
             }
             let sets = a.layouts.tool_set_rects.clone();
             assert_eq!(sets.len(), ToolSet::ALL.len(), "{mode:?} {size:?}");
-            assert_eq!(a.layouts.tool_set_overflow_rect, None, "{mode:?}");
             seen.push((
                 sets,
                 a.layouts.mode_bar_rects["part:Selection Modes"].left(),
@@ -893,33 +874,19 @@ fn tool_sets_stay_in_the_bar_when_the_tool_bar_folds() {
     }
 }
 
-/// Clicks `set`'s button, in the mode bar or, when the toolbox column has
-/// no room for it, in the tool set "▾" menu.
+/// Clicks `set`'s button in the mode bar.
 fn click_tool_set(a: &mut Operandi, ctx: &Context, set: crate::toolbox::ToolSet) {
-    let find = |a: &Operandi| {
-        a.layouts
-            .tool_set_rects
-            .iter()
-            .find(|(s, _)| *s == set)
-            .map(|(_, r)| *r)
-    };
-    let rect = match find(a) {
-        Some(rect) => rect,
-        None => {
-            let more = a.layouts.tool_set_overflow_rect.expect("the ▾ button");
-            click_at(a, ctx, more.center());
-            frames(a, ctx, 1);
-            find(a).expect("the set in the ▾ menu")
-        }
-    };
+    let (_, rect) = *a
+        .layouts
+        .tool_set_rects
+        .iter()
+        .find(|(s, _)| *s == set)
+        .expect("every set is in the bar");
     click_at(a, ctx, rect.center());
 }
 
 /// The docked toolbox column on screen: its column in the dock tree, or
 /// the old side panel.
-/// A toolbox column too narrow for all seven tool set buttons.
-const NARROW_TOOLBOX: f32 = 150.;
-
 fn toolbox_column(a: &Operandi, ctx: &Context) -> Rect {
     let tree = &a.views.main;
     let id = crate::toolbar_mode::bar_column(tree)
