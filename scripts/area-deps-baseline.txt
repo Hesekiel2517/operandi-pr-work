@@ -130,6 +130,7 @@ app/materials -> app/(root)
 app/materials -> app/commands
 app/materials -> app/files
 app/materials -> app/graphics
+app/materials -> app/items
 app/materials -> app/presets
 app/materials -> app/render
 app/materials -> app/view

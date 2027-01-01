@@ -362,6 +362,7 @@ mod tests {
             choices: vec!["Sun".into(), "Sky".into()],
             hint: None,
             port: None,
+            after: None,
         }
     }
 
