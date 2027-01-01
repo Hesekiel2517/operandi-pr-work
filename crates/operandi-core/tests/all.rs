@@ -1108,6 +1108,7 @@ mod nits_batch_5;
 mod no_keyholes;
 #[path = "non_adjacent_selection.rs"]
 mod non_adjacent_selection;
+mod non_adjacent_vertices;
 #[path = "normal_bake_probe.rs"]
 mod normal_bake_probe;
 #[path = "numeric_session_guard.rs"]

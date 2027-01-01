@@ -57,13 +57,3 @@ pub fn select(mesh: &Mesh, options: NonAdjacentVertexOptions) -> Result<Vec<u32>
     }
     Ok(picked)
 }
-
-/// Whether a scene contains this selection operation.
-pub(crate) fn has_non_adjacent_vertex_selection(scene: &crate::Scene) -> bool {
-    scene.selection_items.items.iter().any(|item| {
-        matches!(
-            item.kind,
-            crate::meshop_selection::SelKind::NonAdjacentVertices { .. }
-        )
-    })
-}
