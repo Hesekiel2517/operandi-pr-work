@@ -431,7 +431,7 @@ pub(crate) fn commands() -> Vec<(table::Entry, HostHandler<Operandi>, State)> {
             },
         ),
         (
-            cmd("operandi.paint.set", "A paint tool setting (PNT-55..63, 80, 81) on the active paint tool (Airbrush when none): step, blend, opacity, density, attenuation, useFalloff, fg, fgAlpha, fgValue, bg, bgAlpha, bgValue; tip size, autoScale, bias, shape, softBorder, inWeight, outWeight, inSlope, outSlope. Percents 0..1. Colours r,g,b.")
+            cmd("operandi.paint.set", "A paint tool setting (PNT-55..63, 80, 81) on the active paint tool (Airbrush when none): step, blend, opacity, density, attenuation, useFalloff, fg, fgAlpha, fgValue, bg, bgAlpha, bgValue; tip size, autoScale, bias, shape, softBorder, inWeight, outWeight, inSlope, outSlope. Percents 0..1. Colours r,g,b in linear light, as their swatches show them.")
                 .args(SET_ARGS)
                 .example("operandi.paint.set opacity:0.5 blend:multiply"),
             run_set,
@@ -1148,7 +1148,7 @@ impl Operandi {
     /// The stroke for `tool` on the paint target, or why not (sets the
     /// status line): the checks every paint tool's press makes (PNT-13..18,
     /// PNT-304).
-    fn begin_paint(
+    pub(super) fn begin_paint(
         &mut self,
         tool: PaintTool,
         p: Pos2,
@@ -1240,7 +1240,7 @@ impl Operandi {
             _ => None,
         };
         if !tool.image_space() && !tool.moves_pixels() {
-            match tips.extra(|_| tip_image.clone(), settings.fg.rgb()) {
+            match tips.extra(|_| tip_image.clone(), stroke.settings.fg.rgb()) {
                 Ok(extra) => stroke.extra = extra,
                 Err(e) => {
                     self.status = e;
@@ -1339,7 +1339,7 @@ impl Operandi {
     /// PNT-64: the colour the view shows under `p` becomes the FG colour:
     /// the painted image's colour there (the shading's lighting isn't
     /// picked; provisional, PNT-Q55).
-    fn pick_fg(&mut self, p: Pos2, r: Rect) {
+    pub(super) fn pick_fg(&mut self, p: Pos2, r: Rect) {
         let tool = self.painting.brush.tool.unwrap_or(PaintTool::Paintbrush);
         let Some((mut stroke, _, _, _)) = self.begin_paint(tool, p, r) else {
             return;
@@ -1347,8 +1347,9 @@ impl Operandi {
         let q = glam::DVec2::new(f64::from(p.x), f64::from(p.y));
         match stroke.pixel_at(q) {
             Some(px) => {
-                let c = stroke.pixels().get(px as usize);
+                let c = stroke.swatch_color(px);
                 self.execute(&format!("operandi.paint.set fg:{},{},{}", c[0], c[1], c[2]));
+                let c = stroke.pixels().get(px as usize);
                 self.status = format!("FG Color picked: {:.2}, {:.2}, {:.2}", c[0], c[1], c[2]);
             }
             None => self.paint_notice("Ctrl+Shift+click on the textured mesh to pick its colour"),
@@ -1892,7 +1893,7 @@ impl Operandi {
                     .and_then(|id| self.editor.image_pixels(id).ok()),
                 _ => None,
             };
-            match tips.extra(|_| tip_image.clone(), settings.fg.rgb()) {
+            match tips.extra(|_| tip_image.clone(), stroke.settings.fg.rgb()) {
                 Ok(extra) => stroke.extra = extra,
                 Err(e) => {
                     self.paint_notice(&e);

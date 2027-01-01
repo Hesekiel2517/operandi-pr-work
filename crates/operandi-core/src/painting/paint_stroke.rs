@@ -294,6 +294,22 @@ impl PaintColor {
     pub fn rgb(&self) -> [f32; 3] {
         self.color.map(|c| (c * self.value) as f32)
     }
+
+    /// The same colour as the numbers an image stores: a swatch's colour
+    /// is linear light, an image with `srgb` set holds sRGB-encoded
+    /// numbers. Its Value is in the colour.
+    fn stored(self, srgb: bool) -> PaintColor {
+        if !srgb {
+            return self;
+        }
+        PaintColor {
+            color: self
+                .color
+                .map(|c| crate::colour_math::linear_to_srgb(c * self.value)),
+            value: 1.,
+            ..self
+        }
+    }
 }
 
 /// One paint tool's settings (PNT-55..63) with its tip (PNT-80, 81).
@@ -363,6 +379,15 @@ impl PaintSettings {
     /// points (PBF-04), times `share` (the nozzle's spacing jitter).
     pub fn dab_gap(&self, tool: PaintTool, radius: f64, share: f64) -> f64 {
         (self.step * tool.step_radii() * radius * share).max(MIN_DAB_GAP)
+    }
+
+    /// The settings with FG and BG as the numbers the painted image stores.
+    fn stored(self, srgb: bool) -> PaintSettings {
+        PaintSettings {
+            fg: self.fg.stored(srgb),
+            bg: self.bg.stored(srgb),
+            ..self
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -687,6 +712,7 @@ fn texel_visible(
 /// A paint stroke in progress (PNT-45..60).
 pub struct PaintStroke {
     pub tool: PaintTool,
+    /// FG and BG are the numbers the image stores (`PaintSettings::stored`).
     pub settings: PaintSettings,
     pub image: u64,
     view: PaintView,
@@ -850,7 +876,7 @@ impl PaintStroke {
         let mask = Mask::new(w, h);
         Ok(PaintStroke {
             tool: setup.tool,
-            settings: setup.settings,
+            settings: setup.settings.stored(srgb),
             image: setup.image,
             view,
             current,
@@ -885,6 +911,17 @@ impl PaintStroke {
         })
     }
 
+    /// Image pixel `pixel`'s colour as a swatch holds it (linear light),
+    /// so painting with it gives the same pixel back.
+    pub fn swatch_color(&self, pixel: u32) -> [f64; 3] {
+        let [r, g, b, _] = self.current.get(pixel as usize).map(f64::from);
+        if self.srgb {
+            [r, g, b].map(crate::colour_math::srgb_to_linear)
+        } else {
+            [r, g, b]
+        }
+    }
+
     /// A stroke straight into the image as the UV view shows it (PNT-215):
     /// dab sizes are UV-view screen points, no projection and no
     /// hidden-surface test. Every tool works: the texels are the image's
@@ -898,7 +935,7 @@ impl PaintStroke {
         let (w, h) = (px.width, px.height);
         Ok(PaintStroke {
             tool: setup.tool,
-            settings: setup.settings,
+            settings: setup.settings.stored(setup.srgb),
             image: setup.image,
             view: PaintView::looking(DVec3::Z, DVec3::ZERO, setup.uv.size),
             current: (*px).clone(),

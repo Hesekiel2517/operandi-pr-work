@@ -25,9 +25,19 @@ fn image(rgb: [f32; 3]) -> PaintImage {
 
 /// A stroke on `pixels` in a UV view showing one image pixel per point.
 fn stroke_on(pixels: PaintImage, tool: PaintTool, settings: PaintSettings) -> PaintStroke {
+    stroke_storing(true, pixels, tool, settings)
+}
+
+/// The same, on an image of colours (`srgb`) or of plain numbers.
+fn stroke_storing(
+    srgb: bool,
+    pixels: PaintImage,
+    tool: PaintTool,
+    settings: PaintSettings,
+) -> PaintStroke {
     PaintStroke::begin_uv(UvStrokeSetup {
         image: 1,
-        srgb: true,
+        srgb,
         pixels: Arc::new(pixels),
         uv: UvScreen {
             screen_center: DVec2::splat(f64::from(SIDE) / 2.),
@@ -111,22 +121,18 @@ fn opacity_caps_a_stroke_however_often_it_crosses_a_spot() {
 #[test]
 fn an_image_of_plain_numbers_mixes_the_numbers() {
     // A mask at half Opacity stores half, not half of white's light.
-    let mut s = PaintStroke::begin_uv(UvStrokeSetup {
-        image: 1,
-        srgb: false,
-        pixels: Arc::new(image([0.; 3])),
-        uv: UvScreen {
-            screen_center: DVec2::splat(f64::from(SIDE) / 2.),
-            uv_center: DVec2::splat(0.5),
-            zoom: f64::from(SIDE),
-            size: DVec2::splat(f64::from(SIDE)),
-        },
-        tool: PaintTool::Paintbrush,
-        settings: settings(1., 0.5),
-    })
-    .unwrap();
+    let black = image([0.; 3]);
+    let mut s = stroke_storing(false, black, PaintTool::Paintbrush, settings(1., 0.5));
     s.dab(at(MIDDLE, MIDDLE), SIZE, None, 1.);
     assert!((red(&s, MIDDLE, MIDDLE) - 128).abs() <= 1);
+
+    // And a half swatch is a half mask.
+    let mut half = settings(1., 1.);
+    half.fg.color = [0.5; 3];
+    let mut s = stroke_storing(false, image([0.; 3]), PaintTool::Fill, half);
+    s.fill(0);
+    assert!((red(&s, 5, 5) - 128).abs() <= 1);
+    assert!((s.swatch_color(0)[0] - 0.5).abs() < 0.01);
 }
 
 #[test]
@@ -260,4 +266,65 @@ fn a_placed_picture_is_full_strength_with_the_airbrush() {
     s.extra = target();
     s.place_picture(at(MIDDLE, MIDDLE), SIZE, 0.);
     assert!(red(&s, MIDDLE, MIDDLE) > 240);
+}
+
+/// A mid-tone swatch's colour, and the 8-bit sRGB values it shows.
+const SWATCH: [f64; 3] = [0.5, 0.2, 0.05];
+const SHOWN: [i32; 3] = [188, 124, 63];
+
+fn rgb_at(s: &PaintStroke, x: u32, y: u32) -> [i32; 3] {
+    let c = s.pixels().get((y * SIDE + x) as usize);
+    std::array::from_fn(|k| (c[k] * 255.).round() as i32)
+}
+
+fn mid_tone() -> PaintSettings {
+    let mut s = settings(1., 1.);
+    s.fg.color = SWATCH;
+    s
+}
+
+#[test]
+fn every_colour_tool_lays_the_colour_its_swatch_shows() {
+    for tool in [PaintTool::Airbrush, PaintTool::Paintbrush, PaintTool::Line] {
+        let mut s = stroke_on(image([0.; 3]), tool, mid_tone());
+        for _ in 0..60 {
+            s.dab(at(MIDDLE, MIDDLE), SIZE, None, 1.);
+        }
+        let got = rgb_at(&s, MIDDLE, MIDDLE);
+        let near = got.iter().zip(SHOWN).all(|(a, b)| (a - b).abs() <= 1);
+        assert!(near, "{tool:?} {got:?}");
+    }
+
+    let mut s = stroke_on(image([0.; 3]), PaintTool::Fill, mid_tone());
+    s.fill(0);
+    assert_eq!(rgb_at(&s, 5, 5), SHOWN);
+
+    // The gradient's two ends, FG then BG.
+    let mut set = settings(1., 1.);
+    set.bg.color = SWATCH;
+    let mut s = stroke_on(image([0.; 3]), PaintTool::LinearGradient, set);
+    s.gradient(DVec2::new(0.25, 0.5), DVec2::new(0.75, 0.5), false);
+    assert_eq!(rgb_at(&s, 2, MIDDLE), [255; 3]);
+    assert_eq!(rgb_at(&s, SIDE - 2, MIDDLE), SHOWN);
+}
+
+#[test]
+fn value_brightens_the_swatchs_light() {
+    let mut set = settings(1., 1.);
+    (set.fg.color, set.fg.value) = ([0.25, 0.1, 0.025], 2.);
+    let mut s = stroke_on(image([0.; 3]), PaintTool::Fill, set);
+    s.fill(0);
+    assert_eq!(rgb_at(&s, 5, 5), SHOWN);
+}
+
+#[test]
+fn a_picked_colour_paints_back_every_stored_value() {
+    for v in 0..=255u8 {
+        let stored = f32::from(v) / 255.;
+        let mut s = settings(1., 1.);
+        s.fg.color = stroke_on(image([stored; 3]), PaintTool::Fill, s).swatch_color(0);
+        let mut fill = stroke_on(image([0.; 3]), PaintTool::Fill, s);
+        fill.fill(0);
+        assert_eq!(red(&fill, 5, 5), i32::from(v));
+    }
 }
