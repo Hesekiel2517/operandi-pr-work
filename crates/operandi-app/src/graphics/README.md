@@ -41,6 +41,11 @@ watching.
   surface: the marks in the corners, the pattern and its colours
 - `gpu/wire_marks.rs`: the same dots in a Wireframe view, which draws no
   surface
+- `gpu/picked_wire.rs` and `gpu_scene/picked_strokes.rs`: a big edited
+  mesh's selected polygons' outlines, drawn from the wire's own strokes,
+  each of which says which of its polygons are selected. A changed selection
+  must rewrite the polygons across the changed ones' sides too, since either
+  of the two may hold the stroke
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
@@ -130,7 +135,8 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   has more than `STYLES_MOST` styles, 40-byte records drawn as six-corner
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
-  six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+  six-corner wire exactly, selected outlines to a rounding step
+  (`wire_kept_per_stroke_makes_the_same_pictures`).
 - **An edit keeps a big mesh's clusters** (gpu_scene.rs
   `ItemGeometry::keep_clusters`). The clusters the rewritten blocks fall
   in are measured again (`FillCull::remeasure`, `WireCull::remeasure`),
