@@ -78,3 +78,4 @@
 278 non_adjacent_vertices
 279 solid_cloth
 280 world_items
+281 edge_bevel_step_auto_weld
