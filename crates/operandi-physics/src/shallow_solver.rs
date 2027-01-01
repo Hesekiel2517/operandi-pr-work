@@ -174,6 +174,8 @@ pub fn world_frame(id: u64, water: &ShallowFrame) -> Result<WorldFrame> {
     Ok(WorldFrame {
         kind: KIND.to_owned(),
         id,
+        // The stepper sets it (`SimSetup::world_key`).
+        key: 0,
         format: FORMAT,
         points: None,
         poses: Vec::new(),
@@ -184,6 +186,7 @@ pub fn world_frame(id: u64, water: &ShallowFrame) -> Result<WorldFrame> {
             values,
         }],
         meshes: vec![surface(water)],
+        images: Vec::new(),
         state,
     })
 }
@@ -206,6 +209,7 @@ fn surface(water: &ShallowFrame) -> Mesh {
                 channel(FOAM, m.foam),
             ],
         },
+        uvs: Vec::new(),
     }
 }
 
