@@ -1514,6 +1514,28 @@ pub fn edge_slice_geometry(mesh: &Mesh, o: &EdgeSlice) -> Result<(Mesh, Vec<(u32
     if o.points.is_empty() {
         return Ok((mesh.clone(), Vec::new()));
     }
+    let (cuts, nodes) = edge_slice_nodes(mesh, o)?;
+    if let Some((face, at)) = loop_inside_one_polygon(o)? {
+        return closed_inside_loop(mesh, face, &at, o);
+    }
+    let (inner, chords) = if o.split_polygons {
+        edge_slice_chords(mesh, o, &nodes)?
+    } else {
+        Default::default()
+    };
+    let r = cut(mesh, &cuts, &inner, &chords)?;
+    let new_points: BTreeSet<u32> = r
+        .cut_points
+        .iter()
+        .chain(&r.inner_points)
+        .copied()
+        .collect();
+    with_support(o, r.mesh, r.new_edges, &new_points)
+}
+
+/// The cuts Edge Slice's points make on edges, and each point's node in the
+/// cut (`None` for a point inside a polygon).
+fn edge_slice_nodes(mesh: &Mesh, o: &EdgeSlice) -> Result<(Vec<EdgeCut>, Vec<Option<Node>>)> {
     let mut cuts: Vec<EdgeCut> = Vec::new();
     let mut nodes: Vec<Option<Node>> = Vec::new();
     for p in &o.points {
@@ -1536,157 +1558,160 @@ pub fn edge_slice_geometry(mesh: &Mesh, o: &EdgeSlice) -> Result<(Mesh, Vec<(u32
             }
         }
     }
-    // A closed loop that never leaves one polygon.
-    if o.split_polygons && o.closed && o.points.len() >= 3 {
-        let inside: Vec<(u32, DVec3)> = o
-            .points
-            .iter()
-            .filter_map(|p| match *p {
-                SlicePoint::Inside { face, at } => Some((face, at)),
-                _ => None,
-            })
-            .collect();
-        if inside.len() == o.points.len() {
-            let face = inside[0].0;
-            if inside.iter().any(|p| p.0 != face) {
-                return Err("Each slice point must be on a polygon next to the last one".into());
-            }
-            let at: Vec<DVec3> = inside.iter().map(|p| p.1).collect();
-            return closed_inside_loop(mesh, face as usize, &at, o);
-        }
+    Ok((cuts, nodes))
+}
+
+/// The polygon and points of a closed loop that never leaves one polygon.
+fn loop_inside_one_polygon(o: &EdgeSlice) -> Result<Option<(usize, Vec<DVec3>)>> {
+    if !(o.split_polygons && o.closed && o.points.len() >= 3) {
+        return Ok(None);
     }
+    let inside: Vec<(u32, DVec3)> = o
+        .points
+        .iter()
+        .filter_map(|p| match *p {
+            SlicePoint::Inside { face, at } => Some((face, at)),
+            _ => None,
+        })
+        .collect();
+    if inside.len() != o.points.len() {
+        return Ok(None);
+    }
+    let face = inside[0].0;
+    if inside.iter().any(|p| p.0 != face) {
+        return Err("Each slice point must be on a polygon next to the last one".into());
+    }
+    Ok(Some((face as usize, inside.iter().map(|p| p.1).collect())))
+}
+
+/// The chords Edge Slice's path cuts its polygons along, and the points
+/// inside polygons they pass through.
+fn edge_slice_chords(
+    mesh: &Mesh,
+    o: &EdgeSlice,
+    nodes: &[Option<Node>],
+) -> Result<(Vec<InnerPoint>, Vec<Chord>)> {
     let mut inner: Vec<InnerPoint> = Vec::new();
     let mut chords: Vec<Chord> = Vec::new();
-    if o.split_polygons {
-        let point_faces = mesh.point_faces();
-        let faces_of = |p: &SlicePoint| -> Vec<usize> {
-            match *p {
-                SlicePoint::Edge { a, b, .. } => faces_of_edge(mesh, &point_faces, a, b),
-                SlicePoint::Inside { face, .. } => vec![face as usize],
-                SlicePoint::Vertex { v } => point_faces
-                    .of(v)
-                    .iter()
-                    .map(|&f| f as usize)
-                    .filter(|&f| !mesh.is_polyline(f))
-                    .collect(),
+    let point_faces = mesh.point_faces();
+    let faces_of = |p: &SlicePoint| -> Vec<usize> {
+        match *p {
+            SlicePoint::Edge { a, b, .. } => faces_of_edge(mesh, &point_faces, a, b),
+            SlicePoint::Inside { face, .. } => vec![face as usize],
+            SlicePoint::Vertex { v } => point_faces
+                .of(v)
+                .iter()
+                .map(|&f| f as usize)
+                .filter(|&f| !mesh.is_polyline(f))
+                .collect(),
+        }
+    };
+    // A path may start inside a polygon (SL-Q16, Jason 2026-11-25).
+    // Closed, the walk starts at the first point on an edge or a vertex
+    // and comes back round to it, so the leading inside points join the
+    // cut. Open, an end left inside a polygon is joined to that
+    // polygon's nearest corner, so no loose chain is ever left (no
+    // slits, PS-12).
+    let anchor = o
+        .points
+        .iter()
+        .position(|p| !matches!(p, SlicePoint::Inside { .. }));
+    let looped = o.closed && o.points.len() >= 3;
+    let mut order: Vec<usize> = (0..o.points.len()).collect();
+    if looped && let Some(k) = anchor {
+        order.rotate_left(k);
+        order.push(k);
+    }
+    // The chord being built: start node, its candidate polygons and
+    // the inside points so far.
+    let mut start: Option<ChordStart> = None;
+    if !looped && let Some(&SlicePoint::Inside { face, at }) = o.points.first() {
+        let v = nearest_corner(mesh, face as usize, at);
+        start = Some((
+            Node::Point(v),
+            vec![face as usize],
+            Vec::new(),
+            SlicePoint::Vertex { v },
+        ));
+    }
+    for &i in &order {
+        let point = o.points[i];
+        let candidates = faces_of(&point);
+        match (point, start.take()) {
+            (SlicePoint::Inside { face, at }, Some((node, faces, mut through, from_point))) => {
+                if !faces.contains(&(face as usize)) {
+                    return Err("Each slice point must be on a polygon next to the last one".into());
+                }
+                through.push((face as usize, at));
+                start = Some((node, vec![face as usize], through, from_point));
             }
-        };
-        // A path may start inside a polygon (SL-Q16, Jason 2026-11-25).
-        // Closed, the walk starts at the first point on an edge or a vertex
-        // and comes back round to it, so the leading inside points join the
-        // cut. Open, an end left inside a polygon is joined to that
-        // polygon's nearest corner, so no loose chain is ever left (no
-        // slits, PS-12).
-        let anchor = o
-            .points
-            .iter()
-            .position(|p| !matches!(p, SlicePoint::Inside { .. }));
-        let looped = o.closed && o.points.len() >= 3;
-        let mut order: Vec<usize> = (0..o.points.len()).collect();
-        if looped && let Some(k) = anchor {
-            order.rotate_left(k);
-            order.push(k);
-        }
-        // The chord being built: start node, its candidate polygons and
-        // the inside points so far.
-        let mut start: Option<ChordStart> = None;
-        if !looped && let Some(&SlicePoint::Inside { face, at }) = o.points.first() {
-            let v = nearest_corner(mesh, face as usize, at);
-            start = Some((
-                Node::Point(v),
-                vec![face as usize],
-                Vec::new(),
-                SlicePoint::Vertex { v },
-            ));
-        }
-        for &i in &order {
-            let point = o.points[i];
-            let candidates = faces_of(&point);
-            match (point, start.take()) {
-                (SlicePoint::Inside { face, at }, Some((node, faces, mut through, from_point))) => {
-                    if !faces.contains(&(face as usize)) {
+            (SlicePoint::Inside { .. }, None) => {
+                // Before the first edge or vertex point of an open
+                // path: the point waits.
+            }
+            (_, previous) => {
+                let node = nodes[i].ok_or("Missing slice point")?;
+                if let Some((from, faces, through, from_point)) = previous {
+                    let shared: Vec<usize> = faces
+                        .iter()
+                        .copied()
+                        .filter(|f| candidates.contains(f))
+                        .collect();
+                    if shared.is_empty() {
                         return Err(
                             "Each slice point must be on a polygon next to the last one".into()
                         );
                     }
-                    through.push((face as usize, at));
-                    start = Some((node, vec![face as usize], through, from_point));
-                }
-                (SlicePoint::Inside { .. }, None) => {
-                    // Before the first edge or vertex point of an open
-                    // path: the point waits.
-                }
-                (_, previous) => {
-                    let node = nodes[i].ok_or("Missing slice point")?;
-                    if let Some((from, faces, through, from_point)) = previous {
-                        let shared: Vec<usize> = faces
+                    // Two points on one edge (or one point twice) with
+                    // nothing between: no cut.
+                    let across = shared.iter().copied().find(|&f| {
+                        !through.is_empty() || !along_one_edge(mesh, f, from_point, point)
+                    });
+                    if let Some(face) = across {
+                        let through_ids = through
                             .iter()
-                            .copied()
-                            .filter(|f| candidates.contains(f))
+                            .map(|&(face, at)| {
+                                inner.push(InnerPoint { face, at });
+                                inner.len() - 1
+                            })
                             .collect();
-                        if shared.is_empty() {
-                            return Err(
-                                "Each slice point must be on a polygon next to the last one".into(),
-                            );
-                        }
-                        // Two points on one edge (or one point twice) with
-                        // nothing between: no cut.
-                        let across = shared.iter().copied().find(|&f| {
-                            !through.is_empty() || !along_one_edge(mesh, f, from_point, point)
+                        chords.push(Chord {
+                            face,
+                            from,
+                            to: node,
+                            through: through_ids,
                         });
-                        if let Some(face) = across {
-                            let through_ids = through
-                                .iter()
-                                .map(|&(face, at)| {
-                                    inner.push(InnerPoint { face, at });
-                                    inner.len() - 1
-                                })
-                                .collect();
-                            chords.push(Chord {
-                                face,
-                                from,
-                                to: node,
-                                through: through_ids,
-                            });
-                        }
                     }
-                    start = Some((node, candidates, Vec::new(), point));
                 }
-            }
-        }
-        // An open path's loose end inside a polygon: on to its nearest
-        // corner, unless that is where this stretch began.
-        if !looped
-            && let Some((from, faces, through, _)) = start
-            && let (Some(&(face, at)), Some(&f)) = (through.last(), faces.first())
-            && f == face
-        {
-            let to = Node::Point(nearest_corner(mesh, face, at));
-            if to != from {
-                let through_ids = through
-                    .iter()
-                    .map(|&(face, at)| {
-                        inner.push(InnerPoint { face, at });
-                        inner.len() - 1
-                    })
-                    .collect();
-                chords.push(Chord {
-                    face,
-                    from,
-                    to,
-                    through: through_ids,
-                });
+                start = Some((node, candidates, Vec::new(), point));
             }
         }
     }
-    let r = cut(mesh, &cuts, &inner, &chords)?;
-    let new_points: BTreeSet<u32> = r
-        .cut_points
-        .iter()
-        .chain(&r.inner_points)
-        .copied()
-        .collect();
-    with_support(o, r.mesh, r.new_edges, &new_points)
+    // An open path's loose end inside a polygon: on to its nearest
+    // corner, unless that is where this stretch began.
+    if !looped
+        && let Some((from, faces, through, _)) = start
+        && let (Some(&(face, at)), Some(&f)) = (through.last(), faces.first())
+        && f == face
+    {
+        let to = Node::Point(nearest_corner(mesh, face, at));
+        if to != from {
+            let through_ids = through
+                .iter()
+                .map(|&(face, at)| {
+                    inner.push(InnerPoint { face, at });
+                    inner.len() - 1
+                })
+                .collect();
+            chords.push(Chord {
+                face,
+                from,
+                to,
+                through: through_ids,
+            });
+        }
+    }
+    Ok((inner, chords))
 }
 
 /// Add Support Edges (SL-Q18) on a cut's result when it is on.
