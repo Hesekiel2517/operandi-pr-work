@@ -67,6 +67,31 @@ fn op_kind(unit: operandi_core::meshop_channels::OpUnit) -> Kind {
     }
 }
 
+/// A rig node's channel, as `Piece::set` keeps it (NG-221): switches,
+/// whole choices, and an offset's metres, radians and scale.
+fn piece_kind(channel: &str) -> Kind {
+    let base = channel.rsplit_once('.').map_or(channel, |(base, _)| base);
+    match base {
+        "enable" | "usePivots" | "negative" | "wrap" | "localUp" | "affect" => Kind {
+            boolean: true,
+            ..of(1., "", 0.)
+        },
+        "axis" | "clamp" | "upAxis" | "parent" => Kind {
+            whole: true,
+            ..of(1., "", 0.2)
+        },
+        "influence" => Kind {
+            min: Some(0.),
+            max: Some(1.),
+            ..of(100., " %", 1.)
+        },
+        "offset.pos" | "distance" => of(1., " m", 0.02),
+        "offset.rot" | "roll" => of(DEG, "°", 1.),
+        "percent" | "pathOffset" | "offset.scl" => of(100., " %", 1.),
+        _ => of(1., "", 0.02),
+    }
+}
+
 /// The kind of `key`'s value.
 pub(crate) fn kind(scene: &operandi_core::Scene, key: &ChannelKey) -> Kind {
     if let Some(u) = scene.animation.rig.user_channel(key.item, &key.channel) {
@@ -88,6 +113,9 @@ pub(crate) fn kind(scene: &operandi_core::Scene, key: &ChannelKey) -> Kind {
         k.min = u.min;
         k.max = u.max;
         return k;
+    }
+    if scene.animation.rig.piece(key.item).is_some() {
+        return piece_kind(&key.channel);
     }
     if let Some((group, _)) = key.transform_part() {
         return match group {
@@ -142,6 +170,12 @@ pub(crate) fn set_line(scene: &operandi_core::Scene, key: &ChannelKey, value: f6
     } else if key.transform_part().is_some() {
         format!("transform.channel item:{item} name:{c} value:{value}")
     } else {
+        let base = c.split('.').next().unwrap_or("");
+        let ty = operandi_core::channels::find(scene, Target::Item(item), base).map(|c| c.ty);
+        let value = match ty {
+            Some(ChannelType::Distance) => operandi_core::channels::distance_value(value),
+            _ => value.to_string(),
+        };
         format!("item.channel item:{item} name:{c} value:{value}")
     }
 }
@@ -234,7 +268,19 @@ impl Operandi {
                 } else {
                     1.
                 };
-                shown += f64::from(dx) * k.rate * fine;
+                // PF-12: a percentage snaps with Ctrl, at full speed; the
+                // exact travel is kept beside the snapped number.
+                let travel = id.with("percent-travel");
+                let snaps = m.ctrl && crate::controls::percent_snap::is_percent(k.suffix);
+                if snaps {
+                    let exact = ui.data(|d| d.get_temp(travel)).unwrap_or(shown);
+                    let exact = exact + f64::from(dx) * k.rate;
+                    ui.data_mut(|d| d.insert_temp(travel, exact));
+                    shown = crate::controls::percent_snap::snap_ctrl(exact, 1.);
+                } else {
+                    ui.data_mut(|d| d.remove::<f64>(travel));
+                    shown += f64::from(dx) * k.rate * fine;
+                }
                 if let Some(lo) = k.min {
                     shown = shown.max(lo * k.scale);
                 }
@@ -250,6 +296,7 @@ impl Operandi {
             }
         }
         if r.drag_stopped() && scrub {
+            ui.data_mut(|d| d.remove::<f64>(id.with("percent-travel")));
             if LOCK_POINTER {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));

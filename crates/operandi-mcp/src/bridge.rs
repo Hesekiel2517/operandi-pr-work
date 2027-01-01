@@ -108,6 +108,8 @@ pub struct Bridge {
     pub project_paths_answer: Option<String>,
     /// The kits that run in their own processes (the app's, or `kits.rs`).
     pub kits: operandi_kit_host::KitCalls,
+    /// The kits whose own Python runs here to render (`kits.rs`).
+    pub rendering_kits: std::collections::BTreeSet<String>,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -201,6 +203,7 @@ impl Bridge {
             attached: false,
             project_paths_answer: None,
             kits: Default::default(),
+            rendering_kits: Default::default(),
         }
     }
 
@@ -332,7 +335,7 @@ impl Bridge {
             ),
             def(
                 "item_get",
-                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts (evaluated: after its mesh_stack; smoothed: with its smoothed polygons refined, as the view draws and renders and smooth exports read it) and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
+                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts (evaluated: after its mesh_stack; smoothed: with its smoothed polygons refined, as the view draws and renders and smooth exports read it) and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, shading random 0..1, its point's time_offset / time_scale, color and named attributes when it has them, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}, "copies": {"type": "boolean", "description": "Instancers: also list the copies the view shows (default false)."}}, "additionalProperties": false}),
             ),
         ]
@@ -426,7 +429,7 @@ impl Bridge {
                 "panel_show",
                 "Running app only: bring a side panel to the front of its tab group so a viewport_capture or a screen shot shows it, as clicking its tab does; a panel that was closed is added back to its group (Properties to the lower group, the others to the upper). Panel layout only: no undo step, no scene change, never opens a dialog. Answers each group's tabs and which is in front.",
                 json!({"type": "object", "properties": {
-                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), bake_items (Bake Items), shots (Shots), tool_properties (Tool Properties), schematic (Schematic, also the material Node View), preview (Preview), render (Render)."}
+                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), smoothing_groups (Smoothing Group Manager), statistics (Statistics), tips (Tips), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), bake_items (Bake Items), shots (Shots), tool_properties (Tool Properties), schematic (Schematic, also the material Node View), preview (Preview), render (Render)."}
                 }, "required": ["panel"], "additionalProperties": false}),
             ),
             def(
@@ -1169,7 +1172,7 @@ pub const SHADING_STYLES: [&str; 12] = [
 
 /// Side panels `panel_show` names (the app's panel registry; a test there
 /// keeps the two alike).
-pub const PANEL_NAMES: [&str; 22] = [
+pub const PANEL_NAMES: [&str; 24] = [
     "items",
     "shader_tree",
     "groups",
@@ -1182,7 +1185,9 @@ pub const PANEL_NAMES: [&str; 22] = [
     "preset_browser",
     "command_history",
     "vertex_normal_tools",
+    "smoothing_groups",
     "statistics",
+    "tips",
     "tool_presets",
     "import_structure",
     "render_passes",
@@ -1212,7 +1217,7 @@ fn layer_settings_schema() -> Value {
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
         "texture_size": {"type": ["number", "array"], "description": "Textures not placed by UVs: metres one repeat takes, one number or [x, y, z] (a new pattern starts at a tenth of the longest side of the shapes its material is on, a Gradient or Constant at their whole box; 1 m when their Base Mesh is empty). It is the scale of the layer's locator item, whose number the answer and shader_tree_get give as locator; that item's rotation turns the texture."},
-        "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
+        "image": {"type": ["string", "integer", "null"], "description": "Image Map: a scene image's name or id, a PNG/JPEG path (any file of a loaded image sequence is the sequence), or null."},
         "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
     }, "additionalProperties": true})
 }
@@ -1676,6 +1681,8 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
         "selection_auto_axis" | "selection_center_auto_axis" => CenterMode::SelectionAutoAxis,
         "border" | "selection_border" => CenterMode::SelectionBorder,
         "origin" => CenterMode::Origin,
+        // The World button (WLT-01).
+        "world_axis" | "local_axis" => CenterMode::LastItem,
         "local" => CenterMode::Local,
         "part" => {
             let word = |key: &str| o.get(key).and_then(Value::as_str);
@@ -1709,7 +1716,7 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
         }
         _ => {
             return Err(format!(
-                "Unknown action center mode {mode}; use none, auto, selection, selection_auto_axis, border, element, screen, origin, local, part, parent, pivot, pivot_center_parent_axis, item_world, item_local or item_parent"
+                "Unknown action center mode {mode}; use none, auto, selection, selection_auto_axis, border, element, screen, origin, local, part, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent, world_axis or local_axis"
             ));
         }
     };
@@ -1746,6 +1753,8 @@ fn action_center(v: Option<&Value>) -> Result<Option<operandi_core::ActionContex
             }
             CenterMode::Pivot if mode == "item_local" => AxisOrientation::Local,
             CenterMode::Pivot => AxisOrientation::Item,
+            CenterMode::LastItem if mode == "local_axis" => AxisOrientation::Local,
+            CenterMode::LastItem => AxisOrientation::Origin,
             // Local is each cluster's own centre and its own axes.
             CenterMode::Local => AxisOrientation::Local,
             _ => AxisOrientation::World,

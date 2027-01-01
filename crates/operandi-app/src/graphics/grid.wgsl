@@ -1,7 +1,7 @@
 struct Grid {
  eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>,
  u: vec4<f32>, v: vec4<f32>, color: vec4<f32>, axis_u: vec4<f32>, axis_v: vec4<f32>, options: vec4<f32>,
- view: vec4<f32>
+ view: vec4<f32>, slid: vec4<f32>
 };
 @group(0) @binding(0) var<uniform> grid: Grid;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4<f32> {
@@ -18,7 +18,9 @@ fn lattice(p:vec2<f32>,derivative:vec2<f32>,step:f32)->f32 {
 }
 fn shade(pixel:vec4<f32>)->Shaded {
  // view.x is the view's lens, the same one the mesh projection uses.
- let xy=vec2((pixel.x/grid.u.w-0.5)*grid.right.w/grid.view.x,(0.5-pixel.y/grid.v.w)/grid.view.x);
+ // slid.xy is how far right and up the picture is slid, in view heights.
+ let at=vec2((pixel.x/grid.u.w-0.5)*grid.right.w,0.5-pixel.y/grid.v.w);
+ let xy=(at-grid.slid.xy)/grid.view.x;
  let normal=cross(grid.u.xyz,grid.v.xyz);
  var ray=grid.forward.xyz;
  var origin=grid.eye.xyz;
@@ -46,7 +48,7 @@ fn shade(pixel:vec4<f32>)->Shaded {
    // Draw Faded Grid off: even strength to the view's edge (GS-32).
    let border_fade=select(1.,smoothstep(0.,0.16,border),grid.view.y>0.5);
    var axis_fade=fade*border_fade*0.7;
-   var d=abs(p+vec2(grid.axis_v.w,grid.axis_u.w))/max(footprint,vec2(0.00001));
+   var d=abs(p+vec2(grid.axis_v.w,grid.axis_u.w))/max(footprint,vec2(1e-12));
    if grid.options.w>0.5 {
      // Zero lines in Top/Front/Side: solid, edge to edge, a touch wider.
      axis_fade=1.;

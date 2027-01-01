@@ -180,6 +180,7 @@ impl Key {
                 sides,
                 always,
                 crowded,
+                picked,
             } = v;
             self.floats(a);
             self.floats(b);
@@ -189,6 +190,7 @@ impl Key {
             self.floats(&sides[1]);
             self.flag(*always);
             self.flag(*crowded);
+            self.0.write_u8(*picked);
         }
     }
     fn backdrops(&mut self, frame: &backdrop_gpu::Frame) {
@@ -263,12 +265,16 @@ impl Key {
             xray_edges,
             outline,
             whole_selected,
+            whole_dots,
             whole_rollover,
             outlined,
             outlined_rollover,
             outline_width,
             materials,
             env_picture,
+            point_values,
+            point_colours,
+            polygon_colours,
             topology,
             kinds,
         } = world;
@@ -372,6 +378,7 @@ impl Key {
         self.strokes(xray_edges);
         self.flag(*outline);
         self.ids(whole_selected);
+        self.flag(*whole_dots);
         self.ids(whole_rollover);
         self.ids(outlined);
         self.ids(outlined_rollover);
@@ -379,6 +386,9 @@ impl Key {
         // "Changes whenever anything below does" (gpu_scene.rs).
         self.word(materials.as_ref().map_or(0, |m| m.generation));
         self.word(env_picture.as_ref().map_or(0, |p| p.key));
+        self.word(point_values.as_ref().map_or(0, |v| v.generation));
+        self.word(point_colours.as_ref().map_or(0, |v| v.generation));
+        self.word(polygon_colours.as_ref().map_or(0, |v| v.generation));
         self.flag(*topology);
         Some(())
     }
@@ -426,12 +436,16 @@ mod tests {
             xray_edges: Vec::new(),
             outline: false,
             whole_selected: Default::default(),
+            whole_dots: false,
             whole_rollover: Default::default(),
             outlined: Default::default(),
             outlined_rollover: Default::default(),
             outline_width: 2.,
             materials: None,
             env_picture: None,
+            point_values: None,
+            point_colours: None,
+            polygon_colours: None,
             topology: false,
             kinds: Vec::new(),
         }
@@ -481,7 +495,7 @@ mod tests {
             .filter(|p| matches!(p.name.as_str(), "Performance" | "Quality"))
         {
             let mut display = crate::view_display::ViewDisplay::default();
-            display.apply(preset);
+            display.settings = preset.apply_to(display.settings);
             let mut before = world();
             before.items[0].0 = item.id;
             before.looks = Look::pair(&display, operandi_core::Mode::Polygon);
@@ -549,6 +563,7 @@ mod tests {
                 sides: [[0.; 3]; 2],
                 always: false,
                 crowded: false,
+                picked: 0,
             });
         });
         changed("the light", &|w| {

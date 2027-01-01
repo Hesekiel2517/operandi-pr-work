@@ -4,7 +4,7 @@
 //! own (cycles_view.rs `storm_raster_look`), only the wire. Selected
 //! polygons then showed only as their wire. Here the fill of the items
 //! that have highlighted polygons (selected, symmetry selected or locked:
-//! map alpha 0, gpu_scene.rs `marked`; or a whole selected item) is drawn
+//! map alpha under half, gpu_scene.rs `marked`; or a whole selected item) is drawn
 //! again with every other polygon dropped, see-through over the picture,
 //! depth-tested against the viewport depth and pulled a little toward the
 //! eye, as the wire is. Cycles supplies the colour over raster depth.
@@ -27,8 +27,10 @@ const WGSL: &str = concat!(
     "// see-through over the picture, premultiplied.\n",
     "@fragment fn fs_fill_marks(in: FillOut) -> @location(0) vec4<f32> {\n",
     "  if (in.map.a >= 0.5) { discard; }\n",
-    "  let a = OP_STORM_MARK_OPACITY;\n",
-    "  return vec4<f32>(in.color.rgb * a, a);\n",
+    "  let dot = op_dot_colour(in.map.a);\n",
+    "  let selected = op_dotted(in.map.a);\n",
+    "  let a = OP_STORM_MARK_OPACITY * select(1.0, dot.w, selected);\n",
+    "  return vec4<f32>(select(in.color.rgb, dot.rgb, selected) * a, a);\n",
     "}\n",
 );
 
@@ -102,6 +104,7 @@ pub(super) fn may_be_marked(
         || geometry.released
         || !geometry.highlight.is_empty()
         || !geometry.highlight_strokes.is_empty()
+        || geometry.picked.as_ref().is_some_and(|p| p.count() > 0)
 }
 
 impl ViewportGpu {

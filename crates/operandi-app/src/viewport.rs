@@ -9,17 +9,23 @@ mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
 pub(crate) mod center_hover;
+mod command_region_view;
 mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod depth_span;
 mod drag_feel;
+mod edge_on_polygons;
 mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
 mod frozen_view;
 mod gesture;
 mod handle_drag;
+mod handle_tip_place;
+#[cfg(test)]
+mod handle_tip_place_tests;
 mod handles;
 pub(crate) mod instance_batches;
 mod item_frame_markers;
@@ -27,6 +33,7 @@ pub(crate) mod kit_event_tool;
 mod kit_falloff_view;
 pub(crate) mod kit_tool;
 mod lasso_select;
+pub(crate) mod morph_cage;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
 pub(crate) mod orbit_items;
@@ -41,17 +48,22 @@ mod pointer_press_gesture;
 mod pointer_release;
 pub(crate) mod precision_handles;
 pub(crate) mod replica_boxes;
+mod scale_haul;
 mod select_click;
 mod select_through;
+mod selection_normals;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
+mod tool_pointer;
 mod view_components;
 mod view_counts;
 mod view_grids;
 mod view_item_sets;
 mod view_overlays;
 mod view_pen_draft;
+#[cfg(test)]
+mod view_pen_draft_tests;
 mod view_projected;
 mod view_tool_handles;
 mod view_ui;
@@ -67,15 +79,20 @@ mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
+pub(crate) use bend_ring_shading::RingReachMemo;
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
 };
+pub(crate) use falloff_marks_gpu::FalloffMarksMemo;
+pub(crate) use falloff_weights::FalloffWeightsMemo;
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
+pub(crate) use selection_normals::SelectionNormalsMemo;
 pub(crate) use sketch_pen::PenPlane;
+pub(crate) use unpaired_points::UnpairedPointsMemo;
 #[cfg(test)]
 pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]
@@ -86,6 +103,9 @@ pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
+pub(crate) mod bend_box_home;
+pub(crate) mod bend_box_view;
+pub(crate) mod bend_ring_shading;
 pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;
@@ -94,9 +114,14 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+mod deform_box_view;
 mod element_handle;
+pub(crate) mod falloff_marks_gpu;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+pub(crate) mod falloff_weights;
+#[cfg(test)]
+mod fill_between_click_tests;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
@@ -114,6 +139,8 @@ pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
+mod mode_pointer_tests;
+#[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod radial_align_handles;
@@ -124,10 +151,17 @@ mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
 #[cfg(test)]
+mod sketch_extrude_stroke_tests;
+pub(crate) mod spline_nodes_view;
+#[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+mod unpaired_points;
+mod vertex_connected_click;
+#[cfg(test)]
+mod vertex_connected_click_tests;
 pub(crate) mod vertex_slide_drag;
 #[cfg(test)]
 pub(crate) mod vertex_slide_drag_tests;

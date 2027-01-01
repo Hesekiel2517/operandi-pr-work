@@ -14,9 +14,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <exception>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -27,6 +29,7 @@
 #include "scene/bake.h"
 #include "scene/camera.h"
 #include "scene/film.h"
+#include "scene/hair.h"
 #include "scene/light.h"
 #include "scene/mesh.h"
 #include "scene/object.h"
@@ -2136,6 +2139,22 @@ Shader *build_surface(Scene *scene, const OcSurface &src, const OcSettings &s)
     graph->connect(disp->output("Displacement"), graph->output()->input("Displacement"));
   }
   ShaderOutput *surface = bsdf->output("BSDF");
+  if (src.hair != 0) {
+    /* Strands (ABI 53): Cycles' hair BSDF shades along the curve and
+     * round it, which a principled surface on a curve can't. Unset
+     * inputs keep the principled defaults (grey, roughness 0.5). */
+    PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+    hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+    hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+    hair->set_color(make_float3(0.8f, 0.8f, 0.8f));
+    hair->set_roughness(0.5f);
+    hair->set_radial_roughness(0.5f);
+    feed(hair->input("Color"), src.inputs[OC_INPUT_BASE_COLOR]);
+    feed(hair->input("Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("Radial Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("IOR"), src.inputs[OC_INPUT_IOR]);
+    surface = hair->output("BSDF");
+  }
   if (see_through) {
     /* Transparency (translation map v0.1, fix 3): a Mix Shader between
      * the principled surface and a Transparent or Glass BSDF coloured by
@@ -2579,11 +2598,60 @@ ShaderOutput *environment_color(ShaderGraph *graph, const OcEnvironment &env)
   return pick->output("Result");
 }
 
+/* Direction `dir` on an angular map, as the direction Cycles' mirror ball
+ * reads the same pixel for (mirror-ball frame: -Y in the middle). There is
+ * no angular map in Cycles, and an Environment Texture node is what tells
+ * it how finely to sample the sky's light. The disc's radius is the angle t
+ * from the middle over pi; a mirror ball's is sin(angle / 2), so the angle
+ * to ask for is 2 asin(t / pi) (`angular_to_mirror_ball` in src/lib.rs is
+ * the same sum, tested there). */
+ShaderOutput *angular_to_mirror_ball(ShaderGraph *graph, ShaderOutput *dir)
+{
+  SeparateXYZNode *part = graph->create_node<SeparateXYZNode>();
+  graph->connect(dir, part->input("Vector"));
+  CombineXYZNode *flat = graph->create_node<CombineXYZNode>();
+  graph->connect(part->output("X"), flat->input("X"));
+  graph->connect(part->output("Z"), flat->input("Z"));
+  VectorMathNode *aside = graph->create_node<VectorMathNode>();
+  aside->set_math_type(NODE_VECTOR_MATH_LENGTH);
+  graph->connect(flat->output("Vector"), aside->input("Vector1"));
+
+  ShaderOutput *ahead = math(graph, NODE_MATH_MULTIPLY, part->output("Y"), -1.0f)
+                            ->output("Value");
+  MathNode *angle = graph->create_node<MathNode>();
+  angle->set_math_type(NODE_MATH_ARCTAN2);
+  graph->connect(aside->output("Value"), angle->input("Value1"));
+  graph->connect(ahead, angle->input("Value2"));
+  ShaderOutput *radius = math(graph, NODE_MATH_MULTIPLY, angle->output("Value"), M_1_PI_F)
+                             ->output("Value");
+  ShaderOutput *half = math(graph, NODE_MATH_ARCSINE, radius, 0.0f)->output("Value");
+  ShaderOutput *ask = math(graph, NODE_MATH_MULTIPLY, half, 2.0f)->output("Value");
+
+  /* Divide gives 0 for the middle itself, where `aside` is 0. */
+  MathNode *stretch = graph->create_node<MathNode>();
+  stretch->set_math_type(NODE_MATH_DIVIDE);
+  graph->connect(math(graph, NODE_MATH_SINE, ask, 0.0f)->output("Value"),
+                 stretch->input("Value1"));
+  graph->connect(aside->output("Value"), stretch->input("Value2"));
+  ShaderOutput *cosine = math(graph, NODE_MATH_COSINE, ask, 0.0f)->output("Value");
+  CombineXYZNode *out = graph->create_node<CombineXYZNode>();
+  for (const char *axis : {"X", "Z"}) {
+    MathNode *scaled = graph->create_node<MathNode>();
+    scaled->set_math_type(NODE_MATH_MULTIPLY);
+    graph->connect(part->output(axis), scaled->input("Value1"));
+    graph->connect(stretch->output("Value"), scaled->input("Value2"));
+    graph->connect(scaled->output("Value"), out->input(axis));
+  }
+  graph->connect(math(graph, NODE_MATH_MULTIPLY, cosine, -1.0f)->output("Value"),
+                 out->input("Y"));
+  return out->output("Vector");
+}
+
 /* An environment's whole colour (spec §5): the Environment Material over
  * black at its opacity (inverted if asked), then each texture layer mixed
  * over it, bottom first, with its Mix Color mode at its opacity. A
  * constant layer is one colour; an image layer is an Environment Texture
- * (equirectangular, or mirror ball for a Light Probe) read along the ray
+ * (equirectangular, mirror ball or angular map) read along the ray
  * direction taken into its frame by
  * to_image. nullptr for a plain Constant material with no layers (the
  * caller sets env.zenith). */
@@ -2634,7 +2702,7 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
     mix->set_fac(l.opacity);
     feed(mix, "A");
     ShaderOutput *layer = nullptr;
-    if (l.kind == 1 || l.kind == 2) {
+    if (l.kind >= 1 && l.kind <= 3) {
       if (geometry == nullptr) {
         geometry = graph->create_node<GeometryNode>();
       }
@@ -2650,9 +2718,11 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
       EnvironmentTextureNode *tex = graph->create_node<EnvironmentTextureNode>();
       tex->set_filename(ustring(l.image != nullptr ? l.image : ""));
       tex->set_colorspace(picture_colorspace(l.image, OC_IMAGE_SPACE_COLOUR));
-      tex->set_projection(l.kind == 2 ? NODE_ENVIRONMENT_MIRROR_BALL :
-                                        NODE_ENVIRONMENT_EQUIRECTANGULAR);
-      graph->connect(xyz->output("Vector"), tex->input("Vector"));
+      tex->set_projection(l.kind == 1 ? NODE_ENVIRONMENT_EQUIRECTANGULAR :
+                                        NODE_ENVIRONMENT_MIRROR_BALL);
+      ShaderOutput *along = xyz->output("Vector");
+      graph->connect(l.kind == 3 ? angular_to_mirror_ball(graph, along) : along,
+                     tex->input("Vector"));
       layer = tex->output("Color");
     }
     if (l.invert != 0) {
@@ -2703,7 +2773,7 @@ template<typename T> void delete_any(Scene *scene, const set<T *> &nodes)
 struct Kept {
   /* Surfaces by full key (shader_key), meshes by geometry key and surface. */
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> meshes;
   /* One object per drawn mesh, in OcMesh order. */
   vector<Object *> objects;
   /* Built without a key: replaced on every render. */
@@ -3412,13 +3482,13 @@ void fill_mesh(Mesh *mesh, const OcMesh &src)
   mesh->tag_shader_modified();
 }
 
-/* Motion blur (CP-27, CP-28): the object's place at each shutter sample
+/* Motion blur (CP-27, CP-28), of meshes and strands: the object's place at each shutter sample
  * (its matrix at the shutter's middle), and, for points of this render's
  * own (key 0, not displaced), the points at each sample. Set every render
  * so a kept object forgets an earlier render's motion. Cycles drops
  * corner normals that don't move with the points and shades the moving
  * mesh with its own averaged normals (Mesh::add_vertex_normals). */
-void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_points)
+void sync_mesh_motion(Object *object, Geometry *mesh, const OcMesh &src, bool own_points)
 {
   const uint32_t n = src.motion_steps;
   array<Transform> motion;
@@ -3441,14 +3511,41 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
   mesh->set_use_motion_blur(true);
   Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
   attr_P->add_motion(mesh);
+  const uint32_t points = src.curve_count != 0 ? src.curve_key_count : src.vertex_count;
   for (uint32_t k = 0; k < n; k++) {
     packed_float3 *p = attr_P->data_for_write<packed_float3>(
         attr_P->time_step_to_attr_step(int(k), int(n)));
-    const float *q = src.motion_positions + size_t(k) * src.vertex_count * 3;
-    for (uint32_t i = 0; i < src.vertex_count; i++) {
+    const float *q = src.motion_positions + size_t(k) * points * 3;
+    for (uint32_t i = 0; i < points; i++) {
       p[i] = make_float3(q[i * 3], q[i * 3 + 1], q[i * 3 + 2]);
     }
   }
+}
+
+/* Strands as Cycles hair (ABI 53): round curves through the keys, each
+ * as wide as its radius, all with `surface`. */
+void fill_hair(Hair *hair, const OcMesh &src, Shader *surface)
+{
+  array<Node *> used_shaders;
+  used_shaders.push_back_slow(surface);
+  hair->set_used_shaders(used_shaders);
+  hair->curve_shape = CURVE_THICK;
+  const uint32_t keys = src.curve_key_count;
+  hair->resize_curves(int(src.curve_count), int(keys));
+  packed_float3 *position = hair->get_position_for_write();
+  float *radius = hair->get_radius_for_write();
+  for (uint32_t k = 0; k < keys; k++) {
+    const float *key = src.curve_keys + size_t(k) * 4;
+    position[k] = make_float3(key[0], key[1], key[2]);
+    radius[k] = std::max(key[3], 0.0f);
+  }
+  int *first_key = hair->get_curve_first_key().data();
+  for (uint32_t c = 0; c < src.curve_count; c++) {
+    first_key[c] = int(std::min(src.curve_firsts[c], keys));
+  }
+  std::fill_n(hair->get_curve_shader().data(), src.curve_count, 0);
+  hair->tag_curve_first_key_modified();
+  hair->tag_curve_shader_modified();
 }
 
 /* The meshes: each surface built once (by key) and shared by every mesh
@@ -3457,7 +3554,7 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
 void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_count, const OcSettings &s)
 {
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> kept_meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> kept_meshes;
   set<Shader *> loose_shaders;
   set<Geometry *> loose_geometry;
   auto build_material = [&](const OcMesh &src) {
@@ -3475,17 +3572,54 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     surface->tag_update(scene);
     return surface;
   };
+  /* Strands in clay or a plain material colour: a hair BSDF of that
+   * colour with the clay's roughness, one per colour and material name
+   * (Cryptomatte Material names surfaces), kept like any other keyed
+   * surface. */
+  auto hair_plain = [&](const float3 color, const char *material) {
+    char buffer[96];
+    std::snprintf(
+        buffer, sizeof(buffer), "hair %a %a %a %a|", color.x, color.y, color.z, s.roughness);
+    const uint64_t key = std::hash<std::string>()(
+                             buffer + pass_signature(s) + (material ? material : "")) |
+                         1u;
+    if (auto found = shaders.find(key); found != shaders.end()) {
+      return found->second;
+    }
+    Shader *surface = nullptr;
+    if (auto old = kept.shaders.find(key); old != kept.shaders.end()) {
+      surface = old->second;
+    }
+    else {
+      unique_ptr<ShaderGraph> graph = make_unique<ShaderGraph>();
+      PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+      hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+      hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+      hair->set_color(color);
+      hair->set_roughness(s.roughness);
+      hair->set_radial_roughness(s.roughness);
+      graph->connect(hair->output("BSDF"), graph->output()->input("Surface"));
+      add_output_aovs(graph.get(), s);
+      surface = scene->create_node<Shader>();
+      surface->set_graph(std::move(graph));
+      surface->tag_update(scene);
+    }
+    shaders[key] = surface;
+    return surface;
+  };
   size_t slot = 0;
   for (uint32_t m = 0; m < mesh_count; m++) {
     const OcMesh &src = meshes[m];
-    if (src.vertex_count == 0 || src.triangle_count == 0) {
+    const bool strands = src.curve_count != 0 && src.curve_keys != nullptr &&
+                         src.curve_firsts != nullptr;
+    if (!strands && (src.vertex_count == 0 || src.triangle_count == 0)) {
       continue;
     }
     Shader *surface = scene->default_surface;
     /* Cryptomatte Material names surfaces, but clay meshes share the
      * default surface: with a Material cryptomatte asked for, a clay mesh
      * of another material gets a clay surface of its own by that name. */
-    const bool named_clay = src.surface == nullptr && src.has_material == 0 &&
+    const bool named_clay = !strands && src.surface == nullptr && src.has_material == 0 &&
                             (cryptomatte_wanted(s).first & CRYPT_MATERIAL) != 0 &&
                             src.material_name != nullptr && src.material_name[0] != '\0' &&
                             std::strcmp(src.material_name, "Default") != 0;
@@ -3535,22 +3669,28 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
         shaders[key] = surface;
       }
     }
+    else if (strands) {
+      /* Clay or a plain material on strands: the hair BSDF in its colour. */
+      surface = hair_plain(src.has_material != 0 ? f3(src.base_color) : f3(s.base_color),
+                           src.material_name);
+    }
     else if (src.has_material != 0) {
       surface = build_material(src);
       loose_shaders.insert(surface);
     }
     const Transform tfm = mesh_transform(src);
-    const bool displaced = src.surface != nullptr && src.surface->displacement >= 0;
+    /* Cycles displaces meshes only. */
+    const bool displaced = !strands && src.surface != nullptr && src.surface->displacement >= 0;
     const bool baked = s.bake.triangles != nullptr && m == s.bake.mesh;
-    Mesh *mesh = nullptr;
+    Geometry *geometry = nullptr;
     const std::pair<uint64_t, Shader *> mesh_key(src.geometry_key, surface);
     if (!displaced && src.geometry_key != 0) {
       if (auto found = kept_meshes.find(mesh_key); found != kept_meshes.end()) {
-        mesh = found->second;
+        geometry = found->second;
       }
       else if (auto old = kept.meshes.find(mesh_key); old != kept.meshes.end()) {
-        mesh = old->second;
-        kept_meshes[mesh_key] = mesh;
+        geometry = old->second;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
         /* The same points with another surface (a material change): keep
@@ -3559,7 +3699,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
              it != kept.meshes.end() && it->first.first == src.geometry_key;
              ++it)
         {
-          Mesh *candidate = it->second;
+          Geometry *candidate = it->second;
           const bool claimed = std::any_of(kept_meshes.begin(),
                                            kept_meshes.end(),
                                            [&](const auto &e) { return e.second == candidate; });
@@ -3569,29 +3709,37 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
           array<Node *> used_shaders;
           used_shaders.push_back_slow(surface);
           candidate->set_used_shaders(used_shaders);
-          mesh = candidate;
-          kept_meshes[mesh_key] = mesh;
+          geometry = candidate;
+          kept_meshes[mesh_key] = geometry;
           break;
         }
       }
     }
-    if (mesh == nullptr) {
-      mesh = scene->create_node<Mesh>();
-      array<Node *> used_shaders;
-      used_shaders.push_back_slow(surface);
-      mesh->set_used_shaders(used_shaders);
-      if (displaced && !baked) {
-        /* Diced as the camera sees it, so never reused. */
-        build_displaced(mesh, src, s, tfm);
+    if (geometry == nullptr) {
+      if (strands) {
+        Hair *hair = scene->create_node<Hair>();
+        fill_hair(hair, src, surface);
+        geometry = hair;
       }
       else {
-        fill_mesh(mesh, src);
+        Mesh *mesh = scene->create_node<Mesh>();
+        array<Node *> used_shaders;
+        used_shaders.push_back_slow(surface);
+        mesh->set_used_shaders(used_shaders);
+        if (displaced && !baked) {
+          /* Diced as the camera sees it, so never reused. */
+          build_displaced(mesh, src, s, tfm);
+        }
+        else {
+          fill_mesh(mesh, src);
+        }
+        geometry = mesh;
       }
       if (!displaced && src.geometry_key != 0) {
-        kept_meshes[mesh_key] = mesh;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
-        loose_geometry.insert(mesh);
+        loose_geometry.insert(geometry);
       }
     }
     Object *object = nullptr;
@@ -3603,9 +3751,9 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       kept.objects.push_back(object);
     }
     slot++;
-    object->set_geometry(mesh);
+    object->set_geometry(geometry);
     object->set_tfm(tfm);
-    sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
+    sync_mesh_motion(object, geometry, src, !displaced && src.geometry_key == 0);
     set_visibility(object, src, s.direct_caustics != 0, s.lamps_only != 0);
     /* Cryptomatte names and the Segment ID colour. Cycles rehashes the
      * object name only when the asset name changes, so a kept object
@@ -3626,8 +3774,8 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     /* Tell Cycles what changed, as its Hydra delegate does: setters only
      * mark sockets, and an untagged change (a moved item) would keep the
      * old BVH. Nothing changed, nothing tagged, no geometry work. */
-    if (mesh->is_modified()) {
-      mesh->tag_update(scene, true);
+    if (geometry->is_modified()) {
+      geometry->tag_update(scene, true);
     }
     if (object->is_modified()) {
       object->tag_update(scene);
@@ -3641,7 +3789,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     kept.objects.resize(slot);
   }
   set<Geometry *> unused_geometry = kept.loose_geometry;
-  set<Mesh *> still_used;
+  set<Geometry *> still_used;
   for (const auto &[key, mesh] : kept_meshes) {
     still_used.insert(mesh);
   }
@@ -4215,6 +4363,7 @@ uint64_t estimated_card_peak(const OcMesh *meshes, uint32_t count, const OcSetti
     bytes += uint64_t(mesh.vertex_count) * rgba + mesh.triangle_count * bvh_and_scratch;
     bytes += corners * (sizeof(uint32_t) + (mesh.uvs ? 2 * sizeof(float) : 0) +
                         (mesh.normals ? 3 * sizeof(float) : 0));
+    bytes += uint64_t(mesh.curve_key_count) * (rgba + bvh_and_scratch);
     if (mesh.attribute_values && mesh.surface) {
       bytes += corners * rgba * mesh.surface->attribute_count;
     }
@@ -4469,13 +4618,19 @@ std::string output_pass_name(uint32_t which)
                                     "operandi_pass_" + std::to_string(which);
 }
 
+/* The live viewport's distance pass (LiveDistances). */
+constexpr const char *LIVE_DISTANCE_PASS = "operandi_live_distance";
+
 /* The passes `s` asks for, made in the scene, and where each one's picture
- * goes (added to `outputs`, the output driver's list). Passes stay while
+ * goes (added to `outputs`, the output driver's list). `live` adds the
+ * live viewport's distance pass (a session is always live or never).
+ * Passes stay while
  * the same ones are asked for; only where their pictures go changes. */
 void sync_passes(Kept &kept,
                  Scene *scene,
                  const OcSettings &s,
-                 vector<std::pair<std::string, float *>> &outputs)
+                 vector<std::pair<std::string, float *>> &outputs,
+                 const bool live = false)
 {
   const std::string passes_wanted = pass_signature(s);
   const bool new_passes = kept.passes.empty() || passes_wanted != kept.pass_signature;
@@ -4487,6 +4642,12 @@ void sync_passes(Kept &kept,
     pass->set_name(ustring("combined"));
     pass->set_type(PASS_COMBINED);
     kept.passes.insert(pass);
+    if (live) {
+      Pass *distance = scene->create_node<Pass>();
+      distance->set_name(ustring(LIVE_DISTANCE_PASS));
+      distance->set_type(PASS_DEPTH);
+      kept.passes.insert(distance);
+    }
   }
   auto add_pass = [&](const std::string &name, PassType type, const char *lightgroup, float *out) {
     if (new_passes) {
@@ -4637,6 +4798,20 @@ Session &kept_session(OcSession &state,
   return *state.session;
 }
 
+/* Throws once when a test asked for it (OC_TEST_THROW_*). `thrown` belongs
+ * to the render; several of Cycles' threads can be here at once. */
+void throw_if_testing(const OcControl *control,
+                      const Progress &progress,
+                      std::atomic<bool> &thrown)
+{
+  const uint32_t command = load_command(control);
+  const bool wanted = command == OC_TEST_THROW_PREPARING ||
+                      (command == OC_TEST_THROW_SAMPLING && progress.get_current_sample() > 0);
+  if (wanted && !thrown.exchange(true)) {
+    throw std::runtime_error("a test asked for this error");
+  }
+}
+
 int render(OcSession &state,
            const OcMesh *meshes,
            uint32_t mesh_count,
@@ -4714,8 +4889,12 @@ int render(OcSession &state,
   const std::thread::id caller = std::this_thread::get_id();
   bool finishing = false;
   std::atomic<bool> cancelled{false};
+  std::atomic<bool> test_thrown{false};
   /* Called from any thread (Cycles polls it while it works). */
   auto cancel_if_asked = [&]() {
+    if (std::this_thread::get_id() != caller) {
+      throw_if_testing(control, session.progress, test_thrown);
+    }
     if (load_command(control) == OC_CANCEL && !cancelled.exchange(true)) {
       session.progress.set_cancel("Cancelled");
     }
@@ -4757,6 +4936,11 @@ int render(OcSession &state,
         }
       };
       report_progress(0);
+      if (control->on_status != nullptr && session.progress.get_current_sample() <= 0) {
+        string status, substatus;
+        session.progress.get_status(status, substatus);
+        control->on_status(control->user, status.c_str());
+      }
       if (load_command(control) == OC_PAUSE) {
         report_progress(1);
         while (load_command(control) == OC_PAUSE) {
@@ -4940,7 +5124,7 @@ static_assert(sizeof(void *) != 8 || sizeof(OcEnvironment) == 176,
               "OcEnvironment changed: bump OC_ABI_VERSION");
 static_assert(sizeof(void *) != 8 || sizeof(OcEnvLayer) == 80,
               "OcEnvLayer changed: bump OC_ABI_VERSION");
-static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 232, "OcMesh changed: bump OC_ABI_VERSION");
+static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 256, "OcMesh changed: bump OC_ABI_VERSION");
 static_assert(sizeof(OcReport) == 140, "OcReport changed: bump OC_ABI_VERSION");
 static_assert(OC_INPUT_COUNT == 27, "Principled inputs changed: bump OC_ABI_VERSION");
 
@@ -5041,6 +5225,46 @@ class LiveGenerations {
   bool applied_ = true;
 };
 
+/* Each pixel's distance along the view axis, read through Cycles' output
+ * driver, which runs right before the display driver's update on the same
+ * thread. A pose's distances come from its first sample and never change
+ * after it, so they are read once per generation (again while Cycles works
+ * at its coarse start resolution): reading copies the render buffers back
+ * from a graphics card. */
+class LiveDistances {
+ public:
+  void read(const OutputDriver::Tile &tile, const uint64_t generation)
+  {
+    fresh_ = false;
+    if (generation == generation_ && whole_) {
+      return;
+    }
+    pixels_.resize(size_t(tile.size.x) * tile.size.y);
+    fresh_ = tile.get_pass_pixels(LIVE_DISTANCE_PASS, 1, pixels_.data());
+    full_ = tile.size;
+    generation_ = generation;
+    whole_ = false;
+  }
+
+  /* The distances just read, for a picture of this size (rows bottom
+   * first, packed at the picture's own width), or NULL. */
+  const float *take(const int width, const int height)
+  {
+    whole_ = whole_ || (fresh_ && width == full_.x && height == full_.y);
+    return std::exchange(fresh_, false) && width <= full_.x && height <= full_.y ?
+               pixels_.data() :
+               nullptr;
+  }
+
+ private:
+  vector<float> pixels_;
+  int2 full_ = make_int2(0, 0);
+  uint64_t generation_ = 0;
+  bool fresh_ = false;
+  /* This generation's full-size distances were handed over. */
+  bool whole_ = false;
+};
+
 /* Cycles' display picture, kept in memory and handed to OcControl.on_live
  * with the generation it belongs to. */
 class LiveDisplayDriver : public DisplayDriver {
@@ -5049,6 +5273,7 @@ class LiveDisplayDriver : public DisplayDriver {
   LiveGenerations generations;
   /* The session's progress (set once the session exists). */
   Progress *progress = nullptr;
+  LiveDistances distances;
 
   void next_tile_begin() override {}
 
@@ -5097,12 +5322,25 @@ class LiveDisplayDriver : public DisplayDriver {
         out[x * 4 + 3] = half_to_float(row[x].w);
       }
     }
+    const float *distance = distances.take(width_, height_);
+    if (distance != nullptr) {
+      distance_.resize(texture_.size());
+      for (int y = 0; y < height_; y++) {
+        std::memcpy(distance_.data() + size_t(y) * width_,
+                    distance + size_t(height_ - 1 - y) * width_,
+                    size_t(width_) * sizeof(float));
+      }
+    }
+    /* The first picture at a size holds one sample; the progress still
+     * counts the coarser ones before it. */
+    const int done = distance != nullptr ? 1 : progress->get_current_sample();
     c->on_live(c->user,
                generations.current(*progress),
                rgba_.data(),
+               distance != nullptr ? distance_.data() : nullptr,
                uint32_t(width_),
                uint32_t(height_),
-               0,
+               uint32_t(done > 0 ? done : 0),
                0,
                OC_LIVE_PICTURE,
                nullptr);
@@ -5113,6 +5351,29 @@ class LiveDisplayDriver : public DisplayDriver {
   int height_ = 0;
   vector<half4> texture_;
   vector<float> rgba_;
+  vector<float> distance_;
+};
+
+/* Hands the live session's distances to its display driver, which sends
+ * them with the picture. */
+class LiveOutputDriver : public OutputDriver {
+ public:
+  /* Owned by the same session. */
+  explicit LiveOutputDriver(LiveDisplayDriver &display) : display_(display) {}
+
+  void write_render_tile(const Tile & /*tile*/) override {}
+
+  bool update_render_tile(const Tile &tile) override
+  {
+    if (display_.progress == nullptr) {
+      return false;
+    }
+    display_.distances.read(tile, display_.generations.current(*display_.progress));
+    return true;
+  }
+
+ private:
+  LiveDisplayDriver &display_;
 };
 
 }  // namespace
@@ -5125,6 +5386,7 @@ struct OcLive {
   LiveDisplayDriver *display = nullptr;
   Kept kept;
   std::atomic<uint32_t> samples{1};
+  std::atomic<bool> test_thrown{false};
 };
 
 namespace {
@@ -5151,6 +5413,7 @@ void report_live_progress(OcLive &live)
     return;
   }
   Session &session = *live.session;
+  throw_if_testing(c, session.progress, live.test_thrown);
   string status, substatus;
   session.progress.get_status(status, substatus);
   uint32_t state = OC_LIVE_RENDERING;
@@ -5163,8 +5426,12 @@ void report_live_progress(OcLive &live)
     state = OC_LIVE_DONE;
   }
   const int done = session.progress.get_current_sample();
+  if (state == OC_LIVE_RENDERING && done <= 0) {
+    message = status;
+  }
   c->on_live(c->user,
              live.display->generations.current(session.progress),
+             nullptr,
              nullptr,
              0,
              0,
@@ -5217,6 +5484,7 @@ Session &live_session(OcLive &live,
     live.display = display.get();
     live.display->progress = &live.session->progress;
     live.session->set_display_driver(std::move(display));
+    live.session->set_output_driver(make_unique<LiveOutputDriver>(*live.display));
     OcLive *owner = &live;
     live.session->progress.set_update_callback([owner]() { report_live_progress(*owner); });
   }
@@ -5268,7 +5536,7 @@ int live_update(OcLive &live,
     set_denoise_rows(scene->integrator, s, denoise, denoise_pick);
     set_denoise_start(scene->integrator, s);
     vector<std::pair<std::string, float *>> no_outputs;
-    sync_passes(live.kept, scene, s, no_outputs);
+    sync_passes(live.kept, scene, s, no_outputs, true);
     sync_gi_rows(scene->integrator, s.gi);
     live.display->generations.begin(generation);
     session.reset(params, buffer_params_for(s, area));

@@ -180,7 +180,7 @@ impl Operandi {
             // CP-D07 Draw Options.
             let toggle = |ui: &mut Ui, on: bool, add: &str, remove: &str| {
                 ui.horizontal(|ui| {
-                    crate::option_row::label(ui, "");
+                    crate::option_row::no_label(ui, add);
                     ui.button(if on { remove } else { add }).clicked()
                 })
                 .inner
@@ -524,12 +524,8 @@ impl Operandi {
         }
         let projector = self.camera.projector(r);
         let font = FontId::proportional(11.);
-        let hidden = scene.display_hidden();
-        for item in scene
-            .items
-            .iter()
-            .filter(|i| i.visible && !hidden.contains(&i.id))
-        {
+        let shown = scene.shown_in_view();
+        for item in scene.items.iter().filter(|i| shown.has(i)) {
             let x = &item.common.extras;
             if *x == ItemExtras::default() {
                 continue;

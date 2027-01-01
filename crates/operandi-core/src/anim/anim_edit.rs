@@ -168,6 +168,8 @@ impl Editor {
             t
         };
         self.cancel_channel_haul_drag();
+        // A curve being dragged goes on being shown at the new time.
+        let dragged = self.take_curve_preview();
         if !keep_key_time {
             self.anim.key_time = None;
         }
@@ -182,6 +184,7 @@ impl Editor {
         let playing_forward = self.anim.playing == Some(false);
         self.physics_show_current(playing_forward);
         self.revision = self.revision.wrapping_add(1);
+        self.show_curve_preview(dragged);
         if changed && self.session.dispatch_depth == 0 && self.kit_observers.is_some() {
             use operandi_kit_api::event::{Cause, Event};
             self.publish_kit_events(Cause::Time, vec![Event::TimeChanged]);
@@ -1123,13 +1126,18 @@ impl Editor {
     /// TL-50/51: a marker at `t` (nearest frame), owned by the selected
     /// items' first item, or the scene. Returns its id.
     pub fn add_marker(&mut self, t: Tick, scene_owned: bool) -> Result<u64> {
-        let rate = self.scene.time.rate;
-        let t = animation::nearest_frame(rate, t);
         let owner = if scene_owned {
             None
         } else {
             self.scene.selected_items().first().copied()
         };
+        self.add_marker_of(t, owner)
+    }
+
+    /// A marker at `t` that belongs to `owner`: an item, an actor or an
+    /// action.
+    pub(crate) fn add_marker_of(&mut self, t: Tick, owner: Option<u64>) -> Result<u64> {
+        let t = animation::nearest_frame(self.scene.time.rate, t);
         let id = self
             .scene
             .animation
@@ -1140,17 +1148,7 @@ impl Editor {
             .unwrap_or(0)
             + 1;
         self.anim_step("Add Marker", move |e| {
-            e.scene.animation.markers.push(Marker {
-                id,
-                time: t,
-                length: Tick::ZERO,
-                owner,
-                label: String::new(),
-                show_label: false,
-                shape: Default::default(),
-                color: [0.95, 0.75, 0.2],
-                frame_limits: false,
-            });
+            e.scene.animation.markers.push(Marker::plain(id, t, owner));
             Ok(true)
         })?;
         Ok(id)
@@ -1203,10 +1201,14 @@ impl Editor {
         Ok(())
     }
 
-    /// The markers shown now (TL-51): scene markers, and item markers of
-    /// selected items.
+    /// The markers shown now (TL-51): scene markers, item markers of
+    /// selected items, and those of the current actor and its action.
     pub fn visible_markers(&self) -> Vec<&Marker> {
-        let selected = self.scene.selected_items();
+        let mut selected = self.scene.selected_items();
+        if let Some(actor) = self.scene.animation.actors.current_actor() {
+            selected.push(actor.id);
+            selected.extend(actor.active);
+        }
         self.scene
             .animation
             .markers

@@ -114,6 +114,18 @@ To save a copy under a new name, choose **File > Save As…**. To close the
 scene, choose **File > Close Scene** (**Ctrl+W**). If the scene has unsaved
 changes, Operandi asks before closing it.
 
+### Go back to the saved scene
+
+Choose **File > Revert** to put the scene back to its last saved version. If
+that would lose changes or undo steps, Operandi asks first: **OK** goes back,
+**Cancel** keeps everything as it is. You can't undo it.
+
+Only the scene you're working on goes back, and your views stay where they
+are. **Revert** is grey until the scene has been saved once. If the file is
+missing or can't be read, Operandi says so and your scene stays as it was.
+
+### Rename a scene
+
 To rename the scene, double-click its name at the top of the **Items**
 list, or right-click it and choose **Rename…**. A scene's name is its file
 name, so a saved scene's file is renamed in its folder. A scene that was
@@ -184,6 +196,10 @@ and the look around drag does nothing. To turn, switch the view to
 **Perspective** or **Orthographic** in its view menu. **Bottom** is
 **Top** seen from below: X points left and Z points down.
 
+Zooming in heads for the surface under the pointer. With nothing there,
+it closes in on the middle of the view, down to a hundredth of a
+millimetre, and the grid gets finer as you go.
+
 As soon as you hold the keys over a view, and while you drag, the
 pointer shows what the drag does: a circular arrow to orbit (also for
 roll and look around), four arrowheads to pan, a magnifying glass to
@@ -225,7 +241,8 @@ angle, however you left the view last time.
 bottom of the window.
 
 > **Tip:** If your hand already knows another set of navigation gestures,
-> **Edit > Preferences…** (**Ctrl+,**) has other presets under **Input**,
+> **System > Preferences…** (**Ctrl+,**; on a Mac, **Operandi >
+> Preferences…**) has other presets under **Input**,
 > such as middle-button navigation without **Alt**.
 
 ## Undo and redo

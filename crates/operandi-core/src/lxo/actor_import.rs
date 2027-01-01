@@ -23,21 +23,29 @@
 //! - An action's layers are the scene-kind layers its `ACTL` names; what
 //!   each is like is in its `ALYR`, and its mask is one more layer, which
 //!   lists the masked channels (AF-04).
-//! - Driven actions aren't built yet: they are counted in the report
-//!   (AF-08).
+//! - A driven action's clip has a `state` channel and its drivers as
+//!   percentage user channels, keyed in the scene layer (AF-06).
+//! - Onion skinning is `osk*` channels on the actor's group (AF-12), and the
+//!   markers it can use are the group's and its clips' `TMRK` (AF-13).
 use super::Report;
 use super::actions::{Layer, Record};
 use super::anim_import::{keyable, layer_number, target};
 use super::envelope::{self, Interpolation};
 use super::morph_influence_import::{self, MorphOps};
 use super::phase1::{Extras, RawItem, Value, scene_kind};
+use super::render_camera_import;
 use super::render_pass_import::{PASS_KIND, linked_items, pass_layers};
 use super::rig_import::Pieces;
+use super::user_channels::user_type;
 use crate::Scene;
-use crate::actors::{self, Action, Actor, Held, MAX_NAME, Mask, Pose};
+use crate::actors::{self, Action, Actor, Driven, Held, MAX_NAME, Mask, Pose};
+use crate::anim::actors::onion::{MOST_STEPS, OnionSkin, SkinItems, SkinMode};
 use crate::anim::curve_mix::LayerKind;
-use crate::anim_curve::PlayAs;
-use crate::animation::{self, ChannelKey};
+use crate::anim_curve::{Curve, PlayAs};
+use crate::animation::{self, AnimChannel, ChannelKey, Marker};
+use crate::render_camera_channel;
+use crate::rig::{UserChannel, UserType};
+use crate::time_tick::Tick;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The group tag value that marks an actor.
@@ -47,7 +55,7 @@ const POSE_KIND: &str = "actionpose";
 /// The graph a group's single channels are linked on (LCS-04).
 const CHANNEL_GRAPH: &str = "chanGroups";
 /// The graph a group's items are linked on (LCS-11).
-const ITEM_GRAPH: &str = "itemGroups";
+pub(super) const ITEM_GRAPH: &str = "itemGroups";
 /// The scene item's link to the current group of each kind (LCS-12).
 const CURRENT_GRAPH: &str = "currentGroups";
 /// AF-05: in a record's type word, a channel the action doesn't hold.
@@ -61,6 +69,12 @@ const SOLO: u32 = 16;
 const LAYER_TAG: &str = "ACPA";
 /// The channel only a driven action's clip has (AF-06).
 const DRIVEN_STATE: &str = "state";
+/// AF-06: what its value says; it adds up.
+const DRIVEN_ON: u32 = 1;
+const ALL_DISABLED: u32 = 2;
+
+/// AF-12: the channel every group with onion skinning has.
+const ONION_MODE: &str = "oskMode";
 
 /// AF-01: a `group` item whose `GTYP` tag is `actor`.
 pub(super) fn is_actor(i: &RawItem) -> bool {
@@ -75,7 +89,6 @@ struct Left {
     /// Members that aren't items Operandi has.
     items: usize,
     without_values: usize,
-    driven: usize,
     /// Layers an action names that the file doesn't have.
     layers: usize,
 }
@@ -98,6 +111,7 @@ impl File<'_> {
     /// The Operandi channel `name` of file item `item` is, if it has one.
     fn channel(&self, scene: &Scene, item: u32, name: &str) -> Option<ChannelKey> {
         morph_influence_import::channel(self.morphs, item, name)
+            .or_else(|| render_camera_import::channel(self.items, item, name))
             .or_else(|| target(self.items, Some(self.pieces), item, name))
             .filter(|k| animation::read(scene, k).is_some() && keyable(scene, k))
     }
@@ -112,6 +126,7 @@ impl File<'_> {
         let scene_value = own.then(|| layer_number(&a.scene, item, name)).flatten();
         scene_value
             .or_else(|| layer_number(&a.setup, item, name))
+            .and_then(|n| render_camera_import::value(self.items, key, n))
             .unwrap_or_else(|| animation::default_value(scene, key))
     }
 }
@@ -153,6 +168,10 @@ struct Read {
     /// Actor ids by group item.
     ids: BTreeMap<u32, u64>,
     base: BTreeMap<ChannelKey, f64>,
+    /// The driven actions' drivers and their keys.
+    drivers: Vec<(UserChannel, Option<Curve>)>,
+    /// The actors' and actions' time markers: whose, start and end.
+    markers: Vec<(u64, [f64; 2])>,
 }
 
 /// One action's values (AF-05, AF-07).
@@ -167,6 +186,7 @@ fn values(
     // A layer of an action has no Interpolation (AL-22): a mark on it goes
     // into the keys.
     let common = common_mark(layer).filter(|_| layer.over.is_none());
+    let added = layer.over.is_some_and(|over| !over.replaces);
     let mut held = BTreeMap::new();
     for (&item, records) in &layer.records {
         for (name, r) in records.iter().filter(|(_, r)| holds(r)) {
@@ -183,6 +203,14 @@ fn values(
                 (None, Some(Value::Number(n))) => Some(Held::Plain(*n)),
                 (None, _) => None,
             };
+            let value = key.as_ref().zip(value);
+            let value = value.and_then(|(k, v)| match v {
+                // An additive layer adds to the camera's index, which has
+                // no meaning for a camera's id.
+                _ if added && *k == render_camera_channel::key() => None,
+                Held::Keys(c) => render_camera_import::curve(file.items, k, c).map(Held::Keys),
+                Held::Plain(n) => render_camera_import::value(file.items, k, n).map(Held::Plain),
+            });
             let (Some(key), Some(value)) = (key, value) else {
                 left.channels += 1;
                 continue;
@@ -272,8 +300,9 @@ fn pose_values(
                 continue;
             };
             let key = file.channel(scene, item, name);
-            match key.filter(|k| actor.has(k)) {
-                Some(k) => {
+            let ours = key.filter(|k| actor.has(k));
+            match ours.and_then(|k| Some((render_camera_import::value(file.items, &k, v)?, k))) {
+                Some((v, k)) => {
                     out.insert(k, v);
                 }
                 None => left.channels += 1,
@@ -283,18 +312,23 @@ fn pose_values(
     out
 }
 
+/// The Operandi item a group's whole-item `member` became, if it did.
+pub(super) fn member_id(scene: &Scene, member: &RawItem, pieces: &Pieces) -> Option<u64> {
+    let id = match pieces.get(&member.id) {
+        Some((id, _)) => *id,
+        None if scene_kind(&member.kind) => u64::from(member.id) + 1,
+        None => return None,
+    };
+    scene.owns_channels(id).then_some(id)
+}
+
 /// The actor's members (AF-01).
 fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, left: &mut Left) {
     for (_, to, _) in raw.links.iter().filter(|(g, _, _)| g == ITEM_GRAPH) {
         let Some(member) = file.items.get(to) else {
             continue;
         };
-        let id = match file.pieces.get(to) {
-            Some((id, _)) => *id,
-            None => u64::from(*to) + 1,
-        };
-        let ours = scene_kind(&member.kind) || file.pieces.contains_key(to);
-        if ours && scene.owns_channels(id) {
+        if let Some(id) = member_id(scene, member, file.pieces) {
             actor.items.insert(id);
         } else if member.kind != PASS_KIND && member.kind != POSE_KIND {
             left.items += 1;
@@ -308,6 +342,96 @@ fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, lef
             }
             None => left.channels += 1,
         }
+    }
+}
+
+/// AF-06: the drivers of `clip`, action `id`, go to `out`. Returns its
+/// state; `None` when it isn't a driven action.
+fn driving(scene: &Scene, file: &File<'_>, clip: &RawItem, id: u64, out: &mut Read) -> Option<u32> {
+    let state = match clip.channels.get(DRIVEN_STATE)? {
+        Value::Number(n) => *n as u32,
+        _ => DRIVEN_ON,
+    };
+    let keyed = file.extras.actions.scene.records.get(&clip.id);
+    let drivers = clip.user.iter();
+    for def in drivers.filter(|d| user_type(&d.ty) == Some(UserType::Percentage)) {
+        let record = keyed.and_then(|m| m.get(&def.name));
+        let envelope = record.and_then(|r| {
+            let env = file.extras.envelopes.get(&r.envelope?)?;
+            Some((env, Interpolation::of_type(r.ty)))
+        });
+        let curve = envelope.map(|(env, mark)| envelope::to_curve(env, mark, scene.time.rate).0);
+        out.drivers
+            .push((actors::driver(id, def.name.clone()), curve));
+    }
+    Some(state)
+}
+
+/// AF-12: the group's onion skinning; `None` when it has none. What the
+/// file leaves out, or has out of range, is as in a new one.
+fn onion(raw: &RawItem) -> Option<OnionSkin> {
+    let mode = word(raw, ONION_MODE)?;
+    let start = OnionSkin::default();
+    let number = |name: &str| match raw.channels.get(name) {
+        Some(Value::Number(n)) if n.is_finite() => Some(*n),
+        _ => None,
+    };
+    let flag = |name, start| number(name).map_or(start, |n| n != 0.);
+    let share = |name: &str, start| number(name).map_or(start, |n| n.clamp(0., 1.));
+    let steps = |name, start| {
+        let most = f64::from(MOST_STEPS);
+        number(name).map_or(start, |n| n.round().clamp(0., most) as u32)
+    };
+    let color = |name: &str, start: [f64; 3]| {
+        let [r, g, b] = start;
+        let part = |part, start| share(&format!("{name}.{part}"), start);
+        [part("R", r), part("G", g), part("B", b)]
+    };
+    let items = |name, start| match word(raw, name) {
+        Some("sel") => SkinItems::Selected,
+        Some("all") => SkinItems::All,
+        // The one choice that is left.
+        Some(_) => SkinItems::None,
+        None => start,
+    };
+    let modes = SkinMode::NAMES.iter().find(|n| n.0 == mode);
+    let step = number("oskStep").map(|n| n.round().clamp(1., f64::from(u32::MAX)) as u32);
+    Some(OnionSkin {
+        enabled: flag("oskEnable", start.enabled),
+        mode: modes.map_or(start.mode, |n| n.1),
+        before: steps("oskPre", start.before),
+        after: steps("oskPost", start.after),
+        frame_step: step.unwrap_or(start.frame_step),
+        color_before: color("oskColorPre", start.color_before),
+        color_after: color("oskColorPost", start.color_after),
+        alpha: share("oskAlpha", start.alpha),
+        alpha_step: share("oskAlphaStep", start.alpha_step),
+        grey_step: share("oskDesatStep", start.grey_step),
+        meshes: items("oskModeMeshes", start.meshes),
+        locators: items("oskModeLocators", start.locators),
+        lazy: flag("oskLazyUpdate", start.lazy),
+    })
+}
+
+/// The text channel `name` of `raw`.
+fn word<'a>(raw: &'a RawItem, name: &str) -> Option<&'a str> {
+    match raw.channels.get(name)? {
+        Value::Text(t) => Some(t),
+        Value::Number(_) => None,
+    }
+}
+
+/// AF-13: the markers read, on the frames nearest to them.
+fn add_markers(scene: &mut Scene, markers: Vec<(u64, [f64; 2])>) {
+    let rate = scene.time.rate;
+    let list = &mut scene.animation.markers;
+    let mut id = list.iter().map(|m| m.id).max().unwrap_or(0);
+    for (owner, times) in markers {
+        let [from, to] = times.map(|t| animation::nearest_frame(rate, Tick::from_seconds(t)));
+        id += 1;
+        let mut marker = Marker::plain(id, from, Some(owner));
+        marker.length = (to - from).max(Tick::ZERO);
+        list.push(marker);
     }
 }
 
@@ -329,7 +453,11 @@ fn actor(
         active: None,
         poses: Vec::new(),
         active_pose: None,
+        driving_off: false,
+        onion: onion(raw),
     };
+    out.markers
+        .extend(raw.markers.iter().map(|m| (actor.id, *m)));
     members(scene, file, raw, &mut actor, left);
     let edit = &file.extras.actions.edit;
     let scene_layer = file.extras.actions.scene.id;
@@ -365,7 +493,13 @@ fn actor(
             }
             None => left.without_values += 1,
         }
-        left.driven += usize::from(clip.channels.contains_key(DRIVEN_STATE));
+        out.markers.extend(clip.markers.iter().map(|m| (id, *m)));
+        if let Some(state) = driving(scene, file, clip, id, out) {
+            action.driven = Some(Driven {
+                off: state & DRIVEN_ON == 0,
+            });
+            actor.driving_off |= state & ALL_DISABLED != 0;
+        }
         actor.actions.push(action);
     }
     for pose in linked_items(file.items, raw, POSE_KIND) {
@@ -405,6 +539,8 @@ pub(super) fn apply(
         actors: Vec::new(),
         ids: BTreeMap::new(),
         base: BTreeMap::new(),
+        drivers: Vec::new(),
+        markers: Vec::new(),
     };
     let mut next = scene.next_id;
     let mut take_id = || {
@@ -435,7 +571,16 @@ pub(super) fn apply(
             .filter_map(|(_, t, _)| read.ids.get(t).copied())
             .next()
     });
+    for (driver, curve) in read.drivers {
+        if let Some(curve) = curve {
+            let key = ChannelKey::new(driver.item, &driver.name);
+            let channel = AnimChannel { curve, rest: 0. };
+            scene.animation.channels.insert(key, channel);
+        }
+        scene.animation.rig.user.push(driver);
+    }
     actors::bring_in(scene, read.actors, current);
+    add_markers(scene, read.markers);
     report
         .notes
         .push(format!("{count} actors imported with {actions} actions"));
@@ -453,7 +598,6 @@ pub(super) fn apply(
             left.without_values,
         ),
         ("action layers not in the file", left.layers),
-        ("driven actions imported as ordinary actions", left.driven),
     ] {
         if n > 0 {
             report.omissions.insert(what.into(), n);

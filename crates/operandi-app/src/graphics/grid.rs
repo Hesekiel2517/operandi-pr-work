@@ -18,7 +18,7 @@ fn focus_distance(camera: &Camera, rect: Rect, normal: DVec3, center: DVec3) -> 
                 .max(camera.distance)
         })
         .unwrap_or(camera.distance)
-        .clamp(0.0001, 1e12)
+        .clamp(crate::camera::MIN_DISTANCE, 1e12)
 }
 thread_local! {
     /// Fixed grid square size (Preferences > Grid and Work Plane), if any.
@@ -281,6 +281,9 @@ impl PlaneGrid {
             depth_a as f32,
             depth_b as f32,
         ]);
+        // How far 2D Pan/Zoom slides the picture (two spare numbers after).
+        let slid = camera.view_shift().as_vec2();
+        data.extend([slid.x, slid.y, 0., 0.]);
         Self { data }
     }
 }

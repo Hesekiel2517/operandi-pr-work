@@ -8,7 +8,7 @@ use crate::form::Unit;
 use crate::live_fields::{check, pick};
 use crate::tool_form::{self as tf, ToolForm};
 use crate::*;
-use operandi_core::{Circle, Copies, MirrorMode, UvsAround};
+use operandi_core::{Circle, Copies, MirrorMode, SymmetrizeSide, UvsAround};
 
 type Form = ToolForm<Parameters>;
 
@@ -19,7 +19,12 @@ impl Operandi {
         let d = &p.duplicate;
         match tool {
             Tool::Mirror => {
-                f.section("Mirror Generator", false, mirror_rows(p));
+                let mut rows = mirror_rows(p);
+                let items = item_mode
+                    || operandi_core::duplicate_items::instancing(d)
+                    || operandi_core::duplicate_items::replicating(d);
+                rows.extend(mirror_slice_rows(d.mirror.slice, items));
+                f.section("Mirror Generator", false, rows);
                 f.section(
                     "Clone Effector",
                     false,
@@ -272,6 +277,44 @@ fn mirror_rows(p: &Parameters) -> Vec<tf::Item<Parameters>> {
         |p, a, v| p.duplicate.mirror.up[a] = v,
         free,
         why,
+    );
+    to_items(f)
+}
+
+/// Slice at Plane and Keep Side (#1701).
+fn mirror_slice_rows(on: bool, items: bool) -> Vec<tf::Item<Parameters>> {
+    let item_why = "Item copies are separate items, so nothing is cut";
+    let mut f = Form::new();
+    f.field(
+        check(
+            "mirror_slice",
+            "Slice at Plane",
+            |p| p.duplicate.mirror.slice,
+            |p, on| p.duplicate.mirror.slice = on,
+        )
+        .tip("Cut the polygons along the plane first and remove the part on the far side, so the halves meet on the plane")
+        .enabled_if(!items, item_why),
+    )
+    .field(
+        pick(
+            "mirror-side",
+            "Keep Side",
+            &[
+                (SymmetrizeSide::Positive, "Positive"),
+                (SymmetrizeSide::Negative, "Negative"),
+            ],
+            |p| p.duplicate.mirror.side,
+            |p, side| p.duplicate.mirror.side = side,
+        )
+        .tip("Which side of the plane stays and is copied over the other")
+        .enabled_if(
+            on && !items,
+            if items {
+                item_why
+            } else {
+                "Turn on Slice at Plane to choose a side"
+            },
+        ),
     );
     to_items(f)
 }

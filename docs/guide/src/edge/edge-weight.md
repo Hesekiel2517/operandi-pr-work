@@ -19,9 +19,9 @@
 
 ## See the weights
 
-While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, click **Show Edge Weights** in the view's header, next to **Show Weightmaps**. It works in every selection mode, each view has its own setting, and it is off to begin with.
+While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, right-click the [Analysis button](../interface/analysis-views.md) at the top of the view and tick **Edge Weights**. It works in every selection mode, each view has its own setting, and it is off to begin with.
 
-If the view is too narrow for the button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
+If the view is too narrow for the Analysis button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
 
 ## Point weights
 
@@ -32,6 +32,14 @@ In Vertices mode (press **1**) the same tool weights the selected points instead
 When a weight map is selected in the [Vertex Maps panel](../panels/vertex-maps.md), the same tool changes that map instead of the subdivision weights. It works on the selected points, or the points of the selected edges or polygons; with nothing selected, on every point. A point with no value counts as 0 and gets one. Values aren't limited, so 130 % is kept.
 
 To go back to subdivision weights, **Control**-click (**Cmd**-click on a Mac) the weight map in the list to unselect it. **Show Weight** has no readout on a weight map.
+
+## With a falloff
+
+With a [falloff](../interface/falloffs.md) on, each point gets its own share of **Weight**: all of it where the falloff is full, half where it's at half, and nothing where it ends. An edge gets the average of its two ends. This works the same for edges, points and weight maps.
+
+Points and edges that already have a weight move part of the way to the new one. At half strength, 50 % on its way to 100 % becomes 75 %. With **Additive** on, each one's share of **Weight** is added instead. Where the falloff ends, old weights stay as they were.
+
+You can pick the falloff before or after you open the tool. Drag its handles and the weights follow.
 
 ## Related
 

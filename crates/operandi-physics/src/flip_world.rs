@@ -47,15 +47,17 @@ use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
 use crate::flip_curvature::curvature;
+use crate::flip_density::CellMatter;
 use crate::flip_grid::{
     Faces, Transfer, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells,
     liquid_faces, to_grid, velocity_at,
 };
+use crate::flip_interface::{Border, Mix, push_border, separate};
 use crate::flip_islands::{boxes, members, rejoin};
 use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, room_in, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, particle_counts, project_liquid,
-    volume_targets, with_solid_neighbours,
+    LiquidBoundary, enforce_shut, face_impulse, hold_deep_fill, liquid_outflow, particle_counts,
+    project_liquid, volume_targets, with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
@@ -675,7 +677,7 @@ impl FlipWorld {
     fn steps_for(&self, run: &FlipRun, particles: &FlipFrame) -> u32 {
         let desc = &run.desc;
         if desc.cfl <= 0.0 {
-            let capillary = capillary_steps(desc, self.frame_seconds) as u32;
+            let capillary = capillary_steps(desc, particles, self.frame_seconds) as u32;
             return capillary.clamp(desc.substeps, MAX_FLIP_SUBSTEPS);
         }
         let fastest = particles
@@ -691,7 +693,7 @@ impl FlipWorld {
         // Surface tension blows up past its own step, so the cap is only
         // on what speed asks for.
         let needed = needed.min(desc.max_substeps as f32);
-        let capillary = capillary_steps(desc, self.frame_seconds);
+        let capillary = capillary_steps(desc, particles, self.frame_seconds);
         (needed.max(capillary) as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
     }
 
@@ -780,19 +782,21 @@ impl FlipWorld {
                 field.iter_mut().for_each(|v| *v += dv);
             }
         }
+        // Where particles carry their own density or viscosity.
+        let matter = CellMatter::of(d, particles, m.values, &run.desc);
         if !self.forces.is_empty() {
-            self.add_field_forces(run, particles, &mut vel, &liquid, m);
+            self.add_field_forces(run, (particles, &matter), &mut vel, &liquid, m);
         }
         let mut viscous = None;
-        if run.desc.viscosity > 0.0 {
+        if let Some((nu, scale)) = matter.viscous(&run.desc) {
             let grid = ViscousGrid {
                 d,
                 liquid: &liquid,
                 solids,
                 closed: run.desc.closed_walls,
                 no_slip: run.desc.no_slip,
+                scale: scale.as_ref(),
             };
-            let nu = run.desc.viscosity / run.desc.density;
             viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
         }
         let deep = interior.as_ref().map(|i| i.liquid.as_slice());
@@ -806,7 +810,7 @@ impl FlipWorld {
             (&liquid, deep),
             (solids, &bulk.solid, &thin),
             (&mut placed, afloat),
-            (m.h, card.as_ref(), m.walls),
+            (m.h, card.as_ref(), m.walls, &matter),
         );
         if !run.desc.sources.is_empty() {
             hold_sources(&run.desc, d, m.frame, &mut vel);
@@ -831,6 +835,18 @@ impl FlipWorld {
         self.move_particles(run, particles, (&vel, &old), &placed, (m.h, card, m.walls));
         if !solids.matter.is_empty() {
             crate::flip_matter::keep_out(d, solids, particles);
+        }
+        if let (Some(rho), Some(density)) = (&matter.particles, &matter.density) {
+            let open: Vec<bool> = (wet.iter().zip(&solids.solid))
+                .map(|(&w, &s)| w && !s)
+                .collect();
+            let mix = Mix {
+                density,
+                open: &open,
+                gravity: run.gravity,
+                h: m.h,
+            };
+            separate(d, &run.desc, (particles, rho), &mix);
         }
         if run.desc.reseed {
             let time = ReseedTime {
@@ -917,7 +933,12 @@ impl FlipWorld {
         (liquid, deep): (&[bool], Option<&[bool]>),
         (solids, bulk, thin): (&Solids, &[bool], &ThinWalls),
         (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
-        (h, card, walls): (f32, crate::flip_level::LevelCard, Option<&ClothWalls>),
+        (h, card, walls, matter): (
+            f32,
+            crate::flip_level::LevelCard,
+            Option<&ClothWalls>,
+            &CellMatter,
+        ),
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
         let desc = &run.desc;
@@ -968,6 +989,9 @@ impl FlipWorld {
         let floaters = couple::floaters(d, afloat, (&faces, &films), placed, &mut targets);
         if desc.narrow_band > 0 {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
+        } else {
+            let cells = (&level.liquid[..], &solids.solid[..]);
+            hold_deep_fill(d, desc, &count, cells, h, &mut targets);
         }
         let surface = (desc.surface_tension > 0.0).then(|| {
             let scale = desc.surface_tension * h / desc.density;
@@ -976,6 +1000,16 @@ impl FlipWorld {
                 .map(|k| k * scale)
                 .collect::<Vec<f32>>()
         });
+        let lightness = matter.lightness(d, &level.liquid, desc.density);
+        if let Some(rho) = (matter.particles.as_deref()).filter(|r| r.len() == particles.ids.len())
+        {
+            let border = Border {
+                liquid: &level.liquid,
+                lightness: lightness.as_ref(),
+                h,
+            };
+            push_border(d, desc, (particles, rho), &border, vel);
+        }
         let boundary = LiquidBoundary {
             liquid: &unknown,
             phi: &phi,
@@ -988,6 +1022,7 @@ impl FlipWorld {
             card: if walls.is_some() { None } else { self.card() },
             keep: shut.as_ref().is_some_and(|s| !s.is_empty()),
             density: f64::from(desc.density),
+            lightness: lightness.as_ref(),
         };
         let done = project_liquid(
             d,
@@ -1073,7 +1108,7 @@ impl FlipWorld {
     fn add_field_forces(
         &self,
         run: &FlipRun,
-        particles: &FlipFrame,
+        (particles, matter): (&FlipFrame, &CellMatter),
         vel: &mut Faces,
         liquid: &[bool],
         m: &Moment,
@@ -1100,7 +1135,10 @@ impl FlipWorld {
                         rotation: IDENTITY_QUAT,
                         linear: centres[c],
                         angular: [0.0; 3],
-                        mass,
+                        mass: matter
+                            .density
+                            .as_ref()
+                            .map_or(mass, |rho| mass * rho[c] / run.desc.density),
                     });
                 }
             }
@@ -1343,15 +1381,42 @@ fn renumber(cells: &mut [InteriorCell], number: impl Fn(usize) -> usize) {
 
 /// Steps a frame needs so surface tension stays stable: a step no longer
 /// than the shortest capillary wave's period allows, √(ρ Δx³ / (2π σ))
-/// (Brackbill, Kothe and Zemach 1992).
-fn capillary_steps(desc: &FlipDesc, frame_seconds: f32) -> f32 {
-    if desc.surface_tension <= 0.0 {
-        return 0.0;
-    }
+/// (Brackbill, Kothe and Zemach 1992). Between two parts of the liquid
+/// the wave carries the mean of their densities; half the liquid's own
+/// stands for it (a light part of almost nothing in the liquid). The
+/// interface tension counts only while `particles` differ in density.
+fn capillary_steps(desc: &FlipDesc, particles: &FlipFrame, frame_seconds: f32) -> f32 {
     let dx = desc.voxel_size;
-    let limit =
-        (desc.density * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
-    (frame_seconds / limit).ceil()
+    let limit = |rho: f32, sigma: f32| {
+        (sigma > 0.0).then(|| (rho * dx * dx * dx / (std::f32::consts::TAU * sigma)).sqrt())
+    };
+    let surface = limit(desc.density, desc.surface_tension);
+    let parts = desc.interface_tension > 0.0 && densities_differ(desc, particles);
+    let interface = parts
+        .then(|| limit(0.5 * desc.density, desc.interface_tension))
+        .flatten();
+    match surface.into_iter().chain(interface).reduce(f32::min) {
+        Some(limit) => (frame_seconds / limit).ceil(),
+        None => 0.0,
+    }
+}
+
+/// Whether `particles` carry more than one density (a value of 0 or less
+/// is the liquid's own).
+fn densities_differ(desc: &FlipDesc, particles: &FlipFrame) -> bool {
+    let Some(rho) = particles.values.get(crate::values::DENSITY) else {
+        return false;
+    };
+    let own = |r: f32| {
+        if r > 0.0 && r.is_finite() {
+            r
+        } else {
+            desc.density
+        }
+    };
+    let mut all = rho.iter().map(|&r| own(r));
+    let first = all.next();
+    first.is_some_and(|f| all.any(|r| r != f))
 }
 
 fn length(v: [f32; 3]) -> f32 {

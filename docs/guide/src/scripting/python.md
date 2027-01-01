@@ -63,7 +63,8 @@ says when it finished or why it failed.
 
 To run a script from a button or a menu, give it the command line
 `operandi.python.run file:{/path/to/script.py}`. Short code works too:
-`operandi.python.run code:{print(1 + 1)}`.
+`operandi.python.run code:{print(1 + 1)}`. On a pie, set a slot to **Script**
+and pick the file instead: see [Editing a pie](../interface/pie-menus.md#editing-a-pie).
 
 ## Your first script
 
@@ -104,6 +105,9 @@ operandi.run("tool.drop")
 operandi.run("item.name {Box}")
 ```
 
+Put a value that holds spaces in braces or quotes, such as a file path:
+`scene.open filename:{/Users/me/My Scenes/chair.opscene}`.
+
 You can also give the arguments as Python keywords. Text arrives exactly as
 you wrote it, with any spaces, quotes and braces (`name='5" pipe'`), and
 `True`/`False` become `true`/`false`:
@@ -142,10 +146,16 @@ except operandi.CommandError as error:
     print("Didn't work:", error)
 ```
 
+A file that can't be opened or saved is such an error too. No dialog opens,
+so nothing waits for a click, and the scene you had stays open.
+
 Through the MCP bridge's `python_run`, a mistyped command reports
 `Unknown command` with its name. A command that needs the app's command
 handler, such as `copy`, reports that it is unavailable in this Python
 session. Run that line with the bridge's `app_command` tool on the running app.
+
+If another script or a kit is still busy, the script you send waits up to a
+minute for it and then runs. Operandi stays usable meanwhile.
 
 Or pass `check=False` to get `False` back instead of an error:
 
@@ -259,6 +269,29 @@ print(operandi.query("operandi.anim.query", item=ball, frames="6")["channels"])
 
 Going to a frame is not an undo step; setting a channel and setting a key
 are.
+
+### Read an action
+
+`operandi.anim.query` reads what plays. `operandi.action.query` reads the keys
+of any [action](../animation/actors-and-actions.md), and leaves the one that
+plays alone:
+
+```python
+import operandi
+
+for actor in operandi.query("operandi.actor.query")["actors"]:
+    for action in actor["actions"]:
+        answer = operandi.query("operandi.action.query", action=action["id"], frames="0,12,24")
+        for row in answer["channels"]:
+            print(action["name"], row["channel"], len(row["keys"]), "keys", row["values"])
+```
+
+A channel without keys has its value in `value`. `action="none"` with
+`actor=` reads the animation outside every action.
+
+If the action has layers, `values` includes them and `keys` are those of the
+active layer. `layer="none"` reads the action without its layers, and `layer=`
+with a layer's id reads that layer alone.
 
 ## Undo
 

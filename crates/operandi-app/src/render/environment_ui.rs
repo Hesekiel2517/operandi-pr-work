@@ -1168,19 +1168,20 @@ impl Operandi {
             ui.weak("Select an environment layer");
             return;
         };
-        ui.strong(node.type_label());
+        if !self.property_pages.shared_rows_elsewhere {
+            ui.strong(node.type_label());
+        }
         // A texture layer's Properties have the shader tree's two tabs
         // (env-texture-locator), in the panel's vertical strip (UIC-100,
         // #140; `property_tabs`).
-        if let NodeKind::Texture(t) = &node.kind {
-            use crate::shading_panel::LayerTab;
-            if self.shading.layer_tab == LayerTab::TextureLocator {
-                let locator = t.locator;
-                ui.scope(|ui| {
-                    self.environment_locator_rows(ui, locator);
-                });
-                return;
-            }
+        if let NodeKind::Texture(t) = &node.kind
+            && self.properties_tab == crate::shading_panel::LOCATOR_TAB
+        {
+            let locator = t.locator;
+            ui.scope(|ui| {
+                self.environment_locator_rows(ui, locator);
+            });
+            return;
         }
         let mut edited = node.clone();
         let mut continuing = false;
@@ -1803,7 +1804,7 @@ impl Operandi {
             .environment_sky(operandi_core::environment::RayKind::Camera)?;
         let picture = self
             .sky_cache
-            .get(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .get(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
         if self.sky_cache.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -1860,7 +1861,7 @@ impl Operandi {
         };
         let picture = self
             .sky_cache
-            .get(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .get(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
         if self.sky_cache.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }

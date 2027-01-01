@@ -22,10 +22,12 @@
 //!
 //! `option_row` forwards to these, so every older panel picks up the same
 //! layout without each row being rewritten.
+use super::find_rows;
 use super::layout::{self, panel::*};
 use super::status::ChannelStatus;
 use super::widgets::{self, Fields};
-use super::{Row, Unit, Value};
+use super::{Kind, Row, Unit, Value};
+use crate::link_mode::LinkMode;
 use crate::theme;
 use crate::unavailable::Gate;
 use eframe::egui::{
@@ -41,9 +43,9 @@ struct Scope {
     id: Id,
     last: f32,
     measured: f32,
-    /// A channel row was drawn in it this frame (#133: Cmd+C/V over it
-    /// copy and paste channels).
-    channels: bool,
+    /// The first channel of the first channel row drawn in it this frame
+    /// (#133: Cmd+C/V over it copy and paste channels).
+    channels: Option<String>,
 }
 
 #[derive(Default)]
@@ -94,8 +96,8 @@ struct State {
     /// #133: a drag over the labels that selects the rows it spans.
     sweep: Option<Sweep>,
     /// #133: the pass in which the pointer was last over a scope with
-    /// channel rows.
-    over_channels_pass: Option<u64>,
+    /// channel rows, and the first channel of those rows.
+    over_channels: Option<(u64, String)>,
     /// Panel presets: while `Some`, every keyable row drawn adds its
     /// channels here (`capture_channels`).
     capture: Option<Vec<String>>,
@@ -126,6 +128,9 @@ pub(crate) struct AnimRow {
     pub channels: Vec<String>,
     /// Its label is selected for `S` (UIC-119).
     pub selected: bool,
+    /// Its light while keyed, driven or driving; `None` for a static
+    /// channel, whose light the row works out from its default.
+    pub light: Option<ChannelStatus>,
     /// Its haul cell at the row's left edge (UIC-326), when its channels
     /// are numbers.
     pub haul: Option<crate::anim::properties_haul::RowHaul>,
@@ -207,8 +212,18 @@ fn request(line: String) {
 /// #133: whether the pointer was over a panel scope showing channel rows
 /// this frame or the last (so Cmd+C / Cmd+V there copy and paste channels).
 pub(crate) fn pointer_over_channels(ctx: &egui::Context) -> bool {
+    channel_under_pointer(ctx).is_some()
+}
+
+/// #133: the first channel of the panel scope the pointer is over: whose
+/// channels that panel shows.
+pub(crate) fn channel_under_pointer(ctx: &egui::Context) -> Option<String> {
     let now = ctx.cumulative_pass_nr();
-    STATE.with(|s| s.borrow().over_channels_pass.is_some_and(|p| p + 1 >= now))
+    STATE.with(|s| {
+        let s = s.borrow();
+        let (pass, first) = s.over_channels.as_ref()?;
+        (pass + 1 >= now).then(|| first.clone())
+    })
 }
 
 /// #133: the rows from the Shift-click anchor to `to`, in the order last
@@ -249,7 +264,7 @@ fn note_channel_row(ui: &Ui, first: &str, selected: bool) {
             s.selected_rows.insert(first.to_owned());
         }
         if let Some(scope) = s.scopes.last_mut() {
-            scope.channels = true;
+            scope.channels.get_or_insert_with(|| first.to_owned());
         }
     });
 }
@@ -350,7 +365,7 @@ fn toggles(m: &egui::Modifiers) -> bool {
 
 /// TK-20/24, UIC-119: a keyable row's light, label and right-click menu.
 fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
-    if row.channels.is_empty() {
+    if row.channels.is_empty() || find_rows::unseen(ui) {
         return;
     }
     let list = row.channels.join(",");
@@ -364,6 +379,8 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
         ui.id().with(("anim-light", circle.y as i32)),
         Sense::click(),
     );
+    #[cfg(test)]
+    crate::ui_inventory::row_rect(&format!("light {first}"), light.rect);
     if light.clicked() {
         request(format!("operandi.key.toggle channels:{list}"));
     }
@@ -602,7 +619,7 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
             id: key,
             last,
             measured: 0.,
-            channels: false,
+            channels: None,
         })
     });
     let shown = ui.scope(|ui| {
@@ -613,19 +630,23 @@ pub(crate) fn scope<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) ->
     take_mixed();
     #[cfg(test)]
     crate::ui_inventory::pop_scope();
-    let hovered = ui
-        .ctx()
-        .pointer_hover_pos()
-        .is_some_and(|p| shown.response.rect.contains(p));
+    let hovered = ui.ctx().pointer_hover_pos().is_some_and(|p| {
+        if find_rows::unseen(ui) {
+            // Its found rows are drawn elsewhere.
+            find_rows::over(p)
+        } else {
+            shown.response.rect.contains(p)
+        }
+    });
     let pass = ui.ctx().cumulative_pass_nr();
     let measured = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let scope = s.scopes.pop();
-        if hovered && scope.as_ref().is_some_and(|f| f.channels) {
-            s.over_channels_pass = Some(pass);
+        if hovered && let Some(first) = scope.as_ref().and_then(|f| f.channels.clone()) {
+            s.over_channels = Some((pass, first.clone()));
             // A nested scope's channels count for the one around it.
             if let Some(outer) = s.scopes.last_mut() {
-                outer.channels = true;
+                outer.channels.get_or_insert(first);
             }
         }
         scope.map_or(0., |f| f.measured)
@@ -676,6 +697,12 @@ fn take_status() -> Option<ChannelStatus> {
         if s.plain > 0 {
             s.status = None;
             return None;
+        }
+        // The `*_d` rows set a light by their default after the channel
+        // was given: a keyed or driven channel's own light wins.
+        if let Some(light) = s.anim.as_ref().and_then(|a| a.light) {
+            s.status = None;
+            return Some(light);
         }
         let mixed = crate::value_display::is_mixed();
         s.status.take().map(|status| {
@@ -728,8 +755,13 @@ pub(crate) use crate::value_display::{MIXED, mixed, take_mixed};
 /// The label column for a row whose label is `width` wide, recording it
 /// for the scope's next frame. A label wider than `cap` goes above its
 /// field (UIC-319), so it neither widens the column nor is recorded.
-fn label_column(width: f32, available: f32, cap: f32) -> (f32, Id) {
-    let width = if width > cap { 0. } else { width };
+/// A row a search hides doesn't count (UIC-335).
+fn label_column(ui: &Ui, width: f32, available: f32, cap: f32) -> (f32, Id) {
+    let width = if width > cap || find_rows::unseen(ui) {
+        0.
+    } else {
+        width
+    };
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         if s.scopes.is_empty() {
@@ -762,7 +794,7 @@ pub(crate) struct RowRects {
 /// the light before such a label.
 fn allocate(ui: &mut Ui, label_width: f32, status: bool) -> (RowRects, Id) {
     let width = ui.available_width().max(0.);
-    let (longest, scope) = label_column(label_width, width, layout::label_cap(width));
+    let (longest, scope) = label_column(ui, label_width, width, layout::label_cap(width));
     let cols = layout::panel_layout(width, longest, false, 0.);
     if cols.label_above(label_width) {
         let s = layout::stacked_row(&cols, label_width, status);
@@ -821,7 +853,7 @@ fn allocate_vector_head(ui: &mut Ui, full: f32, name: f32, axis: f32) -> Option<
     if full <= cap {
         return None;
     }
-    let (longest, _) = label_column(axis, width, cap);
+    let (longest, _) = label_column(ui, axis, width, cap);
     let cols = layout::panel_layout(width, longest, false, 0.);
     let height = LABEL_LINE + ROW_HEIGHT + take_extra();
     let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -986,30 +1018,40 @@ pub(crate) fn take_reset() -> bool {
 /// field column's rect (UIC-113), laid out right to left so a number or
 /// dropdown fills it. The response is the label's.
 pub(crate) fn row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-    #[cfg(test)]
-    crate::ui_inventory::row(label);
-    let (rects, response) = frame(ui, Some(label), "");
-    #[cfg(test)]
-    crate::ui_inventory::row_rect(label, rects.field);
-    let (inner, bottom) = in_field(ui, rects.field, add);
-    // A value box with min/max labels draws them under the field
-    // (range_labels::reserve); the row grows to hold them.
-    let below = bottom - rects.row.bottom();
-    if below > 0.5 {
-        ui.add_space(below);
-    }
-    InnerResponse::new(inner, response)
+    find_rows::row(ui, label, |ui| {
+        #[cfg(test)]
+        crate::ui_inventory::row(label);
+        let (rects, response) = frame(ui, Some(label), "");
+        #[cfg(test)]
+        crate::ui_inventory::row_rect(label, rects.field);
+        let (inner, bottom) = in_field(ui, rects.field, add);
+        // A value box with min/max labels draws them under the field
+        // (range_labels::reserve); the row grows to hold them.
+        let below = bottom - rects.row.bottom();
+        if below > 0.5 {
+            ui.add_space(below);
+        }
+        InnerResponse::new(inner, response)
+    })
 }
 
 /// Just the label cell and status circle, for a row the caller lays out
 /// itself inside `ui.horizontal`: allocates up to the field column's left
 /// edge so whatever follows starts in the field column (UIC-111/112).
 pub(crate) fn label_cell(ui: &mut Ui, label: &str) -> Response {
+    label_cell_for(ui, label, label)
+}
+
+/// `label_cell` that a search finds by `words` (UIC-335): for a row with no
+/// label, what its button says.
+pub(crate) fn label_cell_for(ui: &mut Ui, label: &str, words: &str) -> Response {
+    find_rows::take_line(ui, words);
     let status = take_status();
     let width = widgets::text_width(ui, label).ceil();
     // A caller-laid row can't stack its label (UIC-319), so a long one
     // widens the column to the UIC-111 cap and is cut there.
     let (longest, _) = label_column(
+        ui,
         if label.is_empty() { 0. } else { width },
         ui.available_width(),
         f32::INFINITY,
@@ -1103,25 +1145,33 @@ pub(crate) fn field(
 /// A checkbox row: no left label, the box at the field column's start and
 /// its text to the right (UIC-115). Clicking either toggles it.
 pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
-    let (rects, _) = frame(ui, None, "");
-    let row = Row::check(label, label, false);
-    let mut v = Value::Bool(*value);
-    let (mixed, layers) = crate::value_display::take_mixed_layers();
-    let mut response = field(ui, rects.field, &row, &mut v, mixed);
-    if let Value::Bool(on) = v {
-        *value = on;
-    }
-    // MLE-07: a click on a mixed box over several Shader Tree layers
-    // turns it on for all of them.
-    if mixed && layers && response.changed() {
-        *value = true;
-        crate::value_display::note_mixed_commit();
-    }
-    if is_overridden(label) {
-        response = widgets::hover(response, OVERRIDDEN_TIP);
-        revert_menu(&response, label);
-    }
-    response
+    check_with_key(ui, label, label, value)
+}
+
+/// A checkbox with its own key when several rows have the same label (two
+/// falloffs' Use World Transforms).
+pub(crate) fn check_with_key(ui: &mut Ui, key: &str, label: &str, value: &mut bool) -> Response {
+    find_rows::row(ui, label, |ui| {
+        let (rects, _) = frame(ui, None, "");
+        let row = Row::check(key, label, false);
+        let mut v = Value::Bool(*value);
+        let (mixed, layers) = crate::value_display::take_mixed_layers();
+        let mut response = field(ui, rects.field, &row, &mut v, mixed);
+        if let Value::Bool(on) = v {
+            *value = on;
+        }
+        // MLE-07: a click on a mixed box over several Shader Tree layers
+        // turns it on for all of them.
+        if mixed && layers && response.changed() {
+            *value = true;
+            crate::value_display::note_mixed_commit();
+        }
+        if is_overridden(label) {
+            response = widgets::hover(response, OVERRIDDEN_TIP);
+            revert_menu(&response, label);
+        }
+        response
+    })
 }
 
 /// A full-width button with no left label (UIC-116). A trailing "▾" in
@@ -1132,37 +1182,43 @@ pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
 
 /// A panel button with its own key when several rows have the same label.
 pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
-    let (rects, _) = frame(ui, None, "");
-    let row = Row::button(key, label);
-    let mut v = Value::None;
-    field(ui, rects.field, &row, &mut v, false)
+    find_rows::row(ui, label, |ui| {
+        let (rects, _) = frame(ui, None, "");
+        let row = Row::button(key, label);
+        let mut v = Value::None;
+        field(ui, rects.field, &row, &mut v, false)
+    })
 }
 
 /// A panel button with its shortcut, if any, dim at its right end where it
 /// fits (UIC-22).
 pub(crate) fn button_with_hint(ui: &mut Ui, label: &str, hint: Option<&str>) -> Response {
-    #[cfg(test)]
-    crate::ui_inventory::row(label);
-    let (rects, _) = frame(ui, None, "");
-    let id = ui.id().with(("hint-button", label));
-    let response = ui.interact(rects.field, id, Sense::click());
-    let fits = widgets::button_width_for(ui, label, hint) <= rects.field.width();
-    let hint = hint.filter(|_| fits);
-    widgets::paint_button(ui, rects.field, &response, label, hint, false);
-    response
+    find_rows::row(ui, label, |ui| {
+        #[cfg(test)]
+        crate::ui_inventory::row(label);
+        let (rects, _) = frame(ui, None, "");
+        let id = ui.id().with(("hint-button", label));
+        let response = ui.interact(rects.field, id, Sense::click());
+        let fits = widgets::button_width_for(ui, label, hint) <= rects.field.width();
+        let hint = hint.filter(|_| fits);
+        widgets::paint_button(ui, rects.field, &response, label, hint, false);
+        response
+    })
 }
 
 /// A full-width toggle button (UIC-116) that stays lit in the accent
 /// colour while `on` (UIC-23). The caller flips the state on a click.
 pub(crate) fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
-    let (rects, _) = frame(ui, None, "");
-    let response = ui.interact(
-        rects.field,
-        ui.id().with(("toggle-button", label)),
-        Sense::click(),
-    );
-    widgets::paint_button_lit(ui, rects.field, &response, label, None, false, on);
-    response
+    find_rows::row(ui, label, |ui| {
+        let (rects, _) = frame(ui, None, "");
+        let response = ui.interact(
+            rects.field,
+            ui.id().with(("toggle-button", label)),
+            Sense::click(),
+        );
+        widgets::paint_button_lit(ui, rects.field, &response, label, None, false, on);
+        response
+    })
 }
 
 /// A pop-up button (UIC-116, UIC-25): no left label, `shown` across the
@@ -1174,58 +1230,64 @@ pub(crate) fn popup_button<R: Default>(
     shown: &str,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
-    #[cfg(test)]
-    crate::ui_inventory::row(shown);
-    let (rects, _) = frame(ui, None, "");
-    let (inner, _) = in_field(ui, rects.field, |ui| {
-        let combo = crate::controls::dropdown::ComboBox::from_id_salt(id)
-            .width(ui.available_width().max(40.))
-            .height(320.)
-            .truncate()
-            .selected_text(shown)
-            .show_ui(ui, contents);
-        InnerResponse::new(combo.inner.unwrap_or_default(), combo.response)
-    });
-    inner
+    find_rows::row(ui, shown, |ui| {
+        #[cfg(test)]
+        crate::ui_inventory::row(shown);
+        let (rects, _) = frame(ui, None, "");
+        let (inner, _) = in_field(ui, rects.field, |ui| {
+            let combo = crate::controls::dropdown::ComboBox::from_id_salt(id)
+                .width(ui.available_width().max(40.))
+                .height(320.)
+                .truncate()
+                .selected_text(shown)
+                .show_ui(ui, contents);
+            InnerResponse::new(combo.inner.unwrap_or_default(), combo.response)
+        });
+        inner
+    })
 }
 
 /// Joined segments filling the field column (UIC-89; tool properties
 /// only, panels use dropdowns, UIC-113). Returns true when it changed.
 pub(crate) fn segments(ui: &mut Ui, label: &str, index: &mut usize, options: &[&str]) -> bool {
-    let (rects, _) = frame(ui, Some(label), "");
-    let row = Row::segments(label, label, options, 0);
-    let mut v = Value::Choice(*index);
-    field(ui, rects.field, &row, &mut v, false);
-    match v {
-        Value::Choice(i) if i != *index => {
-            *index = i;
-            true
+    find_rows::row(ui, label, |ui| {
+        let (rects, _) = frame(ui, Some(label), "");
+        let row = Row::segments(label, label, options, 0);
+        let mut v = Value::Choice(*index);
+        field(ui, rects.field, &row, &mut v, false);
+        match v {
+            Value::Choice(i) if i != *index => {
+                *index = i;
+                true
+            }
+            _ => false,
         }
-        _ => false,
-    }
+    })
 }
 
 /// A read-only value: plain text in the field column (UIC-113).
 pub(crate) fn value(ui: &mut Ui, label: &str, text: &str) -> Response {
-    let (rects, response) = frame(ui, Some(label), "");
-    let colour = if ui.is_enabled() {
-        theme::text()
-    } else {
-        theme::disabled_text()
-    };
-    let (galley, cut) = widgets::fitted(ui, text, rects.field.width(), colour);
-    let at = pos2(
-        rects.field.left(),
-        rects.field.center().y - galley.size().y / 2.,
-    );
-    ui.painter().galley(at, galley, colour);
-    let field = ui.interact(rects.field, ui.id().with(("value", label)), Sense::hover());
-    let field = if cut {
-        field.on_hover_text(text)
-    } else {
-        field
-    };
-    response | field
+    find_rows::row(ui, label, |ui| {
+        let (rects, response) = frame(ui, Some(label), "");
+        let colour = if ui.is_enabled() {
+            theme::text()
+        } else {
+            theme::disabled_text()
+        };
+        let (galley, cut) = widgets::fitted(ui, text, rects.field.width(), colour);
+        let at = pos2(
+            rects.field.left(),
+            rects.field.center().y - galley.size().y / 2.,
+        );
+        ui.painter().galley(at, galley, colour);
+        let field = ui.interact(rects.field, ui.id().with(("value", label)), Sense::hover());
+        let field = if cut {
+            field.on_hover_text(text)
+        } else {
+            field
+        };
+        response | field
+    })
 }
 
 /// A read-only value row that is also a list row: a click selects it
@@ -1240,39 +1302,41 @@ pub(crate) fn selectable_value(
     primary: bool,
     tooltip: &str,
 ) -> Response {
-    // The band goes under the row, which isn't laid out yet.
-    let band = ui.painter().add(egui::Shape::Noop);
-    let (rects, label_response) = frame(ui, Some(label), tooltip);
-    if selected {
-        let fill = if primary {
-            theme::workspace::primary()
+    find_rows::row(ui, label, |ui| {
+        // The band goes under the row, which isn't laid out yet.
+        let band = ui.painter().add(egui::Shape::Noop);
+        let (rects, label_response) = frame(ui, Some(label), tooltip);
+        if selected {
+            let fill = if primary {
+                theme::workspace::primary()
+            } else {
+                theme::workspace::selected()
+            };
+            ui.painter()
+                .set(band, egui::Shape::rect_filled(rects.row, 0., fill));
+        }
+        let colour = if !ui.is_enabled() {
+            theme::disabled_text()
+        } else if selected {
+            theme::workspace::selected_text()
         } else {
-            theme::workspace::selected()
+            theme::text()
         };
-        ui.painter()
-            .set(band, egui::Shape::rect_filled(rects.row, 0., fill));
-    }
-    let colour = if !ui.is_enabled() {
-        theme::disabled_text()
-    } else if selected {
-        theme::workspace::selected_text()
-    } else {
-        theme::text()
-    };
-    let (galley, _) = widgets::fitted(ui, text, rects.field.width(), colour);
-    let at = pos2(
-        rects.field.left(),
-        rects.field.center().y - galley.size().y / 2.,
-    );
-    ui.painter().galley(at, galley, colour);
-    let row = ui
-        .interact(
-            rects.row,
-            ui.id().with(("selectable-value", label, text)),
-            Sense::click(),
-        )
-        .on_hover_text(tooltip);
-    row | label_response
+        let (galley, _) = widgets::fitted(ui, text, rects.field.width(), colour);
+        let at = pos2(
+            rects.field.left(),
+            rects.field.center().y - galley.size().y / 2.,
+        );
+        ui.painter().galley(at, galley, colour);
+        let row = ui
+            .interact(
+                rects.row,
+                ui.id().with(("selectable-value", label, text)),
+                Sense::click(),
+            )
+            .on_hover_text(tooltip);
+        row | label_response
+    })
 }
 
 /// A checkbox row with its status circle against `default` (UIC-110,
@@ -1284,19 +1348,21 @@ pub(crate) fn check_d(
     default: bool,
     tip: &str,
 ) -> Response {
-    status(*value != default);
-    let (rects, _) = frame(ui, None, "");
-    let row = Row::check(label, label, false).tip(tip);
-    let mut v = Value::Bool(*value);
-    let mut response = field(ui, rects.field, &row, &mut v, false);
-    if let Value::Bool(on) = v {
-        *value = on;
-    }
-    if take_reset() {
-        *value = default;
-        response.mark_changed();
-    }
-    response
+    find_rows::row(ui, label, |ui| {
+        status(*value != default);
+        let (rects, _) = frame(ui, None, "");
+        let row = Row::check(label, label, false).tip(tip);
+        let mut v = Value::Bool(*value);
+        let mut response = field(ui, rects.field, &row, &mut v, false);
+        if let Value::Bool(on) = v {
+            *value = on;
+        }
+        if take_reset() {
+            *value = default;
+            response.mark_changed();
+        }
+        response
+    })
 }
 
 /// A number row with its unit, mini-slider arrows (UIC-53), status circle
@@ -1327,40 +1393,98 @@ pub(crate) fn number_keyed_d<T: egui::emath::Numeric>(
     range: std::ops::RangeInclusive<T>,
     tip: &str,
 ) -> Response {
-    status(value.to_f64() != default.to_f64());
-    set_extra(super::range_labels::extra(
-        range.start().to_f64(),
-        range.end().to_f64(),
-    ));
-    let (rects, label_response) = frame(ui, Some(label), tip);
-    let unit = if T::INTEGRAL && unit == Unit::Scalar {
-        Unit::Count
-    } else {
-        unit
-    };
-    let row = Row::number(key, label, unit, default.to_f64())
-        .range(range.start().to_f64(), range.end().to_f64())
-        .tip(tip);
-    let mut v = Value::Number(value.to_f64());
-    let mut response = field(ui, rects.field, &row, &mut v, false);
-    // The field's text box is placed with `ui.put`, which leaves the
-    // cursor under the field; step back below the whole (taller) row.
-    let short = rects.row.bottom() + ui.spacing().item_spacing.y - ui.cursor().top();
-    if short > 0.5 {
-        ui.add_space(short);
-    }
-    if let Value::Number(n) = v {
-        let n = if T::INTEGRAL { n.round() } else { n };
-        if n != value.to_f64() {
-            *value = T::from_f64(n);
+    let row = Row::number(key, label, unit, default.to_f64()).tip(tip);
+    number_row(ui, row, value, default, range).0
+}
+
+/// `number_d` for a row of a linked group (UIC-56): its field leaves room
+/// for the link button, which the group's first row draws, given the link
+/// as `button`. A click on it picks the next link; its tooltip calls a row
+/// of the group a "field". The caller spreads the edit
+/// ([`linked_edit_mode`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn linked_number_d<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    default: T,
+    unit: Unit,
+    range: std::ops::RangeInclusive<T>,
+    tip: &str,
+    button: Option<&mut LinkMode>,
+) -> Response {
+    let mut row = Row::number(label, label, unit, default.to_f64()).tip(tip);
+    row.linked = true;
+    let (response, field) = number_row(ui, row, value, default, range);
+    if let Some(mode) = button {
+        let rect = widgets::link_cell(field);
+        let id = ui.id().with(("row-link", label));
+        let link = ui.interact(rect, id, Sense::click());
+        #[cfg(test)]
+        crate::ui_inventory::row_rect(&format!("{label} link"), rect);
+        crate::link_mode::paint(ui, &link, *mode);
+        let tip = mode.tip_for("field");
+        if link.on_hover_text(tip).clicked() {
+            *mode = mode.next();
         }
     }
-    if take_reset() {
-        *value = default;
-        response.mark_changed();
-    }
-    let _ = label_response;
     response
+}
+
+/// The link an edit made this frame in a linked group spreads with: the
+/// group's own `mode`, unless Enter came with modifiers (UIC-57).
+pub(crate) fn linked_edit_mode(ui: &Ui, mode: LinkMode) -> LinkMode {
+    ui.input(|i| match i.key_pressed(egui::Key::Enter) {
+        true => LinkMode::for_enter(i.modifiers, mode),
+        false => mode,
+    })
+}
+
+/// A number row (its unit, label and tooltip in `row`); also gives its
+/// field's rect.
+fn number_row<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    mut row: Row,
+    value: &mut T,
+    default: T,
+    range: std::ops::RangeInclusive<T>,
+) -> (Response, Rect) {
+    let label = row.label.clone();
+    find_rows::row(ui, &label, |ui| {
+        status(value.to_f64() != default.to_f64());
+        set_extra(super::range_labels::extra(
+            range.start().to_f64(),
+            range.end().to_f64(),
+        ));
+        let (rects, label_response) = frame(ui, Some(&row.label), &row.tooltip);
+        if let Kind::Number { unit, .. } = &mut row.kind
+            && T::INTEGRAL
+            && *unit == Unit::Scalar
+        {
+            *unit = Unit::Count;
+        }
+        let row = row.range(range.start().to_f64(), range.end().to_f64());
+        let mut v = Value::Number(value.to_f64());
+        let mut response = field(ui, rects.field, &row, &mut v, false);
+        // The field's text box is placed with `ui.put`, which leaves the
+        // cursor under the field; step back below the whole (taller) row.
+        let short = rects.row.bottom() + ui.spacing().item_spacing.y - ui.cursor().top();
+        if short > 0.5 {
+            ui.add_space(short);
+        }
+        if let Value::Number(n) = v {
+            let n = if T::INTEGRAL { n.round() } else { n };
+            if n != value.to_f64() {
+                *value = T::from_f64(n);
+            }
+        }
+        if take_reset() {
+            *value = default;
+            response.mark_changed();
+        }
+        let _ = label_response;
+        (response, rects.field)
+    })
 }
 
 /// A dropdown row (UIC-113) with its status circle against `default` and
@@ -1373,24 +1497,26 @@ pub(crate) fn choice_d<T: PartialEq + Clone>(
     options: &[(T, &str)],
     tip: &str,
 ) -> Response {
-    status(value != default);
-    let (rects, _) = frame(ui, Some(label), tip);
-    let names: Vec<&str> = options.iter().map(|(_, n)| *n).collect();
-    let index = options.iter().position(|(o, _)| o == value).unwrap_or(0);
-    let row = Row::choice(label, label, &names, 0).tip(tip);
-    let mut v = Value::Choice(index);
-    let mut response = field(ui, rects.field, &row, &mut v, false);
-    if let Value::Choice(i) = v
-        && i != index
-        && let Some((o, _)) = options.get(i)
-    {
-        *value = o.clone();
-    }
-    if take_reset() {
-        *value = default.clone();
-        response.mark_changed();
-    }
-    response
+    find_rows::row(ui, label, |ui| {
+        status(value != default);
+        let (rects, _) = frame(ui, Some(label), tip);
+        let names: Vec<&str> = options.iter().map(|(_, n)| *n).collect();
+        let index = options.iter().position(|(o, _)| o == value).unwrap_or(0);
+        let row = Row::choice(label, label, &names, 0).tip(tip);
+        let mut v = Value::Choice(index);
+        let mut response = field(ui, rects.field, &row, &mut v, false);
+        if let Value::Choice(i) = v
+            && i != index
+            && let Some((o, _)) = options.get(i)
+        {
+            *value = o.clone();
+        }
+        if take_reset() {
+            *value = default.clone();
+            response.mark_changed();
+        }
+        response
+    })
 }
 
 /// A plain text row (UIC-113) with its status circle against `default`.
@@ -1414,21 +1540,23 @@ pub(crate) fn text_pick_d(
     names: Vec<String>,
     tip: &str,
 ) -> Response {
-    status(value != default);
-    let (rects, _) = frame(ui, Some(label), tip);
-    let row = Row::text(label, label, default).suggestions(names).tip(tip);
-    let mut v = Value::Text(value.clone());
-    let mut response = field(ui, rects.field, &row, &mut v, false);
-    if let Value::Text(t) = v
-        && t != *value
-    {
-        *value = t;
-    }
-    if take_reset() {
-        *value = default.to_owned();
-        response.mark_changed();
-    }
-    response
+    find_rows::row(ui, label, |ui| {
+        status(value != default);
+        let (rects, _) = frame(ui, Some(label), tip);
+        let row = Row::text(label, label, default).suggestions(names).tip(tip);
+        let mut v = Value::Text(value.clone());
+        let mut response = field(ui, rects.field, &row, &mut v, false);
+        if let Value::Text(t) = v
+            && t != *value
+        {
+            *value = t;
+        }
+        if take_reset() {
+            *value = default.to_owned();
+            response.mark_changed();
+        }
+        response
+    })
 }
 
 /// A note under a page's rows: weak, wrapped text across the panel (not a
@@ -1445,7 +1573,8 @@ pub(crate) fn is_folded(name: &str, folded_by_default: bool) -> bool {
     STATE.with(|s| s.borrow().flipped.contains(name)) != folded_by_default
 }
 
-fn flip(name: &str) {
+/// Folds the section `name` if open, opens it if folded.
+pub(crate) fn flip(name: &str) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         if !s.flipped.remove(name) {
@@ -1464,6 +1593,9 @@ pub(crate) fn section<R>(
     folded_by_default: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    if find_rows::unseen(ui) {
+        return Some(find_rows::section(name, || add(ui)));
+    }
     let folded = is_folded(name, folded_by_default);
     let width = ui.available_width();
     if section_bar(ui, width, name, !folded).clicked() {
@@ -1482,6 +1614,9 @@ pub(crate) fn section_keyed<R>(
     folded_by_default: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    if find_rows::unseen(ui) {
+        return Some(find_rows::section(title, || add(ui)));
+    }
     let folded = is_folded(key, folded_by_default);
     let width = ui.available_width();
     if section_bar(ui, width, title, !folded).clicked() {
@@ -1490,12 +1625,9 @@ pub(crate) fn section_keyed<R>(
     (!folded).then(|| add(ui))
 }
 
-/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
-/// Returns true when clicked.
-pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+/// The fold triangle at the left of a bar in `rect`; returns where the
+/// bar's name starts.
+pub(crate) fn fold_triangle(painter: &egui::Painter, rect: Rect, open: bool) -> f32 {
     let c = pos2(rect.left() + LEFT_MARGIN + 4., rect.center().y);
     let color = theme::weak_text();
     let points = if open {
@@ -1512,8 +1644,18 @@ pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Re
         ]
     };
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    c.x + 9.
+}
+
+/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
+/// Returns true when clicked.
+pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+    let after = fold_triangle(painter, rect, open);
     painter.text(
-        pos2(c.x + 9., rect.center().y),
+        pos2(after, rect.center().y),
         Align2::LEFT_CENTER,
         name,
         TextStyle::Body.resolve(ui.style()),
@@ -1523,6 +1665,22 @@ pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Re
         egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, name)
     });
     response
+}
+
+/// A section's name over its found rows (UIC-335): the bar, which doesn't
+/// fold there.
+pub(super) fn found_section_bar(ui: &mut Ui, name: &str) {
+    let size = vec2(ui.available_width(), SECTION_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+    painter.text(
+        pos2(rect.left() + LEFT_MARGIN, rect.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        TextStyle::Body.resolve(ui.style()),
+        theme::text(),
+    );
 }
 
 /// The sections whose fold differs from their default, for saving.

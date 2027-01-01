@@ -1274,6 +1274,17 @@ pub fn tool_shows_item_channels(tool: crate::Tool) -> bool {
     )
 }
 
+thread_local! {
+    static HIGHLIGHT_LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has asked `Scene::highlighted_render_camera`,
+/// which goes over every item. Speed guards check that a view asks no more
+/// often when the scene has more items.
+pub fn highlight_lookups() -> u64 {
+    HIGHLIGHT_LOOKUPS.get()
+}
+
 impl Scene {
     /// Apply `edit` to item `id`'s camera or light settings.
     pub fn apply_item_channel(&mut self, id: u64, edit: &ItemChannelEdit) -> Result<()> {
@@ -1878,20 +1889,24 @@ impl Scene {
         Ok(())
     }
 
-    /// The render camera: the one chosen with `set_render_camera`, else
-    /// the first camera in the item list. A scene has exactly one while it
-    /// has any camera.
+    /// The render camera: the entered shot's, else its channel's value now
+    /// (render_camera_channel.rs), else the first camera in the item list.
+    /// A scene has exactly one while it has any camera.
     pub fn render_camera(&self) -> Option<u64> {
-        self.render_camera
-            .filter(|id| self.items.iter().any(|i| i.id == *id && i.camera.is_some()))
+        let camera = |id: &u64| self.items.iter().any(|i| i.id == *id && i.camera.is_some());
+        let shot = self.shots.active.as_ref().and_then(|a| a.camera);
+        shot.filter(camera)
+            .or_else(|| self.render_camera.filter(camera))
             .or_else(|| self.items.iter().find(|i| i.camera.is_some()).map(|i| i.id))
     }
 
     /// The render camera to highlight in the viewport and Items list
     /// (Operandi addition, Jason 2026-12-22): the render camera when the
     /// scene has two or more cameras. With one camera there is no choice
-    /// to show, so nothing is highlighted.
+    /// to show, so nothing is highlighted. It goes over every item, so a
+    /// loop over items asks once, before the loop.
     pub fn highlighted_render_camera(&self) -> Option<u64> {
+        HIGHLIGHT_LOOKUPS.set(HIGHLIGHT_LOOKUPS.get() + 1);
         let cameras = self.items.iter().filter(|i| i.camera.is_some());
         if cameras.take(2).count() < 2 {
             return None;
@@ -1903,7 +1918,11 @@ impl Scene {
         if !self.items.iter().any(|i| i.id == id && i.camera.is_some()) {
             return Err("Choose a camera".into());
         }
-        self.render_camera = Some(id);
+        // Inside a shot with a camera the pick lasts until the shot is left.
+        match self.shots.active.as_mut().and_then(|a| a.camera.as_mut()) {
+            Some(shot) => *shot = id,
+            None => self.render_camera = Some(id),
+        }
         Ok(())
     }
 

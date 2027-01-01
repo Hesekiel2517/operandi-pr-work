@@ -31,7 +31,10 @@
 //! no source (bevel/extrude cuts, new polygons) are refused while a map holds
 //! values there, exactly as for the M2 Edge commands. New points made from a
 //! selected point copy its point records (weights, morphs, point UVs).
-use crate::edge_commands::{CornerBlend, OutFace, finish, rebuild, weld, weld_keeping, weld_with};
+use crate::edge_commands::{
+    CornerBlend, OutFace, Welded, finish, rebuild, weld, weld_keeping, weld_traced, weld_with,
+};
+use crate::edges::bad_edge_work::BadEdgeWork;
 use crate::polygons::vertex_curve_points as curve_points;
 use crate::{EdgeCommand, Face, Mesh, PolygonRepresentation, Result};
 use glam::DVec3;
@@ -125,12 +128,19 @@ impl VertexCommand {
     }
 }
 
-/// Validated, de-duplicated selection in selection order.
+/// Validated, de-duplicated selection in selection order, on a mesh with no
+/// bad edges.
 pub(super) fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
-    mesh.validate()?;
     if !mesh.attributes.extrude_edge_uses.is_empty() {
+        mesh.validate()?;
         return Err(format!("{what} needs consistent winding; use Align first"));
     }
+    ordered_points(mesh, selected, what)
+}
+
+/// [`ordered`] for a tool that works on a mesh with bad edges (#3109).
+fn ordered_points(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
+    mesh.validate()?;
     let mut out = Vec::new();
     // Flags, not a walk of `out` for every point: every vertex command
     // comes through here, and a whole-mesh selection made it quadratic.
@@ -157,16 +167,21 @@ pub fn vertex_command_geometry(
     command: VertexCommand,
 ) -> Result<(Mesh, Vec<u32>)> {
     let what = command.label();
-    // CMD-V-01: Merge with nothing selected works on every point and puts
-    // each group at its average.
-    if let VertexCommand::Merge { distance, options } = command
-        && selected.is_empty()
-    {
-        let all: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
-        let sel = ordered(mesh, &all, what)?;
-        return merge(mesh, &sel, distance, options);
-    }
-    let sel = ordered(mesh, selected, what)?;
+    let sel = if let VertexCommand::Merge { .. } = command {
+        // CMD-V-01: Merge with nothing selected works on every point and
+        // puts each group at its average. Bad edges make no difference to it
+        // (BED-56, BED-64).
+        let all: Vec<u32>;
+        let points = if selected.is_empty() {
+            all = (0..mesh.vertices.len() as u32).collect();
+            &all[..]
+        } else {
+            selected
+        };
+        ordered_points(mesh, points, what)?
+    } else {
+        ordered(mesh, selected, what)?
+    };
     match command {
         VertexCommand::Split => split(mesh, &sel),
         VertexCommand::SplitEdge => split_edge(mesh, &sel),
@@ -454,18 +469,31 @@ fn merge(
     if groups.is_empty() {
         return Ok((mesh.clone(), Vec::new()));
     }
-    let (mut out, remap) = weld_with(mesh, &groups, options.keep_small, "Merge")?;
+    Ok((weld_merged(mesh, &groups, options)?.mesh, Vec::new()))
+}
+
+/// Merge's weld: each group becomes one point at its position.
+fn weld_merged(mesh: &Mesh, groups: &[(Vec<u32>, DVec3)], options: MergeOptions) -> Result<Welded> {
+    let mut out = weld_traced(mesh, groups, options.keep_small, "Merge")?;
     // Morphs: each group's mean (MRF-45).
     let means: Vec<_> = groups.iter().map(|(g, _)| (&g[..], None)).collect();
-    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &means);
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out.mesh, &out.points, &means);
     if options.merge_uvs {
         let merged: Vec<u32> = groups
             .iter()
-            .filter_map(|(members, _)| remap[members[0] as usize])
+            .filter_map(|(members, _)| out.points[members[0] as usize])
             .collect();
-        share_matching_uvs(&mut out, &merged);
+        share_matching_uvs(&mut out.mesh, &merged);
     }
-    Ok((finish(out, "Merge")?, Vec::new()))
+    out.mesh = finish(out.mesh, "Merge")?;
+    Ok(out)
+}
+
+/// JC-24: chosen `pairs` joined as Merge joins points that are close.
+pub(crate) fn join_pairs(mesh: &Mesh, pairs: &[(Vec<u32>, DVec3)]) -> Result<Welded> {
+    let points: Vec<u32> = pairs.iter().flat_map(|(p, _)| p).copied().collect();
+    ordered(mesh, &points, "Join at Center")?;
+    weld_merged(mesh, pairs, MergeOptions::default())
 }
 
 /// The polygons around point `v` in fan order, with each one's corner of `v`.
@@ -1197,6 +1225,8 @@ fn corner_cut_full(
     // The smallest open fan (a border point) that is cut: Vertex Extrude
     // needs two polygons (VE03), Vertex Bevel cuts a lone corner (VX-B03).
     min_open: usize,
+    // Vertex Bevel keeps polygons its cuts leave without area (VX-B17).
+    keep_flat: bool,
     mut cap: impl FnMut(&FanCut, &mut Vec<DVec3>, &mut Vec<OutFace>) -> Result<()>,
 ) -> Result<(Mesh, Vec<u32>, Vec<usize>)> {
     let mut faces = source_faces(mesh)?;
@@ -1314,7 +1344,10 @@ fn corner_cut_full(
         // Points the cap made (rounding) take the cut point's records.
         copies.extend((first_new as u32..vertices.len() as u32).map(|id| (id, v)));
     }
-    let out = rebuild(mesh, vertices, faces, &copies, what)?;
+    let mut out = rebuild(mesh, vertices, faces, &copies, what)?;
+    if keep_flat {
+        crate::ring_shape::admit_flat_polygons(&mut out);
+    }
     let set: BTreeSet<u32> = sel.iter().copied().collect();
     let cleaned = crate::mesh_cleanup::remove_unreferenced(&finish(out, what)?, Some(&set))?;
     let cuts = cuts
@@ -1911,7 +1944,7 @@ pub fn vertex_bevel_selecting(
     weights: Option<&[f64]>,
     picked: bool,
 ) -> Result<(Mesh, Vec<u32>)> {
-    let sel = ordered(mesh, selected, "Vertex Bevel")?;
+    let sel = ordered_points(mesh, selected, "Vertex Bevel")?;
     if !inset.is_finite() || inset < 0. {
         return Err("Vertex Bevel Inset must be a finite distance of 0 or more".into());
     }
@@ -1925,12 +1958,25 @@ pub fn vertex_bevel_selecting(
         return Ok((mesh.clone(), sel));
     }
     let distance = |v: u32| inset * weights.map_or(1., |w| w[v as usize]);
+    let ends: BTreeSet<u32> = sel.iter().copied().collect();
+    if let Some(ready) =
+        BadEdgeWork::start(mesh, &ends, &BTreeSet::new(), &distance, "Vertex Bevel")?
+    {
+        if round_level > 0 {
+            ready.refuse_beside_a_third_polygon()?;
+        }
+        let weights = ready.weights(weights);
+        let (mesh, weights) = (&ready.mesh, weights.as_deref());
+        let (out, made) = vertex_bevel_selecting(mesh, &sel, inset, round_level, weights, picked)?;
+        return ready.finish_vertex_bevel(out, made);
+    }
     let (cut, cuts, survivors) = corner_cut_full(
         mesh,
         &sel,
         &distance,
         "Vertex Bevel",
         1,
+        true,
         |fan, vertices, faces| bevel_cap(mesh, fan, round_level as usize, vertices, faces),
     )?;
     // CM-08/21 (#1868): then the selected inner points of curves, shared
@@ -2051,6 +2097,7 @@ pub fn vertex_extrude_weighted(
         &|v| width * w(v),
         "Vertex Extrude",
         1,
+        false,
         |fan, vertices, faces| {
             let (v, ring, fan_faces, uvs) = (fan.point, fan.ring, fan.templates, fan.uvs);
             if !fan.closed && ring.len() < 2 {
@@ -2769,7 +2816,7 @@ impl crate::Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Make Polygon")?
             .id;
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;

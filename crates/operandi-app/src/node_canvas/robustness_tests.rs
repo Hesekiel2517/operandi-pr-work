@@ -828,6 +828,7 @@ fn frame(
                 style,
                 nav: &SimpleNav,
                 accepts: &accepts,
+                refuses: None,
                 tool: None,
                 outside_wire: None,
                 pinned: None,

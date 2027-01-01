@@ -19,7 +19,7 @@ The user guide's page for people installing kits is
 | 2 | add commands made of command lines Operandi already runs | [Kit commands](guide/src/kits/commands.md) |
 | 2 | run a Python part: commands, timers, mesh operations, permissions (`[python]`, `[[python.command]]`) | [Kit API 2: a Python part](#kit-api-2-a-python-part) |
 | 2 | add entries to a Kits menu, panels with values, buttons and pictures, and views (`[[menu]]`, `[[panel]]`, `[[view]]`) | [Kit menus and panels](guide/src/kits/ui.md), [Kit UI](#kit-ui-menu-and-panel-api-2) |
-| 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot | [Renderers](guide/src/kits/renderers.md), [The render snapshot](guide/src/kits/ors.md) |
+| 3 | add an outside renderer to the Render item's **Renderer** choice, run by a helper program that reads a render snapshot, or by a command of the kit | [Renderers](guide/src/kits/renderers.md), [The render snapshot](guide/src/kits/ors.md) |
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
@@ -67,10 +67,12 @@ when it has a command: kit commands and Python run any command line.
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
 | Panels | Yes | `[[panel]]` | `kits/kit_manifest.rs` |
 | Views | Yes | `[[view]]` | `kits/kit_manifest.rs` |
+| Update source for a renderer kit | Yes | `[kit]` | [`update_repo`](guide/src/kits/packaging.md#renderer-kit-updates) in `kits/kit_manifest.rs` |
 | Outside renderers | Yes | `[[renderer]]` | `kits/kit_render.rs` |
 | Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
 | Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
 | Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
+| Shading Models of the Material | Yes | `[[material]]` | `materials/shading_panel/kit_shading.rs` |
 | Material board nodes and port types | Yes | `[[material]]` | `nodes/kit_links.rs` |
 | Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | Channel drivers and Schematic channel modifiers | Yes | `[[channel_driver]]` | `kits/kit_driver_package.rs` |
@@ -83,7 +85,7 @@ when it has a command: kit commands and Python run any command line.
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C or C++ (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C, C++ or Rust (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs`, for Rust kits `crates/operandi-kit` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
 | Falloff kinds | Yes | `[[falloff]]` | `kits/kit_falloffs.rs`, `kits/kit_falloff_weights.rs`, `meshops/meshop_kit_falloff.rs`, app `deformers/kit_falloff_panel.rs`, `viewport/kit_falloff_view.rs` |
@@ -91,6 +93,8 @@ when it has a command: kit commands and Python run any command line.
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 | Bake items | No | - | `render/bake_items/mod.rs` |
+| Point operator kinds | No | - | `duplication/point_op.rs` |
+| Stored macros | No | - | `commands/macro_file.rs` |
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
@@ -118,7 +122,8 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | `vertex_maps_changed` | `operandi.uvMap.select` | - |
 | Current morph and colour maps | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. No setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
+| Images | `image.list` | - | `operandi.clip.rename` | No event. Which image is picked in the Images panel can't be read. |
+| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. `operandi.render.showItem` selects the Render item; no setter for the layers. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
 | Render output settings | `render_outputs_get()` | `material_changed` | `render_output_set()` | - |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
@@ -137,15 +142,22 @@ row's code has moved. It can't notice new state by itself.
 | Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
 | 3D view camera | `views()` | `view_changed` | `viewport.fit` | A script can frame the view but not place or turn its camera. |
 | 3D view shading and display options | `views()` | `view_changed` | `view3d.shadingStyle` | Only the shading style's name is read and heard: none of the display options (MCP view_set sets them). |
+| A Camera view's 2D Pan/Zoom | `enabled()` | - | `operandi.view3d.panZoom2d` | No event. Whether it is on can be read, but not how far it is zoomed or where. |
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
 | Layout | `layout()` | `layout_changed` | `layout.restore` | - |
+| Properties' picked tabs | - | - | - | The window owns the picked tabs, like the panel's layout. `operandi.render.showItem` picks one of the Render item's. |
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
-| Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| The Sculpt HUD, shown or hidden | `enabled()` | - | `operandi.sculpt.hud` | No event. |
+| Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
+| Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
+| Renderer kit updates in Preferences | - | - | `operandi.kit.get` | No event or query. Only the user can opt into daily checks or confirm an update. |
+| A live renderer's progress in a 3D view | - | - | - | No event. The line in the view shows it, and scripts can't read it. Its on and off is a preference. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
+| Macro recorder, on or off | `enabled()` | - | `macro.record` | No event. The recorded lines can't be read; `macro.saveRecorded` writes them to a file. |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
 | Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
 
@@ -203,7 +215,9 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
+| [`examples/kits/procedural_volume`](../examples/kits/procedural_volume) | A volume from Python: a noise cloud written with `operandi.write_vdb` and shown by a VDB Volume (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
+| [`examples/kits/dot_render`](../examples/kits/dot_render) | A renderer that runs a kit command instead of a helper program (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
 
@@ -277,6 +291,8 @@ They now live here:
 | `crates/operandi-core/src/commands/command_runtime.rs` | `Registry::register_kit` / `unregister_kit`, the API 2 name rule |
 | `crates/operandi-core/src/interchange/mod.rs` | `import` hands kit file types to the table |
 | `crates/operandi-core/src/kits/kit_render.rs` | The renderer table (built-ins and kits), helper protocol 2 |
+| `crates/operandi-core/src/kits/kit_render_job.rs` | Renderers that run a kit command: the job folder, the scene kept for a frame |
+| `crates/operandi-core/src/kits/kit_live_command.rs` | The same renderers drawing live: the session folder, its orders and report |
 | `crates/operandi-core/src/kits/render_snapshot.rs` | The ORS snapshot format: writer, reader, output names |
 | `crates/operandi-core/src/kits/render_renderer.rs` | `operandi.render.renderer`, `renderers`, `snapshot` |
 | `crates/operandi-cycles/src/snapshot.rs` | Building a snapshot from the Cycles hand-off's own data (KIT-2) |
@@ -288,6 +304,7 @@ They now live here:
 | `crates/operandi-app/src/kits/kit_ui.rs` | The Kits menu, kit panels as palettes |
 | `crates/operandi-app/src/kits/kit_view.rs` | Kit views (`[[view]]`) in view areas |
 | `crates/operandi-python/` | Kits' Python parts, the `operandi` module |
+| `crates/operandi-app/src/graphics/kit_raymarch_gpu.rs` | The ray marched surfaces (`sdf`) of kit item drawings in the 3D view (sphere tracing, half resolution while moving) |
 | [operandi-kit-plasticity](https://github.com/operandi3d/operandi-kit-plasticity), [operandi-kit-octane](https://github.com/operandi3d/operandi-kit-octane) | Bridge kits with Python parts, panels and views (API 2), in their own repositories |
 | `assets/macos/opkit-document-type.plist` | The `.opkit` file type on macOS |
 | `scripts/package-kit.sh` | Packaging |
@@ -361,7 +378,7 @@ Operandi puts `<kit>/<path>` on `sys.path`, imports the module named like
 the kit's id and calls its `start(kit)` (`kit.id`, `kit.name`,
 `kit.folder`). Turning it off calls `stop()` and ends its timers.
 `operandi.kit.reload` and `operandi.kit.install replace:true` start it
-again.
+again, with every module of its package read anew.
 
 **Commands.** Each `[[python.command]]` is the line `<id>.<name> arg:value...`
 (typed, or `operandi.run` from a script, where it runs once the script ends). It calls
@@ -474,7 +491,12 @@ onto its input), `operandi-python/src/operandi_mesh.py` (Python),
 `op_mesh_evaluate_<name>` in a native library; the worker side is
 `operandi-kit-worker/src/native/mesh.rs`). Guides:
 [Whole meshes](guide/src/kits/mesh-packet.md),
-[Tools in C or C++](guide/src/kits/native-tools.md). The native part
+[Tools in C or C++](guide/src/kits/native-tools.md),
+[Tools in Rust](guide/src/kits/rust-tools.md). `crates/operandi-kit` is the
+Rust library over the same C interface (safe `Call`, `Mesh` and `Edit`, and
+`export!`, which writes the exported functions); it depends only on
+`operandi-kit-api` without its `wire` feature, so a kit builds with no
+other crate. The native part
 (API 4.1) is experimental: it may change until it is declared stable, and
 kit makers should expect to build again. A kit hands over the
 `OP_MESH_EVALUATE_REVISION` it was built for in `op_kit_open`, and one
@@ -508,6 +530,56 @@ other host. `folders` start with `{cache}`, `{data}`, `{documents}`,
 and in `operandi.kit.list`. Python isn't sandboxed: this is the kit's promise,
 which the person weighs when trusting it; a kit that reaches further
 breaks the contract.
+
+**Volumes.** A kit makes a volume by writing a `.vdb` file that an
+ordinary VDB Volume item shows (its File, the `vdbFile` channel). Python
+writes one with:
+
+```python
+written = operandi.write_vdb(
+    path,                  # inside the kit's [permissions] folders
+    (nx, ny, nz),          # voxels per axis
+    (x, y, z),             # corner of voxel (0, 0, 0), metres
+    0.05,                  # voxel size, metres
+    {"density": d, "temperature": t, "vel": ("vec3", v)},
+    cutoff=1e-3,           # leaves with no voxel further than this from 0 are left out
+    serve=False,           # True: also serve_volume, so the viewport doesn't read the file back
+)                          # bytes written
+operandi.serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3)
+operandi.forget_volume(path)
+```
+
+A grid is any buffer of float32 values (a numpy array, `array('f')`,
+`bytes`; float64 buffers are converted): `nx*ny*nz` values, x fastest,
+then y, then z, or three per voxel for a `("vec3", buffer)` grid. Names
+are free; `density`, `temperature`, `flame`, `fuel`, `sdf`, `vel` and
+`Cd` are the usual ones, and the VDB Volume picks its density and
+temperature grids by name. Wrong lengths, a non-finite origin or voxel
+size, more than 2^24 voxels (256³, the smoke solver's cap) or a name
+not ending in `.vdb` raise `ValueError`; a path outside the kit's folders
+raises `PermissionError`; nothing is written then. Missing folders are
+made. The file is written under a temporary name and renamed, and the
+GIL is released while it is compressed and written. `kit.folders` (the
+`kit` that `start(kit)` gets) lists the kit's folders expanded on this
+computer. Scripts outside kits may write anywhere for now (provisional).
+A VDB Volume showing a file looks at it again at most every 250 ms and
+reads it again when its size or time changed, keeping the old voxels on
+screen meanwhile.
+
+`serve_volume` (same arguments and checks) hands the voxels to the
+viewport from memory under `path` without writing the file, and
+`write_vdb(..., serve=True)` does both: the viewport shows them at once,
+without reading the file back (unzipping a 128³ file takes longer than
+writing it). A kit can serve while a slider is dragged and write once on
+release; until then Cycles and export see the last written file.
+Operandi keeps a copy until `forget_volume(path)`, until the path is
+served again, or until the kit is turned off (all its paths are
+forgotten then); a kit serves at most 64 paths at once (enough for a
+sequence's read-ahead), the oldest is forgotten first. Served voxels
+count against the VDB Volume's Max Memory like a read file. Only float
+grids are served; the viewport doesn't draw vec3 grids. The example kit
+[`examples/kits/procedural_volume`](../examples/kits/procedural_volume)
+uses all of it.
 
 **Licences.** The Python part runs inside Operandi, so it must be
 GPL-compatible (MIT, BSD, Apache-2.0, LGPL, GPL).
@@ -549,7 +621,8 @@ following the render subdivision; `null` is a point or corner without a
 value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
-matrix, cheap enough for a bridge that sends moves on every tick. It always
+matrix, where links, constraints and expressions put them, cheap enough for
+a bridge that sends moves on every tick. It always
 reads the current document and ignores the full-snapshot arguments `time`,
 `geometry`, `matrices` and `lxo`.
 `time:<seconds>` (Python `time=`) reads the scene
@@ -570,6 +643,25 @@ write them back. Without `lxo:true` a scene that has them answers only
 `lxo_kept` {source (the file's name), items (how many)}, so a polling
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
+
+**Reading actions.** `operandi.actor.query` lists the actors, their actions
+and which one plays. The query `operandi.action.query action:<id>` answers
+one action's channels with their keys and, with `frames:0,12,24`, their
+values, as the action plays them (its Interpolation included), whether it
+plays or not. Nothing is switched, so there is no undo step and no event. The
+rows have the fields of `operandi.anim.query` without `now`, `pending` and
+`shadow`, plus `from`: `action`, `scene` (the keys outside every action show
+through) or `setup`. `value` is what a channel without keys holds.
+`action:none actor:<id>` reads the animation outside every action, also while
+an action hides it. With `channels:` each named channel answers, held or not;
+without, only what the action holds. An edit without a key isn't in an action
+yet. An item in two actors shows what the first one plays; the answer is the
+asked action's own, without the driven actions that play over it. With
+action layers on, `values` is what all of them play
+and `keys` are the active layer's (its id is in `layer`), as in
+`operandi.anim.query`. `layer:none` answers the action without its layers,
+`layer:<id>` what one layer holds (`from` is then `layer`, or `none` for a
+named channel it doesn't hold). Code: `operandi-core/src/anim/actors/action_query.rs`.
 
 **What only the window knows.** `operandi.views()` answers every 3D view,
 `pick(point, view)` what is under a point of one (or under the pointer),
@@ -761,7 +853,9 @@ changes (once the pointer is let go), so the panel applies itself.
   command.
 - **Views.** A `[[view]]` is a kind of view-area panel, like the 3D
   and UV views: while its kit is on, every view area's content arrow
-  lists it by its label, and the slot docks, tabs, tears off and saves
+  lists it by its label, a viewport zone offers it on its strip and in
+  its panel menu (`operandi.layout.zone zone:lower show:{Kit View
+  <kit>.<id>}`; `window_layout/zone_kit_views.rs`), and the slot docks, tabs, tears off and saves
   with the layout (kind `Kit View <kit>.<id>`; with the kit off it says
   so and keeps its place). It shows `image` (a file in the kit's
   folders, loaded again whenever it changes) with zoom about the pointer
@@ -939,6 +1033,9 @@ changes (once the pointer is let go), so the panel applies itself.
   - `settings_changed` goes only to the kit whose settings they are, from
     its Preferences page, `pref.value`, Reset or its own code
     (`operandi.settings`). Its cause is `edit` or `kit:<id>`.
+  - `render_settings_changed` says which of the Render item's rows changed:
+    the renderer picked, a kit renderer's own settings (by renderer and
+    key), or any other row. Undo and redo tell it too.
   - Only the app looks for changes: `on` raises `CommandError` in the
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.
@@ -993,6 +1090,11 @@ does the rest.
   `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
   `item.channel` also sets the fields of an API 4 kit's data on an item
   (`<package>.<field>`), which it could only read before.
+  A channel row with [`create`](guide/src/kits/forms-and-keys.md#rows-that-add-their-channel)
+  (core `kit_channel_rows.rs`, app `kit_channel_row_ui.rs`) adds its own
+  user channel on the first change, through `operandi.rig.userChannelAdd`
+  and `userChannelSet` in one undo step. Lights hand theirs to renderers
+  as `user_channels` in the render snapshot and `operandi.scene.snapshot`.
   A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
   adds buttons to Material Ref and can match an active renderer id.
   API 3 renderer kits can also bind [inline fields](guide/src/kits/forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer)

@@ -55,9 +55,17 @@ pub(super) struct RawItem {
     pub(super) kind: String,
     pub(super) name: String,
     pub(super) visible_name: Option<String>,
+    /// Its own identifier in the file (`UNIQ`), which a Mesh Layer names
+    /// (LMO-09).
+    pub(super) ident: Option<String>,
     pub(super) channels: BTreeMap<String, Value>,
+    /// Of an environment and its material: the channels whose value here is
+    /// marked as not the one that counts (LEV-31).
+    pub(super) unset: std::collections::BTreeSet<String>,
     /// (graph, target reference, ordinal)
     pub(super) links: Vec<(String, u32, u32)>,
+    /// Time markers (`TMRK`): start and end in seconds.
+    pub(super) markers: Vec<[f64; 2]>,
     /// User channels (`UCHN`, LXA-100), in file order.
     pub(super) user: Vec<super::user_channels::UserDef>,
     /// Gradient channels (`GRAD`): channel name → envelope (LXA-33/110).
@@ -66,9 +74,27 @@ pub(super) struct RawItem {
     pub(super) grad_forms: BTreeMap<String, super::actions::GradForm>,
     /// Item tags (`ITAG`): tag id → text (schematic places, SC-90).
     pub(super) tags: BTreeMap<String, String>,
+    /// Channels kept in a data block (`BCHN`): name → block number (LMO-50).
+    pub(super) blocks: BTreeMap<String, u32>,
+    /// Its lists (`ACHN`): the setting, and the number of the `ARRY` that
+    /// holds the values (LMO-112).
+    pub(super) lists: BTreeMap<String, u32>,
 }
 
 impl RawItem {
+    /// Whether this is an environment or its material.
+    pub(super) fn is_sky(&self) -> bool {
+        matches!(self.kind.as_str(), "environment" | "envMaterial")
+    }
+
+    /// Remembers a sky channel stored with type `kind` that only holds a
+    /// place for the value (LEV-31).
+    fn note_unset(&mut self, name: &str, kind: u16) {
+        if self.is_sky() && kind & super::actions::PLACEHOLDER != 0 {
+            self.unset.insert(name.to_owned());
+        }
+    }
+
     /// The name shown for the item: its own, else its display name.
     pub(super) fn label(&self) -> String {
         if self.name.is_empty() {
@@ -111,6 +137,15 @@ pub(super) struct Extras {
     pub(super) files: Vec<super::texture_import::FileReference>,
     /// Text records that weren't UTF-8 (read as Windows-1252).
     pub(super) not_utf8: usize,
+    /// A dynamics simulation Modo cached with the scene (`BAKE` chunks).
+    pub(super) sim_cache: super::sim_cache_import::SimCache,
+    /// The picks of selections on Mesh Operations (`DATA`), by number.
+    pub(super) blocks: BTreeMap<u32, super::mesh_op_selection_import::Picks>,
+    /// The values of the items' lists of numbers (`ARRY`), by number.
+    pub(super) lists: BTreeMap<u32, Vec<f64>>,
+    /// The mesh items some polygons of which were skipped, so the file's
+    /// polygon and edge numbers aren't ours.
+    pub(super) gaps: BTreeSet<u32>,
 }
 
 #[derive(Default)]
@@ -124,6 +159,8 @@ struct Layer {
     /// Global polygon index of each polygon of the latest POLS chunk
     /// (`None` for a skipped polygon type).
     latest: Vec<Option<usize>>,
+    /// Polygons were skipped, so the ones after them have other numbers.
+    gaps: bool,
     /// Per map name: point values (VMAP) and (point, polygon) values (VMAD).
     point_uvs: BTreeMap<String, BTreeMap<u32, DVec2>>,
     corner_uvs: BTreeMap<String, BTreeMap<(u32, usize), DVec2>>,
@@ -189,7 +226,11 @@ pub(super) fn read(
     if let Some(shaders) = shaders {
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
-        candidate.scene.shader_tree = shaders.tree.into();
+        if let Some(tree) = shaders.tree {
+            candidate.scene.shader_tree = tree.into();
+        }
+        let Candidate { scene, report } = &mut candidate;
+        super::environment_import::add(scene, shaders.environments, report);
         super::texture_import::place(&mut candidate, shaders.source, shaders.made)?;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
@@ -277,6 +318,22 @@ fn read_item(
         let mut s = Reader::new(sub.data, sub.offset);
         match &sub.id {
             b"VNAM" => item.visible_name = Some(s.string(c)?),
+            b"UNIQ" => item.ident = Some(s.string(c)?),
+            // AF-13: what follows the two times isn't worked out. Only an
+            // actor's and its actions' are used; the others stay counted.
+            b"TMRK" if matches!(item.kind.as_str(), "group" | "actionclip") => {
+                if let (Ok(start), Ok(end)) = (s.f32(), s.f32()) {
+                    item.markers.push([start, end]);
+                }
+            }
+            b"BCHN" => {
+                let name = s.string(c)?;
+                item.blocks.insert(name, s.u32()?);
+            }
+            b"ACHN" => {
+                let name = s.string(c)?;
+                item.lists.insert(name, s.u32()?);
+            }
             b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
             b"GRAD" => {
                 let (name, _) = s.text(c)?;
@@ -323,6 +380,7 @@ fn read_item(
                 let kind = s.u16()?;
                 if let (Some(name), Some(v)) = (names.get(index), value(&mut s, kind, c)?) {
                     c.charge(name.len() + CHANNEL_COST)?;
+                    item.note_unset(name, kind);
                     item.channels.insert(name.clone(), v);
                 }
             }
@@ -343,7 +401,9 @@ fn read_item(
                     let Some(v) = value(&mut s, kind, c)? else {
                         break;
                     };
-                    item.channels.insert(format!("{base}.{component}"), v);
+                    let name = format!("{base}.{component}");
+                    item.note_unset(&name, kind);
+                    item.channels.insert(name, v);
                 }
             }
             // Display, rig and package records don't change
@@ -473,6 +533,18 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             b"ACTN" => {
                 extras.not_utf8 += super::actions::read(ch, &names, &mut extras.actions, c)?;
             }
+            b"DATA" => match super::mesh_op_selection_import::read_block(&mut r, c)? {
+                Some((number, picks)) => _ = extras.blocks.insert(number, picks),
+                None => *skipped_chunks.entry("DATA".into()).or_default() += 1,
+            },
+            b"ARRY" => match super::mesh_op_list_import::read(&mut r, c)? {
+                Some((number, list)) => _ = extras.lists.insert(number, list),
+                None => *skipped_chunks.entry("ARRY".into()).or_default() += 1,
+            },
+            b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
+            b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
+                super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
+            }
             other => {
                 *skipped_chunks
                     .entry(String::from_utf8_lossy(other).into_owned())
@@ -480,23 +552,43 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
         }
     }
+    let gaps = layers.iter().filter(|l| l.gaps).filter_map(|l| l.item);
+    extras.gaps = gaps.collect();
+    note_skipped(
+        &mut report,
+        extras.not_utf8,
+        (skipped_types, &skipped_chunks, &skipped_records),
+    );
+    Ok((layers, items, extras, report))
+}
+
+/// Lists what was read but not used: polygons, chunks and records, by name.
+fn note_skipped(
+    report: &mut Report,
+    not_utf8: usize,
+    (skipped_types, skipped_chunks, skipped_records): (
+        usize,
+        &BTreeMap<String, usize>,
+        &BTreeMap<String, usize>,
+    ),
+) {
     if report.producer.is_empty() {
         report.producer = "Unknown producer".into();
     }
-    for (id, n) in &skipped_chunks {
+    for (id, n) in skipped_chunks {
         report
             .omissions
             .insert(format!("{id} chunks (not modelling)"), *n);
     }
-    for (id, n) in &skipped_records {
+    for (id, n) in skipped_records {
         report
             .omissions
             .insert(format!("{id} records not imported"), *n);
     }
-    if extras.not_utf8 > 0 {
+    if not_utf8 > 0 {
         report.notes.push(format!(
             "{} text records weren't UTF-8 and were read as Windows-1252",
-            extras.not_utf8
+            not_utf8
         ));
     }
     if skipped_types > 0 {
@@ -505,7 +597,6 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             skipped_types,
         );
     }
-    Ok((layers, items, extras, report))
 }
 
 fn geometry(
@@ -578,11 +669,23 @@ fn polygons_chunk(
         _ => None,
     };
     layer.latest.clear();
-    if &kind == b"HCRV" && hermite_curves(r, layer, c)? {
+    let curve = match &kind {
+        b"HCRV" => Some(crate::curves::CurveKind::Curve {
+            start_control: false,
+            end_control: false,
+        }),
+        b"LINE" => Some(crate::curves::CurveKind::Line),
+        b"BCRV" => Some(crate::curves::CurveKind::Bezier),
+        _ => None,
+    };
+    if let Some(curve) = curve
+        && curves(r, layer, curve, c)?
+    {
         return Ok(());
     }
     if representation.is_none() {
-        // Curves (BCRV, CURV, BEZR), text, bones and other types
+        layer.gaps = true;
+        // Curves (CURV, BEZR), closed lines, text, bones and other types
         // don't share the face record layout (a B-spline curve
         // stores more after its count), so their records aren't
         // parsed: the whole chunk is skipped and named in the
@@ -595,7 +698,9 @@ fn polygons_chunk(
     }
     while !r.done() {
         c.check("polygons")?;
-        let n = (r.u16()? & 0x3ff) as usize;
+        // The whole word is the corner count (LXI-Q01): CAD polygons can
+        // have thousands of corners.
+        let n = r.u16()? as usize;
         let mut corners = Vec::with_capacity(n);
         for _ in 0..n {
             let v = r.vx()?;
@@ -644,7 +749,8 @@ fn tag_chunk(
     }
     while !r.done() {
         let polygon = r.vx()? as usize;
-        let tag = r.u16()? as usize;
+        // An index like the polygon's: four bytes from 0xFF00 on.
+        let tag = r.vx()? as usize;
         let name = tags
             .get(tag)
             .ok_or_else(|| r.error("invalid_tag_index", "A tag index is out of range"))?;
@@ -777,17 +883,32 @@ fn skip_map_records(
     Ok(())
 }
 
-/// `HCRV` curves (spec lxo-import-anim-rig LXA-140 fixture): per curve a
-/// count, a flags word and that many point indices (provisional reading,
+/// `HCRV` curves (spec lxo-import-anim-rig LXA-140 fixture), `LINE`
+/// polylines and `BCRV` Beziers (lxo-mesh-operations LMO-117 and 138
+/// scenes; a Bezier's points are anchor, handle, handle, anchor): per curve a count, a
+/// flags word and that many point indices (provisional reading,
 /// LXO-AR-Q06). Imported as open curves; returns false (and reads
 /// nothing) when the chunk doesn't fit that layout.
-fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) -> Result<bool> {
+fn curves(
+    r: &mut Reader<'_>,
+    layer: &mut Layer,
+    curve: crate::curves::CurveKind,
+    c: &mut Control<'_>,
+) -> Result<bool> {
+    /// The flags of every open line and Bezier seen; what others mean isn't known.
+    const OPEN: u32 = 0x1a00;
     let start = r.pos;
     let mut curves: Vec<Vec<u32>> = Vec::new();
     let fits = (|| -> Result<bool> {
         while !r.done() {
             let n = (r.u16()? & 0x3ff) as usize;
-            let _flags = r.u32()?;
+            let flags = r.u32()?;
+            let hermite = matches!(curve, crate::curves::CurveKind::Curve { .. });
+            // A Bezier span takes three points more.
+            let whole = curve != crate::curves::CurveKind::Bezier || n % 3 == 1;
+            if !(whole && (hermite || flags == OPEN)) {
+                return Ok(false);
+            }
             let mut v = Vec::with_capacity(n);
             for _ in 0..n {
                 let i = r.vx()?;
@@ -798,6 +919,8 @@ fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) ->
             }
             if n >= 2 {
                 curves.push(v);
+            } else {
+                layer.gaps = true;
             }
         }
         Ok(true)
@@ -820,10 +943,7 @@ fn hermite_curves(r: &mut Reader<'_>, layer: &mut Layer, c: &mut Control<'_>) ->
         });
         layer.representations.push(PolygonRepresentation::Polyline {
             closed: false,
-            curve: crate::curves::CurveKind::Curve {
-                start_control: false,
-                end_control: false,
-            },
+            curve,
         });
     }
     Ok(true)
@@ -1194,18 +1314,21 @@ fn report_meshes(scene: &Scene, report: &mut Report) {
 
 fn scene(
     layers: Vec<Layer>,
-    items: BTreeMap<u32, RawItem>,
+    mut items: BTreeMap<u32, RawItem>,
     extras: Extras,
     mut report: Report,
     c: &mut Control<'_>,
     preset: bool,
 ) -> Result<Candidate> {
     let (mut by_item, loose) = split_layers(layers, &items, &mut report, preset)?;
+    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
+    // A bend's influence isn't a joint's.
+    let bends = super::mesh_op_deformer_import::take_bends(&mut items);
+    let rig_plan = super::rig_import::plan(&items, &extras);
+    items.extend(bends);
     let stacks = transform_stacks(&items);
     super::import_extras::report_skipped(&items, &mut report);
     let mut scene = Scene::default();
-    // Joints, IK goals and the skins' weight-map names (LXA-60/61/80).
-    let rig_plan = super::rig_import::plan(&items, &extras);
     let imported: Vec<u32> = items
         .iter()
         .filter(|(_, i)| scene_kind(&i.kind))
@@ -1304,27 +1427,15 @@ fn scene(
         ));
     }
     scene.sync_instances(None);
-    // A parent link to an item that isn't imported (or a cycle) drops the link.
-    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
-    for i in 0..scene.items.len() {
-        let mut seen = BTreeSet::new();
-        let mut at = scene.items[i].parent;
-        while let Some(p) = at {
-            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
-                report.omit("parent links that loop or point outside the import");
-                scene.items[i].parent = None;
-                break;
-            }
-            at = scene.item(p).and_then(|x| x.parent);
-        }
-    }
+    drop_bad_parents(&mut scene, &mut report);
     scene.next_id = scene.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
     resolve_replicators(&mut scene, &items, &mut report);
-    scene.render_camera = super::import_extras::render_camera(&items, &scene);
+    scene.render_camera = super::render_camera_import::base(&items, &extras);
     // Rig pieces, then keys and the scene's time (they key piece channels
     // too), then what needs the setup pose (spec lxo-import-anim-rig).
     super::user_channels::create(&mut scene, &items, &mut report);
     let pieces = super::rig_import::pieces(&mut scene, &items, &extras, &rig_plan, &mut report)?;
+    super::mesh_stack_import::charge(&items, c)?;
     super::anim_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
     super::rig_import::finish(&mut scene, &rig_plan, &mut report);
     super::schematic_import::apply(&mut scene, &items, &pieces, &mut report);
@@ -1348,6 +1459,23 @@ fn scene(
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;
     Ok(Candidate { scene, report })
+}
+
+/// Drops parent links to items that aren't imported, and links that loop.
+fn drop_bad_parents(scene: &mut Scene, report: &mut Report) {
+    let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
+    for i in 0..scene.items.len() {
+        let mut seen = BTreeSet::new();
+        let mut at = scene.items[i].parent;
+        while let Some(p) = at {
+            if !ids.contains(&p) || !seen.insert(p) || p == scene.items[i].id {
+                report.omit("parent links that loop or point outside the import");
+                scene.items[i].parent = None;
+                break;
+            }
+            at = scene.item(p).and_then(|x| x.parent);
+        }
+    }
 }
 
 /// Turns polygons of one or two points into open lines (#1145). The file

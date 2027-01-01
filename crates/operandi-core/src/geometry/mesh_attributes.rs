@@ -26,6 +26,9 @@ pub struct TypedMap {
     pub points: BTreeMap<u32, Vec<f64>>,
     pub corners: Vec<Vec<Option<Vec<f64>>>>,
 }
+/// The edge-set key of the Boolean seam (slicing/boolean_seam.rs); the
+/// selection set lists leave it out.
+pub const BOOLEAN_SEAM_KEY: &str = "#booleanseam";
 /// Internal corner record backing a durable polygon id for Rig Clay.
 pub(crate) const CLAY_POLYGON_ID: &str = "operandi.clayPolygonId";
 
@@ -126,6 +129,7 @@ pub struct MeshAttributes {
     /// The selected (current) UV map, which every UV tool, the UV view and
     /// Unwrap act on (UVE-1 section 1, UVT-01; uv_maps.rs). `None`, or a
     /// name the mesh no longer has, falls back to `target_uv_map`'s choice.
+    /// An empty name: none is selected (`uv_maps::none_selected`).
     /// Native version 47.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_uv_map: Option<String>,

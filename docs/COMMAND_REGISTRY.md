@@ -357,12 +357,19 @@ Wired so far:
 - **Kit items** (kit_item.rs, KIT-1): their kit's values read by name
   (`count`, nested ones dotted: `source.file`); setting one is refused
   while the kit is missing. Every-item channels still set.
+- **The Render item** (`layer:0`; render/render_channels.rs, #2886): every
+  setting of the Render item, Final Color's Denoising, Bloom and Glare
+  (`samples`, `frameWidth`, `bloomTint.r`, ...; an unknown name lists them),
+  and a kit renderer's own as `<renderer id>/<key>`. `renderer` (text) and
+  `dicingCamera` (item) don't hold keys; passes carry them.
 - **The scene** (`scene:true`): `fps`, `start`, `end`, `time` (seconds,
   provisional names). Every channel reads through how it is held
   (`channels::Held`, AR-08): a constant today. `ocioConfig` (text:
   `standard`, `aces-cg`, `aces-studio` or a config file path; RP-01,
   `render/ocio_config.rs`) is the scene's OCIO config, one undo step,
   saved at native v138 when not standard; `$OCIO` still wins for the view.
+- **The Render item (`layer:0`):** `renderCamera` (a camera item's id;
+  keyable, always stepped; `render/render_camera_channel.rs`).
 - **Every item:** `rotOrder` (enum XYZ|ZXY; Item Transform > Rotation
   Order runs it).
 - **Lights (every Light Properties value):** also `falloff`, `spread`,
@@ -371,7 +378,8 @@ Wired so far:
   `specular`, `importance`, `opacity` (0–1), `usePrototypeTransform`,
   `blendMode`, `enable` (the light material). The map's own commands cover
   the rest: `item.setType` (light Type), `light.temperature` (Set
-  Temperature, kelvins) and `light.mesh` (Mesh Light Prototype). Every Light
+  Temperature, kelvins), `light.mesh` (Mesh Light Prototype) and
+  `light.photometryFile` (a Photometric light's IES file). Every Light
   Properties row runs its command (`camera_light_ui::run_light`): core
   builds the one `Command` from the line and the app runs it the usual
   way, so drags and colour picks still fold into one undo step. A test
@@ -472,7 +480,9 @@ refused, and every one of them holds keys.
   capsule | convexHull | mesh | decomposition), `bodyMassMode` (enum
   density | mass), `bodyDensity`, `bodyMass`, `bodyFriction`,
   `bodyVelocityX/Y/Z`, `bodySpinX/Y/Z`, `bodyGoalStrength`,
-  `bodyGoalDamping` (float), `bodyMargin`, `bodySize` (distance),
+  `bodyGoalDamping`, `bodyLinearDamping`, `bodyAngularDamping`,
+  `bodyGravityScale` (float),
+  `bodyMargin`, `bodySize` (distance),
   `bodyBounce` (percent), `bodyMaySleep`, `bodyStartAsleep`,
   `bodyGoalTurns` (bool). Keyed values are read at the solver's start
   frame. Collision group and filter, the solver and the goal aren't
@@ -685,7 +695,9 @@ The File menu runs the map's commands (`file_commands.rs`):
 New `scene.new`, Open… `scene.open` (bare opens the panel), Save
 `scene.save`, Save As… `scene.saveAs`, each Export entry `scene.saveAs
 format:<f> export:true`, Import… `scene.importReference`, Close Scene
-`scene.close`, Close All… `scene.closeAll`; Load Preset… `preset.do`, Save
+`scene.close`, Close All… `scene.closeAll`, Revert `operandi.scene.revert`
+(our own name; `files/scene_revert.rs`, shared with the bridge's
+`scene_revert`, which doesn't ask); Load Preset… `preset.do`, Save
 Item/Assembly/Environment Preset… `preset.saveAs [kind:…]`. With a
 `filename:` they act without a panel.
 

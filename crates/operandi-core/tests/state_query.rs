@@ -155,6 +155,10 @@ fn the_work_plane_and_symmetry_are_read_as_set() {
     assert_eq!(symmetry["axis"], "x");
     assert_eq!(symmetry["normal"], json!([1., 0., 0.]));
     assert_eq!(symmetry["offset"], 2.);
+    assert_eq!(symmetry["join_at_center"], false);
+    e.symmetry.join_at_center = true;
+    let symmetry = read(&e, "operandi.symmetry.query");
+    assert_eq!(symmetry["join_at_center"], true);
 }
 
 #[test]
@@ -200,7 +204,14 @@ fn a_ray_hits_the_nearest_visible_polygon() {
     let missing = ask(&e, &format!("{down} items:[999]"));
     assert_eq!(missing.unwrap_err(), "No item 999");
 
+    // Hidden but selected, it shows in Polygons mode and is hit like a
+    // click hits it (#2764); in Items mode it is hidden.
     e.scene.item_mut(id).unwrap().visible = false;
+    assert_eq!(read(&e, down), hit);
+    e.scene.selection.mode = Mode::Item;
+    assert_eq!(read(&e, down), Value::Null);
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.item = None;
     assert_eq!(read(&e, down), Value::Null);
 }
 

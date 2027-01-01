@@ -501,3 +501,123 @@ fn axis_slice_number_arrows_and_drag_step_by_one() {
     let n = live_params(&a).slice.axis_slice.number[0];
     assert!(n >= 3, "dragged to {n}");
 }
+
+/// Primitive Slice with a 1 m square drawn from (0.5, 0.5) to (1.5, 1.5).
+fn drawn_square(ctx: &Context, size: Vec2) -> Operandi {
+    let mut a = grid_app(ctx);
+    draw(&mut a, ctx, size, vec![]);
+    a.activate(Tool::PrimitiveSlice);
+    draw(&mut a, ctx, size, vec![]);
+    let from = screen(&a, DVec3::new(0.5, 0., 0.5));
+    let to = screen(&a, DVec3::new(1.5, 0., 1.5));
+    press_drag(&mut a, ctx, size, from, to);
+    assert_eq!(faces(&a), 8, "{}", a.status);
+    a
+}
+
+fn placed(a: &Operandi) -> (DVec3, f64, f64) {
+    let o = live_params(a).slice.primitive_slice;
+    (o.place.unwrap().center, o.half_x, o.half_y)
+}
+
+fn assert_placed(a: &Operandi, center: DVec3, half_x: f64, half_y: f64) {
+    let (c, x, y) = placed(a);
+    assert!(
+        (c - center).length() < 0.02 && (x - half_x).abs() < 0.02 && (y - half_y).abs() < 0.02,
+        "{c} {x} {y}: {}",
+        a.status
+    );
+}
+
+/// #2906, PSH-20: a side square sizes the shape about its middle, cuts
+/// again, and is one undo step. The shape's X runs along world Z here.
+#[test]
+fn primitive_slice_side_handle_sizes_the_shape() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = drawn_square(&ctx, size);
+    let from = screen(&a, DVec3::new(1., 0., 1.5));
+    let to = screen(&a, DVec3::new(1.1, 0., 1.8));
+    press_drag(&mut a, &ctx, size, from, to);
+    assert_placed(&a, DVec3::new(1., 0., 1.), 0.8, 0.5);
+    assert!(!live_params(&a).slice.primitive_slice.held);
+    assert_eq!(faces(&a), 8);
+    a.run(Command::Undo);
+    assert_placed(&a, DVec3::new(1., 0., 1.), 0.5, 0.5);
+}
+
+#[test]
+fn primitive_slice_corner_middle_and_arrow_handles() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = drawn_square(&ctx, size);
+    // PSH-20: a corner, the opposite one stays.
+    let from = screen(&a, DVec3::new(1.5, 0., 1.5));
+    let to = screen(&a, DVec3::new(1.7, 0., 1.9));
+    press_drag(&mut a, &ctx, size, from, to);
+    assert_placed(&a, DVec3::new(1.1, 0., 1.2), 0.7, 0.6);
+    // The middle square follows the pointer.
+    let from = screen(&a, DVec3::new(1.1, 0., 1.2));
+    let to = screen(&a, DVec3::new(1., 0., 1.));
+    press_drag(&mut a, &ctx, size, from, to);
+    assert_placed(&a, DVec3::new(1., 0., 1.), 0.7, 0.6);
+    // An arrow keeps to its own direction (X runs along world Z).
+    let along = screen(&a, DVec3::new(1., 0., 2.)) - screen(&a, DVec3::new(1., 0., 1.));
+    let from = screen(&a, DVec3::new(1., 0., 1.)) + along.normalized() * 45.;
+    let metre = along.length();
+    let aside = screen(&a, DVec3::new(1.1, 0., 1.)) - screen(&a, DVec3::new(1., 0., 1.));
+    let to = from + along.normalized() * metre * 0.2 + aside;
+    press_drag(&mut a, &ctx, size, from, to);
+    assert_placed(&a, DVec3::new(1., 0., 1.2), 0.7, 0.6);
+}
+
+/// PSH-30: a press off the handles moves the middle there and keeps the
+/// sizes, on the mesh or beside it; the drag after it changes nothing.
+#[test]
+fn primitive_slice_press_elsewhere_moves_the_shape() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = drawn_square(&ctx, size);
+    let from = screen(&a, DVec3::new(1.3, 0., 0.7));
+    let to = screen(&a, DVec3::new(1.8, 0., 0.2));
+    press_drag(&mut a, &ctx, size, from, to);
+    assert_placed(&a, DVec3::new(1.3, 0., 0.7), 0.5, 0.5);
+    let beside = screen(&a, DVec3::new(2.2, 0., 1.));
+    press_drag(&mut a, &ctx, size, beside, beside);
+    assert_placed(&a, DVec3::new(2.2, 0., 1.), 0.5, 0.5);
+    assert!(!live_params(&a).slice.primitive_slice.held);
+}
+
+/// PSH-11 and PSH-12: from the middle a rectangle stays square, and a
+/// circle's Radius is the distance dragged.
+#[test]
+fn primitive_slice_draws_from_the_middle() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    for shape in [
+        operandi_core::PrimitiveShape::Rectangle,
+        operandi_core::PrimitiveShape::Circle,
+    ] {
+        let mut a = grid_app(&ctx);
+        draw(&mut a, &ctx, size, vec![]);
+        a.activate(Tool::PrimitiveSlice);
+        let mut p = live_params(&a);
+        p.slice.primitive_slice.shape = shape;
+        p.slice.primitive_slice.edit_from_center =
+            shape == operandi_core::PrimitiveShape::Rectangle;
+        assert!(a.slice_publish(p));
+        draw(&mut a, &ctx, size, vec![]);
+        let from = screen(&a, DVec3::new(1., 0., 1.));
+        let to = screen(&a, DVec3::new(1.4, 0., 1.3));
+        press_drag(&mut a, &ctx, size, from, to);
+        let o = live_params(&a).slice.primitive_slice;
+        assert!((o.place.unwrap().center - DVec3::new(1., 0., 1.)).length() < 0.02);
+        let (hx, hy) = o.half_size();
+        let want = if shape == operandi_core::PrimitiveShape::Circle {
+            0.5
+        } else {
+            0.4
+        };
+        assert!((hx - want).abs() < 0.02 && hx == hy, "{shape:?} {hx} {hy}");
+    }
+}

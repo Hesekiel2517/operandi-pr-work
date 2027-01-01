@@ -16,6 +16,7 @@
 pub(crate) mod captions;
 pub(crate) mod command_form;
 mod dialog;
+pub(crate) mod find_rows;
 pub(crate) mod inline_path;
 pub(crate) mod layout;
 pub(crate) mod node_ports;
@@ -114,6 +115,27 @@ impl Unit {
         }
     }
 
+    /// What one percent is in the value's own units, for a field that shows
+    /// a percentage (PF-12: Ctrl snaps those).
+    pub(crate) fn one_percent(self) -> Option<f64> {
+        match self {
+            Self::Percent => Some(1.),
+            Self::Factor if Self::factor_as_percent() => Some(0.01),
+            Self::Suffix(unit) if crate::controls::percent_snap::is_percent(unit) => Some(1.),
+            _ => None,
+        }
+    }
+
+    /// `scrub` with `modifiers` held: whatever shows a percentage snaps as
+    /// one with Ctrl (PF-12).
+    pub(crate) fn scrub_with(self, modifiers: eframe::egui::Modifiers) -> crate::scrub::Kind {
+        if modifiers.ctrl && self.one_percent().is_some() {
+            crate::scrub::Kind::Percent
+        } else {
+            self.scrub()
+        }
+    }
+
     /// One scrub step on the field's own scale, for factors shown as
     /// percentages.
     fn scrub_scale(self) -> f64 {
@@ -175,6 +197,8 @@ pub(crate) enum When {
     Always,
     /// Not available (yet); `Row::tooltip` says why.
     Never,
+    /// The number at this key is zero.
+    NumberZero(&'static str),
     /// The checkbox `key` is ticked.
     Checked(&'static str),
     /// The checkbox `key` is not ticked.
@@ -189,6 +213,7 @@ impl When {
         match self {
             Self::Always => true,
             Self::Never => false,
+            Self::NumberZero(key) => values.number(key) == 0.,
             Self::Checked(key) => values.bool(key),
             Self::Unchecked(key) => !values.bool(key),
             Self::ChoiceIn(key, options) => options.contains(&values.choice(key)),
@@ -211,6 +236,7 @@ impl When {
         Some(match self {
             Self::Always => return None,
             Self::Never => tooltip.to_owned(),
+            Self::NumberZero(key) => format!("Set {} to 0 first", label(key)),
             Self::Checked(key) => format!("Turn on {} first", label(key)),
             Self::Unchecked(key) => format!("Turn off {} first", label(key)),
             Self::ChoiceIn(key, options) => {
@@ -236,7 +262,9 @@ impl When {
     fn keys(&self, out: &mut Vec<&'static str>) {
         match self {
             Self::Always | Self::Never => {}
-            Self::Checked(k) | Self::Unchecked(k) | Self::ChoiceIn(k, _) => out.push(k),
+            Self::NumberZero(k) | Self::Checked(k) | Self::Unchecked(k) | Self::ChoiceIn(k, _) => {
+                out.push(k)
+            }
             Self::All(all) => all.iter().for_each(|w| w.keys(out)),
         }
     }
@@ -277,6 +305,9 @@ pub(crate) struct Row {
     pub(crate) icon: Option<crate::icons::Icon>,
     /// A button that shows as on (UIC-23).
     pub(crate) lit: bool,
+    /// A number field that leaves room for a link button before its
+    /// mini-slider (UIC-56), and takes Enter with modifiers (UIC-57).
+    pub(crate) linked: bool,
 }
 
 impl Row {
@@ -293,6 +324,7 @@ impl Row {
             remember: true,
             icon: None,
             lit: false,
+            linked: false,
         }
     }
     pub(crate) fn number(key: &str, label: &str, unit: Unit, default: f64) -> Self {
@@ -738,6 +770,12 @@ mod tests {
         // UIC-90: value with unit.
         assert_eq!(Unit::Angle.format(45.), "45 °");
         assert_eq!(Unit::Percent.format(12.5), "12.5 %");
+        // PF-12: only what shows a percentage snaps with Ctrl.
+        let ctrl = eframe::egui::Modifiers::CTRL;
+        let percent = crate::scrub::Kind::Percent;
+        assert_eq!(Unit::Suffix(" %").scrub_with(ctrl), percent);
+        assert_ne!(Unit::Suffix(" %").scrub_with(Default::default()), percent);
+        assert_ne!(Unit::Scalar.scrub_with(ctrl), percent);
         assert_eq!(Unit::Count.format(3.), "3");
         assert_eq!(Unit::Angle.parse("30").unwrap(), 30.);
         assert_eq!(Unit::Count.parse("2.6").unwrap(), 3.);

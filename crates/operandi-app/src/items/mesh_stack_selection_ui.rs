@@ -24,10 +24,14 @@ use operandi_core::meshop_types::SelElement;
 /// The Mesh Stack list's state for its ops' input rows.
 #[derive(Default)]
 pub(crate) struct StackInputs {
-    /// Op rows whose Selection and Falloffs are shown the other way from
-    /// the default (open when the op has a selection or a falloff, else
-    /// closed), as (item, op).
-    pub(crate) toggled: std::collections::HashSet<(u64, u64)>,
+    /// Op rows whose arrow was clicked, as (item, op), and whether that
+    /// opened them. The others are open when the op has a selection or a
+    /// falloff. Kept as a state, not as "the other way round": else
+    /// adding a step's first falloff would fold the row it's added in.
+    pub(crate) op_open: std::collections::HashMap<(u64, u64), bool>,
+    /// Selection, Effector and Falloffs group rows folded away. Open by
+    /// default.
+    pub(crate) closed_slots: std::collections::HashSet<crate::mesh_stack_ui::OpKey>,
     /// The op the Add Selection browser adds to (MSS-20).
     pub(crate) add_selection_target: Option<OpRef>,
     /// The selection row picked in the list, as (op, row; bottom = 0),
@@ -127,6 +131,7 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
         roots: vec!["New".into(), "Existing".into()],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 
@@ -255,10 +260,9 @@ impl Operandi {
         op: &operandi_core::mesh_stack::MeshOp,
         rows: &mut Vec<TreeRow<OpKey>>,
     ) {
-        let icon = RowIcon::Icon(crate::icons::Icon::TagSelectionSet);
         let mut slot = TreeRow::new(OpKey::SelSlot(item, op.id), 1, SELECTION_SLOT, 2);
-        slot.icon = icon;
         slot.fixed = true;
+        slot.disclosure = self.slot_open(slot.key, !op.selection.is_empty());
         slot.tip = Some(
             "The selections this operation works on, stacked: the bottom one starts from \
              nothing and each one above blends in. None (or all off) = the whole mesh. Drag a \
@@ -266,6 +270,9 @@ impl Operandi {
                 .into(),
         );
         rows.push(slot);
+        if rows.last().is_some_and(|r| r.disclosure == Some(false)) {
+            return;
+        }
         let scene = &self.editor.scene;
         let names = tab_names(scene, op);
         let r = OpRef { item, op: op.id };
@@ -360,8 +367,15 @@ impl Operandi {
         let selection = op.kind.takes_selection();
         (falloff || selection).then(|| {
             let filled = !op.falloffs.is_empty() || !op.selection.is_empty();
-            filled != self.mesh_stack_toggled.toggled.contains(&(item, op.id))
+            let clicked = self.mesh_stack_toggled.op_open.get(&(item, op.id));
+            clicked.copied().unwrap_or(filled)
         })
+    }
+
+    /// Group row `key`'s arrow (UIC-35): none while it holds nothing
+    /// (MOL-04), else whether it's open.
+    pub(crate) fn slot_open(&self, key: OpKey, filled: bool) -> Option<bool> {
+        filled.then(|| !self.mesh_stack_toggled.closed_slots.contains(&key))
     }
 
     /// Opens the Add Selection browser for `op` at `rect`.
@@ -550,10 +564,7 @@ impl Operandi {
             }
             return;
         };
-        let what = the_op
-            .kind
-            .def()
-            .map_or("polygons", |d| d.selection_element().plural());
+        let what = the_op.kind.selection_element().plural();
         let below = stack.ops[..index].to_vec();
         let users = scene.selection_item_users(link.item).len();
         let name = scene

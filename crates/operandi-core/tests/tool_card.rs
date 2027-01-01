@@ -34,6 +34,9 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | UvBoxTransform
             | LinearAlign
             | Bend
+            // added 2026-12-30 (weights-falloff, FET-14)
+            | Tool::EdgeCrease
+            | Tool::PolyHaul // added 2026-12-30 (FET-56..61)
             // added 2026-12-02 (falloff-more-tools)
             | Extrude
             | SmoothShift
@@ -48,6 +51,7 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | VertexMerge // added 2026-12-22 (SSF-06)
             | VertexColor // added 2026-12-22
             | Tweak // added 2026-12-26 (EMV-41)
+            | BendBox // added 2026-12-29
     )
 }
 
@@ -75,11 +79,12 @@ fn old_symmetry(tool: Tool) -> symmetry_support::SymmetrySupport {
         | Tool::EdgeBevel
         | Tool::EdgeChamfer
         | Tool::EdgeRelax
+        | Tool::OffsetCut // added 2026-12-31
         | Tool::VertexBevel
         | Tool::VertexColor // added 2026-12-22
         | Tool::VertexMerge => ViaSelection,
         Tool::Extrude | Tool::EdgeExtend | Tool::EdgeSlide | Tool::VertexSlide => Built,
-        Tool::Bend | Tool::VertexTear | Tool::SketchExtrude | Tool::PolyHaul => Built,
+        Tool::Bend | Tool::BendBox | Tool::VertexTear | Tool::SketchExtrude | Tool::PolyHaul => Built,
         Tool::EdgeExtrude | Tool::VertexExtrude => ViaSelection,
         Tool::LoopSlice
         | Tool::EdgeSlice
@@ -125,6 +130,7 @@ fn old_multi_mesh(tool: Tool) -> bool {
             | Tool::LinearAlign
             | Tool::VertexColor
             | Tool::Bend
+            | Tool::BendBox // added 2026-12-29
             | Tool::EdgeExtend
             | Tool::EdgeExtrude
             | Tool::EdgeSlide
@@ -132,6 +138,7 @@ fn old_multi_mesh(tool: Tool) -> bool {
             | Tool::EdgeBevel
             | Tool::EdgeChamfer
             | Tool::EdgeRelax
+            | Tool::OffsetCut // added 2026-12-31
             | Tool::VertexBevel
             | Tool::VertexExtrude
             | Tool::VertexMerge
@@ -212,6 +219,7 @@ fn old_family(tool: Tool) -> Option<Family> {
             | Tool::EdgeBevel
             | Tool::EdgeChamfer
             | Tool::EdgeRelax
+            | Tool::OffsetCut // added 2026-12-31
     ) {
         return Some(Family::Edge);
     }
@@ -230,6 +238,7 @@ fn old_family(tool: Tool) -> Option<Family> {
         Tool::Push
             | Tool::Smooth
             | Tool::Bend
+            | Tool::BendBox // added 2026-12-29
             | Tool::SymmetryTool
             | Tool::Jitter
             | Tool::Quantize
@@ -348,10 +357,10 @@ fn the_falloff_refusal_names_the_falloff_tools() {
     assert_eq!(
         tool_card::falloff_refusal(),
         "This tool doesn't work with a falloff yet; set Falloff to None, or use \
-         Cube, Sphere, Cylinder, Bevel, Twist Bevel, Chamfer Edit, Extrude, Smooth Shift, Thicken, Transform, \
-         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
+         Cube, Sphere, Cylinder, Bevel, Twist Bevel, Chamfer Edit, Poly Haul, Extrude, Smooth Shift, Thicken, Transform, \
+         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Weight, Edge Bevel, Edge Chamfer, Edge Relax, \
          Vertex Bevel, Vertex Extrude, Merge Tool, Vertex Slide, Element Move, Push, Smooth, Jitter, Quantize, Radial Align, \
-         Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax, Box Transform or Vertex Color"
+         Linear Align, Bend, DForm, Inset, Shift, UV Relax, Unwrap & Relax, Box Transform or Vertex Color"
     );
 }
 

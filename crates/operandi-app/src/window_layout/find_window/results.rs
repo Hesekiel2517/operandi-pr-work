@@ -5,6 +5,7 @@ use super::{Open, Scope};
 use crate::icons::Icon;
 use crate::materials::shading_panel::ShaderKey;
 use crate::render::item_icons;
+use crate::selections::convert_ui;
 use crate::tree_list::RowIcon;
 use crate::unavailable::TOOL_ACTIVE;
 use crate::*;
@@ -120,20 +121,6 @@ pub(super) fn gives(c: &Conversion, from: Mode, target: Mode) -> String {
         _ => "",
     };
     format!("{count} {noun}{s}{which}")
-}
-
-/// Why a selection gives nothing.
-pub(super) fn gives_nothing(from: Mode, target: Mode) -> String {
-    let what = if from == Mode::Vertex {
-        "points"
-    } else {
-        "edges"
-    };
-    match target {
-        Mode::Polygon => format!("The selected {what} don't make a whole polygon"),
-        Mode::Edge => "No edge joins the selected points".into(),
-        _ => "The selection gives no points".into(),
-    }
 }
 
 fn mode_title(mode: Mode) -> &'static str {
@@ -258,7 +245,7 @@ impl Operandi {
             .iter()
             .enumerate()
             .filter_map(|(i, c)| {
-                let (score, len) = search::command_score(&c.name, &c.place, words)?;
+                let (score, len) = search::command_score(&c.name, &c.place, &c.also, words)?;
                 // The mode's own tab a little ahead of the others.
                 let score = score + usize::from(c.tab_mode != Some(mode));
                 Some((score, !recent.contains(&c.line), len, i))
@@ -310,7 +297,7 @@ impl Operandi {
             .then(|| self.editor.conversion_to(to));
         let nothing = made
             .filter(|c| c.selected > 0 && c.made == 0)
-            .map(|_| gives_nothing(from, to));
+            .map(|_| convert_ui::gives_nothing(from, to).to_owned());
         let mut rows: Vec<Row> = commands
             .iter()
             .map(|&i| {

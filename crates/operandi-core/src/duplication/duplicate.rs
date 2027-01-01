@@ -76,6 +76,12 @@ pub struct Mirror {
     /// Saved, but without effect and not shown: the snapping options'
     /// World Axis decides (MIC-12, MIC-19).
     pub snap_world_axis: bool,
+    /// Slice at Plane (#1701): cut what is copied along the plane first
+    /// and drop the part on the far side (`mirror_slice.rs`).
+    pub slice: bool,
+    /// Keep Side: the side of the plane Slice at Plane leaves. Positive is
+    /// where the plane faces.
+    pub side: crate::SymmetrizeSide,
     pub copies: Copies,
 }
 impl Default for Mirror {
@@ -89,6 +95,8 @@ impl Default for Mirror {
             left,
             up,
             snap_world_axis: true,
+            slice: false,
+            side: crate::SymmetrizeSide::Positive,
             // Merge on, Distance 0 (probe): exact overlaps weld.
             copies: Copies {
                 merge: true,
@@ -704,6 +712,10 @@ pub(crate) fn transformed_copy(src: &Mesh, m: DMat4, flip: bool) -> Mesh {
                 reverse_corners(&mut out, fi);
             }
         }
+        // The same bad edges, now running the other way (#3109).
+        if !src.attributes.extrude_edge_uses.is_empty() {
+            out.attributes.extrude_edge_uses = (*out.exceptional_edge_uses()).clone();
+        }
     }
     out
 }
@@ -729,7 +741,7 @@ pub(crate) fn concat(mut parts: Vec<Mesh>) -> Result<Mesh> {
 }
 
 /// Points of `mesh` that no polygon uses.
-fn loose_points(mesh: &Mesh) -> BTreeSet<u32> {
+pub(crate) fn loose_points(mesh: &Mesh) -> BTreeSet<u32> {
     mesh.used_points()
         .iter()
         .enumerate()
@@ -873,7 +885,7 @@ pub(crate) fn weld_new(
     let (welded, remap) = if positions.is_empty() {
         (walled, (0..n as u32).map(Some).collect())
     } else {
-        crate::edge_commands::weld(&walled, &positions, "Merge Vertices").map_err(|e| {
+        crate::edge_commands::weld_copies(&walled, &positions, "Merge Vertices").map_err(|e| {
             format!(
                 "{e}. Merge Vertices would join the copies badly here: lower Distance or turn Merge off"
             )
@@ -1225,9 +1237,15 @@ fn mesh_copies(
     let local = world.inverse();
     let mirror = crate::symmetry_sides::WorldMirror::new(symmetry, world);
     crate::symmetry_sides::two_pass(scene, symmetry, |scene, mirrored| {
-        let source = source_faces(scene);
+        let mut source = source_faces(scene);
         if source.is_empty() {
             return Ok(());
+        }
+        if tool == crate::editor::Tool::Mirror {
+            let mirror = p.mirror.in_world(scene.workplane_origin_frame());
+            if let Some(plane) = mirror.slice_plane(world)? {
+                source = crate::duplication::mirror_slice::slice_active(scene, &source, plane)?;
+            }
         }
         let centre =
             faces_bounds(scene, id, &source).map_or(DVec3::ZERO, |(lo, hi)| (lo + hi) / 2.);

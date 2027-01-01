@@ -114,8 +114,8 @@ fn live_list_fills_at_run_time_and_runs_its_lines() {
     let names = a.layouts.names();
     user_form(
         &mut a,
-        "menu.system",
-        "System",
+        "menu.help",
+        "Help",
         vec![
             command("layout.window hash:formEditor", "Form Editor"),
             Control {
@@ -128,7 +128,7 @@ fn live_list_fills_at_run_time_and_runs_its_lines() {
             },
         ],
     );
-    let menu = find_menu(&a, &ctx, "menu.system");
+    let menu = find_menu(&a, &ctx, "menu.help");
     let titles: Vec<&str> = menu.leaves().iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles[0], "Form Editor");
     assert_eq!(
@@ -145,14 +145,14 @@ fn live_list_fills_at_run_time_and_runs_its_lines() {
     // An unknown source is one greyed entry saying so.
     user_form(
         &mut a,
-        "menu.system",
-        "System",
+        "menu.help",
+        "Help",
         vec![Control {
             list: Some("nowhere".into()),
             ..Control::default()
         }],
     );
-    let menu = find_menu(&a, &ctx, "menu.system");
+    let menu = find_menu(&a, &ctx, "menu.help");
     let leaf = menu.leaves()[0].clone();
     assert!(!leaf.enabled);
     assert_eq!(leaf.why.as_deref(), Some("No live list called nowhere"));
@@ -174,8 +174,8 @@ fn run_time_titles_fill_from_command_answers() {
     );
     user_form(
         &mut a,
-        "menu.system",
-        "System",
+        "menu.help",
+        "Help",
         vec![
             command("app.undo", "{title}"),
             command(
@@ -192,7 +192,7 @@ fn run_time_titles_fill_from_command_answers() {
     let undo = a.line_state("app.undo").unwrap().title.unwrap();
     assert!(undo.starts_with("Undo"), "{undo}");
     let redo = a.line_state("app.redo").unwrap().title.unwrap();
-    let menu = find_menu(&a, &ctx, "menu.system");
+    let menu = find_menu(&a, &ctx, "menu.help");
     let titles: Vec<String> = menu.leaves().iter().map(|i| i.title.clone()).collect();
     assert_eq!(titles[0], undo);
     assert_eq!(
@@ -224,8 +224,8 @@ fn sub_forms_are_submenus_and_slots_are_placed() {
     );
     user_form(
         &mut a,
-        "menu.system",
-        "System",
+        "menu.help",
+        "Help",
         vec![Control {
             form: Some(FormRef::Id("menu.test.inner".into())),
             ..Control::default()
@@ -240,7 +240,7 @@ fn sub_forms_are_submenus_and_slots_are_placed() {
         sort: 0,
     });
     a.forms.save(head).unwrap();
-    let menu = find_menu(&a, &ctx, "menu.system");
+    let menu = find_menu(&a, &ctx, "menu.help");
     let inner = submenu(&menu, "Inner");
     assert_eq!(inner.id, "menu.test.inner");
     assert!(matches!(inner.entries[2], Entry::Separator));
@@ -425,7 +425,8 @@ fn dynamics_menu_is_sorted_into_submenus() {
             "Particles",
             "Cloth",
             "Materials",
-            "Smoke and Fire"
+            "Smoke and Fire",
+            "Water"
         ]
     );
     for sub in &submenus {
@@ -570,4 +571,41 @@ fn file_export_lists_every_format() {
         .map(crate::files::file_commands::export_line)
         .collect();
     assert_eq!(lines, want);
+}
+
+/// #3001: the Input Map is in System. Preferences is there too when the
+/// menus are in the window (Windows, Linux) and in Edit when they are in
+/// the Mac's menu bar; never in both.
+#[test]
+fn preferences_and_input_map_sit_where_each_system_has_them() {
+    let ctx = Context::default();
+    let mut a = Operandi::empty();
+    let titles = |a: &Operandi, id: &str| -> Vec<String> {
+        find_menu(a, &ctx, id)
+            .leaves()
+            .iter()
+            .map(|i| i.title.split('\t').next().unwrap().to_owned())
+            .collect()
+    };
+    let has = |list: &[String], name: &str| list.iter().any(|t| t.starts_with(name));
+    for mac in [false, true] {
+        a.menus_in_system_bar = mac;
+        let (edit, system) = (titles(&a, "menu.edit"), titles(&a, "menu.system"));
+        assert!(has(&system, "Input Map…") && !has(&edit, "Input Map…"));
+        for name in ["Preferences…", "Reset Preferences…"] {
+            assert_eq!(has(&edit, name), mac, "Edit: {name}, Mac {mac}");
+            assert_eq!(has(&system, name), !mac, "System: {name}, Mac {mac}");
+        }
+    }
+    // A System menu the user made their own gets them as well.
+    a.menus_in_system_bar = false;
+    user_form(
+        &mut a,
+        "menu.system",
+        "System",
+        vec![command("layout.window hash:formEditor", "Mine")],
+    );
+    let system = titles(&a, "menu.system");
+    assert_eq!(system[0], "Mine");
+    assert!(has(&system, "Input Map…") && has(&system, "Preferences…"));
 }

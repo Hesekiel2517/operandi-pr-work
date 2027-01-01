@@ -188,6 +188,17 @@ pub struct MaterialKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// Makes it a choice of the Material's **Shading Model** while the scene
+    /// uses this renderer of the kit (`<kit id>.<renderer>`), instead of an
+    /// Add Layer entry. The Material keeps its own settings: the renderer
+    /// gets them as OpenPBR inputs with these values, and every other
+    /// renderer shades them as Principled.
+    #[serde(default)]
+    pub renderer: Option<String>,
+    /// With `renderer`: Material rows this shader doesn't use, hidden while
+    /// it is chosen (`Refraction Roughness`).
+    #[serde(default)]
+    pub unused: Vec<String>,
     /// Makes it a **node kind** (NG-21c, #1412): a Shader Tree item that
     /// doesn't shade on its own (an Octane texture). Its output, of this
     /// kit port type (`<kit id>.<name>`), wires into other kit layers'
@@ -227,6 +238,42 @@ pub struct ItemKindDecl {
     /// the frame changes. Without it, scrubbing never calls the kit.
     #[serde(default)]
     pub draw_time: bool,
+    /// Other items the drawing is made from (`"children"`: every item
+    /// below it; `"links"`: the items its `item` and `items` fields name). Their values,
+    /// placement and mesh revisions come in the draw arguments, and the
+    /// host asks again when one changes, undo included.
+    #[serde(default)]
+    pub draw_inputs: Vec<DrawInput>,
+}
+
+/// One kind of item a drawing reads (`[[item]] draw_inputs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrawInput {
+    /// Every item below the drawn one, however deep.
+    Children,
+    /// The items its `item` and `items` fields name.
+    Links,
+}
+
+#[cfg(test)]
+mod draw_input_tests {
+    use super::*;
+
+    #[test]
+    fn draw_inputs_read_as_words_and_refuse_others() {
+        let decl: ItemKindDecl = toml::from_str(
+            "name = \"tree\"\nlabel = \"Tree\"\ndraw = \"draw\"\ndraw_inputs = [\"children\", \"links\"]",
+        )
+        .unwrap();
+        assert_eq!(decl.draw_inputs, [DrawInput::Children, DrawInput::Links]);
+        assert!(
+            toml::from_str::<ItemKindDecl>(
+                "name = \"t\"\nlabel = \"T\"\ndraw_inputs = [\"parents\"]"
+            )
+            .is_err()
+        );
+    }
 }
 
 fn default_item_version() -> u32 {
@@ -802,6 +849,9 @@ pub struct KitInfo {
     pub description: String,
     #[serde(default)]
     pub homepage: Option<String>,
+    /// Public GitHub owner/repository for user-requested renderer kit updates.
+    #[serde(default)]
+    pub update_repo: Option<String>,
     /// A known issue people should hear about before they turn the kit
     /// on (`3Delight currently renders materials too shiny ...`): one or
     /// two sentences the install and turn-on dialogs show. Optional, so
@@ -818,6 +868,9 @@ pub struct KitInfo {
 impl KitInfo {
     pub(super) fn check_metadata(&self) -> Result<()> {
         check_id(&self.id)?;
+        if let Some(repo) = &self.update_repo {
+            super::kit_get::updates::check_repo(repo)?;
+        }
         if self.api_version == 0 {
             return Err("api_version starts at 1".into());
         }
@@ -916,7 +969,31 @@ pub struct RendererDecl {
     /// rather than Cycles.
     #[serde(default)]
     pub live: bool,
+    /// One of the kit's `[[python.command]]`s, run for each frame in place
+    /// of a helper program (`kit_render_job`).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Another of them, which draws the Preview window live, in place of a
+    /// helper with `live = true` (`kit_live_command`).
+    #[serde(default)]
+    pub live_command: Option<String>,
+    /// Its settings (`[[renderer.setting]]`), with the fields a helper's
+    /// `list` gives them. What a `discover` helper lists wins.
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<toml::Value>,
+    /// Buttons among them (`[[renderer.button]]`), likewise.
+    #[serde(default, rename = "button")]
+    pub buttons: Vec<crate::kit_render::RendererButton>,
+    /// Shared rows of the Render item it doesn't use
+    /// ([`crate::kit_render::IGNORABLE_ROWS`]); they grey out.
+    #[serde(default)]
+    pub ignores: Vec<String>,
+    /// Cycles' own rows it uses too ([`crate::kit_render::USABLE_ROWS`]);
+    /// they stay live.
+    #[serde(default)]
+    pub uses: Vec<String>,
     /// The helper program per platform, as for `[importer.helper]`.
+    #[serde(default)]
     pub helper: BTreeMap<String, String>,
 }
 
@@ -933,6 +1010,11 @@ fn default_cancel_grace() -> u64 {
     5
 }
 
+/// What a renderer's command gets its frame in.
+const RENDER_JOB_ARG: &str = "job";
+/// What a renderer's live command gets its session in.
+const LIVE_SESSION_ARG: &str = "session";
+
 /// Longest a renderer may ask for per frame: 7 days.
 const MAX_RENDER_TIMEOUT: u64 = 7 * MAX_TIMEOUT;
 /// Longest cancel grace: a minute.
@@ -945,6 +1027,55 @@ impl RendererDecl {
             .get(platform)
             .or_else(|| self.helper.get("any"))
             .map(String::as_str)
+    }
+
+    /// The settings the manifest declares, read as a helper's list is.
+    pub fn declared_settings(&self) -> Vec<crate::kit_render::RendererSetting> {
+        let rows = self.settings.iter();
+        super::renderer_setting::from_list(
+            rows.filter_map(|s| serde_json::to_value(s).ok()).collect(),
+        )
+    }
+
+    /// Settings nobody could show are the author's mistake: say which.
+    fn check_settings(&self, who: &str) -> Result<()> {
+        let mut keys = std::collections::BTreeSet::new();
+        for (n, s) in self.settings.iter().enumerate() {
+            let key = s.get("key").and_then(toml::Value::as_str).unwrap_or("");
+            let row = serde_json::to_value(s).map_err(|e| e.to_string())?;
+            if super::renderer_setting::from_list(vec![row]).is_empty() {
+                return Err(format!(
+                    "{who}: setting {} \"{key}\" needs a key, a label, a type (bool, int, float or string) and a default of that type",
+                    n + 1
+                ));
+            }
+            if !keys.insert(key) {
+                return Err(format!("{who}: two settings have the key \"{key}\""));
+            }
+        }
+        Ok(())
+    }
+
+    /// Either a helper program or a command of the kit renders its frames.
+    fn check_program(&self, who: &str) -> Result<()> {
+        if self.command.is_none() {
+            if self.live_command.is_some() {
+                return Err(format!("{who}: live_command needs a command too"));
+            }
+            if self.helper.is_empty() {
+                return Err(format!("{who} names no helper and no command"));
+            }
+            return check_helpers(&self.helper);
+        }
+        if !self.helper.is_empty() {
+            return Err(format!("{who}: give a helper or a command, not both"));
+        }
+        if self.discover || self.live {
+            return Err(format!(
+                "{who}: discover and live need a helper, not a command (a command draws live with live_command)"
+            ));
+        }
+        Ok(())
     }
 
     /// The outputs it makes, `combined` first and each once.
@@ -975,6 +1106,12 @@ impl RendererDecl {
         }
         match self.snapshot.as_str() {
             "ors" => {}
+            "none" if self.command.is_some() => {}
+            "none" => {
+                return Err(format!(
+                    "{who}: only a renderer with a command can say snapshot = \"none\""
+                ));
+            }
             "usd" => {
                 return Err(format!(
                     "{who}: snapshot = \"usd\" isn't available yet; use \"ors\""
@@ -1002,10 +1139,19 @@ impl RendererDecl {
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
             ));
         }
-        if self.helper.is_empty() {
-            return Err(format!("{who} names no helper"));
+        for (field, rows, known) in [
+            ("ignores", &self.ignores, crate::kit_render::IGNORABLE_ROWS),
+            ("uses", &self.uses, crate::kit_render::USABLE_ROWS),
+        ] {
+            if let Some(row) = rows.iter().find(|r| !known.contains(&r.as_str())) {
+                return Err(format!(
+                    "{who}: {field} can't hold \"{row}\"; it takes {}",
+                    known.join(", ")
+                ));
+            }
         }
-        check_helpers(&self.helper)
+        self.check_settings(&who)?;
+        self.check_program(&who)
     }
 }
 
@@ -1051,6 +1197,10 @@ pub struct MeshOpField {
     /// board (#1412). The value stays for when nothing is wired.
     #[serde(default)]
     pub port: Option<String>,
+    /// A Shading Model's (`[[material]] renderer`) field: the Material row
+    /// it sits under. Without it, under Shading Model.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 impl MeshOpField {
@@ -1249,7 +1399,11 @@ impl KitManifest {
         if !self.items.is_empty() && self.kit.api_version < 3 {
             return Err("[[item]] needs api_version = 3".into());
         }
-        if let Some(item) = self.items.iter().find(|i| i.draw.is_some() || i.draw_time) {
+        if let Some(item) = self
+            .items
+            .iter()
+            .find(|i| i.draw.is_some() || i.draw_time || !i.draw_inputs.is_empty())
+        {
             return Err(format!(
                 "Item kind {}: draw needs an API 4 kit (api_version = 4) with a [runtime] worker",
                 item.name
@@ -1294,6 +1448,53 @@ impl KitManifest {
                 &MATERIAL_FIELD_KINDS,
             )?;
             self.check_material_ports(m)?;
+            self.check_shading_model(m)?;
+        }
+        Ok(())
+    }
+
+    /// A `[[material]]` with `renderer`, a Shading Model of the Material: its
+    /// renderer is the kit's, and the rows it names are the Material's.
+    fn check_shading_model(&self, m: &MaterialKindDecl) -> Result<()> {
+        let fail = |why: String| Err(format!("Material kind {}: {why}", m.name));
+        let after = m.fields.iter().find(|f| f.after.is_some());
+        let Some(renderer) = &m.renderer else {
+            return if after.is_some() || !m.unused.is_empty() {
+                fail("after and unused need a renderer".into())
+            } else {
+                Ok(())
+            };
+        };
+        let own = renderer
+            .strip_prefix(&self.kit.id)
+            .and_then(|rest| rest.strip_prefix('.'));
+        if !own.is_some_and(|name| self.renderers.iter().any(|r| r.name == name)) {
+            return fail(format!("renderer \"{renderer}\" isn't one of this kit's"));
+        }
+        if m.output.is_some() || m.fields.iter().any(|f| f.port.is_some()) {
+            return fail("a Shading Model can't have an output or ports".into());
+        }
+        let channels = crate::openpbr::CHANNELS;
+        // Reflection Type and Shading Model are rows without a channel. The
+        // menu itself can't be hidden.
+        let has = |row: &str| row == "Reflection Type" || channels.iter().any(|(n, _)| *n == row);
+        let after = m.fields.iter().filter_map(|f| f.after.as_ref());
+        let after = after.filter(|row| *row != "Shading Model");
+        if let Some(row) = m.unused.iter().chain(after).find(|row| !has(row)) {
+            return fail(format!("the Material has no row {row}"));
+        }
+        // `item.channel` finds a Material's own channel first.
+        let taken = |key: &str| {
+            let mut names = channels
+                .iter()
+                .map(|(n, _)| n.to_lowercase().replace(' ', "_"));
+            names.any(|n| n == key)
+        };
+        if let Some(f) = m.fields.iter().find(|f| taken(&f.key)) {
+            return fail(format!(
+                "{} is a Material channel, so its field needs another key",
+                f.key
+            ));
         }
         Ok(())
     }
@@ -1610,6 +1811,32 @@ impl KitManifest {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
             r.check(self.kit.api_version)?;
+            for b in &r.buttons {
+                let what = format!("Renderer \"{}\", button \"{}\"", r.name, b.label);
+                if b.label.trim().is_empty() {
+                    return Err(format!("{what} needs a label"));
+                }
+                self.check_line(&b.command, &what)?;
+            }
+            let runs = [
+                ("command", &r.command, RENDER_JOB_ARG),
+                ("live_command", &r.live_command, LIVE_SESSION_ARG),
+            ];
+            for (field, name, arg) in runs {
+                let Some(name) = name else { continue };
+                let who = format!("Renderer \"{}\"", r.name);
+                let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
+                let command = commands.iter().find(|c| c.name == *name).ok_or_else(|| {
+                    format!(
+                        "{who}: {field} \"{name}\" must be one of this kit's [[python.command]]s"
+                    )
+                })?;
+                if !command.args.iter().any(|a| a == arg) {
+                    return Err(format!(
+                        "{who}: {field} \"{name}\" needs \"{arg}\" in its args"
+                    ));
+                }
+            }
             if !names.insert(r.name.as_str()) {
                 return Err(format!("Two renderers are named \"{}\"", r.name));
             }

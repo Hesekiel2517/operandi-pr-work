@@ -334,11 +334,13 @@ fn selecting_polygons_on_one_instance_colours_only_that_one() {
     let picked = Some((false, [3u32].into(), Default::default()));
     let (own, second, patch, _) = resident.item_placed(&instance, aside(), picked, None, &s, false);
     assert!(patch.is_none() && second != first && !Arc::ptr_eq(&own, &shared));
-    // (A big mesh: its highlight is one record per stroke, as its wire.)
-    assert!(own.fill != shared.fill && !own.highlight_strokes.is_empty());
+    // (A big mesh: its wire says which of its strokes are its highlight.)
+    let outlines = |g: &crate::gpu_scene::ItemGeometry| g.picked.as_ref().map_or(0, |p| p.count());
+    assert!(own.fill != shared.fill && outlines(&own) > 0);
     let (other, same, ..) = resident.item_placed(&source, DMat4::IDENTITY, None, None, &s, false);
     assert!(Arc::ptr_eq(&other, &shared) && same == first);
     assert!(other.highlight.is_empty() && other.highlight_strokes.is_empty());
+    assert_eq!(outlines(&other), 0);
     assert_eq!((resident.builds(), resident.sharing()), (1, (1, 1)));
 }
 
@@ -1366,10 +1368,12 @@ fn an_edit_of_a_big_mesh_rewrites_its_stroke_records() {
         // (Lifting the corner makes two more edges sharp: the list of
         // strokes that never fade is made again.)
         assert_eq!(patch.features, crate::gpu_scene::WireFeatures::Remade);
-        // (Polygon 0 is selected and has the moved point.)
-        assert_eq!(patch.highlight, selection.is_some());
-        assert!(patched.highlight_strokes == fresh.highlight_strokes);
-        assert_eq!(patched.highlight_strokes.is_empty(), selection.is_none());
+        // (Polygon 0 is selected and has the moved point: its outline is the
+        // wire's strokes, which moved, so nothing else is made again.)
+        assert!(!patch.highlight && patched.highlight_strokes.is_empty());
+        assert!(patched.picked.is_some() && patched.picked == fresh.picked);
+        let outlines = patched.picked.as_ref().map_or(0, |p| p.count());
+        assert_eq!(outlines > 0, selection.is_some());
     }
 }
 
@@ -1569,6 +1573,59 @@ fn a_giant_mesh_is_built_behind_the_frames() {
     crate::gpu_scene::set_behind_from(None);
     assert_eq!(resident.builds(), 2);
     assert!(rebuilt.fill == in_frame(&fewer).fill);
+}
+
+/// While a giant mesh with fewer polygons is built behind the frames, the
+/// view shows the old one, whose corners name the old mesh's points: the
+/// falloff's weights stay the ones made for it, then change with the mesh.
+#[test]
+fn a_falloffs_weights_change_with_the_mesh_they_belong_to() {
+    let (_, source, _) = source_and_instance();
+    let s = SmoothingSettings::default();
+    let tint = |w: f32| crate::gpu_scene::FalloffTint {
+        item: source.id,
+        weights: vec![w; source.mesh.vertices.len()].into(),
+    };
+    crate::gpu_scene::set_behind_from(Some(OWN_SPACE_POLYGONS));
+    let mut resident = Resident::default();
+    resident.set_behind(true);
+    frames_until_built(&mut resident, &source);
+    let (old, new) = (tint(0.), tint(1.));
+    let shown = |resident: &mut Resident, tint: &crate::gpu_scene::FalloffTint, item| {
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            falloff: Some(tint.item),
+            ..Default::default()
+        });
+        crate::gpu_scene::set_falloff(Some(tint.clone()));
+        let values = resident.point_values(Some(item));
+        crate::gpu_scene::set_tints(Default::default());
+        crate::gpu_scene::set_falloff(None);
+        values.unwrap().points[0]
+    };
+    assert_eq!(shown(&mut resident, &old, &source), 127);
+    let mut fewer = (*source.mesh).clone();
+    fewer.faces.pop();
+    let fewer = showing(&source, &fewer.into());
+    begin(&mut resident, &[&fewer], fewer.id, &[fewer.id]);
+    resident.item_patched(
+        &fewer,
+        DMat4::IDENTITY,
+        None,
+        None,
+        None,
+        &s,
+        false,
+        &|_| false,
+    );
+    assert!(resident.building_behind());
+    assert_eq!(shown(&mut resident, &new, &fewer), 127);
+    frames_until_built(&mut resident, &fewer);
+    crate::gpu_scene::set_behind_from(None);
+    assert_eq!(shown(&mut resident, &new, &fewer), 254);
+    // A moved point keeps every number.
+    let moved = showing(&fewer, &nudged(&fewer.mesh));
+    assert_eq!(shown(&mut resident, &old, &moved), 127);
+    assert!(resident.point_values(None).is_none());
 }
 
 /// A material edit that changes what many small parts show builds a
@@ -2107,6 +2164,32 @@ fn uvs_nobody_reads_dont_keep_corners_apart() {
     assert!(kept < all / 5, "{kept} of {all} corners");
     let (kept, all) = corners(true);
     assert!(kept > all / 2, "{kept} of {all} corners");
+}
+
+/// UVC-05: the Checker shows through the selected UV map, and with none
+/// selected through no map, rather than one picked for the user.
+#[test]
+fn no_selected_uv_map_means_no_checker() {
+    let mut mesh = wavy_grid(4);
+    let row = vec![Some(glam::DVec2::splat(0.25)); 4];
+    mesh.uv_maps
+        .insert("Texture".into(), vec![row; mesh.faces.len()]);
+    let shows = |mesh: &operandi_core::Mesh| {
+        let (_, mut item, _) = source_and_instance();
+        item.mesh = mesh.clone().into();
+        crate::gpu_scene::set_tints(crate::gpu_scene::Tints {
+            checker: true,
+            ..Default::default()
+        });
+        let uvs = crate::gpu_scene::checker_uvs_for_tests(&item);
+        crate::gpu_scene::set_tints(Default::default());
+        assert!(!uvs.is_empty());
+        uvs.iter().all(|uv| *uv != crate::uv_checker::NO_UV)
+    };
+    assert!(shows(&mesh));
+    mesh.attributes.current_uv_map = Some(String::new());
+    assert!(operandi_core::uv_maps::none_selected(&mesh));
+    assert!(!shows(&mesh));
 }
 
 /// Runs of a fill close together go in one draw call, and a mesh's fill

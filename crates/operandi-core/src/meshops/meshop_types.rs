@@ -69,6 +69,9 @@ pub enum FieldKind {
     /// path and a value, both fractions shown as percentages, and a shape
     /// (ring_shape.rs).
     AlongPath,
+    /// Merge Meshes' Mesh Layer, saved as text: "(none)", a step of a
+    /// linked mesh's stack, or its Base Mesh (merge_sources.rs).
+    MeshLayer,
     /// Saved and loaded as it is, never shown (a value only files use).
     Hidden,
 }
@@ -282,11 +285,19 @@ pub trait OpDef: Send + Sync {
         None
     }
 
+    /// Whether a step's values were read by another version of this type
+    /// (its kit was updated while the scene is open), so they need reading
+    /// again before use.
+    fn outdated(&self, _values: &serde_json::Value) -> bool {
+        false
+    }
+
     /// The saved type id: what files store and `meshop.create` takes.
     fn id(&self) -> &str;
     fn label(&self) -> &str;
     /// The Add Operator folder under Mesh Operations (MO-17, AB §5),
-    /// subfolders split by `/`: `Polygon`, `Create/Primitives`.
+    /// subfolders split by a plain `/`: `Polygon`, `Create/Primitives`.
+    /// `Deformers` is a top folder of its own.
     fn folder(&self) -> &str;
     /// Whether the op has a Selection input (MO-13).
     fn takes_selection(&self) -> bool;
@@ -330,6 +341,14 @@ pub trait OpDef: Send + Sync {
     fn selection_element(&self) -> SelElement {
         SelElement::Polygon
     }
+    /// What its Selection input picks for a type where a value says so
+    /// (Bridge's Selection Type, BMO-01); `None` for every other type.
+    /// Read both through
+    /// [`OpKind::selection_element`](crate::mesh_stack::OpKind::selection_element).
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        let _ = values;
+        None
+    }
     /// Whether it runs on a mesh with no polygons although it has a
     /// Selection input (a generator such as the Python Mesh Op). Other
     /// ops with a Selection input pass an empty mesh through.
@@ -349,6 +368,11 @@ pub trait OpDef: Send + Sync {
     }
     /// Every value at its default (MO-40: the direct tool's defaults).
     fn defaults(&self) -> serde_json::Value;
+    /// `values` with the ones a file leaves out while they are unchanged,
+    /// for a panel.
+    fn shown(&self, values: serde_json::Value) -> serde_json::Value {
+        values
+    }
     /// Values saved at `version`, checked and upgraded to this version, or
     /// why they don't fit (the op then loads as a placeholder).
     fn read(&self, version: u32, values: &serde_json::Value) -> Result<serde_json::Value>;
@@ -359,6 +383,17 @@ pub trait OpDef: Send + Sync {
     fn links(&self, values: &serde_json::Value, scene: &crate::Scene) -> Vec<u64> {
         let _ = scene;
         field_links(self.fields(), values)
+    }
+    /// [`Self::links`] for the step on item `reader`'s stack: a type whose
+    /// link can stand for many meshes leaves `reader` itself out.
+    fn links_of(&self, values: &serde_json::Value, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        let _ = reader;
+        self.links(values, scene)
+    }
+    /// How far up the linked meshes' own stacks this op reads.
+    fn mesh_layer(&self, values: &serde_json::Value) -> crate::merge_sources::MeshLayer {
+        let _ = values;
+        crate::merge_sources::MeshLayer::Finished
     }
     /// A new op's values, given the other items selected when it was
     /// added (in selection order). Boolean takes the first as its driver
@@ -471,8 +506,17 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn upgrade(version: u32, values: &mut serde_json::Value) {
         let _ = (version, values);
     }
+    /// The values a file leaves out while they are unchanged, and what
+    /// they then are; only those a panel can't tell from being missing.
+    fn unsaved() -> Vec<(&'static str, serde_json::Value)> {
+        Vec::new()
+    }
     fn scene_reads(_values: &serde_json::Value, _scene: &crate::Scene, _item: u64) -> Vec<f64> {
         Vec::new()
+    }
+    /// [`OpDef::selection_element_from`].
+    fn selection_element_from(_values: &serde_json::Value) -> Option<SelElement> {
+        None
     }
     /// [`OpDef::created`]: values a newly added op starts with that differ
     /// from the defaults, which also stand for values missing in files.
@@ -559,6 +603,14 @@ impl<T: TypedOp> OpDef for Typed<T> {
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
     }
+    fn shown(&self, mut values: serde_json::Value) -> serde_json::Value {
+        if let Some(map) = values.as_object_mut() {
+            for (key, value) in T::unsaved() {
+                map.entry(key).or_insert(value);
+            }
+        }
+        values
+    }
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         T::created(values, picked)
     }
@@ -590,6 +642,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
         T::field_unavailable(key, values)
+    }
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        T::selection_element_from(values)
     }
     fn scene_reads(&self, values: &serde_json::Value, scene: &crate::Scene, item: u64) -> Vec<f64> {
         T::scene_reads(values, scene, item)
@@ -644,6 +699,9 @@ impl OpDef for WithElement {
     fn selection_element(&self) -> SelElement {
         self.element
     }
+    fn selection_element_from(&self, values: &serde_json::Value) -> Option<SelElement> {
+        self.inner.selection_element_from(values)
+    }
     fn runs_without_polygons(&self) -> bool {
         self.inner.runs_without_polygons()
     }
@@ -658,6 +716,9 @@ impl OpDef for WithElement {
     }
     fn defaults(&self) -> serde_json::Value {
         self.inner.defaults()
+    }
+    fn shown(&self, values: serde_json::Value) -> serde_json::Value {
+        self.inner.shown(values)
     }
     fn read(&self, version: u32, values: &serde_json::Value) -> Result<serde_json::Value> {
         self.inner.read(version, values)
@@ -779,6 +840,36 @@ pub(crate) fn register_replacing_legacy(
     table.retain(keep);
     table.extend(defs.iter().cloned());
     Ok(())
+}
+
+/// Makes `defs` the whole list of `kit`'s own op types: a known one is
+/// replaced where it stands, a new one goes last, and one that isn't in
+/// `defs` or `keep` any more goes. Another owner's type of the same id
+/// stays. Returns the problems.
+pub(crate) fn replace_kit_types(
+    kit: &str,
+    defs: Vec<Arc<dyn OpDef>>,
+    keep: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut table = TABLE.write().unwrap_or_else(|e| e.into_inner());
+    table.retain(|old| {
+        old.legacy_kit() != Some(kit)
+            || defs.iter().any(|d| d.id() == old.id())
+            || keep.iter().any(|id| id == old.id())
+    });
+    for def in defs {
+        if let Err(e) = check_registration(def.as_ref()) {
+            problems.push(e);
+            continue;
+        }
+        match table.iter_mut().find(|old| old.id() == def.id()) {
+            Some(old) if old.legacy_kit() == Some(kit) => *old = def,
+            Some(_) => {}
+            None => table.push(def),
+        }
+    }
+    problems
 }
 
 pub(crate) fn unregister_batch(defs: &[Arc<dyn OpDef>]) {

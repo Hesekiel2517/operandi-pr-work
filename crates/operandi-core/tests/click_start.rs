@@ -35,15 +35,11 @@ fn bent(e: &mut Editor) {
 fn cs05_the_flag_table() {
     for t in [
         Tool::Bend,
-        Tool::Push,
         Tool::Smooth,
         Tool::Jitter,
         Tool::Quantize,
         Tool::RadialAlign,
         Tool::LinearAlign,
-        Tool::Extrude,
-        Tool::SmoothShift,
-        Tool::EdgeExtend,
         Tool::Box,
         Tool::Mirror,
         Tool::Array,
@@ -56,16 +52,19 @@ fn cs05_the_flag_table() {
     ] {
         assert!(!auto_activate(t, None), "{t:?} waits for a click");
     }
-    // CS-07 (CS-Q01 decided 2026-11-16, an approved deviation).
-    assert!(
-        !auto_activate(Tool::EdgeChamfer, None),
-        "Edge Chamfer waits for a click (CS-07)"
-    );
     for t in [
         // CS-Q01 revisited 2026-11-23: the Bevels show their gizmo at once.
         Tool::Bevel,
         Tool::EdgeBevel,
         Tool::VertexBevel,
+        // UIC-77 (Jason 2026-12-29): so does every tool that only needs
+        // the selection.
+        Tool::EdgeChamfer,
+        Tool::EdgeExtend,
+        Tool::Extrude,
+        Tool::Push,
+        Tool::SmoothShift,
+        Tool::Thicken,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -80,7 +79,10 @@ fn cs05_the_flag_table() {
     // Rows override their actor's flag: Shear is Move, Taper is Scale.
     assert!(!auto_activate(Tool::Move, Some("xfrm.shear")));
     assert!(!auto_activate(Tool::Scale, Some("xfrm.taper")));
-    assert!(!auto_activate(Tool::Push, Some("Flare")));
+    assert!(!auto_activate(Tool::Push, Some("ElementPush")));
+    assert!(auto_activate(Tool::Push, Some("Flare")));
+    assert!(auto_activate(Tool::Push, Some("Push")));
+    assert!(auto_activate(Tool::Thicken, Some("Thicken")));
     assert!(!auto_activate(Tool::Tweak, Some("ElementMove")));
     assert!(auto_activate(Tool::Rotate, Some("xfrm.twist")));
     assert!(auto_activate(Tool::Transform, Some("Flex")));
@@ -231,13 +233,13 @@ fn cs12_cs13_other_centres_stay_and_the_falloff_keeps_its_fit() {
     assert_eq!(e.spatial_falloff, falloff, "CS-13");
     e.dispatch(Command::Drop).unwrap();
 
-    // Origin centre: the click doesn't move it (CS-12).
+    // Origin centre: the click doesn't move it (CS-12). Smooth waits.
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Origin,
         axis: AxisOrientation::World,
     }))
     .unwrap();
-    e.dispatch(Command::Activate(Tool::Push)).unwrap();
+    e.dispatch(Command::Activate(Tool::Smooth)).unwrap();
     assert!(e.is_armed());
     let centre = e
         .session
@@ -371,4 +373,52 @@ fn tp19_the_click_is_taken_into_the_meshs_space() {
         "{}",
         f.center
     );
+}
+
+/// RAC-03, RAC-13: the first click puts Radial Align's centre on the
+/// average of the border points (the raised middle point doesn't count),
+/// whatever was set before it.
+#[test]
+fn radial_align_first_click_drops_a_center_set_before() {
+    let mut e = editor();
+    let mut mesh = Mesh {
+        vertices: (0..9)
+            .map(|i| DVec3::new((i % 3) as f64, (i / 3) as f64, 0.))
+            .collect(),
+        ..Default::default()
+    };
+    mesh.vertices[4].z = 3.;
+    for f in [[0, 1, 4, 3], [1, 2, 5, 4], [3, 4, 7, 6], [4, 5, 8, 7]] {
+        mesh.faces.push(Face {
+            vertices: f.to_vec(),
+            uv: None,
+            material: "Default".into(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+    }
+    e.scene.active_mut().unwrap().mesh = mesh.into();
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.faces = vec![0, 1, 2, 3].into();
+    e.dispatch(Command::Activate(Tool::RadialAlign)).unwrap();
+    assert_eq!(e.armed_tool(), Some(Tool::RadialAlign));
+    let mut p = params(&e);
+    p.hands_on.radial_center = Some(DVec3::splat(9.));
+    p.radial_align.radius = 7.;
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::ToolClick {
+        point: DVec3::new(5., 5., 0.),
+        plane: 2,
+    })
+    .unwrap();
+    let center = params(&e).hands_on.radial_center.unwrap();
+    assert!(center.distance(DVec3::new(1., 1., 0.)) < 1e-12, "{center}");
+    // The border points' average distance: 4 corners and 4 sides.
+    let far = points(&e)[0].distance(center);
+    assert!((far - (1. + 2f64.sqrt()) / 2.).abs() < 1e-9, "{far}");
+    // RAC-01: picked again, it waits for a first click of its own.
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Activate(Tool::RadialAlign)).unwrap();
+    assert_eq!(params(&e).hands_on.radial_center, None);
 }

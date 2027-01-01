@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod branding;
+pub(crate) mod code_editor;
 pub(crate) mod collapse_line;
 pub(crate) mod colour_eyedropper;
 pub(crate) mod colour_field;
@@ -13,6 +14,7 @@ pub(crate) mod dropdown;
 #[cfg(test)]
 pub(crate) mod dropdown_tests;
 pub(crate) mod field_edit;
+pub(crate) mod found_rows;
 pub(crate) mod icon_packs;
 pub(crate) mod icons;
 pub(crate) mod log_ring;

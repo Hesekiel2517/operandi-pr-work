@@ -6,13 +6,19 @@ mod advanced_shadows;
 #[cfg(test)]
 mod budget_probe;
 mod depth_peel;
+mod picked_wire;
+pub(crate) mod point_values;
 mod progressive_aa;
 mod raster_aa;
 pub(crate) use progressive_aa::{Aperture, DOF_FRAMES, ProgressiveSampling};
+pub(crate) mod checker_pictures;
 mod render_device;
 mod render_stills;
 mod screen_reflections;
+pub(crate) mod selection_dots;
 mod ssao;
+#[cfg(test)]
+mod storm_depth_tests;
 pub(super) mod storm_marks;
 pub(crate) mod view_colour;
 pub(crate) mod wire_marks;
@@ -79,6 +85,8 @@ pub struct Look {
     /// extra, uv_checker.rs): fills show the numbered check through their
     /// UVs.
     pub checker: bool,
+    /// Which picture the Checker shows (graphics/checker_picture.rs).
+    pub checker_picture: crate::graphics::checker_picture::Picture,
     /// HT-5 Show Weightmaps and HT-6 Show UV Distortion: the fills' baked
     /// tints show (gpu_scene.rs `Tint`; weights win where both are).
     pub weights: bool,
@@ -214,6 +222,7 @@ impl Look {
             env: EnvLook::default(),
             fade_small_wire: false,
             checker: false,
+            checker_picture: Default::default(),
             weights: false,
             distortion: false,
             material_transparency: false,
@@ -347,9 +356,23 @@ impl Look {
     /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
     /// (fill_slim.rs `plain_map`), the curvature row, two Advanced rows and
-    /// the colour space row, then the tints' colours (`tint_rows`).
-    const SIZE: u64 =
-        (2 + 2 + 1 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 3 + crate::gpu_scene::TINT_ROWS as u64) * 16;
+    /// the colour space row, then the tints' colours (`tint_rows`) and the
+    /// selection's (selection_dots.rs `rows`).
+    const SIZE: u64 = (2
+        + 2
+        + 1
+        + 2
+        + 1
+        + 3
+        + 13
+        + 1
+        + 1
+        + 1
+        + 1
+        + 3
+        + crate::gpu_scene::TINT_ROWS as u64
+        + selection_dots::ROWS as u64)
+        * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -421,7 +444,11 @@ impl Look {
         ])
         .chain([
             if self.glass_on() { 1. } else { 0. },
-            if self.checker { 1. } else { 0. },
+            if self.checker {
+                self.checker_picture.shader_code()
+            } else {
+                0.
+            },
             if self.weights { 1. } else { 0. },
             if self.distortion { 1. } else { 0. },
         ])
@@ -442,6 +469,7 @@ impl Look {
         ])
         .chain(self.advanced_uniform())
         .chain(crate::gpu_scene::tint_rows().into_iter().flatten())
+        .chain(selection_dots::rows().into_iter().flatten())
         .flat_map(|f| f.to_le_bytes())
         .collect()
     }
@@ -564,6 +592,9 @@ pub struct WorldDraw {
     /// Items drawn whole selected (Item mode) from geometry built
     /// unselected (`Selected`).
     pub whole_selected: std::collections::BTreeSet<u64>,
+    /// They are selected polygon by polygon (Polygons mode with every
+    /// polygon picked), so they show the dots, not Item mode's fill.
+    pub whole_dots: bool,
     /// Items pre-highlighted whole (Item mode rollover), drawn as a whole
     /// selected item is but in the rollover colours; a selected item
     /// shows selected.
@@ -578,6 +609,13 @@ pub struct WorldDraw {
     pub outline_width: f32,
     /// Image layers drawn per pixel (gpu_scene.rs `GpuMaterials`).
     pub materials: Option<std::sync::Arc<crate::gpu_scene::GpuMaterials>>,
+    /// The value per point the items' corners look up (the falloff's
+    /// weights, FS-01).
+    pub(crate) point_values: Option<point_values::PointValues>,
+    /// The Vertex Map style's colour per point, looked up the same way.
+    pub(crate) point_colours: Option<point_values::PointValues>,
+    /// The edited mesh's UV distortion colour per polygon, the same.
+    pub(crate) polygon_colours: Option<point_values::PointValues>,
     /// HDRI stage 3: the picture whose blurred copy the Advanced style's
     /// reflections see (the looks' `env` say whether they use it).
     pub env_picture: Option<std::sync::Arc<crate::environment_gpu::SkyPicture>>,
@@ -666,6 +704,11 @@ pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
             want.max_inter_stage_shader_components = want
                 .max_inter_stage_shader_components
                 .max(have.max_inter_stage_shader_components);
+            // The materials' pictures lie in stacks (picture_stacks.rs):
+            // small ones, hundreds in each.
+            want.max_texture_array_layers = want
+                .max_texture_array_layers
+                .max(have.max_texture_array_layers);
             descriptor
         });
         create.native_adapter_selector = Some(std::sync::Arc::new(crate::gpu_backend::select));
@@ -735,6 +778,8 @@ struct Placement {
 struct Selected {
     /// Fill as selected.
     fill: bool,
+    /// The fill is the dots over the item's own surface (selection_dots.rs).
+    dots: bool,
     /// Strokes as the selection highlight.
     wire: bool,
     /// Mesh wire, which Fade Wireframe on Small Polygons may fade (not the
@@ -752,6 +797,7 @@ struct Selected {
 impl Selected {
     const NONE: Selected = Selected {
         fill: false,
+        dots: false,
         wire: false,
         mesh: false,
         least: 0.,
@@ -768,7 +814,7 @@ impl Selected {
     fn bytes(&self) -> Vec<u8> {
         let unit = |c: Color32| c.to_array().map(|v| f32::from(v) / 255.);
         [
-            f32::from(u8::from(self.fill)),
+            f32::from(u8::from(self.fill) + u8::from(self.fill && self.dots)),
             f32::from(u8::from(self.wire)),
             f32::from(u8::from(self.mesh)) + self.least,
             self.fill_strength,
@@ -978,6 +1024,8 @@ struct ResidentBuffers {
     /// The highlight one record per stroke instead (a mesh whose wire is
     /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
     highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
+    /// Or which of its wire's strokes are the highlight (picked_wire.rs).
+    picked: picked_wire::PickedWire,
     /// The fill's bounds as built (grown, never shrunk, by drag patches);
     /// `placement` moves them.
     bounds: Option<([f32; 3], [f32; 3])>,
@@ -1031,6 +1079,8 @@ struct Lists {
     /// The highlight one record per stroke instead (a mesh whose wire is
     /// kept that way, gpu_scene.rs `ItemGeometry::highlight_strokes`).
     highlight_strokes: Option<std::sync::Arc<HighlightStrokes>>,
+    /// Or which of its wire's strokes are the highlight (picked_wire.rs).
+    picked: picked_wire::PickedWire,
     bounds: Option<([f32; 3], [f32; 3])>,
     built: glam::DMat4,
     shared: bool,
@@ -1068,6 +1118,7 @@ impl ResidentBuffers {
             highlight: self.highlight.clone(),
             highlight_count: self.highlight_count,
             highlight_strokes: self.highlight_strokes.clone(),
+            picked: self.picked.clone(),
             bounds: self.bounds,
             built: self.built,
             shared: self.shared,
@@ -1292,10 +1343,13 @@ struct WholeLooks {
     /// Selection Style Wires Only / Fill Opacity 0: no fill, the wire
     /// highlight stays (Preferences > Selection > Highlight).
     fill_strength: f32,
+    /// `WorldDraw::whole_dots`.
+    dots: bool,
 }
 impl WholeLooks {
-    fn now() -> Self {
+    fn now(dots: bool) -> Self {
         Self {
+            dots,
             fill_colour: crate::theme::viewport::selection_fill(),
             wire_colour: crate::theme::viewport::selection(),
             fill_strength: crate::theme::viewport::selection_fill_strength(),
@@ -1304,6 +1358,7 @@ impl WholeLooks {
     fn selected_as(&self, fill: bool, wire: bool) -> Selected {
         Selected {
             fill: fill && self.fill_strength > 0.,
+            dots: self.dots,
             wire,
             mesh: true,
             least: 0.,
@@ -1331,6 +1386,7 @@ impl WholeLooks {
     fn rollover_as(&self, fill: bool, wire: bool) -> Selected {
         Selected {
             fill,
+            dots: false,
             wire,
             mesh: true,
             least: 0.,
@@ -1346,6 +1402,8 @@ pub struct ViewportGpu {
     reflection_placeholder: screen_reflections::Snapshot,
     /// The OCIO table, or its stand-in (view_colour.rs).
     colour_lut: view_colour::Lut,
+    checker_pictures: checker_pictures::CheckerPictures,
+    point_lists: point_values::PointLists,
     /// Configs whose OCIO table failed to bake (each logged once).
     colour_lut_failed: std::collections::HashSet<String>,
     pub(crate) state: egui_wgpu::RenderState,
@@ -1559,8 +1617,13 @@ impl ViewportGpu {
         let device = &state.device;
         let samples = sample_count(&state.adapter);
         let placement_layout = placement_layout(device);
-        let (shadow_sample_layout, patch_scene_layout, shadow_pass_layout, shadow_pass) =
-            shadow_pipeline(device, &placement_layout);
+        let materials = crate::material_gpu::MaterialGpu::new(
+            device,
+            &state.queue,
+            state.adapter.get_info().backend == wgpu::Backend::Gl,
+        );
+        let [shadow_sample_layout, patch_scene_layout] = scene_layouts(device);
+        let (shadow_pass_layout, shadow_pass) = shadow_pipeline(device, &placement_layout);
         let (shadow_clear_layout, shadow_clear_pass) =
             shadow_clear_pipeline(device, &shadow_pass_layout, &placement_layout);
         let camera_layout = view_uniform_layout(device, "Operandi view camera");
@@ -1579,12 +1642,13 @@ impl ViewportGpu {
         let shadow_sampler = shadow_sampler(device);
         // A fallback layer keeps the depth binding valid without shadows.
         let shadow = ShadowMap::new(device, 1, 0, None);
-        let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
         let matcaps = MatcapGpu::new(device, &state.queue);
         let env_light = EnvLightGpu::new(device, &state.queue);
         let behind = BehindGpu::new(device, [1, 1]);
         let reflection_placeholder = screen_reflections::Snapshot::new(device, [0, 0]);
         let colour_lut = view_colour::Lut::placeholder(device);
+        let checker_pictures = checker_pictures::CheckerPictures::placeholder(device);
+        let point_lists = point_values::PointLists::placeholder(device);
         let [patch_scene_group, scene_group] =
             [&patch_scene_layout, &shadow_sample_layout].map(|layout| {
                 scene_group(
@@ -1599,6 +1663,8 @@ impl ViewportGpu {
                         &behind.view,
                         &reflection_placeholder,
                         &colour_lut,
+                        &checker_pictures,
+                        &point_lists,
                     ),
                 )
             });
@@ -1622,6 +1688,8 @@ impl ViewportGpu {
             optional_surface_headroom: u64::MAX,
             reflection_placeholder,
             colour_lut,
+            checker_pictures,
+            point_lists,
             colour_lut_failed: Default::default(),
             progressive_aa: None,
             materials,
@@ -1672,17 +1740,35 @@ impl ViewportGpu {
     pub fn patch_painted(&mut self, key: u64, rect: (u32, u32, u32, u32), rgba: &[u8]) -> bool {
         // The picture changes with nothing a draw is given changing.
         self.changes += 1;
-        self.materials.patch(&self.state.queue, key, rect, rgba)
+        self.materials
+            .pictures
+            .patch(&self.state.queue, key, rect, rgba)
     }
     /// Painted picture `key`'s pixels as the card was sent them (tests).
     #[cfg(test)]
     pub fn painted_pixels(&self, key: u64) -> Option<Vec<u8>> {
-        self.materials.painted_pixels(key).map(<[u8]>::to_vec)
+        self.materials
+            .pictures
+            .painted_pixels(key)
+            .map(<[u8]>::to_vec)
     }
     /// Uploads and rectangle writes of image layers so far (speed guards).
     #[cfg(test)]
     pub fn image_traffic(&self) -> (u64, u64) {
-        (self.materials.uploads, self.materials.patches)
+        (
+            self.materials.pictures.uploads,
+            self.materials.pictures.patches,
+        )
+    }
+    /// Bytes the materials' pictures take on the card.
+    #[cfg(test)]
+    pub fn picture_bytes(&self) -> u64 {
+        self.materials.pictures.bytes()
+    }
+    /// What this card has for the materials' pictures. `card`: what the
+    /// viewport may use in all, if known.
+    pub fn picture_room(&self, card: Option<u64>) -> crate::graphics::picture_stacks::Room {
+        crate::graphics::picture_stacks::Room::new(&self.state.device.limits(), card)
     }
     /// A material shader is compiling in the background: the views keep
     /// drawing so it shows as soon as it is ready.
@@ -2080,6 +2166,7 @@ impl ViewportGpu {
             );
             uploaded += strokes.as_ref().map_or(0, |h| h.bytes);
             b.highlight_strokes = strokes.map(std::sync::Arc::new);
+            b.picked = picked_wire::PickedWire::of(geometry.picked.as_ref());
         } else if let Some(buffer) = &b.highlight {
             // Only the moved selected polygons' sides.
             for range in merged(&patch.highlight_ranges) {
@@ -2165,6 +2252,7 @@ impl ViewportGpu {
                 highlight: lists.highlight,
                 highlight_count: lists.highlight_count,
                 highlight_strokes: lists.highlight_strokes,
+                picked: lists.picked,
                 bounds: lists.bounds,
                 shared: lists.shared,
                 wire: lists.wire,
@@ -2274,6 +2362,7 @@ impl ViewportGpu {
             highlight: highlight.map(std::sync::Arc::new),
             highlight_count: geometry.highlight.len() as u32,
             highlight_strokes: highlight_strokes.map(std::sync::Arc::new),
+            picked: picked_wire::PickedWire::of(geometry.picked.as_ref()),
             bounds: bounds_of(&geometry.fill),
             built: geometry.built,
             shared: geometry.shared,
@@ -2330,7 +2419,7 @@ impl ViewportGpu {
             self.matcaps.ensure(&self.state.queue, look.matcap);
         }
         let sent = self.sync_items(&world.items) + self.sync_strokes(world);
-        let whole = WholeLooks::now();
+        let whole = WholeLooks::now(world.whole_dots);
         self.sync_item_placements(world, &whole);
         self.sync_shared_placements(world, &whole);
         self.bind_patch_placements(world);
@@ -2361,7 +2450,7 @@ impl ViewportGpu {
             sent += bytes;
             self.instance_lists.insert(list.id, now);
         }
-        let whole = WholeLooks::now();
+        let whole = WholeLooks::now(world.whole_dots);
         for boxes in &world.replica_boxes {
             let list = StrokeList {
                 id: boxes.id,
@@ -2476,6 +2565,9 @@ impl ViewportGpu {
             if let Some(b) = self.resident.get(id) {
                 let m = matrix_key(b.matrix);
                 used.insert((m, Shared::Mesh));
+                if !b.picked.is_empty() {
+                    used.insert((m, Shared::WholeOutline));
+                }
                 if b.whole {
                     used.insert((m, b.fill_kind()));
                     used.insert((m, b.outline_kind()));
@@ -2712,7 +2804,11 @@ impl ViewportGpu {
         self.ensure_target(view, size, cycles_colour);
         // Before the picture's key, which counts whether the table is on
         // the card (`card_state`).
-        if opaque_world.is_some_and(|world| self.sync_colour_lut(world)) {
+        if opaque_world.is_some_and(|world| {
+            let table = self.sync_colour_lut(world);
+            let pictures = self.sync_checker_pictures(world);
+            self.sync_point_values(world) || table || pictures
+        }) {
             self.rebuild_scene_group();
         }
         let effects = self.prepare_screen_effects(view, size, opaque_world);
@@ -4108,6 +4204,10 @@ impl ViewportGpu {
                     &self.raster.world.edges,
                 );
             }
+            if !b.picked.is_empty() {
+                std::mem::take(&mut runs).draw(pass, 1, 3);
+                self.draw_picked_wire(pass, b, false, &self.raster.world.edges);
+            }
             if b.whole {
                 let faded = world.looks[0]
                     .fades_small_wire()
@@ -4408,6 +4508,9 @@ impl ViewportGpu {
                     &self.raster.world.xray_edges,
                 );
             }
+            if Self::picked_xray_shows(b) {
+                self.draw_picked_wire(pass, b, true, &self.raster.world.xray_edges);
+            }
             if b.whole && b.per_stroke {
                 if !xray_shows(b.edge_count) {
                     continue;
@@ -4672,26 +4775,29 @@ fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLay
     });
     scene_entries.push(screen_reflections::layout_entry());
     scene_entries.push(view_colour::layout_entry());
+    scene_entries.push(checker_pictures::layout_entry());
+    scene_entries.extend(point_values::layout_entries());
     (uniform_entry, scene_entries)
 }
 
-/// The shadow map's depth-only pipeline and the two bind group layouts:
-/// the fill shader's (uniform, map, compare sampler) and the pass's
+/// The scene group's layout (shadow map, image layers) with `images`
+/// picture slots, and the patch pipelines' copy of it.
+fn scene_layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 2] {
+    let (_, entries) = scene_layout_entries();
+    let scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Operandi scene (shadow map, image layers)"),
+        entries: &entries,
+    });
+    [scene, patch_scene_layout(device, &entries)]
+}
+
+/// The shadow map's depth-only pipelines and the pass's bind group layout
 /// (uniform only).
 fn shadow_pipeline(
     device: &wgpu::Device,
     placement_layout: &wgpu::BindGroupLayout,
-) -> (
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    [wgpu::RenderPipeline; 4],
-) {
-    let (uniform_entry, scene_entries) = scene_layout_entries();
-    let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("Operandi scene (shadow map, image layers)"),
-        entries: &scene_entries,
-    });
+) -> (wgpu::BindGroupLayout, [wgpu::RenderPipeline; 4]) {
+    let (uniform_entry, _) = scene_layout_entries();
     let pass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi shadow pass"),
         entries: &[uniform_entry],
@@ -4748,8 +4854,7 @@ fn shadow_pipeline(
         pipeline("vs_shadow_inst", &[FULL_FILL, copies.clone()]),
         pipeline("vs_shadow_inst", &[SLIM_FILL, copies]),
     ];
-    let patch_layout = patch_scene_layout(device, &scene_entries);
-    (sample_layout, patch_layout, pass_layout, pipelines)
+    (pass_layout, pipelines)
 }
 
 /// The patch pipelines' copy of the scene layout `scene_entries`. Their
@@ -5390,7 +5495,9 @@ fn edge_vertex(v: &crate::gpu_scene::EdgeVertex, b: &mut Bytes) {
     b.f32s(&v.a);
     b.f32s(&v.b);
     b.put(&[
-        u8::from(v.end > 0.5),
+        // (A stroke kept as one record has no end of its own: which of its
+        // corners is drawn says it. Its byte says what picked_wire.rs draws.)
+        u8::from(v.end > 0.5).max(v.picked),
         u8::from(v.side > 0.),
         v.uses.round().clamp(0., 255.) as u8,
         (v.width * STROKE_WIDTH_STEPS).round().clamp(0., 255.) as u8,
@@ -5481,13 +5588,17 @@ fn world_shader(materials: &str) -> String {
                 + crate::gpu_scene::TINT_WGSL
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
+                + &selection_dots::wgsl()
                 + &storm_marks::wgsl()
                 + &wire_marks::wgsl()
-                + &view_colour::world_shader()),
+                + &picked_wire::wgsl()
+                + &view_colour::world_shader()
+                + &checker_pictures::world_shader()
+                + &point_values::world_shader()),
         )
         .replace(
             "//{materials}",
-            &(crate::material_gpu::bindings() + materials),
+            &(crate::material_gpu::bindings(materials) + materials),
         )
         .replace(
             "//{instance}",
@@ -5536,7 +5647,8 @@ struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f
 //{viewport_lighting}
 // Where the item's cached geometry is drawn (gpu.rs Placement): identity
 // unless a drag moved the whole item since it was built.
-// sel (gpu.rs Selected): x = fill as a whole selected item, y = strokes as
+// sel (gpu.rs Selected): x = fill as a whole selected item (1 in the
+// selection fill, 2 as dots over its own surface), y = strokes as
 // its selection highlight, z = mesh wire (the wire fade applies), w = how
 // much of sel_fill covers the polygon's own colour; sel_fill and sel_wire
 // are those colours.
@@ -5653,15 +5765,15 @@ fn glassy(program: u32) -> bool {
 }
 // The solid pass: see-through polygons are left to the glass pass.
 @vertex fn vs_fill(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
-  var out = diffuse_vertex(diffuse, p, n, c, m, uv, program);
-  out.tint_w = tw; out.tint_d = tint_own(diffuse, tw, td);
+  var out = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
+  let t = op_point_tint(tw, td); out.tint_w = t.w; out.tint_d = tint_own(diffuse, t.w, t.d);
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
 // The glass pass: only the see-through polygons.
 @vertex fn vs_glass(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
-  var out = fill_vertex(p, n, c, m, uv, program);
-  out.tint_w = tw; out.tint_d = td;
+  var out = fill_vertex(p, n, c, op_map_colour(m), uv, program);
+  let t = op_point_tint(tw, td); out.tint_w = t.w; out.tint_d = t.d;
   if (!glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
@@ -5719,9 +5831,10 @@ struct TrimOut {
   @location(8) rel: vec3<f32>,
 };
 @vertex fn vs_fill_trim(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> TrimOut {
-  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  let f = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
+  let t = op_point_tint(tw, td);
   var out: TrimOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
-  out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = tw; out.tint_d = tint_own(diffuse, tw, td); out.rel = f.rel;
+  out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = t.w; out.tint_d = tint_own(diffuse, t.w, t.d); out.rel = f.rel;
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
@@ -5751,7 +5864,7 @@ struct UvOut {
   @location(5) rel: vec3<f32>,
 };
 @vertex fn vs_fill_uv(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> UvOut {
-  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  let f = diffuse_vertex(diffuse, p, n, c, op_map_colour(m), uv, program);
   var out: UvOut; out.position = f.position; out.color = f.color; out.normal_u = vec4<f32>(f.normal, f.uv.x); out.map = f.map;
   out.local_v = vec4<f32>(f.local, f.uv.y); out.program = f.program; out.rel = f.rel;
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
@@ -5800,7 +5913,7 @@ fn copy_fill(in: LeanCopyOut) -> FillOut {
 // here from the per-pixel list, so it follows every drag. Corners without
 // a smooth normal (faceted polygons) stay put.
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
-  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || op_leaves_out(1u) || op_leaves_out(4u) || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
+  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || op_leaves_out(1u) || op_leaves_out(4u) || program == 0u || place.sel.x == 1.0 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
   let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
@@ -5818,8 +5931,8 @@ fn tint_own(slot: u32, tw: vec4<f32>, td: vec4<f32>) -> vec4<f32> {
   return td;
 }
 fn diffuse_vertex(slot: u32, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
-  // Marked component and locked fills keep their own baked highlight.
-  if (slot != 0u && m.a > 0.5) { return fill_vertex(p, n, vec4<f32>(op_clear[slot].rgb, 1.0), m, uv, slot); }
+  // Locked and rollover fills keep their own baked highlight.
+  if (slot != 0u && op_own_surface(m.a)) { return fill_vertex(p, n, vec4<f32>(op_clear[slot].rgb, 1.0), m, uv, slot); }
   return fill_vertex(p, n, c, m, uv, program);
 }
 fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
@@ -5831,7 +5944,8 @@ fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2
   let inst_t = transpose(inst_m); out.inst_r0 = inst_t[0]; out.inst_r1 = inst_t[1]; out.inst_r2 = inst_t[2];
   // A whole selected item: every polygon in the selection fill, marked as
   // a highlight, without its material program (gpu_scene.rs Source::base).
-  if (place.sel.x > 0.5) { out.color = mix(c, place.sel_fill, place.sel.w); out.map = vec4<f32>(m.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 1.0) { out.color = mix(c, place.sel_fill, place.sel.w); out.map = vec4<f32>(m.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 2.0) { out.map.a = op_whole_mark(m.a); }
   return out;
 }
 // sRGB encoding (egui's), so a program's linear colour lights like the
@@ -5885,7 +5999,7 @@ fn fill_pixel(in: FillOut) -> vec4<f32> {
   let ao = look.advanced_effects.w > 0.5;
   let marker = select(1.0, 0.0, ao);
   let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
-  let rgb = fill_rgb(in, true, true);
+  let rgb = op_with_dots(in, fill_rgb(in, true, true));
   return vec4<f32>(mix(rgb, look.hover_tint.rgb, look.hover_tint.a), alpha);
 }
 // Compact meshes and patch rollovers supply their own small triangle list.
@@ -5945,6 +6059,7 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
+  let own_surface = op_own_surface(in.map.a);
   var curvature = 0.0;
   let strength = look.curvature.x;
   if (look.mode.x == 9.0 && strength != 0.0) {
@@ -5957,16 +6072,16 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
-  // Use Shader Tree off (GS-45b); highlights (map alpha 0) keep theirs.
-  if (neutral && in.map.a >= 0.5) { base = op_neutral_grey; }
+  // Use Shader Tree off (GS-45b); highlights keep theirs.
+  if (neutral && own_surface) { base = op_neutral_grey; }
   // Random (viewport-modes trial): the item's own colour from its key.
   if (style == 10 && place.random_key != 0u) { base = op_random(place.random_key); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
   // the polygon's UVs replaces its colour; polygons without UVs keep it.
-  if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker(in.uv); }
+  if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker_shown(in.uv, dux, duy); }
   // HT-5/HT-6: the weight map's or UV distortion's tint, lit like the
   // colour it covers (gpu_scene.rs TINT_WGSL).
-  base = op_tint(base, in.tint_w, in.tint_d, in.map.a < 0.5);
+  base = op_tint(base, in.tint_w, in.tint_d, !own_surface);
   let clear = surface_clear(in.program);
   if (solid && clear.w > 0.0) { base = mix(base, clear.rgb * {solid_glass}, clear.w); }
   // The polygon's principled values for Advanced (blender_principled.rs),
@@ -6006,12 +6121,14 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
       if (length(cn) > 0.0) { surface.coat_n = normalize(cn); }
     }
   }
-  // Highlighted polygons (selection, locked, rollover) carry map alpha 0
-  // (gpu_scene.rs `marked`): the style first, the highlight on top.
-  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && in.map.a >= 0.5) {
+  // Highlighted polygons (whole items, locked, rollover) are marked in
+  // their map alpha (gpu_scene.rs `marked`): the style first, the
+  // highlight on top. Selected ones are shaded as they are; their dots
+  // come after (selection_dots.rs).
+  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && own_surface) {
     scene_reflection = screen_reflection(in.rel, to_eye, n, surface.roughness);
   }
-  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, in.map.a < 0.5, surface);
+  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, !own_surface, surface);
   if (curvature != 0.0) {
     let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
     rgb = mix(rgb, tone, abs(curvature));
@@ -6048,7 +6165,8 @@ fn fs_glass_tint_value(in: FillOut) -> vec4<f32> {
   let c = surface_clear(in.program);
   let v = to_eye_of(in.rel);
   let rim = glass_rim(glass_normal(in, v), v);
-  return vec4<f32>(c.rgb * c.w * (1.0 - rim), 1.0);
+  // A selected polygon's dots hide what is behind them.
+  return vec4<f32>(c.rgb * c.w * (1.0 - rim) * (1.0 - op_dot_cover(in)), 1.0);
 }
 // Second pass: the surface's own styled colour for the share that doesn't
 // show through, plus its reflection and highlight (added). Alpha counts
@@ -6064,7 +6182,8 @@ fn fs_glass_light_value(in: FillOut) -> vec4<f32> {
   let rim = glass_rim(n, v);
   let spec = viewport_glass_specular(in.world, n, v, {glass_shine}, {glass_spec} / {head_strength});
   let rgb = body * (1.0 - c.w) + vec3<f32>(rim * {glass_rim_grey}) + spec;
-  return vec4<f32>(rgb, 1.0 - c.w * (1.0 - rim));
+  let lit = vec4<f32>(rgb, 1.0 - c.w * (1.0 - rim));
+  return mix(lit, vec4<f32>(op_dot_colour(in.map.a).rgb, 1.0), op_dot_cover(in));
 }
 // Refraction (VM-Q09, provisional): the near side shows what is behind it
 // shifted against its normal, by (IOR - 1) × {refraction} of the view's
@@ -6092,7 +6211,7 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
   let through = c.rgb * c.w * (1.0 - glass_rim(n, to_eye));
   let a = textureSampleLevel(op_behind, op_smp_l_c, here, 0.0).rgb;
   let b = textureSampleLevel(op_behind, op_smp_l_c, there, 0.0).rgb;
-  return (b - a) * through;
+  return (b - a) * through * (1.0 - op_dot_cover(in));
 }
 @fragment fn fs_glass_refract_add(in: FillOut) -> @location(0) vec4<f32> {
   return vec4<f32>(max(glass_refracted(in), vec3<f32>(0.0)), 0.0);
@@ -6499,7 +6618,11 @@ pub(crate) fn resident_pipeline(
                 blend: if plain == "vs_fill" && !depth_write {
                     Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
                 } else {
-                    (matches!(plain, "vs_edge" | "vs_stroke" | "vs_pull") || xray || always)
+                    (matches!(
+                        plain,
+                        "vs_edge" | "vs_stroke" | "vs_stroke_picked" | "vs_pull"
+                    ) || xray
+                        || always)
                         .then_some(wgpu::BlendState::ALPHA_BLENDING)
                 },
                 write_mask: wgpu::ColorWrites::ALL,
@@ -6731,6 +6854,7 @@ fn world_pipelines(
         topology_edges,
         topology_dots,
         strokes,
+        picked: picked_wire::PickedPipelines::new(&parts, &edge_attributes),
         pull,
         clear: clear(false),
         clear_over: clear(true),
@@ -7197,12 +7321,15 @@ fn scene_group(
     materials: &crate::material_gpu::MaterialGpu,
     matcaps: &MatcapGpu,
     // The environment light's picture and the picture behind glass.
-    // The OCIO table (view_colour.rs).
-    (env, behind, reflections, colour_lut): (
+    // The OCIO table (view_colour.rs), the Checker's pictures and the
+    // values per point.
+    (env, behind, reflections, colour_lut, checker_pictures, point_lists): (
         &EnvLightGpu,
         &wgpu::TextureView,
         &screen_reflections::Snapshot,
         &view_colour::Lut,
+        &checker_pictures::CheckerPictures,
+        &point_values::PointLists,
     ),
 ) -> wgpu::BindGroup {
     let view = shadow.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -7243,6 +7370,8 @@ fn scene_group(
     });
     entries.push(reflections.binding());
     entries.push(colour_lut.binding());
+    entries.push(checker_pictures.binding());
+    entries.extend(point_lists.bindings());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         layout,
@@ -7304,6 +7433,8 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
+                &self.checker_pictures,
+                &self.point_lists,
             ),
         );
         self.patch_scene_group = scene_group(
@@ -7318,6 +7449,8 @@ impl ViewportGpu {
                 &self.behind.view,
                 &self.reflection_placeholder,
                 &self.colour_lut,
+                &self.checker_pictures,
+                &self.point_lists,
             ),
         );
     }
@@ -7411,6 +7544,8 @@ struct WorldPipelines {
     topology_edges: wgpu::RenderPipeline,
     topology_dots: wgpu::RenderPipeline,
     strokes: StrokePipelines,
+    /// Selected polygons' outlines from the wire (picked_wire.rs).
+    picked: picked_wire::PickedPipelines,
     pull: Option<crate::graphics::wire_pull::Pipelines>,
     clear: wgpu::RenderPipeline,
     clear_over: wgpu::RenderPipeline,
@@ -7572,6 +7707,7 @@ mod tests {
                     sides: [[f(k, 8), f(k, 9), 0.5], [f(k, 10), -0.25, f(k, 11)]],
                     always: k % 3 == 0,
                     crowded: false,
+                    picked: 0,
                 })
                 .collect();
             let snorm = |x: f32| [crate::graphics::wire_pull::snorm8(x)];
@@ -7726,8 +7862,9 @@ mod tests {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
-        // The tints' colours come last.
-        let f = &f[..f.len() - 4 * crate::gpu_scene::TINT_ROWS];
+        // The tints' colours and the selection's dots come last.
+        const LAST_ROWS: usize = crate::gpu_scene::TINT_ROWS + super::selection_dots::ROWS;
+        let f = &f[..f.len() - 4 * LAST_ROWS];
         assert_eq!(f[f.len() - 12..], look.advanced_uniform());
         let f = &f[..f.len() - 12];
         assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
@@ -7791,8 +7928,10 @@ mod tests {
         let last = |l: &Look| {
             let b = l.bytes();
             // The glass row, before the plain map, curvature, two Advanced
-            // rows, the colour space row and the falloff and weight colours.
-            const GLASS_ROW_FROM_END: usize = (6 + crate::gpu_scene::TINT_ROWS) * 16;
+            // rows, the colour space row, the falloff and weight colours and
+            // the selection's dots.
+            const GLASS_ROW_FROM_END: usize =
+                (6 + crate::gpu_scene::TINT_ROWS + super::selection_dots::ROWS) * 16;
             f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
@@ -7923,7 +8062,7 @@ mod tests {
         for look in Look::pair(&d, Mode::Item) {
             assert!(look.wire());
             assert_eq!(look.overlay, crate::view_display::Overlay::Colored);
-            assert_eq!(look.opacity, 0.7);
+            assert_eq!(look.opacity, 0.2);
             assert_eq!(colored_row(&look), [0.; 3]);
         }
     }

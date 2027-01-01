@@ -106,7 +106,7 @@ fn both_sides_at_the_middle_makes_one_loop() {
 }
 
 #[test]
-fn absolute_distance_measures_from_either_end_and_clamps() {
+fn absolute_distance_measures_from_either_end_with_no_upper_limit() {
     let at = |d1: f64, from_end: bool| {
         let options = EdgeInsertOptions {
             absolute: true,
@@ -120,7 +120,9 @@ fn absolute_distance_measures_from_either_end_and_clamps() {
     };
     assert_eq!(at(0.2, false), vec![1.2]);
     assert_eq!(at(0.2, true), vec![1.8]);
-    assert_eq!(at(5., false), vec![1.99], "clamped to the edge");
+    // ALL-10: outside the edge, and right beside its ends.
+    assert_eq!(at(5., false), vec![6.]);
+    assert_eq!(at(0.0001, false), vec![1.0001]);
     let options = EdgeInsertOptions {
         absolute: true,
         both_sides: true,
@@ -131,6 +133,65 @@ fn absolute_distance_measures_from_either_end_and_clamps() {
     let (m, _) = loop_with(0.5, options).unwrap();
     assert_eq!(xs_of_new_points(&g3(), &m), vec![1.2, 1.7]);
     m.validate().unwrap();
+}
+
+#[test]
+fn a_position_has_no_limits_but_no_loop_is_made_at_an_end() {
+    // #3077, ALL-01, ALL-06: the loop goes exactly where it is put.
+    let both = EdgeInsertOptions {
+        both_sides: true,
+        ..Default::default()
+    };
+    for t in [0.999, 0.9999, 0.0001, 0.3333333, 1.5, -0.5] {
+        let (m, _) = loop_with(t, Default::default()).unwrap();
+        m.validate().unwrap();
+        let round = |x: f64| (x * 1e6).round() / 1e6;
+        assert_eq!(xs_of_new_points(&g3(), &m), vec![round(1. + t)]);
+        // ALL-20: the second loop mirrors it, also outside.
+        let (m, edges) = loop_with(t, both.clone()).unwrap();
+        m.validate().unwrap();
+        assert_eq!((m.vertices.len(), edges.len()), (24, 6));
+        let mut want = vec![round(1. + t), round(2. - t)];
+        want.sort_by(f64::total_cmp);
+        assert_eq!(xs_of_new_points(&g3(), &m), want, "{t}");
+    }
+    // ALL-02: nothing is made at exactly 0 or 100 %.
+    for t in [0., 1., f64::NAN] {
+        assert!(loop_with(t, Default::default()).is_err(), "{t}");
+        assert!(loop_with(t, both.clone()).is_err(), "{t}");
+    }
+}
+
+#[test]
+fn absolute_distance_counts_on_each_edge_by_itself() {
+    // ALL-12..14: a tapered face, 2 m at the bottom and 1 m at the top.
+    let mesh = Mesh {
+        vertices: vec![
+            DVec3::new(-1., 0., 0.),
+            DVec3::new(1., 0., 0.),
+            DVec3::new(0.5, 1., 0.),
+            DVec3::new(-0.5, 1., 0.),
+        ],
+        faces: vec![face(&[0, 1, 2, 3])].into(),
+        ..Default::default()
+    };
+    let at = |d: f64| {
+        let options = EdgeInsertOptions {
+            absolute: true,
+            distance1: d,
+            ..Default::default()
+        };
+        add_loop_with(&mesh, 0, 1, 0.5, &options)
+            .map(|(m, _)| m.vertices[4..].iter().map(|p| p.x).collect::<Vec<_>>())
+    };
+    let near = |got: Vec<f64>, want: [f64; 2]| {
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9));
+    };
+    near(at(0.3).unwrap(), [-0.7, -0.2]);
+    near(at(1.4).unwrap(), [0.4, 0.9]);
+    // Only the clicked edge's own ends make no loop.
+    near(at(1.).unwrap(), [0., 0.5]);
+    assert!(at(0.).is_err() && at(2.).is_err());
 }
 
 #[test]

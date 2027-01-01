@@ -19,7 +19,8 @@ extern "C" {
 #define OP_MESH_EVALUATE_INTRODUCED_IN UINT16_C(1)
 /* Whole-mesh evaluators are EXPERIMENTAL. This number goes up each time
    their part of this file changes in a way an already built kit can't
-   follow. A kit hands it over in op_kit_open (OpKitV4), and Operandi turns
+   follow (tools that hear clicks, below them, go by the same number). A
+   kit hands it over in op_kit_open (OpKitV4), and Operandi turns
    down a kit built for another number instead of calling into it. */
 #define OP_MESH_EVALUATE_REVISION UINT32_C(1)
 #define OP_FIELD_END(Table, field) (offsetof(Table, field) + sizeof(((Table *)0)->field))
@@ -346,6 +347,165 @@ static inline OpStatus op_fail(const OpHostV4 *host, OpCall call, const char *me
     }
     host->explain(call, text);
     return OP_FAILED;
+}
+
+/* ======================================================================
+ * Since 4.1: tools that hear clicks.
+ *
+ * EXPERIMENTAL, under the same OP_MESH_EVALUATE_REVISION as the evaluators
+ * above.
+ *
+ * It is what `events` names in a [[tool]] table: the function a Python kit
+ * writes as function(event, values, context)
+ * (docs/guide/src/kits/click-tools.md). For each such name the library
+ * exports
+ *
+ *     OP_EXPORT OpStatus op_tool_event_<name>(
+ *         const OpHostV4 *host, const OpToolEventCall *event);
+ *
+ * Operandi calls it for every press, drag, release and key, and each time it
+ * answers with EVERYTHING the tool made since it started. So the kit never
+ * takes anything back: undo, Drop, Apply and cancel are Operandi's. One
+ * press with its drag and release is one undo step.
+ *
+ * Keep what the tool has to remember in the answer's state, never in a
+ * global: the state comes back with the next event, and after an undo it is
+ * the older one.
+ *
+ * Result: either
+ *   - return OP_OK without asking for memory: nothing changes; or
+ *   - write an answer (op_tool_step does it) and return OP_OK; or
+ *   - op_fail(host, event->call->call, "a sentence").
+ * ====================================================================== */
+
+/* OpToolEventCall.kind */
+#define OP_EVENT_START UINT32_C(1)   /* the tool was picked, or starts again */
+#define OP_EVENT_VALUES UINT32_C(2)  /* someone changed one of its values */
+#define OP_EVENT_PRESS UINT32_C(3)
+#define OP_EVENT_DRAG UINT32_C(4)
+#define OP_EVENT_RELEASE UINT32_C(5)
+#define OP_EVENT_MOVE UINT32_C(6)    /* no button down; needs `hover = true` */
+#define OP_EVENT_KEY UINT32_C(7)     /* one of the tool's `keys` */
+
+/* OpToolEventCall.given bits: which fields are set. */
+#define OP_GIVEN_POSITION UINT32_C(1)
+#define OP_GIVEN_SNAPPED UINT32_C(2)
+#define OP_GIVEN_PLANE UINT32_C(4)
+#define OP_GIVEN_HIT UINT32_C(8) /* hit_item, hit_position, hit_normal */
+/* Not on a surface that isn't the item's mesh as it is (subdivided, or made
+   by a Mesh Stack). */
+#define OP_GIVEN_HIT_POLYGON UINT32_C(16)
+#define OP_GIVEN_RAY UINT32_C(32)
+#define OP_GIVEN_SCREEN UINT32_C(64)
+#define OP_GIVEN_HANDLE UINT32_C(128)
+#define OP_GIVEN_ACTIVE_ITEM UINT32_C(256)
+#define OP_GIVEN_STATE UINT32_C(512) /* the kit has given one before */
+
+/* OpToolEventCall.button; 0 for an event without one. */
+#define OP_BUTTON_LEFT UINT32_C(1)
+#define OP_BUTTON_MIDDLE UINT32_C(2)
+#define OP_BUTTON_RIGHT UINT32_C(3)
+
+/* OpToolEventCall.modifiers bits: the keys that are held. */
+#define OP_HELD_SHIFT UINT32_C(1)
+#define OP_HELD_CONTROL UINT32_C(2)
+#define OP_HELD_ALT UINT32_C(4)
+#define OP_HELD_COMMAND UINT32_C(8)
+
+/* One event. Points are in the world, in meters. Later minors only append
+   fields, as in OpMeshCall. */
+typedef struct OpToolEventCall {
+    OpTableHeader header;
+    /* The call's number, the tool's values, the time, the Action Center and
+       the mirror plane, as for an evaluator. call->mesh is the active mesh
+       as the tool found it, with `mesh = true`, and 0 bytes without. */
+    const OpMeshCall *call;
+    uint32_t kind;      /* OP_EVENT_... */
+    uint32_t given;     /* OP_GIVEN_... */
+    uint32_t button;    /* OP_BUTTON_... */
+    uint32_t modifiers; /* OP_HELD_... */
+    /* The point that was meant: snapped, else the hit, else the plane. */
+    double position[3];
+    double snapped[3];
+    double plane[3]; /* where the pointer meets the Work Plane */
+    /* The surface under the pointer. */
+    double hit_position[3];
+    double hit_normal[3];
+    OpItemId hit_item;
+    uint32_t hit_polygon;
+    uint32_t reserved; /* 0 */
+    /* From the eye into the scene. */
+    double ray_origin[3];
+    double ray_direction[3];
+    double screen[2]; /* the pointer, from the view's top left corner */
+    uint64_t handle;  /* the drawn mark the press took hold of */
+    OpText key;       /* "enter", "backspace" ...; empty for no key */
+    OpItemId active_item;
+    /* The active mesh's matrix, column by column: from its own space to the
+       world. The identity without `mesh = true`. */
+    double world[16];
+    /* The state of the kit's last answer, byte for byte, at a multiple of 8.
+       A kit that was built again can meet a state its older self wrote, so
+       check its size. */
+    OpByteSpan state;
+} OpToolEventCall;
+
+typedef OpStatus (*OpHearEvent)(const OpHostV4 *host, const OpToolEventCall *event);
+
+/* An answer starts with this. After it come, each at the next multiple of 8:
+   step_bytes of JSON, state_bytes of state, and the plan's mesh packets. */
+typedef struct OpToolStepHeader {
+    uint64_t step_bytes;
+    uint64_t state_bytes;
+    uint32_t flags;    /* OP_STEP_STATE or 0 */
+    uint32_t reserved; /* 0 */
+} OpToolStepHeader;
+
+/* The answer has a state, which takes the place of the last one. Without it
+   the last one stays. */
+#define OP_STEP_STATE UINT32_C(1)
+
+/* Writes an answer.
+ *
+ * `step` is UTF-8 JSON text with a terminating 0: an object with any of
+ *   "plan"    everything the tool made since it started
+ *   "draw"    the marks it draws in the views
+ *   "values"  new numbers for some of its fields
+ * as click-tools.md lists them. What it leaves out stays as it was. In a
+ * plan, a "mesh" entry says where its packet is with
+ * "packet": [start, bytes], counted from *meshes.
+ *
+ * `state` is what the kit wants back with the next event, or NULL to leave
+ * the last one as it is. An OP_EVENT_MOVE can only change what is drawn.
+ *
+ * `mesh_bytes` is room for the plan's mesh packets, each at a multiple of 8;
+ * `meshes` is where they go, or NULL for none. */
+static inline OpStatus op_tool_step(
+    const OpHostV4 *host, OpCall call, const char *step,
+    const void *state, uint64_t state_bytes, uint64_t mesh_bytes, uint8_t **meshes) {
+    const uint64_t align = 7;
+    OpToolStepHeader header = { 0, state ? state_bytes : 0, state ? OP_STEP_STATE : 0, 0 };
+    while (step[header.step_bytes]) {
+        ++header.step_bytes;
+    }
+    uint64_t state_at = (sizeof(header) + header.step_bytes + align) & ~align;
+    uint64_t meshes_at = (state_at + header.state_bytes + align) & ~align;
+    OpByteBuffer out = { NULL, 0 };
+    OpStatus status = host->reserve_result(call, meshes_at + mesh_bytes, &out);
+    if (status != OP_OK) {
+        return status;
+    }
+    *(OpToolStepHeader *)(void *)out.data = header;
+    for (uint64_t i = 0; i < header.step_bytes; ++i) {
+        out.data[sizeof(header) + i] = (uint8_t)step[i];
+    }
+    for (uint64_t i = 0; i < header.state_bytes; ++i) {
+        out.data[state_at + i] = ((const uint8_t *)state)[i];
+    }
+    if (meshes) {
+        *meshes = out.data + meshes_at;
+    }
+    return OP_OK;
 }
 
 #ifdef __cplusplus

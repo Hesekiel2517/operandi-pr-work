@@ -66,7 +66,7 @@ operandi-remesh = { path = "../operandi-remesh" }
 # Booleans (boolean.rs): Manifold is the engine, boolmesh the second
 # opinion, robust the exact predicates of the pre-flight check. Manifold's
 # thread pool (TBB) is off so its C++ build stays plain on every platform.
-manifold-csg = { version = "0.4.1", default-features = false }
+manifold3d = { version = "0.5.1", default-features = false }
 boolmesh = { version = "0.2.2", default-features = false }
 robust = "1"
 # MeshBlend tidy (meshblend/tidy.rs): constrained Delaunay triangulation
@@ -74,6 +74,11 @@ robust = "1"
 spade = "2.15"
 # 3D painting's images (PNT stage 1); always built in (2026-12-11).
 operandi-paint = { path = "../operandi-paint" }
+
+[dev-dependencies]
+# The solver worlds of tests (operandi-physics test_worlds.rs), for the
+# World item's tests (physics_world_tests.rs).
+operandi-physics = { path = "../operandi-physics", features = ["test-worlds"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # This thread's CPU time, for tests/meshop_scaling_guard.rs (a wall clock

@@ -5,8 +5,8 @@
 use crate::topology::edge_key;
 use crate::uv_seams::{DEFAULT_SEAM_MAP, seam_maps};
 use crate::uv_tools::{
-    DEFAULT_UV_MAP, PackOptions, PackRegion, SeamSource, UnwrapOptions, UvPackPreset,
-    UvUnwrapPreset, finish_map, pack_mesh, pack_mesh_with, target_uv_map, unwrap_mesh_counting,
+    PackOptions, PackRegion, SeamSource, UnwrapOptions, UvPackPreset, UvUnwrapPreset, finish_map,
+    pack_mesh, pack_mesh_with, target_uv_map, unwrap_mesh_counting,
 };
 use crate::{Mesh, Mode, Result};
 use glam::DVec2;
@@ -118,7 +118,7 @@ impl crate::Editor {
     /// The shown selected meshes, the active one first.
     fn uv_meshes(&self) -> Vec<u64> {
         let active = self.scene.active().map(|i| i.id);
-        let others = self.scene.active_meshes().into_iter();
+        let others = self.scene.active_meshes_not_hidden().into_iter();
         active
             .into_iter()
             .chain(others.filter(|id| Some(*id) != active))
@@ -221,7 +221,7 @@ impl crate::Editor {
         if mesh.uv_maps.is_empty() {
             return Err("Select a UV map to pack".into());
         }
-        let map = target_uv_map(mesh, None);
+        let map = crate::uv_maps::need_selected_map(mesh)?;
         if options.region == PackRegion::ByItem {
             self.command_note = None;
             return self.pack_by_item(&map, &options);
@@ -300,7 +300,11 @@ impl crate::Editor {
             let ids: Vec<u64> = parts.iter().map(|p| p.item).collect();
             let name = options.new_name.trim();
             Some(if name.is_empty() {
-                self.free_map_name(&ids, crate::statistics::MapKind::Uv, DEFAULT_UV_MAP)
+                self.free_map_name(
+                    &ids,
+                    crate::statistics::MapKind::Uv,
+                    &crate::user_defaults::texture_map(),
+                )
             } else {
                 name.to_owned()
             })
@@ -348,7 +352,7 @@ impl crate::Editor {
     /// tile, from 1001 in the order the meshes are listed; with Pack UVs to
     /// New Map each mesh's new map is named after it. One undo step.
     fn pack_by_item(&mut self, map: &str, options: &PackOptions) -> Result<()> {
-        let mut ids = self.scene.active_meshes();
+        let mut ids = self.scene.active_meshes_not_hidden();
         if ids.is_empty() {
             ids.extend(self.scene.active().map(|i| i.id));
         }

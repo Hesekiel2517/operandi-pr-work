@@ -834,7 +834,7 @@ impl Operandi {
                     Ok(options) => {
                         self.run_subdivide(options, 1);
                     }
-                    Err(e) => self.status = e,
+                    Err(e) => self.refuse(&e),
                 }
             }
             // Bare: the dialog, like the button (SUB-40 corrected).
@@ -852,7 +852,7 @@ impl Operandi {
                         .get_mut::<operandi_core::UnsubdividePreset>() = options;
                     self.run_unsubdivide();
                 }
-                Err(e) => self.status = e,
+                Err(e) => self.refuse(&e),
             },
             "vert.center" => {
                 let word = match args.as_slice() {
@@ -864,7 +864,7 @@ impl Operandi {
                 };
                 match center_axes(word) {
                     Some(axes) => self.center(axes),
-                    None => self.status = "Use vert.center <x|y|z|xy|yz|zx|all>".into(),
+                    None => self.refuse("Use vert.center <x|y|z|xy|yz|zx|all>"),
                 }
             }
             "poly.freeze" if args.is_empty() => self.open_freeze(),
@@ -880,7 +880,7 @@ impl Operandi {
                         );
                     }
                 }
-                Err(e) => self.status = e,
+                Err(e) => self.refuse(&e),
             },
             _ => return false,
         }

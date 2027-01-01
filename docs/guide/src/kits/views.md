@@ -2,7 +2,8 @@
 # Kit views
 
 A kit view (API 2) is a pane in the layout, like the 3D view or the UV
-view. The person picks it from any view area's content arrow. It can dock,
+view. The person picks it from any view area's content arrow, or from a
+[viewport zone](../interface/windows-pie.md)'s buttons and **▾** list. It can dock,
 tab and tear off, and it saves with the layout. It shows one of two
 things:
 
@@ -226,9 +227,11 @@ then draw their `bar` (`[first, last]`) and `keys` (a list of frames).
 entries. An entry is a command (`label`, `action`, `value`, `checked`), a
 submenu (`label`, `items`), a `separator`, or a setting (`field`, with
 `key`, `label`, `kind`, `value` and the number settings above). `animated`
-on a setting gives it a stopwatch. A row with a `field` of its own is a
-property row: it shows that one setting with key buttons in place of the
-columns, and `pinned` keeps it in sight while its parent is closed.
+on a setting gives it a stopwatch. The menu stays open while a setting is
+changed: a command, a click outside or **Esc** closes it. A row with a
+`field` of its own is a property row: it shows that one setting with key
+buttons in place of the columns, and `pinned` keeps it in sight while its
+parent is closed.
 
 **Other keys.** `empty` is the text shown when there are no rows.
 `no_drop` lists dragged values the stack refuses, each with the reason to

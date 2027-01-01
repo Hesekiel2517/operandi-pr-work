@@ -14,7 +14,15 @@ mod compact_name_tests;
 #[cfg(test)]
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
+mod material_add;
+mod material_arrange;
 pub(crate) mod material_canvas;
+#[cfg(test)]
+mod material_columns_tests;
+mod material_inputs;
+mod material_state;
+mod material_values;
+mod material_wires;
 pub(crate) mod muscle_live_ui;
 pub(crate) mod node_icons;
 #[cfg(test)]
@@ -24,13 +32,18 @@ pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]
 pub(crate) mod preset_canvas_tests;
+mod preset_notes;
 mod preset_values;
+pub(crate) mod rig_node_props;
+#[cfg(test)]
+mod rig_node_props_tests;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]
 pub(crate) mod rig_ui_tests;
 pub(crate) mod rig_user_channels_ui;
-pub(crate) mod schematic_arrange;
+pub(crate) mod schematic_add;
+mod schematic_arrange;
 #[cfg(test)]
 pub(crate) mod schematic_arrange_tests;
 pub(crate) mod schematic_bar_groups;
@@ -93,6 +106,9 @@ pub(crate) mod schematic_unmap_tests;
 #[cfg(test)]
 pub(crate) mod schematic_values_tests;
 pub(crate) mod schematic_values_ui;
+pub(crate) mod schematic_wire_refusal;
+#[cfg(test)]
+mod schematic_wire_refusal_tests;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
@@ -104,12 +120,16 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_chain_add;
 mod stack_columns;
 #[cfg(test)]
 mod stack_columns_tests;
 mod stack_elbows;
 #[cfg(test)]
 mod stack_elbows_tests;
+mod stack_end_port;
+#[cfg(test)]
+mod stack_end_port_tests;
 mod stack_feed;
 mod stack_frame_events;
 mod stack_frame_flow;

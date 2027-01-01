@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_shortcuts_tests.rs from the factory key map. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_shortcuts -->
 # Keyboard shortcuts
 
-These are the keys Operandi starts with. You can change any of them in the **Input Map** (**Edit > Input Map…**, or **Input Map…** under **Input** in **Edit > Preferences…**); the list there also shows every action without a key.
+These are the keys Operandi starts with. You can change any of them in the **Input Map** (**System > Input Map…**, or **Input Map…** under **Input** in **Preferences**); the list there also shows every action without a key.
 
 - **Ctrl** is the **Cmd** key on a Mac, as everywhere in this guide.
 - **Control** is the Control key on every system, a Mac's too.
@@ -47,6 +47,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Wireframe Overlay None | **Numpad /** |
 | Wireframe Overlay Uniform | **Shift+Numpad /** |
 | Wireframe Overlay Colored | **Ctrl+Numpad /** |
+| Toggle Transparency | **Ctrl+Numpad 7** |
+| Toggle Analysis Views | **Ctrl+Numpad 8** |
 | New Mesh | **N** |
 | Delete Item | **Backspace** |
 | Delete Item Forward | **Delete** |
@@ -83,7 +85,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Flex | **Shift+Y** |
 | Soft Drag | **Control+T** |
 | Smooth | **Shift+S** |
-| Bend | **Control+E** |
+| DForm | **Control+E** |
 | Move | **W** |
 | Element Move | **T** |
 | Rotate | **E** |
@@ -266,6 +268,7 @@ These keys work only where the second column says, and there they win over the s
 |---|---|---|
 | Invert | Anywhere · Vertices, Edges, Polygons | **Shift+[** |
 | Turn | Anywhere · Items | **Shift+Slash** |
+| Bend | Over a view · any mode | **Control+E** |
 | operandi.python.runScript | Anywhere · any mode | **Shift+F5** |
 | Frame Selection | Over the Items list · any mode | **F** |
 | Add Locator | Over the Items list · any mode · no active tool | **L** |

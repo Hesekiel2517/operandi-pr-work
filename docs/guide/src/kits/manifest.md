@@ -78,6 +78,7 @@ Required, once.
 | `authors` | list of text | 1 | no | `["Ada Lovelace <ada@example.org>"]`. |
 | `description` | text | 1 | no | One or two sentences. |
 | `homepage` | text | 1 | no | Where people find updates and report problems. |
+| `update_repo` | text | 3 | no | Public GitHub `owner/repository` for [renderer kit updates](packaging.md#renderer-kit-updates). Older builds reject this field. |
 | `notice` | text | any | no | A known issue people should read before they turn the kit on, in one or two sentences. The install and Turn On Kit dialogs show it as "Note: ...". Operandi releases before December 2026 refuse a kit with it (`unknown field`). |
 | `min_operandi` | text | any | no | The oldest Operandi release the kit works with (`"0.2.0"`); see [Which Operandi](#which-operandi-min_operandi). |
 
@@ -382,10 +383,11 @@ Choose one of `channel`, `setting` or `material` for each `[[properties.field]]`
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `channel` | text | - | Items only: a channel's name, as `item.channel` takes it, or a user channel's. |
+| `create` | boolean | no | With `channel`: an item without the channel shows the row's `default`, and the first change adds it as a user channel. The name takes no space, colon, comma, quote or brace, and `choices` no commas. Default: `false`. See [rows that add their channel](forms-and-keys.md#rows-that-add-their-channel). |
 | `setting` | text | - | The `key` of a [`[[setting]]`](#setting). Only `label` and `hint` go with it. |
 | `material` | text | - | Only in a `material_map` section. Unique field name using letters, digits and underscores. These sections accept only `material` rows. |
 | `enabled_by` | text | no | Material fields only. Name an earlier check box in the section. Use `!inherit` to enable the row when **Inherit** is off. |
-| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For `channel` and `material`, as in `[[setting]]`. All kinds except `file`. `kind` is required. |
+| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For `channel` and `material`, as in `[[setting]]`. All kinds except `file`. `kind` is required. With `create`, also `color`: a linear RGB `default`, no `min` or `max`. |
 
 `[[properties.button]]`:
 
@@ -456,13 +458,17 @@ is in [renderers](renderers.md); the scene format the helper reads is
 |---|---|---|---|
 | `name` | text | yes | Shaped like a kit id; the full id is `<kit id>.<name>`. |
 | `label` | text | yes | Shown in the Renderer choice. |
-| `snapshot` | text | no | `"ors"` (the default and only value; `"usd"` is reserved and refused). |
+| `snapshot` | text | no | `"ors"` (the default), or `"none"` with a `command`. `"usd"` is reserved and refused. |
 | `outputs` | list of text | no | From the [output names](ors.md#outputs); `combined` is always implied. |
 | `timeout_seconds` | integer | no | Per frame; default 86400, at most 7 days. |
 | `cancel_grace_seconds` | integer | no | Default 5, at most 60. |
 | `discover` | true/false | no | The helper lists its renderers (`<helper> list`). |
 | `live` | true/false | no | The helper runs live sessions; the Preview window draws with it. |
-| `[renderer.helper]` | table | yes | Platform keys and paths as for `[importer.helper]`. |
+| `ignores` | list of text | no | Rows of the Render item it doesn't use: `"samples"`. |
+| `command` | text | no | The kit's `[[python.command]]` that [renders a frame](renderers.md#render-with-a-command), instead of a helper. |
+| `[[renderer.setting]]` | tables | no | The renderer's [settings](renderers.md#renderer-settings). |
+| `[[renderer.button]]` | tables | no | [Buttons](renderers.md#add-buttons) among its settings: `label`, `command`, `hint`, `tab`, `section`, `enabled_by`. |
+| `[renderer.helper]` | table | unless `command` | Platform keys and paths as for `[importer.helper]`. |
 
 ## [[item]]
 
@@ -489,6 +495,8 @@ materials](materials.md).
 | `label` | text | yes | The new layer's name and its Properties heading. |
 | `version` | integer | no | Default 1; saved on each layer. |
 | `color` | three numbers | no | The stand-in colour Cycles shows, linear RGB 0 to 1; default `[0.5, 0.5, 0.5]`. |
+| `renderer` | text | no | `<kit id>.<renderer>`, one of this kit's: makes it a [Shading Model](materials.md#a-shading-model-of-your-own) of the Material while the scene uses that renderer. Its fields may give `after`, the Material row they sit under (default Shading Model). |
+| `unused` | texts | no | With `renderer`: Material rows to hide while it is chosen. |
 | `[[material.field]]` | tables | no | See [field kinds](#field-kinds). |
 
 ## [hydra]

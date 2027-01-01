@@ -96,6 +96,7 @@ impl Editor {
         // an element): the base scene stays.
         if !untouched {
             let symmetry = self.active_symmetry();
+            let weights = self.falloff_weights(scene, item.id)?;
             let splits = match (p.poly_haul_mode, p.poly_haul_target) {
                 (crate::PolyHaulMode::Split, crate::HaulTarget::Polygon(f)) => Some(f),
                 _ => None,
@@ -108,12 +109,13 @@ impl Editor {
                     amount.position,
                     symmetry,
                 )?,
-                None => crate::poly_haul_mode_geometry(
+                None => crate::poly_haul_mode_weighted(
                     &item.mesh,
                     &selected,
                     p.poly_haul_mode,
                     p.poly_haul_target,
                     amount,
+                    weights.as_deref(),
                 )?,
             };
             // SYM3-10/12: a picked edge, point or polygon has its
@@ -150,12 +152,14 @@ impl Editor {
                         .map(|&v| output.mesh.vertices[v as usize])
                         .collect()
                 });
-                output = crate::poly_haul_mode_geometry(
+                let weights = weights.map(|w| weights_after(&item.mesh, &w, &output.mesh));
+                output = crate::poly_haul_mode_weighted(
                     &output.mesh,
                     &faces,
                     p.poly_haul_mode,
                     target,
                     mirrored,
+                    weights.as_deref(),
                 )?;
                 if output.faces.is_none() {
                     output.faces = Some(faces);
@@ -243,7 +247,7 @@ impl Editor {
     ) -> Result<()> {
         let selected = scene.selection.faces.clone();
         let item = scene.active().ok_or("Select an editable visible mesh")?;
-        if !scene.shows(item) || scene.selection.mode != Mode::Polygon {
+        if !scene.shows_to_edit(item) || scene.selection.mode != Mode::Polygon {
             return Err("Select a visible mesh in Polygon mode".into());
         }
         // Q-SS-04 (Jason, 2026-11-18): Scale follows the selected action
@@ -278,9 +282,12 @@ impl Editor {
                 crate::SmoothShiftPivot::SelectionBox
             }
             (None, C::SelectionBorder) => crate::SmoothShiftPivot::SelectionBorder,
+            (None, C::LastItem) if self.action_context.axis == crate::AxisOrientation::Local => {
+                crate::SmoothShiftPivot::Local
+            }
             (None, C::Origin) => point(DVec3::ZERO),
             (None, C::Element(at) | C::Screen(at)) => point(to_local.transform_point3(at.point())),
-            (None, C::Parent | C::Pivot) => point(
+            (None, C::Parent | C::Pivot | C::LastItem) => point(
                 to_local.transform_point3(live.action_frame.map_or(DVec3::ZERO, |f| f.center)),
             ),
         };
@@ -353,4 +360,18 @@ impl Editor {
         }
         Ok(())
     }
+}
+
+/// The falloff `weights` of `before`'s points, for the points of `after`, the
+/// same mesh with one side hauled. A point still in its place keeps its weight;
+/// one that moved goes by its number; a new one counts whole.
+fn weights_after(before: &crate::Mesh, weights: &[f64], after: &crate::Mesh) -> Vec<f64> {
+    let place = |p: &DVec3| p.to_array().map(f64::to_bits);
+    let known: std::collections::HashMap<_, _> =
+        before.vertices.iter().map(place).zip(weights).collect();
+    let weight = |(v, p): (usize, &DVec3)| {
+        let found = known.get(&place(p)).copied().or(weights.get(v));
+        found.copied().unwrap_or(1.)
+    };
+    after.vertices.iter().enumerate().map(weight).collect()
 }

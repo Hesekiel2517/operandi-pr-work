@@ -3,6 +3,28 @@
 use super::*;
 use std::sync::Arc;
 
+impl Parameters {
+    /// Back to no move, turn or scale, for `tool`'s next drag.
+    pub(crate) fn forget_drag(&mut self, tool: Tool) {
+        self.delta = if tool == Tool::Scale {
+            glam::DVec3::ONE
+        } else {
+            glam::DVec3::ZERO
+        };
+        self.rotation_delta = glam::DVec3::ZERO;
+        self.scale_delta = glam::DVec3::ONE;
+        // Box Transform (UVT-43): the next drag starts from the moved box;
+        // a set pivot moves with it.
+        let b = self.uv_box;
+        self.uv_box = crate::uv_box::BoxTransform {
+            pivot: b.pivot.map(|p| p + b.offset),
+            show_rotation_handle: b.show_rotation_handle,
+            snap_angle: b.snap_angle,
+            ..Default::default()
+        };
+    }
+}
+
 impl Editor {
     /// A live Cube, Sphere or Cylinder: like the transform tools it keeps
     /// running through Undo/Redo and restarts on the restored scene.
@@ -124,6 +146,7 @@ impl Editor {
             return Ok(());
         }
         self.finish_transform_step(false, editable_in_fields)?;
+        self.forget_unmoved_continue();
         // A drag that returned to its start may have no step to record,
         // but its modifier override still ends with the drag (UVT-312).
         if let Some(live) = self.session.live.as_mut()
@@ -134,17 +157,38 @@ impl Editor {
         Ok(())
     }
 
+    fn live_transform(&self) -> Result<&Live> {
+        (self.session.live.as_ref())
+            .filter(|l| l.tool.is_transform())
+            .ok_or_else(|| "No active transform tool".into())
+    }
+
+    /// JC-28: points that stopped at the symmetry plane didn't go the whole
+    /// way, so a handle that sits on the selection goes back to it. (Carried
+    /// past the plane it would also swap the side that leads the next drag.)
+    fn handle_after_stop(
+        &self,
+        center: crate::transforms::join_at_center::AtCenter,
+        live: &Live,
+        next: &mut Live,
+    ) -> Result<()> {
+        if center.stopped
+            && live.action_frame.is_some()
+            && live.placed_centre.is_none()
+            && matches!(live.tool, Tool::Move | Tool::Transform)
+            && crate::pivot_service::selection_based(self.action_context.center)
+        {
+            next.action_frame = Some(self.pivot_frame(&self.scene, live.tool)?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish_transform_step(
         &mut self,
         keep_zero_weight_step: bool,
         editable_in_fields: bool,
     ) -> Result<()> {
-        let live = self
-            .session
-            .live
-            .as_ref()
-            .filter(|l| l.tool.is_transform())
-            .ok_or("No active transform tool")?;
+        let live = self.live_transform()?;
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
@@ -158,6 +202,8 @@ impl Editor {
             return Ok(());
         }
         self.scene.validate()?;
+        let center = self.join_stopped_pairs()?;
+        let live = self.live_transform()?;
         let mut step = crate::transform_repeat::TransformStep {
             tool: live.tool,
             base: live.base.clone(),
@@ -169,6 +215,8 @@ impl Editor {
             applied: live.applied,
             point_copy_drag: live.point_copy_drag,
             editable_in_fields,
+            // Its start can't be worked out again with a pick from after it.
+            ended: center.picked_anew,
             after: self.scene.clone(),
         };
         let mut next = live.clone();
@@ -177,6 +225,7 @@ impl Editor {
         {
             frame.center += frame.basis * live.params.delta;
         }
+        self.handle_after_stop(center, live, &mut next)?;
         // Item mode: the frame is the Action Center's own answer for the
         // items where they now are (section 4); an item's own pivot has
         // moved with it.
@@ -192,22 +241,7 @@ impl Editor {
             next.action_frame = Some(frame);
         }
         self.carry_item_centre(live, &mut next);
-        next.params.delta = if live.tool == Tool::Scale {
-            DVec3::ONE
-        } else {
-            DVec3::ZERO
-        };
-        next.params.rotation_delta = DVec3::ZERO;
-        next.params.scale_delta = DVec3::ONE;
-        // Box Transform (UVT-43): the next drag starts from the moved box;
-        // a set pivot moves with it.
-        let b = live.params.uv_box;
-        next.params.uv_box = crate::uv_box::BoxTransform {
-            pivot: b.pivot.map(|p| p + b.offset),
-            show_rotation_handle: b.show_rotation_handle,
-            snap_angle: b.snap_angle,
-            ..Default::default()
-        };
+        next.params.forget_drag(live.tool);
         next.params.tweak = None;
         next.params.tweak_more.clear();
         next.params.tweak_at = None;
@@ -357,7 +391,7 @@ impl Editor {
     pub(super) fn handle_select_polygon_set(&mut self, name: String) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before recalling components".into());
         }
         let members = item
@@ -637,7 +671,12 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
+        let takes = if tool == Tool::Box {
+            scene.shows_to_add(item)
+        } else {
+            scene.shows(item)
+        };
+        if destination == UnitDestination::ExistingMesh && !takes {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;

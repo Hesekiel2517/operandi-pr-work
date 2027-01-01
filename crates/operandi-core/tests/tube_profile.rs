@@ -340,3 +340,115 @@ fn the_tool_remembers_the_profile() {
     e.dispatch(Command::ResetShape).unwrap();
     assert_eq!(requested(&e).profile, TubeProfile::default());
 }
+
+/// #1460: Radius at the start, End Radius at the end.
+fn tapered(heights: &[f64], segments: u32, end_radius: f64) -> TubeParameters {
+    TubeParameters {
+        taper: true,
+        end_radius,
+        profile: TubeProfile::default(),
+        ..tube(heights, segments)
+    }
+}
+
+#[test]
+fn taper_goes_evenly_to_the_end_radius() {
+    close(
+        &tapered(&[0., 2.], 4, 0.05),
+        &[(0., 0.25), (0.5, 0.2), (1., 0.15), (1.5, 0.1), (2., 0.05)],
+        1e-9,
+    );
+    // End Radius may be the wider one.
+    assert!((radii(&tapered(&[0., 2.], 4, 1.))[4] - 1.).abs() < 1e-12);
+}
+
+#[test]
+fn taper_follows_the_length_not_the_points() {
+    // Spans of 1 and 9: a straight cone either way.
+    for by_length in [false, true] {
+        let mut p = tapered(&[0., 1., 10.], 5, 0.05);
+        p.by_length = by_length;
+        for (height, radius) in rings(&p) {
+            let expected = 0.25 - 0.2 * height / 10.;
+            assert!((radius - expected).abs() < 1e-4, "{height}: {radius}");
+        }
+    }
+}
+
+#[test]
+fn taper_closes_an_end_at_zero_to_a_point() {
+    let end = tube_geometry(&tapered(&[0., 2.], 4, 0.)).unwrap();
+    let mut p = tapered(&[0., 2.], 4, 0.25);
+    p.radius = 0.;
+    let start = tube_geometry(&p).unwrap();
+    for mesh in [&end, &start] {
+        mesh.validate().unwrap();
+        assert!(mesh.attributes.degenerate_faces.is_empty());
+        // Four rings and a tip; the wide end keeps its cap.
+        assert_eq!(mesh.vertices.len(), 4 * 4 + 1);
+        assert_eq!(mesh.faces.len(), 4 * 4 + 1);
+    }
+    assert!((*end.vertices.last().unwrap() - DVec3::Y * 2.).length() < 1e-12);
+    assert!(start.vertices[0].length() < 1e-12);
+}
+
+#[test]
+fn taper_multiplies_the_profile() {
+    let mut p = tube(&[0., 2.], 10);
+    let plain = rings(&p);
+    (p.taper, p.end_radius) = (true, 0.125);
+    for (g, w) in rings(&p).iter().zip(&plain) {
+        assert!((g.1 - w.1 * (1. - 0.5 * w.0 / 2.)).abs() < 1e-4, "{g:?}");
+    }
+}
+
+#[test]
+fn taper_off_or_closed_changes_nothing_and_bad_sizes_are_refused() {
+    let mut p = tapered(&[0., 1., 3.], 4, 0.05);
+    p.taper = false;
+    assert!(radii(&p).iter().all(|r| (r - 0.25).abs() < 1e-9));
+    p.points[1].x = 1.;
+    p.closed = true;
+    let plain = tube_geometry(&p).unwrap();
+    p.taper = true;
+    assert_eq!(tube_geometry(&p).unwrap(), plain);
+
+    let error = |radius: f64, end_radius: f64| {
+        let p = TubeParameters {
+            radius,
+            ..tapered(&[0., 2.], 2, end_radius)
+        };
+        tube_geometry(&p).unwrap_err()
+    };
+    assert!(error(0.2, -0.1).contains("below zero"));
+    assert!(error(-0.2, 0.1).contains("below zero"));
+    assert!(error(0., 0.).contains("must be above zero"));
+    assert!(error(0.2, f64::NAN).contains("Tube"));
+}
+
+#[test]
+fn the_tool_remembers_the_taper() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.dispatch(Command::ArmShape(ShapeKind::Tube)).unwrap();
+    let p = tapered(&[0., 1., 3.], 4, 0.05);
+    e.dispatch(Command::ConfigureShape(ShapeParameters::Tube(p)))
+        .unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    let made = e.scene.active().unwrap().mesh.clone();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.active().unwrap().mesh.vertices.is_empty());
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene.active().unwrap().mesh, made);
+    e.dispatch(Command::ArmShape(ShapeKind::Tube)).unwrap();
+    let remembered = |e: &Editor| match &e.session.shape.as_ref().unwrap().requested {
+        ShapeParameters::Tube(t) => (t.taper, t.end_radius),
+        _ => panic!("tube"),
+    };
+    assert_eq!(remembered(&e), (true, 0.05));
+    e.dispatch(Command::ResetShape).unwrap();
+    assert_eq!(remembered(&e), (false, 0.));
+    // Settings saved before Taper existed still open.
+    let old: TubeParameters = serde_json::from_str(r#"{"radius":0.3}"#).unwrap();
+    assert!(!old.taper && old.radius == 0.3);
+}

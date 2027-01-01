@@ -67,6 +67,20 @@ pub fn status_text(status: Status, samples_done: u32, samples_total: u32) -> Str
     }
 }
 
+/// Measured on an M1 Max: 75 of 80 kernels in 21 s, the other five in 86 s.
+const SLOW_LAST_KERNELS: u32 = 5;
+
+/// How far a Mac is with a first start of Cycles, when it prepares Cycles'
+/// graphics card code (its "render kernels").
+pub(crate) fn kernels_text((loaded, total): (u32, u32)) -> String {
+    let slow = if total.saturating_sub(loaded) <= SLOW_LAST_KERNELS {
+        " (the last few take the longest)"
+    } else {
+        ""
+    };
+    format!("{loaded} of {total} render kernels loaded{slow}")
+}
+
 /// Elapsed render time: counts only while rendering, freezes while paused
 /// or finished, starts over on a restart.
 #[derive(Clone, Copy, Debug, Default)]
@@ -416,11 +430,33 @@ pub fn filtered_scene(scene: &operandi_core::Scene, options: &Options) -> operan
     out
 }
 
+/// Lights (Light Linking) and Shaders (their Light Group) store a group's
+/// id. Editing its members leaves the light and the Shader themselves
+/// unchanged. Ignore renames and edits to groups neither uses.
+fn linked_members_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    use operandi_core::shader_tree::NodeKind;
+    if a.groups == b.groups {
+        return false;
+    }
+    let light_groups = a.items.iter().filter_map(|item| {
+        let link = item.light.as_ref()?.linking.as_ref()?;
+        link.group.filter(|_| link.control)
+    });
+    let shader_groups = a.shader_tree.nodes.iter().filter_map(|n| match &n.kind {
+        NodeKind::Shader(s) => s.more.light_group,
+        _ => None,
+    });
+    light_groups
+        .chain(shader_groups)
+        .any(|id| a.group(id).map(|g| &g.members) != b.group(id).map(|g| &g.members))
+}
+
 /// Render-wide data shared by Preview and the live viewport.
 pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
     a.smoothing != b.smoothing
         || a.materials != b.materials
-        || a.render_camera != b.render_camera
+        || linked_members_differ(a, b)
+        || a.render_camera() != b.render_camera()
         || a.render != b.render
         || !a.shader_tree.same_picture(&b.shader_tree)
         || a.images != b.images
@@ -430,6 +466,7 @@ pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core
 /// True when two scenes would render differently: everything but the
 /// selection, the work plane and the import record.
 pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    use operandi_core::kits::kit_channel_rows::user_values;
     if a.items.len() != b.items.len() || render_settings_differ(a, b) {
         return true;
     }
@@ -442,6 +479,8 @@ pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -
             || x.subdivision != y.subdivision
             || x.camera != y.camera
             || x.light != y.light
+            // A kit's renderer gets these with the light.
+            || x.light.is_some() && user_values(a, x.id) != user_values(b, y.id)
             || x.environment != y.environment
             || !(operandi_core::Shared::same(x.mesh.shared(), y.mesh.shared())
                 || *x.mesh == *y.mesh)
@@ -491,6 +530,11 @@ mod tests {
             "Rendering – 64 / 256 samples"
         );
         assert_eq!(status_text(Status::Finished, 256, 256), "Finished");
+        assert_eq!(kernels_text((74, 80)), "74 of 80 render kernels loaded");
+        assert_eq!(
+            kernels_text((79, 80)),
+            "79 of 80 render kernels loaded (the last few take the longest)"
+        );
     }
 
     #[test]
@@ -639,6 +683,88 @@ mod tests {
         };
         let f = filtered_scene(&scene, &selected);
         assert!(!f.items[0].visible && f.items[1].visible);
+    }
+
+    #[test]
+    fn a_light_group_edit_refreshes_the_picture_only_when_linked() {
+        use operandi_core::camera_light::{LightKind, LightLinking, LightSettings, LinkMode};
+        let mut a = operandi_core::Scene::default();
+        a.new_mesh().unwrap();
+        let card = a.selection.item.unwrap();
+        a.new_mesh().unwrap();
+        let lamp = a.selection.item.unwrap();
+        let group = a.new_group(Some("Receivers"), &[]).unwrap();
+        let mut light = LightSettings::new(LightKind::Area);
+        light.linking = Some(LightLinking {
+            control: true,
+            group: Some(group),
+            mode: LinkMode::Include,
+        });
+        a.item_mut(lamp).unwrap().light = Some(light);
+        let mut b = a.clone();
+        b.rename_group(group, "Cards").unwrap();
+        b.new_group(Some("Unrelated"), &[card]).unwrap();
+        assert!(!renders_differently(&a, &b));
+        b.add_to_group(group, &[card]).unwrap();
+        assert!(renders_differently(&a, &b));
+        assert!(renders_differently(&b, &a));
+        let mut removed = b.clone();
+        removed.delete_group(group).unwrap();
+        assert!(renders_differently(&b, &removed));
+        for scene in [&mut a, &mut b] {
+            let light = scene.item_mut(lamp).unwrap().light.as_mut().unwrap();
+            light.linking.as_mut().unwrap().control = false;
+        }
+        assert!(!renders_differently(&a, &b));
+    }
+
+    #[test]
+    fn a_shader_s_light_group_edit_refreshes_the_picture() {
+        use operandi_core::shader_tree::NodeKind;
+        let mut a = operandi_core::Scene::default();
+        a.new_mesh().unwrap();
+        let lamp = a.selection.item.unwrap();
+        let group = a.new_group(Some("Key"), &[]).unwrap();
+        let shader = a
+            .shader_tree
+            .nodes
+            .iter_mut()
+            .find_map(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(s),
+                _ => None,
+            });
+        shader.unwrap().more.light_group = Some(group);
+        let mut b = a.clone();
+        b.rename_group(group, "Lamps").unwrap();
+        assert!(!renders_differently(&a, &b));
+        b.add_to_group(group, &[lamp]).unwrap();
+        assert!(renders_differently(&a, &b));
+        assert!(renders_differently(&b, &a));
+    }
+
+    #[test]
+    fn a_light_s_user_channels_refresh_the_picture() {
+        use operandi_core::camera_light::{LightKind, LightSettings};
+        let mut e = operandi_core::Editor::default();
+        let mut item = || {
+            e.scene.new_mesh().unwrap();
+            e.scene.selection.item.unwrap()
+        };
+        let (mesh, lamp) = (item(), item());
+        e.scene.item_mut(lamp).unwrap().light = Some(LightSettings::new(LightKind::Area));
+        let mut differs = |line: &str| {
+            let before = e.scene.clone();
+            operandi_core::command_line::run_line(&mut e, line)
+                .unwrap()
+                .unwrap();
+            renders_differently(&before, &e.scene)
+        };
+        let add = |item| format!("operandi.rig.userChannelAdd item:{item} name:toy.x type:float");
+        assert!(differs(&add(lamp)));
+        assert!(differs(&format!(
+            "operandi.rig.userChannelSet item:{lamp} name:toy.x value:2"
+        )));
+        assert!(!differs(&add(mesh)), "only lights hand theirs on");
     }
 
     #[test]

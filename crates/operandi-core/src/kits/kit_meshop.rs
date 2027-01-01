@@ -333,7 +333,9 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
             c.iter().map(|x| x.to_string()).collect(),
         ),
         FieldKind::Check => ("check", None, None, Vec::new()),
-        FieldKind::Text | FieldKind::LongText | FieldKind::Font => ("text", None, None, Vec::new()),
+        FieldKind::Text | FieldKind::LongText | FieldKind::Font | FieldKind::MeshLayer => {
+            ("text", None, None, Vec::new())
+        }
         FieldKind::Item | FieldKind::AnyItem => ("item", None, None, Vec::new()),
         FieldKind::Items | FieldKind::Locators | FieldKind::AlongPath | FieldKind::Hidden => {
             ("items", None, None, Vec::new())
@@ -350,6 +352,7 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
             choices,
             hint: None,
             port: None,
+            after: None,
         },
         v,
     )
@@ -358,6 +361,11 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
 impl OpDef for KitOp {
     fn legacy_kit(&self) -> Option<&str> {
         self.worker.is_none().then_some(self.kit.as_str())
+    }
+    fn outdated(&self, values: &Value) -> bool {
+        !self
+            .read(self.version(), values)
+            .is_ok_and(|read| read == *values)
     }
 
     fn id(&self) -> &str {
@@ -458,23 +466,26 @@ impl OpDef for KitOp {
     }
 }
 
-/// Registers a kit's ops in the table (once per process; turning the kit
-/// on again finds them there). Returns the problems.
+/// Puts a kit's ops in the table each time the kit starts. They replace
+/// what an earlier version of the kit put there, so an updated kit's new
+/// fields, labels and functions work without a restart. Steps already in a
+/// scene keep their values (`OpKind::revived`). Returns the problems.
 pub fn register_kit_ops(kit: &str, kit_name: &str, decls: &[MeshOpDecl]) -> Vec<String> {
     let mut problems = Vec::new();
+    let mut defs: Vec<Arc<dyn OpDef>> = Vec::new();
+    let mut unread = Vec::new();
     for d in decls {
-        let id = type_id(kit, &d.name);
-        if crate::meshop_types::op_def(&id).is_some() {
-            continue;
-        }
         match KitOp::new(kit, kit_name, d) {
-            Ok(op) => {
-                if let Err(e) = crate::meshop_types::register(Arc::new(op)) {
-                    problems.push(format!("Kit {kit}: {e}"));
-                }
+            Ok(op) => defs.push(Arc::new(op)),
+            Err(e) => {
+                unread.push(type_id(kit, &d.name));
+                problems.push(e);
             }
-            Err(e) => problems.push(format!("Kit {kit}: {e}")),
         }
     }
+    problems.extend(crate::meshop_types::replace_kit_types(kit, defs, &unread));
     problems
+        .into_iter()
+        .map(|e| format!("Kit {kit}: {e}"))
+        .collect()
 }

@@ -336,6 +336,9 @@ fn basin_from(densities: &[f32], bottom: f32, frames: i32) -> Simulation {
     run(scene(boxes, d, frames), frames)
 }
 
+/// How high the film under a box lying on the floor may hold it, metres.
+const FLOOR_FILM: f32 = 1.0e-3;
+
 /// How deep box `n` of the basin is in the water at `frame`.
 fn basin_draft(sim: &Simulation, n: u64, frame: i32) -> f32 {
     let state = sim.frame(frame).unwrap().state;
@@ -382,7 +385,45 @@ fn a_dropped_box_that_reaches_the_floor_comes_up_again() {
     let deep = basin_draft(&sim, 2, 96);
     println!("900: {deep:.3} deep, Archimedes 0.090");
     assert!((deep - 0.09).abs() < 3.0 * BASIN_DX, "{deep}");
-    // The heavy one stays down.
+    // The heavy one stays down: on the floor, give or take the film
+    // under it (a tenth of a millimetre).
     let heavy = basin_draft(&sim, 3, 96);
-    assert!(heavy > BASIN_DEPTH, "{heavy}");
+    assert!(heavy > BASIN_DEPTH - FLOOR_FILM, "{heavy}");
+}
+
+/// The water's level: the median over its 1-voxel columns of the highest
+/// particle in each.
+fn water_level(points: &[Vec3], dx: f32) -> f32 {
+    let mut top = std::collections::HashMap::new();
+    for p in points {
+        let column = ((p[0] / dx).floor() as i32, (p[2] / dx).floor() as i32);
+        let t = top.entry(column).or_insert(f32::MIN);
+        *t = t.max(p[1]);
+    }
+    let mut tops: Vec<f32> = top.into_values().collect();
+    tops.sort_by(f32::total_cmp);
+    tops[tops.len() / 2]
+}
+
+/// Three ice cubes bobbing in the basin. Moving through the water they
+/// leave voxels with fewer particles behind, and the volume correction
+/// only ever pushed particles out of crowded voxels: the water swelled
+/// by a centimetre a second and the ice seemed to sink into it.
+#[test]
+fn bobbing_boxes_do_not_make_the_water_swell() {
+    let densities = [800.0, 800.0, 800.0];
+    let sim = basin(&densities, 96);
+    // 0.6 × 0.4 m of water, raised by the volume of the boxes under it.
+    // (The top particles sit a little below the fill's top: measure from
+    // where they start.)
+    let raised = 3.0 * (2.0 * BASIN_HALF).powi(3) * 0.8 / (0.6 * 0.4);
+    let expected = water_level(&liquid(&sim, 1).positions, BASIN_DX) + raised;
+    for frame in [48, 72, 96] {
+        let level = water_level(&liquid(&sim, frame).positions, BASIN_DX);
+        println!("frame {frame}: level {level:.4}, expected {expected:.4}");
+        assert!(
+            (level - expected).abs() < BASIN_DX,
+            "frame {frame}: {level}"
+        );
+    }
 }

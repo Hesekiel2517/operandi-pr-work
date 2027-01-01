@@ -19,7 +19,7 @@
 pub use crate::scene_items::item_pivot::{Pivot, PivotRow};
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The scene's rig: pieces in evaluation order per item.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -76,6 +76,14 @@ pub struct Rig {
     /// (UsdSkel, §7).
     #[serde(skip)]
     pub skin_bases: BTreeMap<u64, crate::MeshSlot>,
+    /// On a copy being evaluated or evaluated: what each modifier's
+    /// [`OUT`] holds, by piece. Never saved.
+    #[serde(skip)]
+    pub outputs: BTreeMap<u64, f64>,
+    /// On an evaluated copy: the items whose Visible a link or modifier
+    /// set. Never saved.
+    #[serde(skip)]
+    pub driven_visible: BTreeSet<u64>,
 }
 
 /// A user channel's value type (RG-53).
@@ -339,8 +347,12 @@ pub const KINDS: &[&str] = &[
     "mod.expression",
     "mod.blend",
     "mod.math",
+    "mod.mathMulti",
+    "mod.logic",
     "mod.clamp",
     "mod.switch",
+    "mod.measureDistance",
+    "mod.random",
     // The Auto Rig's aim stretch (acs3_aim.rs); not in the menus.
     "aimStretch",
     // The Auto Rig's Isolate Orientation (acs3_isolate.rs); not in the menus.
@@ -364,6 +376,54 @@ pub const UNBOUND_MODIFIER_ITEM: u64 = 0;
 /// node `math` as `mod.math` (NG-253).
 pub const MOD: &str = "mod.";
 
+/// A modifier's own output channel (`<piece>:out`): what other modifiers
+/// and links read, so nodes chain without an item's channel in between.
+pub const OUT: &str = "out";
+
+/// Whether `key` is a modifier's own output.
+pub fn is_modifier_output(scene: &crate::Scene, key: &crate::animation::ChannelKey) -> bool {
+    key.channel == OUT
+        && scene
+            .animation
+            .rig
+            .piece(key.item)
+            .is_some_and(|p| modifier(&p.kind).is_some())
+}
+
+/// Whether a scene uses what came with chained nodes: a modifier's or
+/// link's input wired to a modifier's output, a fixed value in an unwired
+/// input, or one of the kinds added with them.
+pub(crate) fn has_node_chains(scene: &crate::Scene) -> bool {
+    const KINDS: [&str; 4] = [
+        "mod.mathMulti",
+        "mod.logic",
+        "mod.measureDistance",
+        "mod.random",
+    ];
+    scene.animation.rig.pieces.iter().any(|p| {
+        KINDS.contains(&p.kind.as_str())
+            || (modifier(&p.kind).is_some()
+                && (p.values.keys().any(|v| v == "a" || v == "b")
+                    || modifier_inputs(p)
+                        .iter()
+                        .any(|(_, k)| is_modifier_output(scene, k))))
+            || (p.kind == "link"
+                && p.targets
+                    .first()
+                    .zip(p.names.get("driver"))
+                    .is_some_and(|(&i, c)| {
+                        is_modifier_output(scene, &crate::animation::ChannelKey::new(i, c))
+                    }))
+    })
+}
+
+/// The setting that holds input `port`'s fixed value while it's unwired
+/// (`A` holds `a`); `None` for an input that has none.
+pub fn fixed_input(p: &Piece, port: &str) -> Option<&'static str> {
+    let inputs = modifier(&p.kind)?.inputs;
+    inputs.iter().find(|i| i.name == port)?.setting
+}
+
 /// The shared value node a modifier kind stores (NG-253).
 pub fn modifier(kind: &str) -> Option<&'static crate::nodes::value_nodes::ValueNode> {
     crate::nodes::value_nodes::get(kind.strip_prefix(MOD)?)
@@ -375,14 +435,25 @@ pub const MODIFIERS: &[&str] = &[
     "mod.expression",
     "mod.blend",
     "mod.math",
+    "mod.mathMulti",
+    "mod.logic",
     "mod.clamp",
     "mod.switch",
+    "mod.measureDistance",
+    "mod.random",
 ];
 
 /// A Math modifier's operation: its `op` name, `add` when it has none
 /// (NG-253: the shared value nodes' operations).
 pub fn math_op(p: &Piece) -> &'static str {
     crate::nodes::value_nodes::math_op(p.names.get("op").map(String::as_str)).name
+}
+
+/// The operation a modifier runs, for the kinds that have a choice of
+/// them (Math, Math Multi, Logic).
+pub fn operation(p: &Piece) -> Option<&'static crate::nodes::value_nodes::MathOp> {
+    let op = p.names.get("op").map(String::as_str);
+    crate::nodes::value_nodes::operation(modifier(&p.kind)?.id, op)
 }
 
 /// What a Math operation computes, written with its inputs (#1193): the
@@ -724,7 +795,16 @@ pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> 
     if let Some(v) = crate::meshops::meshop_channels::read(scene, item, name) {
         return Some(v);
     }
+    if name == OUT
+        && let Some(v) = scene.animation.rig.outputs.get(&item)
+    {
+        return Some(Some(*v));
+    }
     if let Some(piece) = scene.animation.rig.piece(item) {
+        // Nothing evaluated it here (the document): 0, as when it's off.
+        if name == OUT && modifier(&piece.kind).is_some() {
+            return Some(Some(0.));
+        }
         return Some(piece.get(name));
     }
     if let Some(u) = scene.animation.rig.user_channel(item, name) {
@@ -802,15 +882,22 @@ pub const PIVOT_CHANNELS: [&str; 12] = [
     "pivot.rotComp.Z",
 ];
 
+/// Whether channel `name` is a Mesh Stack step's own on/off switch
+/// (step_switch.rs).
+pub(crate) fn is_step_switch(scene: &crate::Scene, item: u64, name: &str) -> bool {
+    crate::meshops::step_switch::is_switch(scene, item, name)
+}
+
 /// Whether `name` on the item is driven by one of its enabled pieces
-/// (RG-04), and by which.
+/// (RG-04), and by which. A modifier that's off still drives: it gives 0.
 pub fn driven_by<'a>(scene: &'a crate::Scene, item: u64, name: &str) -> Option<&'a Piece> {
     // A channel link or modifier output on exactly this channel (RG-51).
     if let Some(p) = scene
         .animation
         .rig
         .on(item)
-        .find(|p| p.flag("enable") && p.names.get("driven").is_some_and(|d| d == name))
+        .filter(|p| p.flag("enable") || modifier(&p.kind).is_some())
+        .find(|p| p.names.get("driven").is_some_and(|d| d == name))
     {
         return Some(p);
     }
@@ -888,9 +975,17 @@ pub fn modifier_inputs(p: &Piece) -> Vec<(String, crate::animation::ChannelKey)>
         .collect()
 }
 
+/// The setting a modifier's input reads while nothing is wired to it
+/// (Clamp's `Min` reads `min`); `None` for an input that then reads 0.
+pub fn input_setting(p: &Piece, input: &str) -> Option<&'static str> {
+    let node = modifier(&p.kind)?;
+    node.inputs.iter().find(|i| i.name == input)?.setting
+}
+
 /// A modifier's output (RG-60..62) from its inputs' values (`value(name)`,
-/// `None` when unwired). Unwired inputs read 0, as a syntax error does
-/// (RG-60: the output holds 0).
+/// `None` when unwired). Unwired inputs read their fixed value (the
+/// setting of that name), or 0, as a syntax error does (RG-60: the output
+/// holds 0).
 pub fn modifier_value(
     p: &Piece,
     value: &dyn Fn(&str) -> Option<f64>,
@@ -926,6 +1021,17 @@ pub fn expression_inputs(p: &Piece) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Whether a formula in the scene uses a function or operator added after
+/// the first set.
+pub(crate) fn has_added_functions(scene: &crate::Scene) -> bool {
+    scene.animation.rig.pieces.iter().any(|p| {
+        p.names
+            .get("expr")
+            .and_then(|source| crate::rig_expression::Expr::parse(source).ok())
+            .is_some_and(|expr| expr.uses_added_functions())
+    })
 }
 
 /// RG-60: the expression with its inputs, `time` (seconds) and `frame`

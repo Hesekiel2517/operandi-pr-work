@@ -1,8 +1,8 @@
 //! The shot list's data (see `shots/README.md`).
 //!
 //! One row per shot. A shot only *picks* what the scene already has: a
-//! camera, a frame range, and a pass in each pass group the list shows as
-//! a column. It never stores scene changes: a pass edited while a shot is
+//! camera, a frame range, a pass in each pass group and an action of each
+//! actor the list shows as a column. It never stores scene changes: a pass edited while a shot is
 //! entered changes for every shot that picks it, as Render Passes do.
 //!
 //! Saved with the scene (native version 182). Original Operandi design
@@ -39,6 +39,9 @@ pub struct Shots {
     /// Pass groups shown as columns, in column order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<u64>,
+    /// Actors shown as columns, in column order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actors: Vec<u64>,
     /// The shot entered now, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<Active>,
@@ -71,6 +74,10 @@ pub struct Active {
     /// them back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Before>,
+    /// The camera the shot renders through, over the render camera's own
+    /// channel (render_camera_channel.rs). Leaving drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,8 +85,22 @@ pub struct Active {
 pub struct Before {
     pub start: Tick,
     pub end: Tick,
+    /// Only in files from before `Active::camera`: the render camera the
+    /// shot replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<u64>,
+    /// Actor → the action it played (`None`: the scene level), for each
+    /// actor the shot picks an action of.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub actions: BTreeMap<u64, Option<u64>>,
+}
+
+impl Before {
+    /// The scene range to put back, and the time nearest `now` inside it.
+    pub(super) fn range_and_time(&self, now: Tick) -> ((Tick, Tick), Tick) {
+        let last = self.end.max(self.start);
+        ((self.start, self.end), now.clamp(self.start, last))
+    }
 }
 
 /// One row of the shot list.
@@ -102,6 +123,10 @@ pub struct Shot {
     /// stays as it is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub passes: BTreeMap<u64, Vec<u64>>,
+    /// Actor → the action it plays (`None`: the scene level, "(none)").
+    /// Absent: the actor plays what it played before the shot.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub actions: BTreeMap<u64, Option<u64>>,
     /// Combinations left out (a pass id per multi-pick group, in column
     /// order).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -127,6 +152,7 @@ impl Shot {
             frames: None,
             camera: None,
             passes: BTreeMap::new(),
+            actions: BTreeMap::new(),
             skip: Vec::new(),
             note: String::new(),
             status: String::new(),
@@ -144,10 +170,24 @@ impl Shot {
     }
 }
 
+/// Whether the shot list says anything about actions, for the file version
+/// (scene-features/shot_actions.feature).
+pub(crate) fn has_shot_actions(scene: &crate::Scene) -> bool {
+    let s = &scene.shots;
+    let before = s.active.as_ref().and_then(|a| a.before.as_ref());
+    !s.actors.is_empty()
+        || s.shots.iter().any(|sh| !sh.actions.is_empty())
+        || before.is_some_and(|b| !b.actions.is_empty())
+}
+
 /// Checks limits a loaded file could break.
 pub fn validate(s: &Shots) -> crate::Result<()> {
     let long = |t: &str| t.len() > MAX_TEXT;
-    if s.shots.len() > MAX_ROWS || s.groups.len() > MAX_ROWS || long(&s.template) {
+    if s.shots.len() > MAX_ROWS
+        || s.groups.len() > MAX_ROWS
+        || s.actors.len() > MAX_ROWS
+        || long(&s.template)
+    {
         return Err("The shot list is too large".into());
     }
     for sh in &s.shots {

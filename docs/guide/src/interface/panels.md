@@ -17,6 +17,13 @@ Drag the tab out of its panel, or right-click it and choose **Float Tab**.
 Drop a tab on a floating window to add it there. To put a tab back, drag it onto the
 row of tabs it came from.
 
+## Close a floating window
+
+Use the window's own close button. Its panels close with it; open them again from
+**Window > Panels** or with their key. The Toolbox, Tool Properties and a side
+column you floated whole are part of every layout, so they go back to the main
+window instead.
+
 ## Add a panel
 
 Click **+** at the end of a row of tabs.
@@ -27,7 +34,10 @@ Click **+** at the end of a row of tabs.
 2. Drag the row's top edge to resize it.
 
 Double-click that edge to fold the row away. Double-click the line it leaves to
-bring it back.
+bring it back. The side columns fold the same way, at the edge facing the views.
+
+Each layout remembers which of its sides are folded away, and how you left its
+views.
 
 ## Open a panel for a moment
 
@@ -48,7 +58,8 @@ You can change what this menu offers. See [Pie menus](pie-menus.md).
 
 ## Put everything back
 
-Choose **Layout > Reset Layout…**.
+Choose **Layout > Reset Layout…**. Folded sides come back too, and the views
+return to how they started.
 
 ## Keys
 

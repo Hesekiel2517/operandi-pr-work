@@ -711,3 +711,29 @@ fn import_notes_trimmed_numeric_and_colour_gradient_keys() {
             .any(|n| n.contains("gradient limited to 256 keys"))
     );
 }
+
+/// NMK-01, NMK-02: a nested mask has no parent; the layer it masks links
+/// to it. It must not come in as a layer of its own.
+#[test]
+fn a_nested_mask_comes_in_inside_its_layer() {
+    let mut items = sample();
+    let mut mask = item(
+        "constant",
+        &[
+            ("effect", Value::Text("diffColor".into())),
+            ("value", f(0.5)),
+        ],
+    );
+    mask.id = 50;
+    mask.name = "Nested".into();
+    items.items.insert(50, mask);
+    let noise = items.items.get_mut(&3).unwrap();
+    noise.links.push(("shadeLoc".into(), 50, 0));
+    let search = ImageSearch::default();
+    let c = convert_with(&items, "Leather", &search, &|_| None, &|_| false).unwrap();
+    let tree = &c.preset.scene.shader_tree;
+    let mask = tree.nodes.iter().find(|n| n.name == "Nested").unwrap();
+    let held = tree.get(mask.parent.unwrap()).unwrap();
+    assert!(matches!(&held.kind, NodeKind::Texture(t) if t.effect == TextureEffect::Bump));
+    assert_eq!(tree.nested_mask(held.id).map(|n| n.id), Some(mask.id));
+}

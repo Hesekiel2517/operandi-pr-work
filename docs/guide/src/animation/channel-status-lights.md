@@ -36,13 +36,16 @@ Channels on item Properties key the same way, whatever the item is:
 - lights and cameras;
 - materials and shader layers: the layer's **Enable**, **Invert** and **Opacity**, and every number, colour and switch the layer's settings show (Diffuse Amount, a texture layer's Color and Value, and so on);
 - environments: Intensity, the Visible to switches, and the Environment Material's settings (sky colours, exponents, fog and so on);
+- the **Render** item's settings on every tab, Final Color's **Denoising** rows, and **Bloom** and **Glare** in the Render window. A kit renderer's own settings key too;
 - rig pieces and user channels.
+
+Whole numbers, choices and switches hold their value until the next key. Decimal numbers and colours ease from one key to the next.
 
 Text fields and item pickers have no light: they can't hold keys. Tool settings aren't part of the scene, so they never have lights either.
 
 ## For scripts
 
-`operandi.channel.state item:<id>` (or `layer:<id>` for a shader layer, or `channels:` with a list) answers with every keyable channel, its value now and its state: `static`, `animated`, `key`, `edited`, `driven` or `driver`. A shader layer's channel is written `layer:<id>:<name>`, for example `operandi.key.set channels:layer:7:diffuse_amount`.
+`operandi.channel.state item:<id>` (or `layer:<id>` for a shader layer, or `channels:` with a list) answers with every keyable channel, its value now and its state: `static`, `animated`, `key`, `edited`, `driven` or `driver`. A shader layer's channel is written `layer:<id>:<name>`, for example `operandi.key.set channels:layer:7:diffuse_amount`. The Render item is layer 0: `operandi.key.set channels:layer:0:samples`.
 
 ## Related
 

@@ -300,7 +300,8 @@ fn file_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
     }
     let outputs = BakePlan::new(scene, item).outputs;
     let names: Vec<&str> = outputs.iter().map(|o| o.name.as_str()).collect();
-    let mut files = bake_files(scene, item, &names, *item.tiles().start());
+    // These files are only compared with each other: any scene name does.
+    let mut files = bake_files(scene, "Scene", item, &names, *item.tiles().start());
     let nameless = |f: &std::path::PathBuf| {
         let name = f.file_name().unwrap_or_default().to_string_lossy();
         name.starts_with('.')

@@ -48,6 +48,36 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("select.loop next additive:true").undo(),
     action("Add Previous Loop", Selection, "Grows the loop band on the Previous side, or takes back the Next side's outermost loop first.")
         .modo("select.loop prev additive:true").undo(),
+    // MGP-20..27.
+    script("select.element", Selection, "Selects one point, polygon or edge by number: layer: is the mesh's place among the scene's meshes, from 1; type: vertex, polygon or edge; mode: set, add, remove or toggle; index: counts from 0 (an edge takes its two points, index: and index2:, or its own number). The selection mode stays. A number that doesn't exist does nothing.")
+        .on_editor(
+            "Select one component by number. The mesh must be a selected item. A mesh or number that doesn't exist changes nothing and is no error. The component mode stays as it is.",
+            &[
+                jreq("layer", "number", "The mesh's number, from 1 in the order the meshes were made."),
+                jreq("type", "string", "vertex, polygon or edge (or 0, 1, 2)."),
+                jreq("mode", "string", "set, add, remove or toggle (or 0-3); set clears the others of the same type."),
+                jreq("index", "number", "The element's number, from 0; for an edge its first point, or alone the edge's own number."),
+                jopt("index2", "number", "An edge's second point."),
+                jopt("index3", "integer", "Accepted, not used yet: a polygon, for one side of a UV seam."),
+            ],
+            crate::select_element::run,
+        )
+        .undo()
+        .example("select.element 1 polygon set 2"),
+    script("operandi.select.elements", Selection, "select.element for many numbers at once, as one step: numbers:{0-5 8 12}. An edge goes by its own number. Without numbers, mode set clears the type.")
+        .on_editor(
+            "Select many components of one kind by number, as one step. The mesh must be a selected item. Numbers that don't exist are left out. The component mode stays as it is.",
+            &[
+                jreq("layer", "number", "The mesh's number, from 1 in the order the meshes were made."),
+                jreq("type", "string", "vertex, polygon or edge (or 0, 1, 2)."),
+                jreq("mode", "string", "set, add, remove or toggle (or 0-3); set clears the others of the same type."),
+                jopt("numbers", "string", "The elements' numbers, from 0, with ranges: 0-5 8 12."),
+            ],
+            crate::select_element::run,
+        )
+        .operandi()
+        .undo()
+        .example("operandi.select.elements layer:1 type:polygon mode:set numbers:{0-5 8 12}"),
     script("select.shortestPath", Selection, "Adds the shortest path between the first and last selected elements.")
         .spelled("Shortest Path").undo(),
     action("Shortest Path Mode", Selection, "Toggles Shortest Path Mode: Shift+click adds the element and the path to it.")
@@ -59,6 +89,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .aliases(&["Sharp..."])
         .args(&[opt("min", FLOAT, N, Some("89.55")), opt("max", FLOAT, N, Some("180"))])
         .undo(),
+    script("operandi.select.booleanSeam", Selection, "Selects the edges the latest Boolean or drill made where the surfaces cross, in Edges mode.")
+        .on_editor(
+            "Select, on every selected mesh, the edges its latest Boolean, Solid Drill or Axis Drill made where the surfaces cross. Switches to Edges mode. One undo step. Refused when no selected mesh has such edges.",
+            &[jopt("mode", "string", "set (default) replaces the edge selection; add or remove changes it.")],
+            crate::slicing::boolean_seam::run,
+        )
+        .operandi().undo(),
     script("select.edgeCoplanar", Selection, "Selects edges whose two polygons are flat within flatness; bare, opens the dialog.")
         .aliases(&["Coplanar Edges..."])
         .args(&[opt("flatness", FLOAT, N, Some("0.005"))])
@@ -88,6 +125,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.select.polygonArea", Selection, "Adds the polygons smaller than, between or larger than an area; bare, opens the dialog.")
         .aliases(&["Polygons by Area..."])
         .args(&[opt("compare", ArgType::Choice(&["less", "range", "greater"]), N, Some("range")), opt("value", FLOAT, N, Some("0.01")), opt("min", FLOAT, N, Some("0")), opt("max", FLOAT, N, Some("1")), opt("deselect", BOOL, N, Some("false"))])
+        .operandi().undo(),
+    script("operandi.select.nonAdjacentVertices", Selection, "Selects random vertices that share no edge; bare, opens the dialog.")
+        .aliases(&["Select Non-Adjacent Vertices..."])
+        .args(&[opt("seed", INT, N, Some("0")), opt("number", INT, N, Some("0")), opt("percentage", FLOAT, N, Some("10")), opt("deselect", BOOL, N, Some("false"))])
+        .operandi().undo(),
+    script("operandi.select.nonAdjacent", Selection, "Selects random polygons without shared edges or vertices; bare, opens the dialog.")
+        .aliases(&["Select Non-Adjacent Polygons..."])
+        .args(&[opt("seed", INT, N, Some("0")), opt("number", INT, N, Some("0")), opt("percentage", FLOAT, N, Some("10")), opt("allow_shared_vertex", BOOL, N, Some("false")), opt("deselect", BOOL, N, Some("false"))])
         .operandi().undo(),
     script("operandi.select.random", Selection, "Adds a seeded random share of the current mode's elements; bare, opens the dialog.")
         .aliases(&["Random Selection..."])
@@ -149,6 +194,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["none", "linear", "cylinder", "radial", "airbrush", "screen", "element", "noise", "curvature", "vertex map", "selection", "soft selection", "lasso", "path", "image", "coplanar", "random"]), N)])
         .example("falloff none").tool(),
+    action("Reset Falloff", Tools, "Puts one falloff's settings back to their starting values and fits it to the selection again; the tool and the other falloffs stay as they are.")
+        .operandi()
+        .args(&[opt("layer", INT, N, Some("1"))])
+        .example("Reset Falloff 2").undo(),
     script("falloff.vertexMap", Tools, "Adds a Vertex Map falloff (tool.set falloff.vertexMap on).")
         .args(&[
             opt("mode", ArgType::Choice(&["magnitude", "component"]), N, Some("magnitude")),
@@ -290,4 +339,9 @@ pub(super) const COMMANDS: &[Entry] = &[
             N,
         )])
         .example("action center origin").ui(),
+    // The World and Local buttons (WORLD-LOCAL.md, WLT-01..04).
+    action("operandi.transform.axes", Tools, "Turns the World or Local button on, or off when it is on: Move, Rotate and Scale then work along the World's axes, or along each item's own.")
+        .operandi()
+        .args(&[arg("to", ArgType::Choice(&["world", "local"]), N)])
+        .example("operandi.transform.axes world").ui(),
 ];

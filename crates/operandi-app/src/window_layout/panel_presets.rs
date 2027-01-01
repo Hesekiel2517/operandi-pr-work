@@ -36,6 +36,23 @@ pub(crate) fn menu_button(text: &str) -> Button<'_> {
     Button::new(text).frame(false)
 }
 
+/// The header row's menus, right to left as they are laid out.
+const MENUS: [&str; 3] = ["All Tabs ⏷", "One Tab ⏷", "Presets ⏷"];
+
+/// The room the three menus take, with a gap before them.
+pub(crate) fn menus_width(ui: &Ui) -> f32 {
+    let font = egui::FontId::new(MENU_FONT_SIZE, TextStyle::Button.resolve(ui.style()).family);
+    MENUS
+        .iter()
+        .map(|text| {
+            let galley =
+                ui.painter()
+                    .layout_no_wrap((*text).to_owned(), font.clone(), theme::text());
+            galley.size().x + MENU_GAP
+        })
+        .sum()
+}
+
 /// The panel presets and the header menus' state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PanelPresets {
@@ -68,7 +85,7 @@ impl Operandi {
     /// menus). `None` where presets don't apply (nothing selected, a
     /// Mesh Stack op).
     pub(crate) fn panel_preset_kind(&self) -> Option<(String, String)> {
-        if self.mesh_op_tab() {
+        if self.mesh_op_tab() || self.shown_rig_node().is_some() {
             return None;
         }
         let first = *self.property_tabs().first()?;
@@ -83,17 +100,10 @@ impl Operandi {
     /// Draws `tab`'s rows unseen and returns the channels they stand for,
     /// with the tab each came from.
     fn panel_preset_channels(&mut self, ui: &mut Ui, tabs: &[String]) -> Vec<(String, ChannelKey)> {
-        use crate::shading_panel::{LOCATOR_TAB, LayerTab};
-        let shown = (self.properties_tab.clone(), self.shading.layer_tab);
+        let shown = self.properties_tab.clone();
         let mut out = Vec::new();
         for tab in tabs {
             self.properties_tab = tab.clone();
-            // #140: a texture layer's two tabs follow the Shader Tree's.
-            self.shading.layer_tab = if tab == LOCATOR_TAB {
-                LayerTab::TextureLocator
-            } else {
-                LayerTab::Layer
-            };
             let mut unseen = ui.new_child(
                 UiBuilder::new()
                     .id_salt(("panel-preset-capture", tab))
@@ -111,7 +121,7 @@ impl Operandi {
                     .map(|k| (tab.clone(), k)),
             );
         }
-        (self.properties_tab, self.shading.layer_tab) = shown;
+        self.properties_tab = shown;
         out
     }
 
@@ -192,8 +202,8 @@ impl Operandi {
     }
 
     /// The header row above Properties' rows: Presets ⏷, One Tab ⏷ and All
-    /// Tabs ⏷, right-aligned.
-    pub(crate) fn panel_preset_header(&mut self, ui: &mut Ui, tab: &str, tabs: &[String]) {
+    /// Tabs ⏷, right-aligned. `shown` are the picked tabs of `tabs`.
+    pub(crate) fn panel_preset_header(&mut self, ui: &mut Ui, shown: &[String], tabs: &[String]) {
         let Some((kind, label)) = self.panel_preset_kind() else {
             return;
         };
@@ -203,22 +213,22 @@ impl Operandi {
             "Select one item or shader layer to use All Tabs",
         );
         ui.horizontal(|ui| {
-            ui.set_height(HEADER);
+            ui.set_height(ui.available_height().max(HEADER));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = MENU_GAP;
                 ui.gated_ui(all_tabs_gate, |ui| {
-                    self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
+                    self.panel_preset_menu(ui, MENUS[0], |a, ui| {
                         a.panel_all_tabs_menu(ui, &kind, &label, tabs)
                     })
                     .on_hover_text(format!(
                         "Presets for every tab (or chosen tabs) of a {label}"
                     ));
                 });
-                self.panel_preset_menu(ui, "One Tab ⏷", |a, ui| {
-                    a.panel_one_tab_menu(ui, &kind, &label, tab)
+                self.panel_preset_menu(ui, MENUS[1], |a, ui| {
+                    a.panel_one_tab_menu(ui, &kind, &label, shown)
                 })
                 .on_hover_text("Presets for the tab on show");
-                self.panel_preset_menu(ui, "Presets ⏷", |a, ui| {
+                self.panel_preset_menu(ui, MENUS[2], |a, ui| {
                     a.panel_presets_menu(ui, &kind, &label)
                 })
                 .on_hover_text(format!("Every saved preset for a {label}"));
@@ -354,29 +364,34 @@ impl Operandi {
         self.panel_preset_loads(ui, &saved);
     }
 
-    /// One Tab ⏷: the shown tab's presets, (new for …), (rename), (delete).
-    fn panel_one_tab_menu(&mut self, ui: &mut Ui, kind: &str, label: &str, tab: &str) {
-        let saved: Vec<(usize, String)> = self
-            .value_presets
-            .panel
-            .store
-            .one_tab(kind, tab)
-            .into_iter()
+    /// One Tab ⏷: the shown tabs' presets, (new for …), (rename), (delete).
+    fn panel_one_tab_menu(&mut self, ui: &mut Ui, kind: &str, label: &str, shown: &[String]) {
+        let store = &self.value_presets.panel.store;
+        let saved: Vec<(usize, String)> = shown
+            .iter()
+            .flat_map(|tab| store.one_tab(kind, tab))
             .map(|(i, p)| (i, p.name.clone()))
             .collect();
         self.panel_preset_loads(ui, &saved);
         if !saved.is_empty() {
             ui.separator();
         }
-        ui.menu_button(format!("(new for {label})"), |ui| {
-            if let Some(name) = self.panel_preset_name(ui, None) {
-                self.value_presets.panel.pending = Some(Pending::Save {
-                    name,
-                    one_tab: true,
-                    tabs: vec![tab.to_owned()],
-                });
-                ui.close();
-            }
+        // PT-Q2: which tab this saves with several on show isn't settled.
+        let one_shown = crate::unavailable::unless(
+            shown.len() == 1,
+            "Show one tab on its own to save a preset of it",
+        );
+        ui.gated_ui(one_shown, |ui| {
+            ui.menu_button(format!("(new for {label})"), |ui| {
+                if let Some(name) = self.panel_preset_name(ui, None) {
+                    self.value_presets.panel.pending = Some(Pending::Save {
+                        name,
+                        one_tab: true,
+                        tabs: shown.to_vec(),
+                    });
+                    ui.close();
+                }
+            });
         });
         self.panel_rename_delete(ui, kind, &saved);
     }

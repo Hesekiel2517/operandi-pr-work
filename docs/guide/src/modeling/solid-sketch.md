@@ -8,7 +8,8 @@
 ## How to use
 
 1. Make sure the mesh you want to work on is selected in the **Items list**.
-2. Click **Solid Sketch** in the **Draw** section of the **Create** tool tab.
+2. Hold down **Tube** in the **Primitives** section of the **Main** tool tab, then pick
+   **Solid Sketch**.
 3. Click in the **3D view** to add a node. Each click adds the next node,
    joined to the one before.
 4. Drag a node to move it. Drag its red, green or blue square to size it
@@ -30,7 +31,7 @@ polygon you edited after dropping the tool stays as an ordinary polygon.
 |---|---|---|
 | **Edit Mode** | **Create / Move / Scale**: click to add nodes, drag to move and size them. **Destroy**: click a node to delete it. | Create / Move / Scale |
 | **Subdiv Mode** | **none**: plain polygons. **Level 1**: the shape as subdivision polygons. **Level 2**: smoothed once more (four times the polygons). Greyed until the first node exists. | Level 1 |
-| **Rotate Handles** | Shows rings round the current node, to turn it and swing the nodes after it. | Off |
+| **Rotate Handles** | Shows rings round the current node. Drag one left or right to turn the node and swing the nodes after it: red about X, green about Y, blue about Z. | Off |
 | **Current Node** | Which node the fields below edit. | the last one |
 | **Center** | The current node's position (X, Y, Z). | where you clicked |
 | **Size** | The current node's size (X, Y, Z). | 0.1 m |

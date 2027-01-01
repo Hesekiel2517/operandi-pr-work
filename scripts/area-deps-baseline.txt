@@ -130,6 +130,7 @@ app/materials -> app/(root)
 app/materials -> app/commands
 app/materials -> app/files
 app/materials -> app/graphics
+app/materials -> app/items
 app/materials -> app/presets
 app/materials -> app/render
 app/materials -> app/view
@@ -176,6 +177,7 @@ app/render -> app/graphics
 app/render -> app/input_devices
 app/render -> app/items
 app/render -> app/materials
+app/render -> app/painting_ui
 app/render -> app/rigging
 app/render -> app/settings
 app/render -> app/view
@@ -370,6 +372,7 @@ core/duplication -> core/primitives
 core/duplication -> core/render
 core/duplication -> core/rigging
 core/duplication -> core/scene_items
+core/duplication -> core/slicing
 core/duplication -> core/tools
 core/duplication -> core/transforms
 core/duplication -> core/uv
@@ -530,6 +533,7 @@ core/preset -> core/materialx
 core/preset -> core/meshops
 core/preset -> core/nodes
 core/preset -> core/openpbr
+core/preset -> core/physics
 core/preset -> core/render
 core/preset -> core/rigging
 core/preset -> core/scene_items

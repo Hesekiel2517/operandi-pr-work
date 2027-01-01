@@ -9,7 +9,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -20,6 +20,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -58,7 +60,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -69,6 +71,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -107,7 +111,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -118,6 +122,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -156,7 +162,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -167,6 +173,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -205,7 +213,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -216,6 +224,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -254,7 +264,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -265,6 +275,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle
@@ -303,7 +315,7 @@ Materials	4 (greyed: Finish the open dialog, menu or drag first)
 > Polygon Tag Type
   [x] Material (greyed: Finish the open dialog, menu or drag first)
   Part (greyed: Finish the open dialog, menu or drag first)
-  Smoothing Group (no smoothing group tags yet) (greyed: Finish the open dialog, menu or drag first)
+  Smoothing Group (greyed: Finish the open dialog, menu or drag first)
   Selection Set (greyed: Finish the open dialog, menu or drag first)
 ---
 > Conditional
@@ -314,6 +326,8 @@ Materials	4 (greyed: Finish the open dialog, menu or drag first)
   Polygons by Area... (greyed: Finish the open dialog, menu or drag first)
   Colinear by Angle... (greyed: Finish the open dialog, menu or drag first)
   Random Selection... (greyed: Finish the open dialog, menu or drag first)
+  Non-Adjacent Polygons... (greyed: Finish the open dialog, menu or drag first)
+  Non-Adjacent Vertices... (greyed: Finish the open dialog, menu or drag first)
 > Lasso Style
   [x] Freeform (greyed: Finish the open dialog, menu or drag first)
   Rectangle (greyed: Finish the open dialog, menu or drag first)
@@ -352,7 +366,7 @@ Materials	4
 > Polygon Tag Type
   [x] Material
   Part
-  Smoothing Group (no smoothing group tags yet) (greyed: no smoothing group tags yet)
+  Smoothing Group
   Selection Set
 ---
 > Conditional
@@ -363,6 +377,8 @@ Materials	4
   Polygons by Area...
   Colinear by Angle...
   Random Selection...
+  Non-Adjacent Polygons...
+  Non-Adjacent Vertices...
 > Lasso Style
   [x] Freeform
   Rectangle

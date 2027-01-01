@@ -7,7 +7,8 @@ pub enum ModeRouteEligibility {
     /// Nothing is open: the mode changes at once.
     Direct,
     /// A tool is open. Changing mode drops it first, like picking another
-    /// tool does (Jason, 2026-11-05): one keypress, two results.
+    /// tool does (Jason, 2026-11-05): one keypress, two results. A click on
+    /// a mode's button can keep the tool on instead (mode_button.rs).
     DropsToolFirst,
 }
 impl Editor {
@@ -54,12 +55,22 @@ impl Editor {
         Ok(())
     }
 
-    /// MST-01, 02 (#2472): Convert closes an open bevel tool, keeps the
-    /// bevel and converts what it left selected, so the new selection
-    /// shows at once. Every other tool stays on over it (UIC-306, 307).
+    /// MST-01, 02 (#2472): Convert, to points, edges, polygons or the
+    /// boundary, closes an open bevel tool, keeps the bevel and converts
+    /// what it left selected, so the new selection shows at once. Every
+    /// other tool stays on over it (UIC-306, 307).
     pub(crate) fn convert_drops_tool(&self, cmd: &Command) -> bool {
         let bevels = |live: &crate::Live| matches!(live.tool, Tool::Bevel | Tool::EdgeBevel);
-        matches!(cmd, Command::Selection(SelectionOperation::Convert(_)))
+        let converts = matches!(
+            cmd,
+            Command::Selection(
+                SelectionOperation::Convert(_)
+                    | SelectionOperation::Boundary
+                    | SelectionOperation::BoundaryAdd
+                    | SelectionOperation::BoundaryEdges
+            )
+        );
+        converts
             && self.restart_command().is_some()
             && self.session.live.as_ref().is_some_and(bevels)
     }
@@ -79,9 +90,6 @@ impl Editor {
     /// step for both.
     pub(crate) fn dispatch_tag_mode(&mut self, convert: bool) -> Result<()> {
         let kind = self.polygon_tag_kind;
-        if let Some(reason) = kind.unavailable_reason() {
-            return Err(format!("{}: {reason}", kind.label()));
-        }
         // An open tool is dropped first, as by any mode button.
         if self.mode_route_eligibility() == ModeRouteEligibility::DropsToolFirst {
             let mode = self.scene.selection.mode;

@@ -17,7 +17,7 @@ You can also use the three small buttons at the right end of the top bar, one ea
 
 Each button has a shortcut on the number pad: **Cmd+4** for the Left Viewport, **Cmd+2** for the Lower Viewport and **Cmd+6** for the Right Viewport (**Ctrl** on Windows and Linux). Only the number pad keys work; the number keys above the letters keep their own jobs. On Windows and Linux, Num Lock must be on.
 
-Hover over a zone button to see its name and its shortcuts, including any you mapped to it yourself. To change the keys, look for the zone lines (operandi.layout.zone) in Edit > Input Map. Press **F1**, then click a zone button to open this guide page.
+Hover over a zone button to see its name and its shortcuts, including any you mapped to it yourself. To change the keys, look for the zone lines (operandi.layout.zone) in System > Input Map. Press **F1**, then click a zone button to open this guide page.
 
 | Zone | Where | Shows at first |
 | --- | --- | --- |
@@ -35,7 +35,9 @@ The **Preset Browser** opens in a zone with its folders as big tiles, since a zo
 
 A zone can show any other panel too, such as **Properties**, **Channels**, **Groups** or **Command History**. Click the small **▾** at the right end of the zone's icon row and pick one from **All Panels**, sorted the same way as the **+** menu of a panel group. While the zone shows a panel that has no icon in the row, its name is written next to the **▾**. The quick show-and-hide still works as before, and the icons bring a usual panel back with one click.
 
-You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
+A kit's own views, such as a renderer's picture or its compositor, are offered too while the kit is on. Each has a button with its name after the icons, and a row in the **▾** list, where they are also under **All Panels > Utilities**. If the zone is too narrow for a button, pick the view from the **▾** list. If you turn the kit off, the zone keeps its place and says so until the kit is back.
+
+You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then the views of your kits, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
 
 The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
 playback and the current frame with the full-width Timeline, which you can
@@ -43,9 +45,22 @@ still show or hide from the bottom bar.
 
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 
-While a zone is open, the views have the same row of icons. There, **3D View** and **UV View** change what the view shows, in the same place; the panels are greyed, because they open in the zones.
+While a zone is open, the views have the same row of icons. There, a click changes what the view itself shows, in the same place.
 
-Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them.
+## Show any panel in a view
+
+A view can show any panel, not only a 3D or UV view:
+
+1. Click the small **▾** at the right end of the view's header.
+2. Pick a view or a kit's view at the top of the list, or a panel from **All Panels**.
+
+To see a panel beside your 3D view, split the view first: right-click the dot at the view's top left, choose **Split Horizontal**, **Split Vertical** or **Split Quad**, and then pick the panel in one of the parts.
+
+While a view's place shows a panel, the row of icons stays along its top, so one click on **3D View** brings the view back. The **▾** is at the row's right end. The viewport zones open and close around it as before, and the layout keeps it.
+
+A panel shows in one place at a time. A tab of a side column goes back to its column when the view shows something else. The **Timeline** opens in the **Lower Viewport** only, and a view in its own window can't show a panel.
+
+Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them. A copy you make with **Layout > Save Layout As…** starts with the same zones, and a layout you rename keeps its zones.
 
 ## Preview and Render in a zone
 
@@ -55,10 +70,14 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
 
+The tool you have on stays on when you switch, and you go on with the same shape. A half-drawn **Pen** polygon goes on where you left it.
+
+In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
+
 ## Tap instead of hold
 
 Tap **Alt+Space** without moving and the pie stays open. Click a button to run it, or press Esc or click elsewhere to close the pie and change nothing.
 
 ## Use another key
 
-The pie is **Pie: Windows** in Edit > Input Map. Give it any key there, the same way as any other shortcut.
+The pie is **Pie: Windows** in System > Input Map. Give it any key there, the same way as any other shortcut.

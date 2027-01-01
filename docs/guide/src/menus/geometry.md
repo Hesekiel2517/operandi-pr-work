@@ -6,6 +6,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
 
 - **Mesh Cleanup...** · `mesh.cleanup`
 - **Vertex Normal Tools...** · `Vertex Normal Tools...`
+- **Smoothing Group Manager...** · `Smoothing Group Manager...`
 - **New MeshBlend** · `meshblend.new`
 - **Draw ▸**
   - **Solid Sketch** · `Solid Sketch`
@@ -23,6 +24,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **Smart Inset** · `Smart Inset`
   - **Bridge** (**Ctrl+Shift+B**) · `Bridge`
   - **Set Part...** · `Set Part`
+  - **Set Smoothing Group...** · `Set Smoothing Group`
   - **Auto Part by Distance...** · `Auto Part by Distance...`
   - **Straight Skeleton...** · `Straight Skeleton...`
   - **CDT Triangulation...** · `CDT Triangulation...`

@@ -11,12 +11,15 @@
 //! - Set Value… on a morph's row menu (MRF-18): one component of the picked
 //!   morph on the selected points. Runs `operandi.morph.setValue`. The
 //!   picked colour map's runs `operandi.colorMap.setValue` (CLR-30).
+//! - Morph Push… on the picked morph's row menu (MCG-01). Runs
+//!   `morph.push`.
 //!
 //! The forms are menus that stay open while typing (#1378) and close on OK
 //! or a click outside, like the Sculpt form's New Weight Map….
 use crate::*;
 use operandi_core::color_maps::ColorKind;
 use operandi_core::morph_maps::MorphKind;
+use operandi_core::scene_items::morph_push::MorphPush;
 use operandi_core::statistics::MapKind;
 use operandi_core::uv_maps::UvMapEdit;
 
@@ -59,12 +62,12 @@ impl NewMapType {
         }
     }
     /// The name the form starts with (MRF-10a, WX-120, CLR-03, VML-03a).
-    fn start_name(self) -> &'static str {
+    fn start_name(self) -> String {
         match self {
-            NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
-            NewMapType::Weight => "Weight",
-            NewMapType::Morph(_) => "Morph",
-            NewMapType::Uv => operandi_core::uv_tools::DEFAULT_UV_MAP,
+            NewMapType::Color(_) => operandi_core::color_maps::START_NAME.into(),
+            NewMapType::Weight => "Weight".into(),
+            NewMapType::Morph(_) => "Morph".into(),
+            NewMapType::Uv => operandi_core::user_defaults::texture_map(),
         }
     }
 }
@@ -87,6 +90,8 @@ pub(crate) struct VertexMapDrafts {
     /// Set Value's component (0 X, 1 Y, 2 Z) and value.
     pub axis: usize,
     pub set_value: f64,
+    /// Morph Push's rows (MCG-01, MCG-02).
+    pub push: MorphPush,
     /// A weight map row's Edit Values forms.
     pub weight: crate::items::weight_map_forms::WeightMapDrafts,
     /// The colour map's Set Value component (0 R, 1 G, 2 B, 3 A).
@@ -99,7 +104,7 @@ impl Default for VertexMapDrafts {
         Self {
             kind: NewMapType::Weight,
             // WX-120: Weight, Init Value on, 1.
-            name: NewMapType::Weight.start_name().into(),
+            name: NewMapType::Weight.start_name(),
             init: true,
             value: 1.,
             color_init: true,
@@ -111,6 +116,7 @@ impl Default for VertexMapDrafts {
             amount: 100.,
             axis: 0,
             set_value: 0.,
+            push: MorphPush::default(),
             weight: Default::default(),
             component: 0,
             mirror_dest: String::new(),
@@ -123,7 +129,7 @@ impl VertexMapDrafts {
     pub(crate) fn start(&mut self, kind: MapKind) {
         if let Some(kind) = NewMapType::of(kind) {
             self.kind = kind;
-            self.name = kind.start_name().into();
+            self.name = kind.start_name();
         }
     }
     /// What the form's OK runs.
@@ -163,7 +169,7 @@ fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
     ui.checkbox(&mut drafts.color_init, "Init Value");
     let off = unless(
         drafts.color_init,
-        "Turn on Init Value to give every point a color",
+        "Turn on Init Value to give points a color",
     );
     ui.gated_ui(off, |ui| {
         ui.horizontal(|ui| {
@@ -195,7 +201,7 @@ fn morph_init_row(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: MorphKind) {
     };
     ui.gated_ui(off, |ui| {
         ui.checkbox(init, "Init Value")
-            .on_hover_text("Start every point at its current position; off starts the map empty");
+            .on_hover_text("Start the selected points, or every point with nothing selected, at their current positions; off starts the map empty");
     });
 }
 
@@ -226,7 +232,7 @@ impl Operandi {
                         {
                             // A name still at the old type's start follows the type.
                             if drafts.name == drafts.kind.start_name() || drafts.name.is_empty() {
-                                drafts.name = kind.start_name().into();
+                                drafts.name = kind.start_name();
                             }
                             drafts.kind = kind;
                         }
@@ -249,7 +255,7 @@ impl Operandi {
             ui.gated_ui(
                 crate::unavailable::unless(
                     drafts.init,
-                    "Turn on Init Value to give every point a value",
+                    "Turn on Init Value to give points a value",
                 ),
                 |ui| {
                     ui.horizontal(|ui| {
@@ -368,6 +374,40 @@ impl Operandi {
                 }
             });
         r.on_hover_text("operandi.morph.setValue · set one component of the picked morph on the selected points");
+    }
+
+    /// The picked morph's Morph Push… (MCG-01..05).
+    pub(crate) fn morph_push_menu(&mut self, ui: &mut Ui) {
+        let (r, _) = egui::containers::menu::SubMenuButton::new("Morph Push…")
+            .config(form_config())
+            .ui(ui, |ui| {
+                self.menu_owned_input = true;
+                let push = &mut self.vertex_maps.drafts.push;
+                ui.horizontal(|ui| {
+                    crate::option_row::label(ui, "Distance");
+                    ui.add(
+                        crate::numeric_tab::DragValue::new(&mut push.distance)
+                            .speed(0.001)
+                            .suffix(" m"),
+                    );
+                });
+                ui.checkbox(&mut push.absolute, "Absolute")
+                    .on_hover_text("Replace the move a point has instead of adding to it");
+                ui.checkbox(&mut push.push_existing, "Push Existing Directions")
+                    .on_hover_text("Push along the move a point already has, where it has one");
+                ui.checkbox(&mut push.angle_correction, "Angle Correction")
+                    .on_hover_text("Push corners and folds farther than flat parts");
+                if ui.button("Apply").clicked() {
+                    let push = self.vertex_maps.drafts.push;
+                    self.run_ok(Command::PushMorph(push));
+                }
+                let tip = "Morph Push · drag left or right in the view instead of typing";
+                if ui.button("Drag in View").on_hover_text(tip).clicked() {
+                    self.execute("Morph Push");
+                    ui.close();
+                }
+            });
+        r.on_hover_text("morph.push · push the picked morph outward along the mesh's normals: the selected points, or all of them");
     }
 
     /// The picked colour map's Set Value… (CLR-30).

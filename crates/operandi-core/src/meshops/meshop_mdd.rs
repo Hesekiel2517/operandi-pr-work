@@ -99,7 +99,7 @@ fn mesh_item(scene: &Scene, item: u64) -> Result<&Item> {
     Ok(target)
 }
 
-fn rest_signature(mesh: &Mesh) -> String {
+pub(crate) fn rest_signature(mesh: &Mesh) -> String {
     // Exact native coordinates also catch reordering points that are not
     // referenced by a polygon. Stable byte order keeps bindings portable.
     let mut bytes = Vec::new();
@@ -121,9 +121,9 @@ fn rest_signature(mesh: &Mesh) -> String {
     sha256_hex(&bytes)
 }
 
-struct RestSignature(String);
+pub(crate) struct RestSignature(pub(crate) String);
 
-fn cached_rest(mesh: &Shared<Mesh>) -> Arc<RestSignature> {
+pub(crate) fn cached_rest(mesh: &Shared<Mesh>) -> Arc<RestSignature> {
     mesh.derived(|mesh| RestSignature(rest_signature(mesh)))
 }
 
@@ -470,7 +470,7 @@ fn attach_with_options(
             .get_or_insert_with(Default::default);
         op = stack.next_id;
         stack.next_id = op.checked_add(1).ok_or("Mesh Stack row limit reached")?;
-        stack.ops.push(MeshOp {
+        stack.push_on_top(MeshOp {
             name: None,
             id: op,
             enabled: true,
@@ -482,6 +482,7 @@ fn attach_with_options(
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         });
         remember_clip(cached);
         Ok(true)

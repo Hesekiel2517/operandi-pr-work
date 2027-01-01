@@ -38,6 +38,13 @@ pub struct KitMaterialKind {
     /// A node kind's output port type (#1412, `nodes/kit_links.rs`):
     /// its layers are Folders that don't shade.
     pub output: Option<String>,
+    /// The renderer that offers it as a Shading Model (`studio.gpu`),
+    /// and the Material rows it doesn't use.
+    pub renderer: Option<String>,
+    pub unused: Vec<String>,
+    /// The folders the kit's own `[[menu]]` entry for it sits in; Add
+    /// Layer sorts node kinds by them (`kit_material_menu`).
+    pub menu_folders: Vec<String>,
 }
 
 impl KitMaterialKind {
@@ -51,7 +58,22 @@ impl KitMaterialKind {
             color: decl.color,
             fields: decl.fields.clone(),
             output: decl.output.clone(),
+            renderer: decl.renderer.clone(),
+            unused: decl.unused.clone(),
+            menu_folders: Vec::new(),
         }
+    }
+
+    /// Every kind of the kit `id` with manifest `m`.
+    pub fn of_kit(id: &str, m: &crate::kit_manifest::KitManifest) -> Vec<Self> {
+        m.materials
+            .iter()
+            .map(|d| {
+                let mut kind = Self::new(id, &m.kit.name, d);
+                kind.menu_folders = super::kit_material_menu::menu_folders(m, &kind.id);
+                kind
+            })
+            .collect()
     }
 
     /// Every value at its default (checked when the kit was loaded).
@@ -65,6 +87,34 @@ impl KitMaterialKind {
         Value::Object(out)
     }
 
+    /// `own` with the defaults of the values it doesn't have.
+    pub fn values_of(&self, own: &Value) -> Value {
+        let mut all = self.defaults();
+        if let (Value::Object(all), Value::Object(own)) = (&mut all, own) {
+            all.extend(own.iter().map(|(a, b)| (a.clone(), b.clone())));
+        }
+        all
+    }
+
+    /// What a new layer of this kind saves.
+    pub fn item(&self) -> KitItem {
+        KitItem {
+            kit: self.kit.clone(),
+            kind: self.id.clone(),
+            version: self.version,
+            values: self.defaults(),
+            bounds: None,
+        }
+    }
+
+    /// Refuses a value `key` can't have.
+    pub fn check(&self, key: &str, value: &Value) -> Result<()> {
+        let field = self
+            .field(key)
+            .ok_or_else(|| format!("{} has no value {key}", self.label))?;
+        crate::kit_fields::check_value(field, value)
+    }
+
     pub fn field(&self, key: &str) -> Option<&MeshOpField> {
         self.fields.iter().find(|f| f.key == key)
     }
@@ -75,6 +125,13 @@ static KINDS: RwLock<Vec<KitMaterialKind>> = RwLock::new(Vec::new());
 /// Replace the table of kit material kinds (the app, when kits load).
 pub fn set_kit_material_kinds(kinds: Vec<KitMaterialKind>) {
     *KINDS.write().unwrap_or_else(|e| e.into_inner()) = kinds;
+}
+
+impl KitItem {
+    /// Whether this is a Material's Shading Model, as its kit says.
+    pub fn is_shading_model(&self) -> bool {
+        kind(&self.kind).is_some_and(|k| k.renderer.is_some())
+    }
 }
 
 /// Every kit material kind now in the table.
@@ -98,12 +155,7 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> Vec<KitMaterialKind> {
     kits.iter()
         .filter(|k| state.is_on(k))
         .filter_map(|k| Some((k.id(), k.manifest.as_ref().ok()?)))
-        .flat_map(|(id, m)| {
-            m.materials
-                .iter()
-                .map(|d| KitMaterialKind::new(&id, &m.kit.name, d))
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|(id, m)| KitMaterialKind::of_kit(&id, m))
         .collect()
 }
 
@@ -132,13 +184,7 @@ pub fn add(
     if let NodeKind::Material(m) = &mut node.kind {
         m.diffuse_color = kind.color;
     }
-    node.extras.kit = Some(Box::new(KitItem {
-        kit: kind.kit.clone(),
-        kind: kind.id.clone(),
-        version: kind.version,
-        values: kind.defaults(),
-        bounds: None,
-    }));
+    node.extras.kit = Some(Box::new(kind.item()));
     tree.replace(node)?;
     Ok(id)
 }
@@ -152,10 +198,7 @@ pub fn with_value(layer: &Node, key: &str, value: Value) -> Result<Node> {
         .as_deref_mut()
         .ok_or("Select a kit material")?;
     let kind = kind(&data.kind).ok_or_else(|| data.needs_text())?;
-    let field = kind
-        .field(key)
-        .ok_or_else(|| format!("{} has no value {key}", kind.label))?;
-    crate::kit_fields::check_value(field, &value)?;
+    kind.check(key, &value)?;
     match &mut data.values {
         Value::Object(values) => {
             if values.get(key) == Some(&value) {
@@ -262,6 +305,18 @@ impl ShaderTree {
 
     pub fn kit_layers_snapshot(&self) -> Value {
         snapshot(self)
+    }
+
+    /// The kit to show beside kit layer `id`'s name: the kit's name, or its
+    /// id when it isn't turned on. `None` on Operandi's own layers and when
+    /// the layer's name says it already ("Octane Noise").
+    pub fn kit_name_of(&self, id: NodeId) -> Option<String> {
+        let node = self.get(id)?;
+        let data = node.extras.kit.as_deref()?;
+        let kinds = KINDS.read().unwrap_or_else(|e| e.into_inner());
+        let kind = kinds.iter().find(|k| k.kit == data.kit);
+        let kit = kind.map_or(&data.kit, |k| &k.kit_name);
+        (!crate::shader_tree::names_kit(&node.name, kit)).then(|| kit.clone())
     }
 
     /// Kit layer `id`'s loaded kind (#1412: the board asks the tree, so

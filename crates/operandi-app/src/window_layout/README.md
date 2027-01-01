@@ -12,6 +12,11 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   explains it: a command or panel lists its rows, and the component lays
   them out as a dialog (`dialog.rs`) or a panel (`panel.rs`). Most UI
   work ends up here.
+- `form/find_rows.rs`: the search in Properties and Preferences (UIC-335).
+  Every page draws unseen and the rows that match move into the results, so
+  a row drawn with `rows` or `panel` is found without doing anything. A row
+  laid out by hand is found when it starts with `option_row::label`; one with
+  no label names its button with `option_row::no_label`.
 - `tool_form.rs`: data-driven Tool Properties (the field lists).
 - `nested_buttons.rs`: what a stacked button turns into while Option is held
 - `form/command_form.rs`, `toolbox_form.rs`, `toolbox.rs`: toolbox tabs
@@ -19,7 +24,8 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   row gaps, groups, dividers and section headers (TBH-05..07).
 - `find_window/`: Find (Cmd+F, UIC-333), one search for commands, items and
   Shader Tree rows. `mod.rs` says which file does what.
-- `tips_window/`: the Tips window at launch and from Help > Tips (UIC-334).
+- `tips_window/`: the Tips window at launch and from Help > Tips, and the
+  Tips panel (UIC-334).
   The tips are files: [assets/tips](../../assets/tips/README.md).
 - `panel_registry.rs`, `panels.rs`, `panel_docking.rs`, `panel_dot.rs`,
   `panel_close.rs`, `panel_popover.rs`, `popover_size.rs`, `popover_offset.rs`, `toolbox_columns.rs` (buttons side by side in a wide one), `tool_set_popover.rs` (F2, F3, F4), `panel_maximize.rs`,
@@ -27,6 +33,7 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   docked tab.
 - `workspace.rs`, `views.rs`, `floating.rs`, `floating_level.rs`,
   `window_state.rs`: the main window and its views.
+- `center_bar.rs`: the line of tool instructions under the views (UIC-05).
 - `layouts_edit.rs`, `layout_keys.rs`, `palettes.rs`, `workbench.rs`,
   `window_pie.rs`: layouts stages 2-7; `zone_toggles.rs`: the top bar's
   buttons for the Left, Lower and Right Viewport (#809).

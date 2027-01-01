@@ -347,3 +347,139 @@ fn a_muscle_stays_on_its_joints_after_import() {
     run(&mut source, "operandi.muscle.add");
     works_after_import(&source);
 }
+
+/// Every id the physics settings of `item` name, by key.
+fn physics_links(item: &Item) -> Vec<(String, u64)> {
+    const KEYS: [&str; 18] = [
+        "solver",
+        "goal",
+        "link",
+        "links",
+        "target",
+        "bodyA",
+        "bodyB",
+        "follow",
+        "bodies",
+        "surface",
+        "domain",
+        "water",
+        "system",
+        "eventsFrom",
+        "rideOn",
+        "body",
+        "takeFrom",
+        "emitFrom",
+    ];
+    fn walk(key: &str, v: &serde_json::Value, out: &mut Vec<(String, u64)>) {
+        match v {
+            serde_json::Value::Object(map) => map.iter().for_each(|(k, v)| walk(k, v, out)),
+            serde_json::Value::Array(list) => list.iter().for_each(|v| walk(key, v, out)),
+            v if KEYS.contains(&key) || key == "source" => {
+                out.extend(v.as_u64().map(|id| (key.to_owned(), id)));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    let data = serde_json::to_value(item.common.physics.as_ref().unwrap()).unwrap();
+    walk("", &data, &mut out);
+    out
+}
+
+#[test]
+fn physics_settings_keep_their_links_after_import() {
+    use physics_items::PhysicsData as P;
+    let mut source = cubes(14);
+    let ids: Vec<u64> = source.scene.items.iter().map(|i| i.id).collect();
+    // Item k links items further on, a different one for each setting.
+    let to = |k: usize| Some(ids[k % ids.len()]);
+    let mut rules = physics_items::DynamicsSolver::default();
+    rules.rules.push(physics_rules::SimRule {
+        target: to(6),
+        ..Default::default()
+    });
+    let all = [
+        P::Body(physics_items::PhysicsBody {
+            solver: to(1),
+            goal: to(2),
+            link: to(3),
+            ..Default::default()
+        }),
+        P::Solver(rules),
+        P::Constraint(physics_constraints::PhysicsConstraint {
+            body_a: to(4),
+            body_b: to(5),
+            follow: to(7),
+            ..Default::default()
+        }),
+        P::Force(physics_forces::PhysicsForce {
+            bodies: vec![ids[3], ids[8]],
+            surface: to(9),
+            domain: to(10),
+            water: to(11),
+            ..Default::default()
+        }),
+        P::Particles(physics_particles::ParticleSystem {
+            solver: to(1),
+            ..Default::default()
+        }),
+        P::Emitter(physics_particles::ParticleEmitter {
+            system: to(4),
+            surface: to(5),
+            events_from: to(6),
+            ..Default::default()
+        }),
+        P::Cloth(physics_cloth::ClothSettings {
+            solver: to(1),
+            ride_on: to(12),
+            attachments: vec![physics_cloth::ClothAttach {
+                body: ids[2],
+                map: "Held".into(),
+            }],
+            ..Default::default()
+        }),
+        P::Continuum(physics_continua::ContinuumSettings {
+            solver: to(1),
+            take_from: to(13),
+            ..Default::default()
+        }),
+        P::SmokeDomain(physics_smoke::SmokeDomain {
+            solver: to(1),
+            ..Default::default()
+        }),
+        P::SmokeSource(physics_smoke::SmokeSource {
+            domain: to(8),
+            emit_from: to(9),
+            ..Default::default()
+        }),
+        P::ParticleSurface(physics_surface::ParticleSurface {
+            source: to(4),
+            ..Default::default()
+        }),
+        P::Whitewater(physics_whitewater::Whitewater {
+            source: to(7),
+            ..Default::default()
+        }),
+        P::World(physics_world::WorldItem {
+            solver: to(1),
+            links: vec![ids[2], ids[6]],
+            ..Default::default()
+        }),
+    ];
+    for (id, data) in ids.iter().zip(all) {
+        source.scene.item_mut(*id).unwrap().common.physics = Some(Box::new(data));
+    }
+    let mut e = cubes(5);
+    import(&mut e, &source.scene);
+    let arrived = &e.scene.items[5..];
+    let new_id = |old: u64| arrived[ids.iter().position(|i| *i == old).unwrap()].id;
+    let mut seen = 0;
+    for (was, now) in source.scene.items.iter().zip(arrived).take(13) {
+        let want: Vec<_> = (physics_links(was).into_iter())
+            .map(|(key, id)| (key, new_id(id)))
+            .collect();
+        assert_eq!(physics_links(now), want);
+        seen += want.len();
+    }
+    assert_eq!(seen, 29, "every link was looked at");
+}

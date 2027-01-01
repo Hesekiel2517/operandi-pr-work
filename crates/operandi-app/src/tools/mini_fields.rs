@@ -40,6 +40,18 @@ const LIVE: &[(Tool, &[&str])] = &[
         ],
     ),
     (Tool::Bend, &["angle", "bothSides"]),
+    (
+        Tool::BendBox,
+        &[
+            "strength",
+            "direction",
+            "ringCurrent",
+            "ringSize",
+            "ringTurn",
+            "ringTwist",
+            "ringFalloff",
+        ],
+    ),
     (Tool::Bevel, &["bevel_group"]),
     (
         Tool::Box,
@@ -114,6 +126,7 @@ const LIVE: &[(Tool, &[&str])] = &[
     (Tool::LoopSlice, &["loop-slice-mode"]),
     (Tool::Mirror, &["axis", "mirror-mode", "mirror_angle"]),
     (Tool::Move, &["delta0", "delta1", "delta2"]),
+    (Tool::OffsetCut, &["offset_cut_width", "offset_cut_sides"]),
     (
         Tool::PenSlice,
         &["pen-slice-type", "pen_slice-operation", "pen_slice-axis"],
@@ -275,6 +288,7 @@ const PANELS: &[(ToolPanel, &[&str])] = &[
             "dim_orient",
             "axis",
             "rul_snap",
+            "morph_push_distance",
             "tack_offset",
             "tack_size",
             "tack_twist",
@@ -312,7 +326,7 @@ fn haul_driven(owner: Owner, key: &str) -> bool {
     let factory = owner.row().is_some_and(|row| {
         SLOTS
             .into_iter()
-            .any(|s| row.pair(s.button).get(s.axis) == Some(key))
+            .any(|s| row.pair(s.button).get(s.axis).iter().any(|k| k == key))
     });
     factory || !crate::window_layout::tool_form_haul::own_drag_slots(owner, key).is_empty()
 }

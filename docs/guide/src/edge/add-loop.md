@@ -15,7 +15,20 @@
    Tool Properties: the loop you just made changes with it.
 6. Click the tool button again to finish.
 
+With polygons selected in Polygon mode, **Add Loop** cuts only those: click an
+edge of one of them. The new edges, the new points and both halves of each
+polygon are selected afterwards, so you can press **2** and go on with the new
+loop.
+
 ## Options
+
+**Position** takes any number, with as many decimals as you type: 99.9 %
+puts a loop right beside the edge's end. At exactly 0 % or 100 % there is no
+loop until you change the value again. Below 0 % or above 100 % the loop lies
+outside the mesh. Dragging stops at 0 % and 100 %. **Distance 1**, with
+**Absolute Distance** on, works the same way: it is measured on each edge by
+itself and may be longer than the edge. **Add Point** always keeps its point
+between 1 % and 99 %, and with **Split** on a loop has to stay on the edge.
 
 Besides the placement options (Position, Both Sides, Absolute Distance,
 Preserve Curvature), Add Loop has four more in Tool Properties:

@@ -6,7 +6,7 @@ impl Editor {
         let s = self.session.bridge.as_ref().ok_or("Arm Bridge first")?;
         self.scene
             .active()
-            .filter(|i| i.visible && i.id == s.target)
+            .filter(|i| self.scene.shows_to_edit(i) && i.id == s.target)
             .ok_or(
                 "Bridge needs its visible foreground mesh; empty item selection targets nothing",
             )?;
@@ -21,9 +21,9 @@ impl Editor {
         }
         // Bridge builds its polygons from the two selections alone, in the
         // mesh's own space: it has no handle to place and no drag to weight,
-        // so the work plane, action center, falloff and bevel profile don't
-        // enter and needn't be at their defaults (BRI-Q05, reworked
-        // 2026-11-15).
+        // so the work plane, action center and bevel profile don't enter and
+        // needn't be at their defaults (BRI-Q05, reworked 2026-11-15). A
+        // falloff places the rings (FET-10, `bridge_falloff.rs`).
         Ok(())
     }
     pub(crate) fn arm_bridge(&mut self) -> Result<()> {
@@ -31,7 +31,7 @@ impl Editor {
         let target = self
             .scene
             .active()
-            .filter(|i| i.visible)
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Bridge")?
             .id;
         self.session.bridge = Some(NumericBridge::armed(
@@ -54,6 +54,16 @@ impl Editor {
             self.remake_bridge(p)?;
         }
         Ok(())
+    }
+
+    /// UIC-78: a changed falloff reshapes the live result, as a new value
+    /// does.
+    pub(crate) fn reshape_live_bridge(&mut self) -> Result<()> {
+        if !self.bridge_result_live() {
+            return Ok(());
+        }
+        let p = self.session.bridge.as_ref().map(|s| s.requested);
+        self.remake_bridge(p.ok_or("Arm Bridge first")?)
     }
 
     /// UIC-78: the last Apply's result is still live (`live_apply.rs`).
@@ -214,14 +224,23 @@ impl Editor {
             if mirrored {
                 p.twist = -p.twist;
             }
-            let mesh = &scene.active().ok_or("Missing Bridge target")?.mesh;
+            let item = scene.active().ok_or("Missing Bridge target")?;
+            let mesh = &item.mesh;
+            let weights = self.falloff_weights(scene, item.id)?;
             if edges {
                 // ME-T04: two edge runs or loops of the active mesh.
-                let (mesh, edges) = edge_bridge(mesh, &scene.selection.edges, p)?;
+                let (mesh, edges) = crate::edges::bridge_runs::bridge_edge_runs(
+                    mesh,
+                    &scene.selection.edges,
+                    p,
+                    weights.as_deref(),
+                )?;
                 scene.active_mut().ok_or("Missing Bridge target")?.mesh = mesh.into();
                 scene.selection.edges = edges.into();
             } else {
-                let result = bridge_geometry(mesh, &scene.selection.faces, p)?;
+                let faces = &scene.selection.faces;
+                let result =
+                    crate::bridge::bridge_geometry_weighted(mesh, faces, p, weights.as_deref())?;
                 scene.selection.faces = result.selected.into();
                 scene.active_mut().ok_or("Missing Bridge target")?.mesh = result.mesh.into();
             }

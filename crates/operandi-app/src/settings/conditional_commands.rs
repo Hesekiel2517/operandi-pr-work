@@ -163,19 +163,8 @@ impl Operandi {
             Mode::Item | Mode::Center | Mode::Pivot => {
                 usize::from(selection.item.is_some()) + selection.also.len()
             }
-            mode => {
-                let primary = match mode {
-                    Mode::Vertex => selection.vertices.len(),
-                    Mode::Edge => selection.edges.len(),
-                    _ => selection.faces.len(),
-                };
-                primary
-                    + selection
-                        .others
-                        .values()
-                        .map(|c| c.count(mode))
-                        .sum::<usize>()
-            }
+            // Picks on a Mesh Stack's result count too (MSS-30).
+            Mode::Vertex | Mode::Edge | Mode::Polygon => self.editor.picked_count(),
         }
     }
 
@@ -190,7 +179,7 @@ impl Operandi {
                 self.run_conditional(&wanted)
             });
         if let Err(e) = result {
-            self.status = format!("{name}: {e}");
+            self.refuse(&format!("{name}: {e}"));
         }
     }
 

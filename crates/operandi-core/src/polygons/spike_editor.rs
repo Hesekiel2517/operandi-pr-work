@@ -12,7 +12,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| i.visible)
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Spike; empty items target nothing")?;
         let transform = &item.transform;
         let scaled = crate::scene::Transform {
@@ -68,14 +68,31 @@ impl Editor {
         // UIC-78: while the last Apply's result is live, a new Strength
         // reshapes it, still one undo step.
         if changed && self.spike_result_live() {
-            let fold = self.session.spike.as_ref().and_then(|s| s.applied_step);
-            let fold = fold.ok_or("No Spike result")?;
-            let last = self.history.undo.last().cloned().ok_or("No Spike result")?;
-            let candidate = self.spiked_from(&last.before, strength)?;
-            let shown = std::mem::replace(&mut self.scene, candidate);
-            self.record_folded("Spike Apply", shown, fold);
+            self.remake_live_spike(strength)?;
         }
         Ok(())
+    }
+
+    /// The last Apply's result again with `strength` and the falloff as they
+    /// are now, in the same undo step.
+    fn remake_live_spike(&mut self, strength: f64) -> Result<()> {
+        let fold = self.session.spike.as_ref().and_then(|s| s.applied_step);
+        let fold = fold.ok_or("No Spike result")?;
+        let last = self.history.undo.last().cloned().ok_or("No Spike result")?;
+        let candidate = self.spiked_from(&last.before, strength)?;
+        let shown = std::mem::replace(&mut self.scene, candidate);
+        self.record_folded("Spike Apply", shown, fold);
+        Ok(())
+    }
+
+    /// FO-14, UIC-78: a changed falloff reshapes the last Apply's result
+    /// while it is live, as a new Strength does.
+    pub(crate) fn reshape_live_spike(&mut self) -> Result<()> {
+        if !self.spike_result_live() {
+            return Ok(());
+        }
+        let strength = self.session.spike.as_ref().map(|s| s.requested);
+        self.remake_live_spike(strength.ok_or("Arm Spike first")?)
     }
 
     /// UIC-78: the last Apply's result is still live (`live_apply.rs`).

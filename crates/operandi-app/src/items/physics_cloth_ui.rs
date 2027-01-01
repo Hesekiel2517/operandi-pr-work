@@ -41,15 +41,29 @@ impl Operandi {
                     .map(|s| (Some(s.id), s.name.clone())),
             )
             .collect();
+        let surfaces: Vec<(Option<u64>, String)> = std::iter::once((None, "Its Own Item".into()))
+            .chain(
+                (self.editor.scene.items.iter())
+                    .filter(|i| i.is_mesh() && i.id != item.id)
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
         let mut next = old.clone();
         // UIC-112: each row that is a channel shows its key light
         // (physics/*_channels.rs).
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Cloth", false, |ui| {
             cloth_rows(ui, item.id, &mut next, &solvers, &light);
+            ride_on_row(ui, item.id, &mut next.ride_on, &surfaces);
         });
         crate::form::rows::section(ui, "Shape", false, |ui| {
             shape_rows(ui, &mut next, &light);
+        });
+        crate::form::rows::section(ui, "Solid", false, |ui| {
+            crate::physics_cloth_solid_ui::solid_rows(ui, &mut next, &light);
+        });
+        crate::form::rows::section(ui, "Strands", false, |ui| {
+            crate::physics_strand_ui::strand_rows(ui, &mut next.strands, &light);
         });
         crate::form::rows::section(ui, "Air", false, |ui| {
             air_rows(ui, &mut next, &light);
@@ -111,6 +125,10 @@ impl Operandi {
         if let Some(edit) = value
             .map(|(name, v)| ClothEdit::Value(name, v))
             .or_else(|| cloth_change(&old, &next))
+            .or_else(|| {
+                crate::physics_strand_ui::strand_change(&old.strands, &next.strands)
+                    .map(ClothEdit::Strand)
+            })
         {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Edit {
@@ -192,18 +210,24 @@ fn cloth_rows(
     )
     .response
     .on_hover_text("The Dynamics Solver that simulates this cloth");
-    light(
-        &["clothMassPerArea"],
-        next.mass_per_area != new.mass_per_area,
-    );
-    number(
-        ui,
-        "Mass",
-        &mut next.mass_per_area,
-        0.01,
-        (1.0e-6, 1.0e4),
-        " kg/m²",
-    );
+    let solid = next
+        .solid
+        .on
+        .then_some(crate::physics_cloth_solid_ui::SOLID_ON);
+    ui.gated_ui(solid, |ui| {
+        light(
+            &["clothMassPerArea"],
+            next.mass_per_area != new.mass_per_area,
+        );
+        number(
+            ui,
+            "Mass",
+            &mut next.mass_per_area,
+            0.01,
+            (1.0e-6, 1.0e4),
+            " kg/m²",
+        );
+    });
     light(
         &["clothGravityScale"],
         next.gravity_scale != new.gravity_scale,
@@ -292,17 +316,23 @@ fn method_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, light: RowLights)
 /// Length.
 fn shape_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     let new = ClothSettings::default();
-    light(&["clothStretch"], next.stretch != new.stretch);
-    number(
-        ui,
-        "Stretch",
-        &mut next.stretch,
-        0.0001,
-        (0.0, 1.0e3),
-        " m/N",
-    );
-    light(&["clothBend"], next.bend != new.bend);
-    number(ui, "Bend", &mut next.bend, 0.001, (0.0, 1.0e3), " m/N");
+    let solid = next
+        .solid
+        .on
+        .then_some(crate::physics_cloth_solid_ui::SOLID_ON);
+    ui.gated_ui(solid, |ui| {
+        light(&["clothStretch"], next.stretch != new.stretch);
+        number(
+            ui,
+            "Stretch",
+            &mut next.stretch,
+            0.0001,
+            (0.0, 1.0e3),
+            " m/N",
+        );
+        light(&["clothBend"], next.bend != new.bend);
+        number(ui, "Bend", &mut next.bend, 0.001, (0.0, 1.0e3), " m/N");
+    });
     light(&["clothStrainLimit"], next.strain_limit != new.strain_limit);
     number(
         ui,
@@ -395,8 +425,32 @@ fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
 }
 
 /// The one setting the Cloth tab changed this frame, as an edit.
+/// Ride On: the mesh whose surface the pinned points ride on as it
+/// changes shape (`ClothEdit::RideOn`).
+fn ride_on_row(
+    ui: &mut Ui,
+    id: u64,
+    ride_on: &mut Option<u64>,
+    surfaces: &[(Option<u64>, String)],
+) {
+    let choices: Vec<(Option<u64>, &str)> =
+        surfaces.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("cloth-ride-on-{id}"),
+        "Ride On",
+        ride_on,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "Pinned points ride on this mesh's surface as it bends, skins or morphs (hair on a head)",
+    );
+}
+
 fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
     let edits = [
+        (old.ride_on != new.ride_on).then_some(ClothEdit::RideOn(new.ride_on)),
         (old.enabled != new.enabled).then_some(ClothEdit::Enabled(new.enabled)),
         (old.solver != new.solver).then_some(ClothEdit::Solver(new.solver)),
         (old.mass_per_area != new.mass_per_area)
@@ -425,7 +479,8 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
         (old.push_bodies != new.push_bodies).then_some(ClothEdit::PushBodies(new.push_bodies)),
         (old.meet_cloths != new.meet_cloths).then_some(ClothEdit::MeetCloths(new.meet_cloths)),
     ];
-    edits.into_iter().flatten().next()
+    (edits.into_iter().flatten().next())
+        .or_else(|| crate::physics_cloth_solid_ui::solid_change(&old.solid, &new.solid))
 }
 
 impl Operandi {

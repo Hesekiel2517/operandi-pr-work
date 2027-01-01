@@ -54,8 +54,11 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.showUVBounds", key::UV_SEAMS),
     ("view3d.showweights", key::WEIGHTS),
     ("view3d.showDistortion", key::DISTORTION),
+    // UVT-114, an approved Operandi extra.
+    ("operandi.view3d.showChecker", key::CHECKER),
     // An Operandi extra (Jason, 2026-12-22): the name map has none.
     ("operandi.view3d.showEdgeWeights", key::EDGE_WEIGHTS),
+    ("operandi.view3d.showOnionSkins", key::ONION_SKINS),
     ("view3d.sameAsActive", key::SAME_AS_ACTIVE),
     ("view3d.inactiveInvisible", key::INVISIBLE),
     ("view3d.projection", key::VIEW_TYPE),
@@ -109,6 +112,10 @@ const GROUPED: &[&str] = &[
 /// Rows kept 0–100 in the panel that take Modo's 0–1 percent.
 const PERCENT_ROWS: &[&str] = &[key::OPACITY, key::T_FRONT_OPACITY, key::T_BACK_OPACITY];
 
+fn is_percent(name: &str) -> bool {
+    PERCENT_ROWS.contains(&name) || morph_cage::PERCENT_ROWS.contains(&name)
+}
+
 /// The command for row `k` and whether it names the inactive group.
 fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
     let (inactive, name) = match k.split_once('.') {
@@ -119,6 +126,7 @@ fn view3d_command(k: &str) -> Option<(&'static str, bool)> {
     VIEW3D
         .iter()
         .chain(advanced::COMMANDS)
+        .chain(morph_cage::COMMANDS)
         .find(|(_, row)| *row == name)
         .map(|(c, _)| (*c, inactive))
 }
@@ -136,6 +144,9 @@ pub(crate) fn view3d_for_label(label: &str) -> Option<&'static str> {
     let row = view3d_rows().into_iter().find(|r| r.label == label)?;
     if [key::MATCAP, key::MATCAP_IMAGE, key::MATCAP_LOAD].contains(&row.key.as_str()) {
         return Some(MATCAP_COMMAND);
+    }
+    if checker_image::KEYS.contains(&row.key.as_str()) {
+        return Some(checker_image::COMMAND);
     }
     view3d_command(&row.key).map(|(c, _)| c)
 }
@@ -164,7 +175,7 @@ fn flipped_grid(current: usize) -> (Value, &'static str) {
 pub(crate) const MATCAP_COMMAND: &str = "operandi.view3d.matcap";
 
 /// Command text for a value: braced when it holds a space.
-fn braced(t: &str) -> String {
+pub(super) fn braced(t: &str) -> String {
     if t.contains(' ') {
         format!("{{{t}}}")
     } else {
@@ -222,7 +233,7 @@ fn value_text(row: &Row, name: &str, value: &Value) -> String {
     };
     match (value, &row.kind) {
         (Value::Bool(b), _) => b.to_string(),
-        (Value::Number(n), _) if PERCENT_ROWS.contains(&name) => format!("{}", n / 100.),
+        (Value::Number(n), _) if is_percent(name) => format!("{}", n / 100.),
         (Value::Number(n), _) => format!("{n}"),
         (Value::Choice(i), Kind::Choice(options) | Kind::Segments(options)) => {
             options.get(*i).map_or_else(|| i.to_string(), |o| brace(o))
@@ -237,7 +248,7 @@ fn parse_value(row: &Row, name: &str, text: &str) -> std::result::Result<Value, 
     let label = &row.label;
     match &row.kind {
         Kind::Check => operandi_core::command_args::boolean(label, text).map(Value::Bool),
-        Kind::Number { .. } if PERCENT_ROWS.contains(&name) => {
+        Kind::Number { .. } if is_percent(name) => {
             operandi_core::command_names::script_percent(text).map(Value::Number)
         }
         Kind::Number { .. } => text
@@ -451,6 +462,7 @@ impl Operandi {
         let row_name = VIEW3D
             .iter()
             .chain(advanced::COMMANDS)
+            .chain(morph_cage::COMMANDS)
             .find(|(c, _)| setting_name(c).eq_ignore_ascii_case(name))
             .map(|&(_, row)| row)
             .ok_or_else(|| format!("No Viewport Properties setting named {name}"))?;
@@ -519,6 +531,7 @@ impl Operandi {
         // The Matcap style's command (an Operandi extra).
         if self.advanced_preset_command(text)
             || self.view3d_matcap(text)
+            || self.view3d_checker_image(text)
             || self.view3d_toggle(text)
         {
             return true;
@@ -532,6 +545,7 @@ impl Operandi {
         let Some(&(command, row_name)) = VIEW3D
             .iter()
             .chain(advanced::COMMANDS)
+            .chain(morph_cage::COMMANDS)
             .find(|(c, _)| c.eq_ignore_ascii_case(first))
         else {
             return false;

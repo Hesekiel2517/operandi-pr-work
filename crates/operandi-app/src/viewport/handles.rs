@@ -55,6 +55,15 @@ pub(crate) fn transform_handle_shown(parts: TransformParts, id: usize) -> bool {
 }
 
 impl Operandi {
+    /// Whether component tools' handles sit at a fixed center: Origin's, or the
+    /// item's with the World and Local buttons (WLT-30).
+    fn origin_center(&self) -> bool {
+        matches!(
+            self.editor.action_context.center,
+            CenterMode::Origin | CenterMode::LastItem
+        )
+    }
+
     /// Axis Rotate (TC-30): the one ring it shows, the work plane's normal
     /// (plane 0 is XZ, 1 YZ, 2 XY).
     pub(crate) fn axis_rotate_axis(&self) -> Option<usize> {
@@ -160,14 +169,6 @@ impl Operandi {
             return self.transform_tool_handles(l.tool, r);
         }
         if l.tool == Tool::Box && !l.applied {
-            return Vec::new();
-        }
-        if l.tool.is_smooth_shift() && !l.applied {
-            return Vec::new();
-        }
-        // User correction 2026-10-30: Extrude shows no gizmo until the first
-        // viewport click starts the extrusion.
-        if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
             return Vec::new();
         }
         let origin = self.live_handle_origin(l);
@@ -385,7 +386,7 @@ impl Operandi {
             HandleAnchor::Position => self.shape_to_world(l.params.position),
             HandleAnchor::PolygonStage => polygon_symmetry_centre.unwrap_or_else(|| {
                 let frame = l.action_frame;
-                if self.editor.action_context.center == CenterMode::Origin {
+                if self.origin_center() {
                     frame.map(|f| f.center).unwrap_or(DVec3::ZERO)
                 } else if self.editor.action_context.center == CenterMode::Selection
                     || (l.tool == Tool::Bevel && self.editor.scene.selection.faces.len() > 1)
@@ -432,13 +433,11 @@ impl Operandi {
         // Face-center origins above are item-local; map them to world.
         let local_origin = card.anchor.item_local()
             || (l.tool == Tool::Bevel
-                && self.editor.action_context.center != CenterMode::Origin
+                && !self.origin_center()
                 && self.editor.action_context.center != CenterMode::Selection
                 && self.editor.scene.selection.faces.len() <= 1);
         let origin = if polygon_symmetry_centre.is_none()
-            && (local_origin
-                || (l.tool.is_smooth_shift()
-                    && self.editor.action_context.center != CenterMode::Origin))
+            && (local_origin || (l.tool.is_smooth_shift() && !self.origin_center()))
         {
             item.and_then(|i| self.editor.scene.world_matrix(i.id).ok())
                 .map(|m| m.transform_point3(origin))
@@ -781,7 +780,12 @@ impl Operandi {
     /// the other way round on a mirror-image frame
     /// (`handle_handedness`).
     pub(crate) fn ring_turn_sign(&self, direction: DVec3) -> f64 {
-        direction.dot(self.camera.basis().3).signum() * self.handle_handedness()
+        let handedness = match self.editor.handle_ring_axes() {
+            Some(axes) if axes.determinant() < 0. => -1.,
+            Some(_) => 1.,
+            None => self.handle_handedness(),
+        };
+        direction.dot(self.camera.basis().3).signum() * handedness
     }
     pub(crate) fn transform_handle_center(&self) -> DVec3 {
         let Some(l) = self.editor.session.live.as_ref() else {
@@ -845,16 +849,19 @@ impl Operandi {
         Some(RingFrame {
             center,
             radius,
-            u: turn * self.handle_axis((axis + 1) % 3),
-            v: turn * self.handle_axis((axis + 2) % 3),
+            u: turn * self.ring_axis((axis + 1) % 3),
+            v: turn * self.ring_axis((axis + 2) % 3),
         })
     }
     /// The axis ring `axis` of the live Rotate or Transform tool turns
     /// about: an item's gimbal axis in Item mode under the default Action
-    /// Center (IRS-02, GitHub #610), else the handle frame's.
+    /// Center (IRS-02, GitHub #610); the axes the components turn about
+    /// under the Selection and Local axes (AFS-01, GitHub #2281); else the
+    /// handle frame's.
     pub(crate) fn ring_axis(&self, axis: usize) -> DVec3 {
-        match self.editor.item_ring_axes() {
-            Some(gimbal) => gimbal.col(axis % 3),
+        let own = self.editor.item_ring_axes();
+        match own.or_else(|| self.editor.handle_ring_axes()) {
+            Some(axes) => axes.col(axis % 3),
             None => self.handle_axis(axis),
         }
     }
@@ -919,7 +926,8 @@ impl Operandi {
         } else {
             l.params.delta
         };
-        let Some(frame) = self.transform_handle_frame() else {
+        let ring_axes = self.editor.handle_ring_axes();
+        let Some(b) = ring_axes.or_else(|| Some(self.transform_handle_frame()?.basis)) else {
             return glam::DMat3::IDENTITY;
         };
         let turn = glam::DMat3::from_quat(glam::DQuat::from_euler(
@@ -928,7 +936,6 @@ impl Operandi {
             angles.y.to_radians(),
             angles.z.to_radians(),
         ));
-        let b = frame.basis;
         let world = b * turn * b.transpose();
         if world.is_finite() {
             world
@@ -1248,6 +1255,8 @@ fn axis_handle_label(tool: Tool, params: &Parameters, axis: usize) -> String {
         .into()
     } else if matches!(tool, Tool::EdgeChamfer | Tool::EdgeRelax) {
         "Offset".into()
+    } else if tool == Tool::OffsetCut {
+        "Width".into()
     } else if tool == Tool::VertexBevel {
         "Inset".into()
     } else if tool == Tool::VertexExtrude {

@@ -12,7 +12,8 @@ blends smoothly into place.
   when you drop it.
 - The **Falloff** menu lists the falloff types, then **Invert**, which
   turns the weights round on top of the falloff in use, then **Add** (to
-  stack another falloff) and **Clear Falloffs**.
+  stack another falloff), **Reset Falloff** (back to its starting settings,
+  fitted again) and **Clear Falloffs**.
 - The falloff's settings appear under the tool's own in **Tool
   Properties**, and its handles in the 3D view.
 - Type a falloff value and press **Enter**, or drag the arrows at the
@@ -82,10 +83,12 @@ The other sections:
 
 | Section | Tools |
 |---|---|
-| **Rotate Tools** | [Twist](twist.md), [Bend](bend.md), [Vortex](vortex.md), [Swirl](swirl.md) |
-| **Scale Tools** | [Push](push.md), [Taper](taper.md), [Bulge](bulge.md), [Flare](flare.md) |
+| **Rotate Tools** | [DForm](dform.md), [Vortex](vortex.md), [Swirl](swirl.md) |
+| **Scale Tools** | [Push](push.md), [Flare](flare.md) |
 | **Align Tools** | [Radial and Linear Align](align.md), [Quick Align](../modeling/quick-align.md), [Ground Align](../modeling/ground-align.md) |
 | **Commands** | [Relax Mesh](relax-mesh.md) |
+
+[Bend](bend.md), [Taper](taper.md), [Twist](twist.md) and [Bulge](bulge.md) have no button here: DForm does their job. To use one, type its name on the command line.
 
 The **Sculpt** button in **Scale Tools** opens the **Brush** tool set's
 **Sculpt Tools** tab, where the sculpting brushes are.

@@ -95,7 +95,7 @@ impl ForceType {
             ForceType::Vortex => "Vortex",
             ForceType::Turbulence => "Turbulence",
             ForceType::Surface => "Surface",
-            ForceType::Flow => "Smoke Flow",
+            ForceType::Flow => "Flow",
             ForceType::Water => "Water (Float)",
         }
     }
@@ -106,6 +106,7 @@ impl ForceType {
                 || t.label().eq_ignore_ascii_case(word)
                 || (*t == ForceType::Directional && word.eq_ignore_ascii_case("linear"))
                 || (*t == ForceType::Newton && word.eq_ignore_ascii_case("attract"))
+                || (*t == ForceType::Flow && word.eq_ignore_ascii_case("smoke flow"))
                 || (*t == ForceType::Water && word.eq_ignore_ascii_case("float"))
         })
     }
@@ -462,7 +463,7 @@ impl ForceEdit {
             ForceEdit::Enabled(_) => "Force Enabled",
             ForceEdit::Surface(_) => "Force Surface",
             ForceEdit::ByValue(_) => "Scale by Value",
-            ForceEdit::Domain(_) => "Flow Domain",
+            ForceEdit::Domain(_) => "Flow Source",
             ForceEdit::Water(_) => "Water Surface",
             ForceEdit::WaterDensity(_) => "Water Density",
             ForceEdit::WaterDrag(_) => "Water Drag",
@@ -643,4 +644,18 @@ pub struct PhysicsEvent {
     pub kind: EventKind,
     /// Where it happened, world space (an impact's contact point).
     pub at: [f64; 3],
+}
+
+impl Item {
+    /// Whether a force's target list may name this item: a physics body
+    /// (or an Instancer of them), a Particles item, a cloth, a Material
+    /// Body or liquid, a Smoke Domain, or a Whitewater.
+    pub fn is_force_target(&self) -> bool {
+        self.physics_body().is_some()
+            || self.is_particles()
+            || self.cloth().is_some()
+            || self.continuum().is_some()
+            || self.smoke_domain().is_some()
+            || self.is_whitewater()
+    }
 }

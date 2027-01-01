@@ -13,32 +13,38 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// A parsed file (`None` when it can't be read) and the load count it was
+/// read at.
+type ReadFile = (u64, Option<Rc<Photometry>>);
+
 thread_local! {
     /// Parsed photometry files by path, for the viewport shape (LP-PH-05).
-    /// A file that can't be read is remembered as `None`.
-    static PHOTOMETRY: RefCell<HashMap<String, Option<Rc<Photometry>>>> =
-        RefCell::new(HashMap::new());
+    static PHOTOMETRY: RefCell<HashMap<String, ReadFile>> = RefCell::new(HashMap::new());
 }
 
-/// The parsed file at `path`, read once.
+/// The parsed file at `path`, read once until a light loads it again.
 pub(crate) fn photometry(path: &str) -> Option<Rc<Photometry>> {
     if path.is_empty() {
         return None;
     }
+    let loads = operandi_core::photometry::loads(path);
     PHOTOMETRY.with(|cache| {
-        cache
-            .borrow_mut()
-            .entry(path.to_string())
-            .or_insert_with(|| {
-                Photometry::load(std::path::Path::new(path))
-                    .ok()
-                    .map(Rc::new)
-            })
-            .clone()
+        let mut cache = cache.borrow_mut();
+        if let Some((read_at, file)) = cache.get(path)
+            && *read_at == loads
+        {
+            return file.clone();
+        }
+        let file = Photometry::load(std::path::Path::new(path))
+            .ok()
+            .map(Rc::new);
+        cache.insert(path.to_string(), (loads, file.clone()));
+        file
     })
 }
 
-/// Forget a cached file (after Browse... loads it again).
+/// Forget a cached file, as loading it again does.
+#[cfg(test)]
 pub(crate) fn forget_photometry(path: &str) {
     PHOTOMETRY.with(|cache| cache.borrow_mut().remove(path));
 }
@@ -171,7 +177,7 @@ impl Operandi {
                 }
                 if let Some(t) = &target {
                     ui.horizontal(|ui| {
-                        crate::option_row::label(ui, "");
+                        crate::option_row::no_label(ui, "Remove Target");
                         if ui.button("Remove Target").clicked() {
                             run(self, ItemCommonEdit::Target(None));
                         }
@@ -473,7 +479,7 @@ impl Operandi {
             ui.weak(shown).on_hover_text(&l.photometry_file);
         });
         ui.horizontal(|ui| {
-            crate::option_row::label(ui, "");
+            crate::option_row::no_label(ui, "Photometry File Browse");
             if ui
                 .button("Browse...")
                 .on_hover_text(
@@ -500,11 +506,21 @@ impl Operandi {
         }
     }
 
-    /// A photometry file chosen for light `item`.
+    /// A photometry file chosen for light `item`: loaded through its command
+    /// (light.photometryFile, UIC-164/165). A path with braces in it (the
+    /// line's grouping marks) goes straight in.
     pub(crate) fn photometry_chosen(&mut self, item: u64, path: std::path::PathBuf) {
-        let key = path.to_string_lossy().into_owned();
-        forget_photometry(&key);
-        if self.run_ok(Command::LoadPhotometry { item, path: key }) {
+        let path = path.to_string_lossy().into_owned();
+        let line = format!("light.photometryFile filename:{{{path}}} item:{item}");
+        let command = match operandi_core::command_line::command_for_line(&mut self.editor, &line) {
+            Some(Ok(Some(built))) if !path.contains(['{', '}']) => {
+                #[cfg(test)]
+                crate::ui_inventory::note_command(&line);
+                built
+            }
+            _ => Command::LoadPhotometry { item, path },
+        };
+        if self.run_ok(command) {
             self.status = "Photometry file loaded".into();
         }
     }

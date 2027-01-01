@@ -244,3 +244,53 @@ fn base_mesh_selection_stays_separate() {
     .unwrap();
     assert!(e.scene.selection.on_stack.is_some());
 }
+
+/// MSS-30: Use Selection Set picks on the shown result, where the picks
+/// are, and leaves the Base Mesh's own selection alone.
+#[test]
+fn a_selection_set_picks_on_the_result() {
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let item = e.scene.items.last().unwrap().id;
+    e.scene.item_mut(item).unwrap().mesh = crate::mesh_stack_tools::cube().into();
+    e.scene.select_item(Some(item));
+    e.dispatch(Command::Mode(operandi_core::Mode::Polygon))
+        .unwrap();
+    e.dispatch(Command::ClearSelection).unwrap();
+    pick(&mut e, item, 2, true).unwrap();
+    e.dispatch(Command::AssignSelectionSet("top".into()))
+        .unwrap();
+    e.dispatch(Command::ClearSelection).unwrap();
+    // Keeps every polygon and its sets.
+    add(&mut e, item, "pmodel.invertPolys.item");
+    e.dispatch(Command::Mode(operandi_core::Mode::Polygon))
+        .unwrap();
+    e.dispatch(Command::UseSelectionSet {
+        name: "top".into(),
+        mode: operandi_core::UseSetMode::Replace,
+    })
+    .unwrap();
+    assert_eq!(shown(&e, item).1, vec![2]);
+    assert!(e.scene.selection.faces.is_empty());
+    assert_eq!(e.picked_count(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.selection.on_stack.is_none());
+    // The Base Mesh's own selection doesn't show on the result.
+    e.scene.selection.faces = vec![0].into();
+    assert_eq!(e.picked_count(), 0);
+    e.dispatch(Command::MeshOpEditBase { item, on: true })
+        .unwrap();
+    assert_eq!(e.picked_count(), 1);
+}
+
+/// MSS-30/33: what is picked on a mesh is read on the result, at the
+/// current row only.
+#[test]
+fn picked_components_follow_the_shown_geometry() {
+    let (mut e, cube, tri) = cube_and_triangles();
+    pick(&mut e, tri.item, 9, true).unwrap();
+    assert_eq!(e.picked_components(tri.item).faces, vec![9]);
+    row(&mut e, Some(cube));
+    assert!(e.picked_components(tri.item).is_empty());
+    assert_eq!(e.picked_count(), 0);
+}

@@ -80,6 +80,7 @@ fn clicking_the_new_weight_map_name_keeps_the_form_open() {
 
 #[test]
 fn the_falloff_menu_weight_map_choice_picks_a_map() {
+    let _turn = super::kit_falloff_tests::menu_turn();
     let ctx = Context::default();
     let mut a = app(&ctx);
     assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Mask"));

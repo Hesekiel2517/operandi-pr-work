@@ -17,8 +17,11 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::mesh_stack::{OpKind, OpStatus, op_defs};
 use operandi_core::mesh_stack_editor::{OpRef, OpRow};
+use operandi_core::meshop_coplanar::{self, CoplanarConnect};
 use operandi_core::meshop_selection::SelKind;
 use operandi_core::meshop_types::FieldKind;
+use operandi_core::step_switch;
+use std::borrow::Cow;
 
 /// The Properties panel's one category while an op is selected.
 pub(crate) const MESH_OP_TAB: &str = "Mesh Op";
@@ -564,7 +567,9 @@ fn rule_kind_rows(
     active_falloff: Option<&operandi_core::ShapeWeights>,
 ) {
     match kind {
-        SelKind::RandomCount { .. }
+        SelKind::NonAdjacentVertices { .. }
+        | SelKind::NonAdjacent { .. }
+        | SelKind::RandomCount { .. }
         | SelKind::RandomParts { .. }
         | SelKind::Symmetric { .. }
         | SelKind::UvSeam { .. }
@@ -572,6 +577,7 @@ fn rule_kind_rows(
         | SelKind::PolygonTag { .. }
         | SelKind::Coplanar { .. }
         | SelKind::HardEdges { .. }
+        | SelKind::BooleanSeam { .. }
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
@@ -776,6 +782,68 @@ fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
 /// field limit only; more rings than a mesh has change nothing).
 const GROW_STEPS_LIMIT: i32 = 1000;
 
+/// The rows of Select Non-Adjacent Polygons and Vertices.
+fn non_adjacent_rows(ui: &mut Ui, kind: &mut SelKind) {
+    use crate::form::{Unit, rows};
+    let (seed, number, percent, tip, shared) = match kind {
+        SelKind::NonAdjacent {
+            number,
+            percent,
+            allow_shared_vertex,
+            seed,
+        } => (
+            seed,
+            number,
+            percent,
+            "How many polygons; 0 uses Percentage",
+            Some(allow_shared_vertex),
+        ),
+        SelKind::NonAdjacentVertices {
+            number,
+            percent,
+            seed,
+        } => (
+            seed,
+            number,
+            percent,
+            "How many vertices; 0 uses Percentage",
+            None,
+        ),
+        _ => return,
+    };
+    rows::number_d(
+        ui,
+        "Seed",
+        seed,
+        0,
+        Unit::Count,
+        0..=u32::MAX,
+        "Changes the repeatable selection order",
+    );
+    rows::number_d(ui, "Number", number, 0, Unit::Count, 0..=u32::MAX, tip);
+    let why = (*number != 0).then_some("Set Number to 0 first");
+    ui.gated_ui(why, |ui| {
+        rows::number_d(
+            ui,
+            "Percentage",
+            percent,
+            10.,
+            Unit::Percent,
+            0.0..=100.0,
+            "The share requested when Number is 0",
+        );
+    });
+    if let Some(shared) = shared {
+        rows::check_d(
+            ui,
+            "Allow Shared Vertex",
+            shared,
+            false,
+            "Allow polygons to touch at points, but never along an edge",
+        );
+    }
+}
+
 /// The other rule kinds: random picks, maps, tags and growing rules.
 fn other_rule_rows(
     ui: &mut Ui,
@@ -784,6 +852,9 @@ fn other_rule_rows(
 ) {
     use crate::form::{Unit, rows};
     match kind {
+        SelKind::NonAdjacentVertices { .. } | SelKind::NonAdjacent { .. } => {
+            non_adjacent_rows(ui, kind);
+        }
         SelKind::RandomCount {
             seed,
             number,
@@ -881,17 +952,13 @@ fn other_rule_rows(
             );
             rows::text_d(ui, "Name", name, "Default", "The tag's name, as typed");
         }
-        SelKind::Coplanar { angle } => {
-            rows::number_d(
-                ui,
-                "Angle",
-                angle,
-                1.,
-                Unit::Angle,
-                0.0..=180.0,
-                "How far a neighbor may turn from the polygon it grows from",
-            );
-            rows::note(ui, "Grows the selection below across flat neighbors.");
+        SelKind::Coplanar {
+            angle,
+            connect,
+            range,
+        } => coplanar_rows(ui, angle, connect, range),
+        SelKind::BooleanSeam {} => {
+            rows::note(ui, "The edges where the last Boolean's shapes cross.");
         }
         SelKind::HardEdges {} => {
             rows::note(ui, "Edges marked hard by the vertex normal tools.");
@@ -916,20 +983,58 @@ fn other_rule_rows(
     }
 }
 
+/// Select Coplanar Polygons' rows.
+fn coplanar_rows(ui: &mut Ui, angle: &mut f64, connect: &mut CoplanarConnect, range: &mut f64) {
+    use crate::form::{Unit, rows};
+    rows::number_d(
+        ui,
+        "Angle",
+        angle,
+        1.,
+        Unit::Angle,
+        0.0..=180.0,
+        "How far a neighbor may turn from the polygon it grows from",
+    );
+    rows::choice_d(
+        ui,
+        "Connect",
+        connect,
+        &CoplanarConnect::Edges,
+        &CoplanarConnect::ALL,
+        "Edges: neighbors across edges. None: anywhere. Polygon: the same piece. Select: \
+         joined through picked polygons",
+    );
+    let unused = (!connect.uses_range()).then_some("Only for None and Polygon");
+    ui.gated_ui(unused, |ui| {
+        rows::number_d(
+            ui,
+            "Range",
+            range,
+            meshop_coplanar::RANGE,
+            Unit::Distance,
+            0.0..=f64::MAX,
+            "How far from the plane of the selection below a loose polygon may be",
+        );
+    });
+}
+
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
 
 /// Add Operator's contents (AB §5): every op type in its folder under
-/// Mesh Operations. Unbuilt ops aren't in the table, and folders without
-/// ops don't show (AB-41).
+/// Mesh Operations, and the deformers in a top folder of their own. Unbuilt
+/// ops aren't in the table, and folders without ops don't show (AB-41).
 pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
+    use crate::add_browser::{DEFORMERS, MESH_OPERATIONS};
     let mut entries = Vec::new();
     // MSF-01: the stack-wide Falloff step is retired (Tool Chain instead).
     for d in op_defs()
         .into_iter()
         .filter(|d| d.id() != operandi_core::meshop_tool_pipe::FALLOFF_ID)
     {
-        let mut folder = vec!["Mesh Operations".to_string()];
-        folder.extend(d.folder().split('/').map(str::to_owned));
+        let mut folder: Vec<String> = d.folder().split('/').map(str::to_owned).collect();
+        if folder[0] != DEFORMERS {
+            folder.insert(0, MESH_OPERATIONS.into());
+        }
         entries.push(crate::add_browser::Entry {
             id: d.id().into(),
             label: d.label().into(),
@@ -939,12 +1044,13 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
     }
     crate::add_browser::Catalog {
         roots: vec![
-            "Mesh Operations".into(),
-            "Deformers".into(),
+            MESH_OPERATIONS.into(),
+            DEFORMERS.into(),
             "Mesh Operation Assemblies".into(),
         ],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 /// An op type's icon in the Add browser: its direct tool's icon from the
@@ -990,6 +1096,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "edge.bevel.item" => "edge-bevel",
         "edge.chamfer.item" => "edge-chamfer",
         "edge.extrude.item" => "edge-extrude",
+        "edge.offsetCut.item" => "edge-offset-cut",
         "edge.relax.item" => "edge-relax",
         "pmodel.edge.subdivide" => "edge-add-point",
         "pmodel.splitEdges.item" => "edge",
@@ -1012,6 +1119,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
+        "deform.bendBox.item" => "bend-plus-plus",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
         "deform.rotate.item" => "rotate",
@@ -1019,12 +1127,13 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.pushInfluence.item" => "push",
         "deform.morphInfluence.item" => "vmap-set-value",
         "deform.mddPlayback.item" => "play",
+        "deform.pointCache.item" => "play",
         "physics.ocean" => "ocean",
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
-        "deform.cage.item" => "cage-deformer",
-        "deform.spline.item" => "curve",
+        "deform.cage.item" | "deform.meshWrap.item" => "cage-deformer",
+        "deform.spline.item" | "deform.splineNodes.item" | "deform.bezierNodes.item" => "curve",
         "deform.bezier.item" => "bezier-curve",
         "deform.curveConstraint.item" => "curve-extrude",
         "uv.create.item" | "uvtransform" => "uv-project",
@@ -1061,6 +1170,10 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "cable.grow" => "cable-grow",
         "cable.sim" => "cable-sim",
         "cable.geometry" => "cable-geometry",
+        // Placeholder icon: strand.grow (borrowed until a studio icon).
+        "strand.grow" => "curve",
+        // Placeholder icon: strand.tubes (borrowed until a studio icon).
+        "strand.tubes" => "cable-geometry",
         "curve.clone.item" | "pen.clone.item" | "scatter.clone.item" => "clone",
         "surfaceConstraint.meshop.item" => "pen",
         "uvrect.meshop.item" | "uvfit.meshop.item" | "vertexmaptransfer" => "tree-uv-map",
@@ -1378,6 +1491,14 @@ impl Operandi {
         editing_base: bool,
     ) -> Vec<TreeRow<OpKey>> {
         let ops = item.mesh_stack.as_ref().map_or(&[][..], |s| &s.ops[..]);
+        // A driven switch shows as the step runs with it now.
+        let mut shown = Cow::Borrowed(ops);
+        for (id, on) in step_switch::driven_steps(&self.editor, item.id) {
+            if let Some(op) = shown.to_mut().iter_mut().find(|o| o.id == id) {
+                op.enabled = on;
+            }
+        }
+        let ops = &shown[..];
         let row_sel = self.editor.meshop_row.filter(|r| r.item == item.id);
         let mut rows = Vec::new();
         let labels = operandi_core::mesh_stack::op_labels(ops);
@@ -1445,6 +1566,13 @@ impl Operandi {
         } else {
             name
         };
+        // NG-467a: past the step the stack ends at, in its place but off.
+        let past_end = op.past_end && !op.unplugged;
+        let suffix = match suffix {
+            Some(s) if past_end => Some(format!("{s} · off")),
+            None if past_end => Some("· off".to_owned()),
+            s => s,
+        };
         let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, name, 2);
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
@@ -1465,7 +1593,8 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.style.dimmed = !op.enabled || op.unplugged;
+        let driven = step_switch::is_driven(&self.editor.scene, item.id, op.id);
+        row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
             row.tip = Some(format!("Failed, passed through: {reason}"));
@@ -1485,13 +1614,23 @@ impl Operandi {
                 "Unplugged: kept, not evaluated. Wire it into the chain on the Mesh Stack graph"
                     .into(),
             );
+        } else if past_end {
+            row.tip = Some(
+                "After the step wired to the stack's mesh output: kept, not evaluated. \
+                 Click its eye to turn it on, with the steps before it"
+                    .into(),
+            );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {
             row.tip = Some("Works on its Select by Index".into());
         }
         row.cells[0] = Cell::Toggle {
-            on: op.enabled,
-            tip: "On or off".into(),
-            dimmed: false,
+            on: op.eye(),
+            tip: if driven {
+                step_switch::DRIVEN.into()
+            } else {
+                "On or off".into()
+            },
+            dimmed: driven,
         };
         // MSS-02, MSF-02: its Selection and Falloffs inputs nested
         // under it.
@@ -1552,9 +1691,9 @@ impl Operandi {
         slot.tip = Some("The item this operation follows: move, rotate or scale it".into());
         let effector = operandi_core::meshop_effector::effector_of(&op.kind)
             .and_then(|id| self.editor.scene.item(id));
-        slot.disclosure = effector.map(|_| true);
+        slot.disclosure = self.slot_open(slot.key, effector.is_some());
         rows.push(slot);
-        let Some(fx) = effector else {
+        let Some(fx) = effector.filter(|_| row_open(rows)) else {
             return;
         };
         let mut row = TreeRow::new(OpKey::Effector(item, op.id, fx.id), 2, fx.name.clone(), 2);
@@ -1665,15 +1804,25 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                if !self.mesh_stack_toggled.toggled.remove(&(item, op)) {
-                    self.mesh_stack_toggled.toggled.insert((item, op));
+                let shown = ops.iter().find(|o| o.id == op);
+                if let Some(open) = shown.and_then(|o| self.op_inputs_open(item, o)) {
+                    self.mesh_stack_toggled.op_open.insert((item, op), !open);
+                }
+            }
+            TreeEvent::Disclosure {
+                key: key @ (OpKey::SelSlot(..) | OpKey::EffectorSlot(..) | OpKey::Chain(..)),
+                ..
+            } => {
+                let closed = &mut self.mesh_stack_toggled.closed_slots;
+                if !closed.remove(&key) {
+                    closed.insert(key);
                 }
             }
             TreeEvent::Toggle {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.enabled);
+                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.eye());
                 self.run(Command::MeshOpEnable {
                     op: OpRef { item, op },
                     on: !on,
@@ -1792,6 +1941,8 @@ impl Operandi {
             }
         };
         if matches!(key, OpKey::Op(..)) {
+            // MSH-19: picking it again turns its drags back on.
+            self.mesh_op_drag_off = None;
             self.mesh_stack_falloff = None;
             self.mesh_stack_toggled.selection = None;
         }
@@ -1894,7 +2045,6 @@ impl Operandi {
             // MSS-95: a selection row picked on its own.
             if let Some((r, n)) = self.picked_row_alone() {
                 self.selection_row_tab(ui, r, n);
-                self.add_selection_browser(ui.ctx());
             }
             return;
         };
@@ -1909,8 +2059,6 @@ impl Operandi {
             let evaluated = self.editor.stack_result(item.id);
             self.mesh_op_properties(ui, &item, evaluated.as_ref());
         }
-        // MSS-20: the Add Selection browser, from the list or the op's tab.
-        self.add_selection_browser(ui.ctx());
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.
@@ -2017,9 +2165,9 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let values = kind.values();
-        let defaults = def.starting_values();
-        let lists = self.field_lists(item, &*def);
+        let values = def.shown(kind.values());
+        let defaults = def.shown(def.starting_values());
+        let lists = self.field_lists(item, &*def, &values);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
         let mut picked_row = None;
@@ -2110,17 +2258,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        let values = kind.values();
-        let mut group = None;
-        def.fields()
-            .iter()
-            .filter(|f| is_number_field(&f.kind))
-            .filter_map(|f| {
-                let label = crate::tool_form::label_alone(&f.label, &mut group);
-                let value = values.get(&*f.key)?.as_f64()?;
-                Some(StripNumber::new(&f.key, label, value))
-            })
-            .collect()
+        field_numbers(def.fields(), &def.shown(kind.values()))
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2140,41 +2278,14 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let (values, defaults) = (kind.values(), def.defaults());
-        let mut changes = serde_json::Map::new();
-        let mut dragged = false;
-        for n in self
-            .step_numbers(r)
-            .iter()
-            .filter(|n| keys.contains(&n.key))
-        {
-            let fields = def.fields();
-            let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
-                continue;
-            };
-            let value = values.get(&n.key).cloned().unwrap_or_default();
-            let default = defaults.get(&n.key).cloned().unwrap_or_default();
-            let row = FieldRow {
-                key: &n.key,
-                label: &n.label,
-                value: &value,
-                default: &default,
-                tip: "",
-            };
-            let size = vec2(width, crate::option_row::ROW_HEIGHT);
-            let why = def.field_unavailable(&n.key, &values);
-            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
-                    crate::form::captions::with(ui, |ui| {
-                        let drawn = ui.gated_ui(why.as_deref(), |ui| {
-                            plain_field_row(ui, &f.kind, &row, &mut changes)
-                        });
-                        dragged |= drawn.inner.dragged();
-                    });
-                });
-            });
-        }
+        let (changes, dragged) = strip_rows(
+            ui,
+            def.fields(),
+            (&def.shown(kind.values()), &def.shown(def.defaults())),
+            |key, values| def.field_unavailable(key, values),
+            keys,
+            width,
+        );
         let edits = OpEdits {
             changes,
             dragged,
@@ -2188,13 +2299,14 @@ impl Operandi {
     }
 
     /// The scene lists `def`'s link and font rows need.
-    fn field_lists(
+    pub(crate) fn field_lists(
         &self,
         item: &operandi_core::scene::Item,
         def: &dyn operandi_core::meshop_types::OpDef,
+        values: &serde_json::Value,
     ) -> FieldLists {
         // Other items a link can name (SAFE-07 refuses loops when set).
-        let meshes: Vec<(u64, String)> = self
+        let mut meshes: Vec<(u64, String)> = self
             .editor
             .scene
             .items
@@ -2203,6 +2315,15 @@ impl Operandi {
             .filter(|i| (i.is_mesh() || i.is_group_locator()) && i.kit.is_none() && i.id != item.id)
             .map(|i| (i.id, i.name.clone()))
             .collect();
+        // Merge Meshes takes item groups as well (#3034).
+        let merges = def.id() == operandi_core::mesh_stack_items::MERGE_MESHES_OP;
+        let mut layers = Vec::new();
+        if merges {
+            let groups = self.editor.scene.groups.iter();
+            meshes.extend(groups.map(|g| (g.id, format!("{} (group)", g.name))));
+            meshes.sort_by_cached_key(|(_, name)| name.to_lowercase()); // MMS-70
+            layers = operandi_core::merge_sources::mesh_layer_choices(&self.editor.scene, values);
+        }
         // Items of any kind, for a value that reads an item's place
         // (Muscle's Start and End, MU-10). Listed only when asked for.
         let any_items: Vec<(u64, String)> =
@@ -2218,8 +2339,8 @@ impl Operandi {
                 Vec::new()
             };
         // Font rows list the computer's fonts (#161); read only when asked.
-        let font_names: Vec<String> = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
-            operandi_core::typeop_fonts::font_names()
+        let font_names = if def.fields().iter().any(|f| f.kind == FieldKind::Font) {
+            step_font_names(def.id())
         } else {
             Vec::new()
         };
@@ -2242,6 +2363,8 @@ impl Operandi {
             any_items,
             locators,
             font_names,
+            layers,
+            bottom_up: merges,
         }
     }
 
@@ -2270,6 +2393,26 @@ impl Operandi {
                  operation it should shape, and delete this step.",
             );
         }
+        if let Some(why) =
+            operandi_core::merge_sources::idle_group(&self.editor.scene, def_id, values)
+        {
+            rows::note(ui, &why);
+        }
+        if def_id == operandi_core::meshop_bend_box::BEND_BOX_ID {
+            let op = OpRef {
+                item: item.id,
+                op: op_id,
+            };
+            if let Err(why) = crate::deformers::bend_box_step_panel::section(
+                ui,
+                &self.editor,
+                op,
+                values,
+                changes,
+            ) {
+                self.status = why;
+            }
+        }
         if def_id == operandi_core::meshop_wrap::WRAP_ID
             && let Some(e) = wrap_section(ui, &self.editor.scene, values, item.id, op_id, changes)
         {
@@ -2283,7 +2426,13 @@ impl Operandi {
         if def_id == operandi_core::meshop_python::PYTHON_MESHOP {
             let light = |name: &str| self.op_row_light(item.id, op_id, name);
             dragged |= crate::python_meshop_ui::sections(
-                ui, item.id, op_id, values, status, changes, &light,
+                ui,
+                (item.id, op_id),
+                values,
+                status,
+                &self.editor.mesh_stack,
+                changes,
+                &light,
             );
         }
         // DI-02: a deformer's Influence picks the points it moves.
@@ -2293,9 +2442,16 @@ impl Operandi {
             meshes.extend(result.as_ref().map(|e| &*e.mesh));
             crate::items::deformer_influence_ui::section(ui, &meshes, values, changes);
         }
-        if def_id == operandi_core::meshop_cage::CAGE_ID
-            && let Some(e) =
-                crate::cage_ui::section(ui, &self.editor.scene, values, item.id, op_id, changes)
+        if let Some(bind) = crate::cage_ui::binder(def_id)
+            && let Some(e) = crate::cage_ui::section(
+                ui,
+                &self.editor.scene,
+                values,
+                item.id,
+                op_id,
+                bind,
+                changes,
+            )
         {
             self.status = e;
         }
@@ -2427,15 +2583,19 @@ pub(crate) struct FieldRow<'a> {
 }
 
 /// The scene lists a form's link and font rows choose from.
-struct FieldLists {
+pub(crate) struct FieldLists {
     /// Other items a link can name (SAFE-07 refuses loops when set).
-    meshes: Vec<(u64, String)>,
+    pub(crate) meshes: Vec<(u64, String)>,
     /// Items of any kind (Muscle's Start and End, MU-10).
     any_items: Vec<(u64, String)>,
     /// Plain Locators (a Locators field, MFP-Q7).
     locators: Vec<(u64, String)>,
     /// The computer's fonts (#161).
     font_names: Vec<String>,
+    /// Merge Meshes' Mesh Layers: saved text and label.
+    pub(crate) layers: Vec<(String, String)>,
+    /// The linked items read from the bottom up, as Merge Meshes' (MMS-14).
+    bottom_up: bool,
 }
 
 /// A field drawn as a number row (a count, a distance, an angle, a
@@ -2449,6 +2609,71 @@ pub(crate) fn is_number_field(kind: &FieldKind) -> bool {
             | FieldKind::Angle
             | FieldKind::Percent
     )
+}
+
+/// The number fields among `fields` with their `values`, named as they
+/// stand alone, for the value strip.
+pub(crate) fn field_numbers(
+    fields: &[operandi_core::meshop_types::Field],
+    values: &serde_json::Value,
+) -> Vec<StripNumber> {
+    let mut group = None;
+    fields
+        .iter()
+        .filter(|f| is_number_field(&f.kind))
+        .filter_map(|f| {
+            let label = crate::tool_form::label_alone(&f.label, &mut group);
+            let value = values.get(&*f.key)?.as_f64()?;
+            Some(StripNumber::new(&f.key, label, value))
+        })
+        .collect()
+}
+
+/// The value strip's boxes for number fields `keys` of a step or its
+/// effector, each `width` wide. Returns what was changed and whether a box
+/// was dragged. `with` is the values and their defaults.
+pub(crate) fn strip_rows(
+    ui: &mut Ui,
+    fields: &[operandi_core::meshop_types::Field],
+    with: (&serde_json::Value, &serde_json::Value),
+    why: impl Fn(&str, &serde_json::Value) -> Option<String>,
+    keys: &[String],
+    width: f32,
+) -> (serde_json::Map<String, serde_json::Value>, bool) {
+    let (values, defaults) = with;
+    let mut changes = serde_json::Map::new();
+    let mut dragged = false;
+    for n in field_numbers(fields, values) {
+        if !keys.contains(&n.key) {
+            continue;
+        }
+        let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
+            continue;
+        };
+        let value = values.get(&n.key).cloned().unwrap_or_default();
+        let default = defaults.get(&n.key).cloned().unwrap_or_default();
+        let row = FieldRow {
+            key: &n.key,
+            label: &n.label,
+            value: &value,
+            default: &default,
+            tip: "",
+        };
+        let size = vec2(width, crate::option_row::ROW_HEIGHT);
+        let why = why(&n.key, values);
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
+                crate::form::captions::with(ui, |ui| {
+                    let drawn = ui.gated_ui(why.as_deref(), |ui| {
+                        plain_field_row(ui, &f.kind, &row, &mut changes)
+                    });
+                    dragged |= drawn.inner.dragged();
+                });
+            });
+        });
+    }
+    (changes, dragged)
 }
 
 /// One row of an op's form, drawn by its field kind.
@@ -2571,6 +2796,8 @@ fn linked_field_row(
         any_items,
         locators,
         font_names,
+        layers,
+        bottom_up,
     } = lists;
     match kind {
         // #160: a preview of the document and the
@@ -2591,17 +2818,13 @@ fn linked_field_row(
             }
             r | b
         }
-        // #161: the fonts the computer has, filtered
-        // as you type (UIC-42); empty = the default.
+        // #161, #2408: the fonts the computer has, filtered as you type
+        // (UIC-42).
         FieldKind::Font => {
             let mut name = value.as_str().unwrap_or_default().to_string();
             let d = default.as_str().unwrap_or_default().to_string();
             let current = name.clone();
-            let mut options: Vec<(String, &str)> = vec![(String::new(), "(default)")];
-            options.extend(font_names.iter().map(|n| (n.clone(), n.as_str())));
-            if !current.is_empty() && !font_names.contains(&current) {
-                options.push((current.clone(), current.as_str()));
-            }
+            let options = font_options(font_names, &current, &d);
             let r = rows::choice_d(ui, label, &mut name, &d, &options, tip);
             if r.changed() {
                 changes.insert(key.into(), name.into());
@@ -2626,12 +2849,61 @@ fn linked_field_row(
             }
             r
         }
+        FieldKind::Items if *bottom_up => source_rows(ui, row, meshes, changes),
         FieldKind::Items => item_list_rows(ui, label, key, value, tip, meshes, changes),
         FieldKind::Locators => item_list_rows(ui, label, key, value, tip, locators, changes),
+        FieldKind::MeshLayer => {
+            let mut layer = value.as_str().unwrap_or_default().to_owned();
+            let current = layer.clone();
+            let d = default.as_str().unwrap_or_default().to_owned();
+            let mut options: Vec<(String, &str)> = layers
+                .iter()
+                .map(|(t, l)| (t.clone(), l.as_str()))
+                .collect();
+            // A step of a group's or a child's mesh, or one that is gone.
+            if !options.iter().any(|(t, _)| *t == current) {
+                options.push((current, "(not in the sources)"));
+            }
+            // MMS-46: grey until there is a source.
+            let why = crate::unavailable::unless(layers.len() > 1, "Add a source first");
+            let r = ui.gated_ui(why, |ui| {
+                rows::choice_d(ui, label, &mut layer, &d, &options, tip)
+            });
+            if r.inner.changed() {
+                changes.insert(key.into(), layer.into());
+            }
+            r.inner
+        }
         FieldKind::AlongPath => along_path_row(ui, row, changes),
         FieldKind::Hidden => ui.label(""),
         _ => ui.label(""),
     }
+}
+
+/// The fonts step type `id` can draw: Rich Text ships faces of its own.
+fn step_font_names(id: &str) -> Vec<String> {
+    if id == operandi_core::typeop_op::RICH_TEXT_ID {
+        operandi_core::typeop_fonts::font_names()
+    } else {
+        operandi_core::text::font_names()
+    }
+}
+
+/// A Font row's list: "(default)" where the step's default is no name at
+/// all, then `names`, then `current` when this computer hasn't got it.
+fn font_options<'a>(
+    names: &'a [String],
+    current: &'a str,
+    default: &str,
+) -> Vec<(String, &'a str)> {
+    let unnamed =
+        (default.is_empty() || current.is_empty()).then_some((String::new(), "(default)"));
+    let missing = !current.is_empty() && !names.iter().any(|n| n == current);
+    unnamed
+        .into_iter()
+        .chain(names.iter().map(|n| (n.clone(), n.as_str())))
+        .chain(missing.then(|| (current.to_owned(), current)))
+        .collect()
 }
 
 /// Keys along a path (Curve Sweep's Scale and Twist): the row says how many
@@ -2716,6 +2988,49 @@ fn item_list_rows(
         changes.insert(key.into(), ids.into());
     }
     r
+}
+
+/// A source picked by hand gets number 0 and comes in first (MMS-10); one
+/// that is there already stays put (MMS-03).
+pub(crate) fn add_source(ids: &mut Vec<u64>, new: u64) {
+    if new != 0 && !ids.contains(&new) {
+        ids.insert(0, new);
+    }
+}
+
+/// Merge Meshes' sources: a list that reads from the bottom up (MMS-14),
+/// each row numbered as Index counts it.
+fn source_rows(
+    ui: &mut Ui,
+    row: &FieldRow,
+    options_from: &[(u64, String)],
+    changes: &mut serde_json::Map<String, serde_json::Value>,
+) -> egui::Response {
+    use crate::form::rows;
+    let list = row.value.as_array().into_iter().flatten();
+    let before: Vec<u64> = list.filter_map(|v| v.as_u64()).collect();
+    let mut ids = before.clone();
+    let pick = |ui: &mut Ui, label: &str, id: u64| {
+        let mut now = id;
+        let options = item_options(options_from, id);
+        let r = rows::choice_d(ui, label, &mut now, &id, &options, row.tip);
+        (r, now)
+    };
+    let mut all: Option<egui::Response> = None;
+    for n in (0..ids.len()).rev() {
+        let (r, now) = pick(ui, &format!("{} {n}", row.label), ids[n]);
+        if now != before[n] && !before.contains(&now) {
+            ids[n] = now;
+        }
+        all = Some(all.map_or(r.clone(), |a| a | r));
+    }
+    let (r, new) = pick(ui, &format!("Add {}", row.label), 0);
+    add_source(&mut ids, new);
+    ids.retain(|&id| id != 0);
+    if ids != before {
+        changes.insert(row.key.into(), ids.into());
+    }
+    all.map_or(r.clone(), |a| a | r)
 }
 
 /// What the op's Properties changed this frame, run after drawing.
@@ -2844,5 +3159,38 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod font_row_tests {
+    use super::*;
+
+    /// #2408: the Text step lists the Text tool's fonts, and only fonts it
+    /// can draw (Rich Text's own faces aren't among them).
+    #[test]
+    fn the_text_step_lists_the_text_tools_fonts() {
+        use operandi_core::text::DEFAULT_FONT;
+        let names = step_font_names("prim.text.item");
+        assert_eq!(names, operandi_core::text::font_names());
+        assert!(names.iter().any(|n| n == DEFAULT_FONT));
+        let rich = step_font_names(operandi_core::typeop_op::RICH_TEXT_ID);
+        assert!(rich.len() > names.len());
+    }
+
+    #[test]
+    fn a_font_row_offers_default_only_when_no_name_is_the_default() {
+        let names = vec!["A".to_owned(), "B".to_owned()];
+        let shown = |current, default| -> Vec<&str> {
+            font_options(&names, current, default)
+                .iter()
+                .map(|(_, n)| *n)
+                .collect()
+        };
+        assert_eq!(shown("", ""), ["(default)", "A", "B"]);
+        assert_eq!(shown("A", "A"), ["A", "B"]);
+        assert_eq!(shown("", "A"), ["(default)", "A", "B"]);
+        // A font from another computer stays on the step.
+        assert_eq!(shown("C", "A"), ["A", "B", "C"]);
     }
 }

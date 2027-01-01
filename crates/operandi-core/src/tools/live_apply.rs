@@ -54,6 +54,11 @@ impl Editor {
                 self.identities.observe(&self.scene)?;
             }
             self.history.history_serial = self.history.history_serial.wrapping_add(1);
+            // Falloff edits that reshaped the result go with it, as a live
+            // tool's do.
+            if let Some(change) = &step.falloff {
+                change.before.restore(self);
+            }
         }
         Ok(())
     }

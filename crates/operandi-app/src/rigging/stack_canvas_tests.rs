@@ -13,7 +13,7 @@ use operandi_core::stack_level;
 const CUBE: &str = "prim.cube.item";
 
 /// The app with a mesh whose stack has `n` steps; the item and its steps.
-fn stacked(n: usize) -> (crate::Operandi, u64, Vec<u64>) {
+pub(super) fn stacked(n: usize) -> (crate::Operandi, u64, Vec<u64>) {
     let mut app = box_app();
     app.editor.scene.new_mesh().unwrap();
     let id = app.editor.scene.items.last().unwrap().id;
@@ -27,7 +27,7 @@ fn stacked(n: usize) -> (crate::Operandi, u64, Vec<u64>) {
     (app, id, ops)
 }
 
-fn ops(app: &crate::Operandi, id: u64) -> Vec<u64> {
+pub(super) fn ops(app: &crate::Operandi, id: u64) -> Vec<u64> {
     app.editor
         .scene
         .item(id)
@@ -40,14 +40,14 @@ fn domain(app: &crate::Operandi) -> Domain {
 }
 
 /// Runs one canvas event the way the level's body does.
-fn event(app: &mut crate::Operandi, id: u64, e: CanvasEvent) {
+pub(super) fn event(app: &mut crate::Operandi, id: u64, e: CanvasEvent) {
     let g = stack_level::build(&app.editor, id).unwrap();
     let mut lines = Vec::new();
     app.stack_level_event(&g, &stack_level::address(id), id, e, &mut lines);
     app.stack_run(lines);
 }
 
-fn port(node: &str, side: Side) -> PortRef {
+pub(super) fn port(node: &str, side: Side) -> PortRef {
     PortRef::new(node, stack_level::MESH, side)
 }
 
@@ -389,7 +389,7 @@ fn ng458_a_wire_right_clicked_or_selected_adds_into_it_with_room() {
         app.schematic.stack.selected_wire().map(String::as_str),
         Some(wid.as_str())
     );
-    assert_eq!(app.schematic.stack.tab_target(&g), AddTo::Into(wid.clone()));
+    assert_eq!(app.schematic.stack.tab_target(), AddTo::Into(wid.clone()));
     event(
         &mut app,
         id,
@@ -404,7 +404,8 @@ fn ng458_a_wire_right_clicked_or_selected_adds_into_it_with_room() {
     );
     let to = app.schematic.stack.add_to.clone().unwrap();
     assert_eq!(to, AddTo::Into(wid));
-    // Steps sit 210 apart: no room, so the top step and Result move on.
+    // Steps sit 210 apart: no room, so the top step moves on; the
+    // end isn't drawn, so it has no place (NG-467a).
     let at = super::stack_canvas::places(&g);
     let line = super::stack_add::add_line(&g, &at, &stack_level::address(id), CUBE, &to).unwrap();
     app.stack_run(vec![line]);
@@ -418,7 +419,7 @@ fn ng458_a_wire_right_clicked_or_selected_adds_into_it_with_room() {
     let l = layout(&app, id);
     assert_eq!(l[&format!("op:{}", now[1])], [420., 0.]);
     assert_eq!(l[&format!("op:{}", ops[1])], [630., 0.]);
-    assert_eq!(l["result"], [840., 0.]);
+    assert!(!l.contains_key("result"));
 }
 
 #[test]
@@ -589,6 +590,7 @@ fn each_role_has_its_card_stripe_and_steps_their_order_badge() {
         locked: false,
         enabled: true,
         unplugged: false,
+        past_end: false,
         broken: None,
         notes: vec![],
         inputs: vec![],
@@ -792,4 +794,64 @@ fn ng184a_cut_arms_on_the_stack_level_and_cuts_all_but_the_last_wire() {
     app.run(Command::Undo);
     let g = stack_level::build(&app.editor, id).unwrap();
     assert!(g.nodes.iter().all(|n| !n.unplugged), "one undo step");
+}
+
+/// NG-458: only what fits is offered. A step takes a mesh and gives one, so
+/// a wire carrying anything else gives the reason, not the whole list.
+#[test]
+fn ng458_a_wire_that_carries_no_mesh_takes_no_step() {
+    let (mut app, id, _) = stacked(1);
+    let other = "sel:1.selection>op:1.selection".to_string();
+    let on_wire = CanvasEvent::ContextMenu {
+        hits: Hits {
+            wire: Some(other.clone()),
+            ..Hits::default()
+        },
+        page: eframe::egui::Pos2::ZERO,
+        screen: eframe::egui::Pos2::ZERO,
+    };
+    event(&mut app, id, on_wire);
+    assert_eq!(app.schematic.stack.add_to, None);
+    let why = app.schematic.stack.shell.no_add.take().expect("a reason");
+    assert!(why.1.contains("carry the mesh"), "{}", why.1);
+    // Tab with it selected says the same, not a step at the pointer.
+    let g = stack_level::build(&app.editor, id).unwrap();
+    app.schematic.stack.shell.selected_wires = [other].into();
+    let to = app.schematic.stack.tab_target();
+    app.stack_add_asked(&g, to, eframe::egui::Pos2::ZERO);
+    assert_eq!(app.schematic.stack.add_to, None);
+    assert!(app.schematic.stack.shell.no_add.is_some());
+}
+
+#[test]
+fn ng34_a_refused_wire_on_the_stack_runs_nothing_and_says_why() {
+    let (mut app, id, ops) = stacked(2);
+    let undo = app.editor.history.undo.len();
+    let records = app.history.log.records.len();
+    let step = format!("op:{}", ops[0]);
+    let drop = WireDrop::Incompatible {
+        to: port(&step, Side::Input),
+    };
+    let e = CanvasEvent::WireDropped {
+        from: port(&step, Side::Output),
+        lifted: None,
+        drop,
+    };
+    event(&mut app, id, e);
+    assert_eq!(app.status, "A node can't feed itself");
+    assert_eq!(app.editor.history.undo.len(), undo);
+    assert_eq!(app.history.log.records.len(), records, "no command ran");
+}
+
+#[test]
+fn ng34_a_stack_step_with_a_refused_line_changes_nothing() {
+    let (mut app, id, ops) = stacked(2);
+    let before = app.editor.scene.item(id).unwrap().mesh_stack.clone();
+    let undo = app.editor.history.undo.len();
+    app.stack_run(vec![
+        format!("deformer.enable deformer:op:{id}:{} enable:false", ops[0]),
+        "operandi.graph.connect level:stack:0 from:no.mesh to:no.mesh".into(),
+    ]);
+    assert_eq!(app.editor.scene.item(id).unwrap().mesh_stack, before);
+    assert_eq!(app.editor.history.undo.len(), undo);
 }

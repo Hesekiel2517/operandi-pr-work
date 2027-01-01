@@ -104,14 +104,9 @@
             "id": "deform-rotate"
           },
           {
-            "command": "Twist",
-            "label": "Twist",
-            "icon": "twist"
-          },
-          {
-            "command": "Bend",
-            "label": "Bend",
-            "icon": "bend",
+            "command": "DForm",
+            "label": "DForm",
+            "icon": "bend-plus-plus",
             "look": "flat"
           },
           {
@@ -139,27 +134,9 @@
             "tooltip": "Sculpt · opens the Brush tool set's Sculpt tab, the sculpting brushes"
           },
           {
-            "command": "Taper",
-            "label": "Taper",
-            "icon": "taper"
-          },
-          {
-            "form": {
-              "style": "flyout",
-              "controls": [
-                {
-                  "command": "Bulge",
-                  "label": "Bulge",
-                  "icon": "bulge"
-                },
-                {
-                  "command": "Flare",
-                  "label": "Flare",
-                  "icon": "flare"
-                }
-              ]
-            },
-            "id": "Bulge"
+            "command": "Flare",
+            "label": "Flare",
+            "icon": "flare"
           },
           {
             "divider": "Align Tools",

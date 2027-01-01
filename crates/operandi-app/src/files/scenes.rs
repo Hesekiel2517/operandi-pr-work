@@ -9,7 +9,9 @@
 //! active tool and its unconfirmed panel fields (a scene is parked exactly
 //! as it was, never dropped or committed), the views' cameras, the Items
 //! list's collapsed rows, the recovery journal and the auto-save timer. Shared by all scenes: tool settings and presets,
-//! preferences, layout, symmetry and falloff.
+//! preferences, layout, symmetry and falloff. A new or opened scene starts
+//! with no falloff; the scene it was opened from keeps its own for the
+//! return (`Editor::leave_falloff_with_scene`).
 //!
 //! From the MULTI-SCENE.md v0.1 behaviour spec: File > Current
 //! lists the scenes; "Untitled", "Untitled (2)" names; New and Open add a
@@ -41,6 +43,8 @@ pub(crate) struct OpenScenes {
     pub confirm_close_all: bool,
     /// Close All is closing scenes one at a time.
     pub closing_all: bool,
+    /// Revert's question is showing (scene_revert.rs).
+    pub confirm_revert: bool,
     /// Delete's "delete the child items too?" question is showing (GL-Q4).
     pub confirm_delete_children: bool,
     /// Delete's "only one mesh item" question is showing (Jason,
@@ -98,6 +102,7 @@ impl Default for OpenScenes {
             quit_discarded: BTreeSet::new(),
             confirm_close_all: false,
             closing_all: false,
+            confirm_revert: false,
             confirm_delete_children: false,
             confirm_last_mesh: None,
             drop_rects: Vec::new(),
@@ -158,6 +163,10 @@ pub(crate) struct SceneState {
     bevel_ui: bevel_panel::BevelUi,
     /// Image save queue and file times (painting.rs).
     images: crate::painting::DocImages,
+    /// The Schematic panels' tabs, levels and views.
+    schematics: crate::SchematicLevels,
+    /// What Mesh Paint copies in this scene.
+    mesh_paint_picks: crate::painting_ui::mesh_paint_memory::ScenePicks,
 }
 
 impl SceneState {
@@ -224,6 +233,8 @@ impl Operandi {
         swap(&mut self.bridge_ui, &mut s.bridge_ui);
         swap(&mut self.bevel_ui, &mut s.bevel_ui);
         swap(&mut self.painting.doc, &mut s.images);
+        swap(&mut self.mesh_paint_memory.picks, &mut s.mesh_paint_picks);
+        self.schematic_swap_scene(&mut s.schematics);
     }
 
     /// True while a tool, Pen draft or selection gesture holds the scene.
@@ -332,12 +343,15 @@ impl Operandi {
             let at = self.scenes.active + 1;
             let untitled = self.next_untitled();
             self.scenes.add(at, untitled);
+            self.editor.leave_falloff_with_scene();
             self.switch_scene_now(at);
         } else {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
             // Image ids are per scene: the file's images are other ones.
             self.painting.doc = Default::default();
+            self.mesh_paint_scene_opened(None);
+            self.schematic_start_afresh();
         }
     }
 
@@ -349,6 +363,7 @@ impl Operandi {
         let at = self.scenes.active + 1;
         let untitled = self.next_untitled();
         self.scenes.add(at, untitled);
+        self.editor.leave_falloff_with_scene();
         self.switch_scene_now(at);
         self.editor.session.cone = cone;
         self.initialize_new_document();
@@ -433,6 +448,7 @@ impl Operandi {
     fn after_scene_change(&mut self) {
         // Caches are keyed by item id, and ids repeat between scenes.
         self.free_scene_caches();
+        self.mesh_paint_show_picks();
         self.gpu_memory.clear_automatic_unloads();
         self.editor.revision = self.editor.revision.wrapping_add(1);
         // A new scene's views start where the current ones are.
@@ -495,6 +511,7 @@ impl Operandi {
     /// Close the scene being edited without asking (the prompt, if any,
     /// came first). The last scene is replaced by an empty one.
     pub(crate) fn close_active_scene(&mut self) {
+        self.mesh_paint_scene_closing();
         self.drop_journal_of_closed_scene();
         background_drop::drop_in_background(self.journaled.take());
         if self.scenes.tabs.len() == 1 {
@@ -506,6 +523,7 @@ impl Operandi {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
             self.initialize_new_document();
+            self.schematic_start_afresh();
             self.views_to_home();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
@@ -531,6 +549,33 @@ impl Operandi {
         self.scenes.active = if next > closing { next - 1 } else { next };
         self.after_scene_change();
         self.status = format!("Scene closed; now {}", self.scene_label());
+    }
+
+    /// Revert: `scene`, just read from `path`, takes the place of the scene
+    /// being edited, in the same tab. Everything `exchange` counts as the
+    /// scene's own goes with the old one, as when it closes; only the views
+    /// stay, so the reverted scene is seen from where the work was.
+    pub(crate) fn replace_active_scene(&mut self, path: PathBuf, scene: Scene) {
+        self.mesh_paint_scene_closing();
+        self.drop_journal_of_closed_scene();
+        self.cameras.insert(self.active_view, self.camera.clone());
+        let revision = self.editor.revision;
+        let mut old = Box::<SceneState>::default();
+        self.exchange(&mut old);
+        std::mem::swap(&mut self.cameras, &mut old.cameras);
+        // A view looking through a camera or light takes its place from the
+        // file, instead of moving the item to where the view was.
+        for camera in self.cameras.values_mut() {
+            camera.synced = None;
+            camera.settling = None;
+        }
+        free_in_background(&mut old.editor);
+        background_drop::drop_in_background(old);
+        self.fill_document(path, scene);
+        // A new editor counts from 0, which could be a number the views and
+        // renders have already drawn.
+        self.editor.revision = revision;
+        self.after_scene_change();
     }
 
     /// On quit, after everything is saved: leave every open scene, its
@@ -955,6 +1000,11 @@ impl Operandi {
             Some(stem) => stem.to_string_lossy().into_owned(),
             None => label(None, tab.untitled),
         }
+    }
+
+    /// The current scene's name in the Items list.
+    pub(crate) fn scene_name(&self) -> String {
+        self.scene_row_name(self.scenes.active)
     }
 
     /// Rename the current scene (the tester, 2026-11-30: double-click or

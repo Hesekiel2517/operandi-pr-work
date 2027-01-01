@@ -21,12 +21,20 @@
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::*;
-use operandi_core::{Checkpoint, EdgeInsertOptions};
+use operandi_core::{Checkpoint, EdgeInsertOptions, at_edge_end};
 use std::sync::{Arc, Weak};
 
 pub(crate) struct ActiveAddLoop {
     edge: (u32, u32),
-    checkpoint: Weak<Checkpoint>,
+    cut: LiveCut,
+}
+/// What the live loop has done to the scene.
+enum LiveCut {
+    /// Made, as this undo step.
+    Made(Weak<Checkpoint>),
+    /// None yet: its place is an end of the edge (ALL-02). The scene it
+    /// would be cut in.
+    AtEnd(Box<Scene>),
 }
 
 /// Tool properties of Add Loop or Add Point. `position` is the percent of
@@ -56,8 +64,8 @@ impl ToolFields for EdgeInsertFields {
                     "Position",
                     " %",
                     |p: &P| p.position / 100.,
-                    |p, v| {
-                        p.position = if v.is_finite() { v.clamp(1., 99.) } else { 50. };
+                    move |p, v| {
+                        p.position = typed_position(tool, v);
                         Ok(())
                     },
                 )
@@ -198,6 +206,16 @@ impl ToolFields for EdgeInsertFields {
         }
         *app.insert_settings_mut(tool) = s;
         Ok(())
+    }
+}
+
+/// A typed Position. Add Loop takes any number: outside 0 to 100 the loop
+/// lies outside the mesh (ALL-01, #3077). Add Point stays on the edge.
+fn typed_position(tool: EdgeClick, percent: f64) -> f64 {
+    match tool {
+        _ if !percent.is_finite() => 50.,
+        EdgeClick::AddLoop => percent,
+        EdgeClick::AddPoint => percent.clamp(1., 99.),
     }
 }
 
@@ -481,7 +499,7 @@ impl Operandi {
                     }
                 }
                 "stopatedge" if !bevel => o.stop_at_edge = flag()?,
-                "autoweld" if !bevel => o.auto_weld = flag()?,
+                "autoweld" => o.auto_weld = flag()?,
                 "edgeend" if !bevel => {
                     o.edge_end = match value.to_ascii_lowercase().as_str() {
                         "profile" => EdgeEnd::Profile,
@@ -580,7 +598,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .filter(|i| self.editor.scene.shows(i))?;
+            .filter(|i| self.editor.scene.shows_to_edit(i))?;
         let matrix = self.editor.scene.world_matrix(item.id).ok()?;
         let surface = self.pick_surface();
         // Edges pick where they show: on a smooth surface, traced in
@@ -632,9 +650,9 @@ impl Operandi {
         let tool = EdgeClick::AddLoop;
         if self.edge_click == Some(tool)
             && !modifiers.shift
-            && let Some(((a, b), step)) = self.current_add_loop()
+            && let Some(((a, b), before)) = self.current_add_loop()
         {
-            let Some(ends) = self.edge_screen_ends(&step.before, a, b, r) else {
+            let Some(ends) = self.edge_screen_ends(before, a, b, r) else {
                 return (true, None);
             };
             let middle = self.add_loop_settings.middle;
@@ -664,16 +682,15 @@ impl Operandi {
                 let settings = self.insert_settings(tool).clone();
                 let middle = ctrl || settings.middle;
                 // Keep the new point off the edge ends.
-                let t = if middle { 0.5 } else { position_step(t) };
+                let t = if middle {
+                    0.5
+                } else {
+                    position_step(t).clamp(0.01, 0.99)
+                };
                 let options = settings.options_for(tool, middle);
                 let ends = self.edge_screen_ends(&self.editor.scene, a, b, r);
-                let mark = self.editor.history_mark();
-                let succeeded = self.run_ok(tool.command(a, b, t, options.clone()));
-                if succeeded {
-                    if tool == EdgeClick::AddLoop {
-                        self.remember_add_loop((a, b), mark);
-                    }
-                    let placed = self.placed_t(a, b, t, &options);
+                if self.cut_insert(tool, (a, b), t, &options) {
+                    let placed = self.placed_t(tool, a, b, t, &options);
                     self.insert_settings_mut(tool).position = placed * 100.;
                     let text = self.insert_readout(tool, a, b, placed);
                     self.status = format!("{}: {text}", tool.label());
@@ -696,29 +713,88 @@ impl Operandi {
         (true, None)
     }
 
-    fn remember_add_loop(&mut self, edge: (u32, u32), mark: u64) {
-        self.active_add_loop = self
-            .editor
-            .history
-            .undo
-            .last()
-            .filter(|step| step.mark > mark)
-            .map(|step| ActiveAddLoop {
-                edge,
-                checkpoint: Arc::downgrade(step),
-            });
+    /// Makes the cut, and remembers a loop as the live one. At an end of
+    /// the edge there is no loop, but the edge stays live (ALL-02).
+    fn cut_insert(
+        &mut self,
+        tool: EdgeClick,
+        edge: (u32, u32),
+        t: f64,
+        options: &EdgeInsertOptions,
+    ) -> bool {
+        let (a, b) = edge;
+        let is_loop = tool == EdgeClick::AddLoop;
+        if is_loop && at_edge_end(self.placed_t(tool, a, b, t, options)) {
+            let cut = LiveCut::AtEnd(Box::new(self.editor.scene.clone()));
+            self.active_add_loop = Some(ActiveAddLoop { edge, cut });
+            return true;
+        }
+        let mark = self.editor.history_mark();
+        let made = self.run_ok(tool.command(a, b, t, options.clone()));
+        if made && is_loop {
+            let step = self.editor.history.undo.last();
+            self.active_add_loop = step
+                .filter(|step| step.mark > mark)
+                .map(|step| ActiveAddLoop {
+                    edge,
+                    cut: LiveCut::Made(Arc::downgrade(step)),
+                });
+        }
+        made
     }
 
-    fn current_add_loop(&self) -> Option<((u32, u32), &Checkpoint)> {
+    /// [`Self::cut_insert`] in place of the cut just made, which comes back
+    /// when the new one is refused.
+    fn recut_insert(
+        &mut self,
+        tool: EdgeClick,
+        edge: (u32, u32),
+        t: f64,
+        options: &EdgeInsertOptions,
+    ) -> bool {
+        let at_end = matches!(
+            self.active_add_loop.as_ref().map(|l| &l.cut),
+            Some(LiveCut::AtEnd(_))
+        );
+        let made = tool == EdgeClick::AddPoint || !at_end;
+        if made && !self.run_ok(Command::Undo) {
+            return false;
+        }
+        if self.cut_insert(tool, edge, t, options) {
+            return true;
+        }
+        if made {
+            // The same undo step comes back, so a loop stays live.
+            let why = self.last_failure.clone();
+            let status = self.status.clone();
+            let _ = self.run_ok(Command::Redo);
+            (self.last_failure, self.status) = (why, status);
+        }
+        false
+    }
+
+    /// The live loop's edge and the scene it is cut in.
+    fn current_add_loop(&self) -> Option<((u32, u32), &Scene)> {
         let active = self.active_add_loop.as_ref()?;
-        let step = self.editor.history.undo.last()?;
-        // The slide replaces exactly its own cut. A later edit, an undone
-        // edit in Redo or an unrecorded scene change settles the cut.
-        (!self.editor.session.has_active_task()
-            && self.editor.history.redo.is_empty()
-            && std::ptr::eq(active.checkpoint.as_ptr(), Arc::as_ptr(step))
-            && same_document(&self.editor.scene, &step.after))
-        .then_some((active.edge, step))
+        if self.editor.session.has_active_task() {
+            return None;
+        }
+        let before = match &active.cut {
+            LiveCut::AtEnd(before) => {
+                same_document(&self.editor.scene, before).then_some(&**before)
+            }
+            LiveCut::Made(checkpoint) => {
+                let step = self.editor.history.undo.last()?;
+                // The slide replaces exactly its own cut. A later edit, an
+                // undone edit in Redo or an unrecorded scene change settles
+                // the cut.
+                (self.editor.history.redo.is_empty()
+                    && std::ptr::eq(checkpoint.as_ptr(), Arc::as_ptr(step))
+                    && same_document(&self.editor.scene, &step.after))
+                .then_some(&step.before)
+            }
+        };
+        Some((active.edge, before?))
     }
 
     fn edge_screen_ends(&self, scene: &Scene, a: u32, b: u32, r: Rect) -> Option<[(Pos2, f64); 2]> {
@@ -766,14 +842,26 @@ impl Operandi {
     }
 
     /// Where on the clicked edge (0..1 from `a`) the first new point went:
-    /// `t`, or the Absolute Distance placement (clamped as the core does).
-    fn placed_t(&self, a: u32, b: u32, t: f64, options: &EdgeInsertOptions) -> f64 {
+    /// `t`, or the Absolute Distance placement (kept on the edge where the
+    /// core does: a point, and a loop with Split).
+    fn placed_t(
+        &self,
+        tool: EdgeClick,
+        a: u32,
+        b: u32,
+        t: f64,
+        options: &EdgeInsertOptions,
+    ) -> f64 {
         if !options.absolute {
             return t;
         }
         let share = options.distance1 / self.edge_world_length(a, b).max(f64::MIN_POSITIVE);
         let t = if options.from_end { 1. - share } else { share };
-        t.clamp(0.01, 0.99)
+        if tool == EdgeClick::AddPoint || options.split {
+            t.clamp(0.01, 0.99)
+        } else {
+            t
+        }
     }
 
     /// Viewport readout for a placement: Show Position (percent) and/or Show
@@ -782,15 +870,16 @@ impl Operandi {
         let settings = self.insert_settings(tool);
         let mut parts = Vec::new();
         if settings.show_position {
-            let percent = t * 100.;
-            parts.push(if (percent - percent.round()).abs() < 1e-6 {
-                format!("{percent:.0}%")
-            } else {
-                format!("{percent:.1}%")
-            });
+            // Two decimals at most in the view (ALL-03).
+            let percent = format!("{:.2}", t * 100.);
+            let percent = percent.trim_end_matches('0').trim_end_matches('.');
+            parts.push(format!("{percent}%"));
         }
         if settings.show_distance {
             parts.push(format!("{:.3} m", t * self.edge_world_length(a, b)));
+        }
+        if tool == EdgeClick::AddLoop && at_edge_end(t) {
+            parts.push("no loop at the end of the edge".into());
         }
         parts.join(" · ")
     }
@@ -808,7 +897,10 @@ impl Operandi {
         let [(qa, za), (qb, zb)] = ends;
         let d = qb - qa;
         let s = ((p - qa).dot(d) / d.length_sq().max(1e-8)).clamp(0., 1.);
-        let t = position_step(picking::span_world_parameter(&self.camera, s, za, zb));
+        let mut t = position_step(picking::span_world_parameter(&self.camera, s, za, zb));
+        if tool == EdgeClick::AddPoint {
+            t = t.clamp(0.01, 0.99);
+        }
         self.replace_edge_insert(tool, (a, b), t, p, false);
     }
 
@@ -841,26 +933,15 @@ impl Operandi {
         }
         let options = settings.options_for(tool, middle);
         let before = self.editor.scene.clone();
-        let mark = self.editor.history_mark();
-        if !self.run_ok(Command::Undo) {
-            return;
-        }
-        if self.run_ok(tool.command(a, b, t, options.clone())) {
-            if tool == EdgeClick::AddLoop {
-                self.remember_add_loop(edge, mark);
-            }
-            let placed = self.placed_t(a, b, t, &options);
+        if self.recut_insert(tool, edge, t, &options) {
+            let placed = self.placed_t(tool, a, b, t, &options);
             settings.position = placed * 100.;
             *self.insert_settings_mut(tool) = settings;
             let text = self.insert_readout(tool, a, b, placed);
             self.status = format!("{}: {text}", tool.label());
             self.edge_insert_label = Some((p, text));
-        } else {
-            // Put the previous placement back.
-            let _ = self.run_ok(Command::Redo);
-            if self.editor.scene != before {
-                self.status = format!("{}: can't place it there", tool.label());
-            }
+        } else if self.editor.scene != before {
+            self.status = format!("{}: can't place it there", tool.label());
         }
     }
 
@@ -882,20 +963,14 @@ impl Operandi {
             settings.position / 100.
         };
         let options = settings.options_for(tool, middle);
-        let mark = self.editor.history_mark();
-        let refused = |app: &Self| app.last_failure.clone().unwrap_or(app.status.clone());
-        if !self.run_ok(Command::Undo) {
-            return Err(refused(self));
+        if !self.recut_insert(tool, edge, t, &options) {
+            return Err(self.last_failure.clone().unwrap_or(self.status.clone()));
         }
-        if !self.run_ok(tool.command(a, b, t, options.clone())) {
-            let why = refused(self);
-            // Put the loop back. It is the same undo step, so it stays live.
-            let _ = self.run_ok(Command::Redo);
-            return Err(why);
+        let placed = self.placed_t(tool, a, b, t, &options);
+        // A typed position keeps every decimal (ALL-03).
+        if options.absolute || middle {
+            settings.position = placed * 100.;
         }
-        self.remember_add_loop(edge, mark);
-        let placed = self.placed_t(a, b, t, &options);
-        settings.position = placed * 100.;
         self.add_loop_settings = settings;
         let text = self.insert_readout(tool, a, b, placed);
         self.status = format!("{}: {text}", tool.label());
@@ -985,8 +1060,9 @@ pub(crate) fn names_one_edge(args: &[String]) -> bool {
 }
 
 /// AL-02/03, AL-PHY-01/02: the click and slide land on 0.5% steps (74.5%,
-/// 43.5%, 25.5% were measured), kept off the edge ends. Provisional: one
-/// measured sample at another zoom rounded to 1% instead (AL-Q02).
+/// 43.5%, 25.5% were measured), and stop at the edge's ends (ALL-04).
+/// Provisional: one measured sample at another zoom rounded to 1% instead
+/// (AL-Q02).
 pub(crate) fn position_step(t: f64) -> f64 {
-    ((t * 200.).round() / 200.).clamp(0.01, 0.99)
+    ((t * 200.).round() / 200.).clamp(0., 1.)
 }

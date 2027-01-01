@@ -141,6 +141,7 @@ impl crate::Editor {
                 | Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::Select { .. }
+                | Command::SelectBetweenClick { .. }
                 | Command::ClearSelection
                 | Command::DropItems { .. }
                 | Command::EndSelection { .. }
@@ -259,6 +260,15 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ItemTransform { .. }
             | Command::Rename { .. }
             | Command::RenameItems { .. }
+            | Command::RenameTool(_)
+            | Command::AddDeformer(_)
+            | Command::AddLattice(_)
+            | Command::CommandRegion(_)
+            | Command::AddMeshWrap(_)
+            | Command::AddCurveConstraint(_)
+            | Command::AddSplineNodes(_)
+            | Command::AddBezierNodes(_)
+            | Command::SetNodeTangent { .. }
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

@@ -36,9 +36,13 @@ pub enum PanelKind {
     CommandHistory,
     /// Vertex Normal Tools (vertex_normal_ui.rs, G9 VN-0).
     VertexNormalTools,
+    /// The Smoothing Group Manager (smoothing_group_ui.rs, SMG-20).
+    SmoothingGroups,
     /// The Statistics panel (statistics_ui.rs): counts by group, +/− to
     /// select them.
     Statistics,
+    /// The tips, kept open as a panel (tips_window, UIC-334).
+    Tips,
     /// A file's parts to pick before a kit imports it
     /// (kit_structure_ui.rs, docs/KITS.md "Choosing parts").
     ImportStructure,
@@ -235,10 +239,22 @@ pub static REGISTRY: &[PanelType] = &[
         draw: |a, ui, _| a.vertex_normal_panel(ui),
     },
     PanelType {
+        kind: PanelKind::SmoothingGroups,
+        name: "Smoothing Group Manager",
+        category: Category::Utilities,
+        draw: |a, ui, _| a.smoothing_group_panel(ui),
+    },
+    PanelType {
         kind: PanelKind::Statistics,
         name: "Statistics",
         category: Category::Info,
         draw: |a, ui, rect| a.statistics_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::Tips,
+        name: "Tips",
+        category: Category::Info,
+        draw: |a, ui, rect| a.tips_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::ToolPresets,
@@ -727,7 +743,9 @@ mod tests {
             PanelKind::VertexMaps,
             PanelKind::CommandHistory,
             PanelKind::VertexNormalTools,
+            PanelKind::SmoothingGroups,
             PanelKind::Statistics,
+            PanelKind::Tips,
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,
             PanelKind::BakeItems,

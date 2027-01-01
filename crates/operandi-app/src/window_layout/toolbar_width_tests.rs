@@ -243,3 +243,91 @@ fn narrowing_the_tool_bar_never_throws_the_mode_bar_right() {
         "once narrower than the message line, it stays put: {lefts:?}"
     );
 }
+
+/// #938: Compensation sits under Mesh Cleanup and New Mesh on every Setup
+/// tab, and only there; a click turns it on and off.
+#[test]
+fn compensation_shows_on_every_setup_tab() {
+    use crate::toolbox::{SHARED_COMPENSATION, ToolSet};
+    let (mut a, ctx) = model();
+    assert!(!a.toolbox_rects.contains_key(SHARED_COMPENSATION), "Model");
+    a.select_tool_set(ToolSet::Setup);
+    let mut place = None;
+    for tab in a.set_tabs(ToolSet::Setup) {
+        assert!(a.show_toolbox_tab(tab), "{tab:?}");
+        a.toolbox_rects.clear();
+        idle(&mut a, &ctx, SIZE);
+        let check = a.toolbox_rects[SHARED_COMPENSATION];
+        assert!(check.top() >= a.toolbox_rects["New Mesh"].bottom());
+        assert_eq!(*place.get_or_insert(check), check, "{tab:?}: same place");
+    }
+    let at = place.unwrap().center();
+    for on in [true, false] {
+        for down in [true, false] {
+            draw(
+                &mut a,
+                &ctx,
+                SIZE,
+                vec![
+                    Event::PointerMoved(at),
+                    crate::tests::pointer(at, down, Modifiers::NONE),
+                ],
+            );
+        }
+        idle(&mut a, &ctx, SIZE);
+        assert_eq!(a.editor.rig_compensation, on, "{}", a.status);
+    }
+    // A narrow bar keeps it inside; narrower still, it hides with the rest.
+    drag_to_width(&mut a, &ctx, 120.);
+    let check = a.toolbox_rects[SHARED_COMPENSATION];
+    assert!(
+        check.right() <= leaf(&a, Pane::Toolbox).right(),
+        "{check:?}"
+    );
+}
+
+/// Jason, 2027-01-01: dragging the tool bar's edge, from wider than
+/// shipped down to Compact and back, never moves the tool set buttons or
+/// the selection modes after them, on any frame of the drag.
+#[test]
+fn dragging_the_bar_never_moves_the_tool_sets() {
+    // One window where the modes start at the column's edge, one wide
+    // enough to centre them.
+    for size in [SIZE, vec2(2200., 900.)] {
+        let (mut a, ctx) = model();
+        a.dock_mode_bar(false);
+        idle(&mut a, &ctx, size);
+        let places = |a: &Operandi| {
+            (
+                a.layouts.tool_set_rects.clone(),
+                a.layouts.mode_bar_rects["part:Selection Modes"],
+            )
+        };
+        let before = places(&a);
+        assert_eq!(before.0.len(), crate::toolbox::ToolSet::ALL.len());
+        let from = a.toolbox_rects["Tool tab strip edge"].center();
+        let left = leaf(&a, Pane::Toolbox).left();
+        let press = |at, down| vec![crate::tests::pointer(at, down, Modifiers::NONE)];
+        draw(&mut a, &ctx, size, vec![Event::PointerMoved(from)]);
+        draw(&mut a, &ctx, size, press(from, true));
+        let mut at = from;
+        let mut widths = Vec::new();
+        for width in [
+            300., 260., 220., 180., 140., 100., 70., 50., 30., 120., 245.,
+        ] {
+            at.x = left + width;
+            for _ in 0..2 {
+                draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+                assert_eq!(places(&a), before, "dragged to {width} in {size:?}");
+            }
+            widths.push(leaf(&a, Pane::Toolbox).width());
+        }
+        draw(&mut a, &ctx, size, press(at, false));
+        idle(&mut a, &ctx, size);
+        assert_eq!(places(&a), before, "let go in {size:?}");
+        let (least, most) = widths
+            .iter()
+            .fold((f32::MAX, 0_f32), |(l, m), &w| (l.min(w), m.max(w)));
+        assert!(least < 80. && most > 245., "the bar did move: {widths:?}");
+    }
+}

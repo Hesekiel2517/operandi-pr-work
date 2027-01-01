@@ -162,6 +162,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .example("operandi.view3d.matcap name:fullmetal")
         .example("operandi.view3d.matcap ?"),
+    script("operandi.view3d.checkerImage", ViewportOptions, "The picture the active view's UV Checker shows, which turns the checker on: a built-in name, or custom with image:<path>; name:custom without image: opens the file chooser. With a UV view active it sets every 3D view; ? reads it.")
+        .operandi()
+        .args(&[arg("name", TEXT, N), opt("image", TEXT, N, None)])
+        .query()
+        .ui()
+        .example("operandi.view3d.checkerImage name:arrows")
+        .example("operandi.view3d.checkerImage ?"),
     script("view3d.gnzAmbientColor", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()
@@ -235,6 +242,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showweights true"),
+    script("operandi.view3d.panZoom2d", ViewportOptions, "2D Pan/Zoom in the active Camera view: zooming and panning enlarge and slide the picture and leave the camera, its render and undo alone; bare toggles; ? reads it.")
+        .operandi()
+        .args(&[opt("value", BOOL, N, None)])
+        .query()
+        .ui()
+        .example("operandi.view3d.panZoom2d true"),
+    script("operandi.view3d.resetPanZoom2d", ViewportOptions, "Shows the whole picture again in a Camera view with 2D Pan/Zoom.")
+        .operandi()
+        .ui()
+        .example("operandi.view3d.resetPanZoom2d"),
     script("operandi.view3d.lockFlatView", ViewportOptions, "Locks the active flat view (Top, Bottom, Front, Back, Left or Right) to the other locked ones, so they zoom and pan together; jump:false locks it from where it is instead of matching them first; bare toggles; ? reads it.")
         .operandi()
         .args(&[opt("value", BOOL, N, None), opt("jump", BOOL, N, Some("true"))])
@@ -247,6 +264,72 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("operandi.view3d.showEdgeWeights true"),
+    script("operandi.view3d.showOnionSkins", ViewportOptions, "Show Onion Skins in the active view: the copies operandi.onionSkin.* sets up for actors; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showOnionSkins false"),
+    script("operandi.view3d.morphStyle", ViewportOptions, "How the active view draws meshes while a morph map is selected: Default (the morphed mesh) or Cage (the mesh without the morph solid, the morphed one over it); ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphStyle Cage"),
+    script("operandi.view3d.morphShade", ViewportOptions, "Fill the morphed mesh of the active view's morph cage; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphShade true"),
+    script("operandi.view3d.morphShadeColor", ViewportOptions, "The color of a morph cage's Shade, as red,green,blue from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphShadeColor 0,1,1"),
+    script("operandi.view3d.morphShadeOpacity", ViewportOptions, "The opacity of a morph cage's Shade, from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", FLOAT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphShadeOpacity 0.5"),
+    script("operandi.view3d.morphWireframe", ViewportOptions, "Draw the morphed mesh's edges in the active view's morph cage; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphWireframe true"),
+    script("operandi.view3d.morphWireframeColor", ViewportOptions, "The color of a morph cage's Wireframe, as red,green,blue from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphWireframeColor 0,1,1"),
+    script("operandi.view3d.morphWireframeOpacity", ViewportOptions, "The opacity of a morph cage's Wireframe, from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", FLOAT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphWireframeOpacity 0.5"),
+    script("operandi.view3d.morphVector", ViewportOptions, "Draw a line from each moved point's old place to its new one in the active view's morph cage; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphVector true"),
+    script("operandi.view3d.morphVectorColor", ViewportOptions, "The color of a morph cage's Vector, as red,green,blue from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphVectorColor 0,1,1"),
+    script("operandi.view3d.morphVectorOpacity", ViewportOptions, "The opacity of a morph cage's Vector, from 0 to 1; ? reads it.")
+        .operandi()
+        .args(&[arg("value", FLOAT, N)])
+        .query()
+        .ui()
+        .example("operandi.view3d.morphVectorOpacity 0.5"),
     script("view.topologyMode", ViewportOptions, "Topology Mode in the active view: the active meshes draw over the background meshes, see-through (missing-tools-g3 MT7); bare toggles.")
         .operandi()
         .args(&[opt("state", BOOL, N, None)])
@@ -260,6 +343,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showDistortion true"),
+    script("operandi.view3d.showChecker", ViewportOptions, "Show UV Checker in the active view: a numbered check through the selected UV map; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showChecker true"),
     script("view3d.sameAsActive", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()

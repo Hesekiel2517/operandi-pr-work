@@ -632,6 +632,7 @@ fn insert_items(
                     false
                 }
             });
+            rep.renumber_centers(|id| ids.get(&id).copied());
         }
         if let Some(generator) = copy.generator.as_mut() {
             generator.repoint(|id| ids.get(&id).copied().unwrap_or_default());
@@ -650,6 +651,9 @@ fn insert_items(
                 Some(&id) => t.item = id,
                 None => copy.common.target = None,
             }
+        }
+        for region in &mut copy.common.command_regions {
+            region.item = region.item.and_then(|i| ids.get(&i).copied());
         }
         if let Some(light) = copy.light.as_mut() {
             light.prototype = light.prototype.and_then(|p| ids.get(&p).copied());
@@ -983,6 +987,7 @@ fn load_items(
         whole_scene,
     };
     crate::meshops::step_links::carry(candidate, source, &links)?;
+    crate::physics::physics_links::carry(candidate, source, &links);
     animation::carry(candidate, next, source, &links)?;
     // The meshes' material groups come along when this scene
     // has none for their tags (provisional, PB-Q6).
@@ -1565,8 +1570,8 @@ impl Editor {
             self.record("Apply Material Preset".into(), before);
             return Ok(());
         }
-        // Polygons with several tags (or none given: the whole mesh) get a
-        // new tag named after the material, and its own group.
+        // Untagged polygons, or ones with several tags (or none given: the
+        // whole mesh), get a new tag named after the material, and its group.
         let tag = crate::user_defaults::free_name(&name, |t| {
             base.shader_tree.nodes.iter().any(
                 |n| matches!(&n.kind, NodeKind::Group(g) if g.tag == TagMask::Name(t.to_owned())),
@@ -1577,11 +1582,7 @@ impl Editor {
             return Err(format!("{} has no polygons", target.name));
         }
         let mut mesh = (*target.mesh).clone();
-        for (k, face) in mesh.faces.iter_mut().enumerate() {
-            if faces.is_empty() || faces.contains(&k) {
-                face.material = tag.as_str().into();
-            }
-        }
+        tag_faces(&mut mesh, faces, &tag);
         target.mesh = mesh.into();
         let group = base.shader_tree.add(NewLayer::Group, None)?;
         let mut node = base.shader_tree.get(group).ok_or("No group")?.clone();
@@ -1632,15 +1633,32 @@ impl Editor {
 #[cfg(test)]
 mod tests;
 
+/// Gives the polygons `faces` of `mesh` (every one when empty) the material
+/// tag `tag`. One pass: a drop on a large mesh lists all its polygons.
+fn tag_faces(mesh: &mut crate::Mesh, faces: &[usize], tag: &str) {
+    let mut listed = vec![faces.is_empty(); mesh.faces.len()];
+    for &f in faces {
+        if let Some(l) = listed.get_mut(f) {
+            *l = true;
+        }
+    }
+    for (face, _) in mesh.faces.iter_mut().zip(listed).filter(|(_, l)| *l) {
+        face.material = tag.into();
+    }
+}
+
 /// The material tag every polygon in `faces` of `item` shares, if they
-/// share one (and `faces` isn't empty).
+/// share one (and `faces` isn't empty). Untagged polygons share none: an
+/// empty tag can't name a material group (#3055).
 fn shared_tag(scene: &Scene, item: u64, faces: &[usize]) -> Option<String> {
     let mesh = &scene.item(item)?.mesh;
     let first = &mesh.faces.get(*faces.first()?)?.material;
-    faces
-        .iter()
-        .all(|&f| mesh.faces.get(f).is_some_and(|p| &p.material == first))
-        .then(|| first.to_string())
+    let tagged = !first.trim().is_empty();
+    let shared = tagged
+        && faces
+            .iter()
+            .all(|&f| mesh.faces.get(f).is_some_and(|p| &p.material == first));
+    shared.then(|| first.to_string())
 }
 
 /// The top-level material group masking `tag`.

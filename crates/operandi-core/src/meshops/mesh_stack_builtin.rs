@@ -5,7 +5,7 @@
 //! The ops call the direct tools' kernels (`bevel_geometry_applied`,
 //! `smooth_shift_geometry`, `copy_faces` ...), never their live sessions.
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow};
+use crate::meshops::meshop_clone_effector::{EffectorRows, Original, PivotRow};
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
@@ -132,12 +132,22 @@ pub struct MirrorOp {
     pub up_y: f64,
     #[serde(rename = "upZ", default = "one")]
     pub up_z: f64,
+    /// Slice at Plane (#1701): cut the polygons along the plane first and
+    /// drop their far part. Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slice: bool,
+    /// Keep Side: 0 Positive (where the plane faces), 1 Negative.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub side: u32,
     #[serde(default)]
     pub replace: bool,
     #[serde(default)]
     pub flip: bool,
     #[serde(flatten)]
     pub effector: EffectorRows,
+}
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 fn one() -> f64 {
     1.
@@ -160,6 +170,8 @@ impl Default for MirrorOp {
             up_x: 0.,
             up_y: 0.,
             up_z: 1.,
+            slice: false,
+            side: 0,
             replace: false,
             flip: false,
             effector: EffectorRows::default(),
@@ -201,6 +213,12 @@ impl MirrorOp {
             center,
             left,
             up,
+            slice: self.slice,
+            side: match self.side {
+                0 => crate::SymmetrizeSide::Positive,
+                1 => crate::SymmetrizeSide::Negative,
+                _ => return Err("Mirror Keep Side must be 0 (Positive) or 1 (Negative)".into()),
+            },
             ..Default::default()
         })
     }
@@ -346,6 +364,12 @@ impl TypedOp for SmoothShiftOp {
     }
 }
 impl TypedOp for MirrorOp {
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        EffectorRows::unavailable(key, values)
+    }
+    fn unsaved() -> Vec<(&'static str, serde_json::Value)> {
+        EffectorRows::unsaved()
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let o = self;
         let center = DVec3::new(o.cen_x, o.cen_y, o.cen_z);
@@ -365,19 +389,34 @@ impl TypedOp for MirrorOp {
             distance: o.dist,
             ..tool.copies
         };
-        let source = faces_usize(ctx.chosen_or_all()?);
+        let mut source = o.effector.original(ctx)?;
+        // Slice at Plane cuts what is mirrored, which a Source isn't.
+        if let Some(plane) = tool.slice_plane(DMat4::IDENTITY)?
+            && !source.from_sources
+        {
+            let faces = &source.faces;
+            let s = crate::duplication::mirror_slice::slice_source(ctx.input, faces, plane)?;
+            source.faces = s.source;
+            source.mesh = std::borrow::Cow::Owned(s.mesh);
+        }
         let r = crate::duplicate::copy_faces(
-            ctx.input,
-            &source,
+            &source.mesh,
+            &source.faces,
             &[tool.transform()?],
-            &copies,
+            &source.copies(&copies),
             crate::duplicate::WeldAt::Mean,
             copies.distance,
         )?;
-        effected(ctx, &o.effector, r, source.len())
+        effected(ctx, &o.effector, r, source.faces.len())
     }
 }
 impl TypedOp for ArrayOp {
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        EffectorRows::unavailable(key, values)
+    }
+    fn unsaved() -> Vec<(&'static str, serde_json::Value)> {
+        EffectorRows::unsaved()
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let o = self;
         let offset = DVec3::new(o.off_x, o.off_y, o.off_z);
@@ -386,18 +425,18 @@ impl TypedOp for ArrayOp {
         if count.contains(&0) {
             return Err("Array needs at least 1 cell on every axis".into());
         }
-        let source = faces_usize(ctx.chosen_or_all()?);
-        let transforms = o.cells(ctx.input, &source)?;
+        let source = o.effector.original(ctx)?;
+        let transforms = o.cells(&source)?;
         let tool = o.tool();
         let r = crate::duplicate::copy_faces(
-            ctx.input,
-            &source,
+            &source.mesh,
+            &source.faces,
             &transforms,
-            &tool.copies,
+            &source.copies(&tool.copies),
             crate::duplicate::WeldAt::Original,
             tool.copies.distance,
         )?;
-        effected(ctx, &o.effector, r, source.len())
+        effected(ctx, &o.effector, r, source.faces.len())
     }
 }
 impl ArrayOp {
@@ -422,7 +461,7 @@ impl ArrayOp {
     /// about the Scale Pivot point. Measured (research
     /// cf_rot_mirror_all.json): every copy gets the same turn, the source
     /// none; Rotate Y turns about Y, Rotate Z about Z.
-    fn cells(&self, mesh: &Mesh, source: &[usize]) -> Result<Vec<DMat4>> {
+    fn cells(&self, source: &Original) -> Result<Vec<DMat4>> {
         let scale = DVec3::new(self.scl_x, self.scl_y, self.scl_z);
         finite(
             &[self.scl_x, self.scl_y, self.scl_z, self.ang_h, self.ang_b],
@@ -436,18 +475,17 @@ impl ArrayOp {
             return Err("Array Scale can't be 0 %".into());
         }
         self.pivot.check()?;
-        let centre = faces_centre(mesh, source);
-        let pivot = self.pivot.pivot(mesh, source);
+        let centre = source.about(faces_centre);
+        let pivot = source.about(|mesh, faces| self.pivot.pivot(mesh, faces));
         let turn =
             glam::DQuat::from_rotation_z(self.ang_b) * glam::DQuat::from_rotation_y(self.ang_h);
         let each = crate::meshops::meshop_clone_effector::about(
             pivot,
             DMat4::from_quat(turn) * DMat4::from_scale(scale),
         );
-        Ok(crate::duplicate::array_transforms(&self.tool(), centre)?
-            .into_iter()
-            .map(|cell| cell * each)
-            .collect())
+        let cells = crate::duplicate::array_transforms(&self.tool(), centre)?;
+        let cells = cells.into_iter().map(|cell| cell * each).collect();
+        Ok(source.offset(cells))
     }
 }
 /// The smallest Scale an Array copy may have (AR-14: never 0 %).
@@ -512,9 +550,6 @@ impl TypedOp for TriangulateOp {
     }
 }
 
-pub(crate) fn faces_usize(faces: Vec<u32>) -> Vec<usize> {
-    faces.into_iter().map(|f| f as usize).collect()
-}
 pub(crate) fn faces_centre(mesh: &Mesh, faces: &[usize]) -> DVec3 {
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
@@ -582,6 +617,8 @@ fn mirror_fields() -> Vec<Field> {
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
     let hidden = |key: &'static str| Field::new(key, key, FieldKind::Hidden);
     mirror.extend(["leftX", "leftY", "leftZ", "upX", "upY", "upZ"].map(hidden));
+    mirror.push(check("slice", "Slice at Plane"));
+    mirror.push(choice("side", "Keep Side", &["Positive", "Negative"]));
     mirror.extend(effector_fields());
     mirror
 }
@@ -614,7 +651,10 @@ fn array_fields() -> Vec<Field> {
 /// Invert Polygons, Merge Vertices, Vertex Only, Distance. An op that
 /// scales its copies adds Scale Pivot after them.
 pub(crate) fn effector_fields() -> Vec<Field> {
+    let [sources, world] = crate::meshops::meshop_clone_effector::source_fields();
     vec![
+        sources,
+        world,
         check("replace", "Replace Source"),
         check("flip", "Invert Polygons"),
         check("merge", "Merge Vertices"),
@@ -713,6 +753,8 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_polygon_type::entries());
     table.extend(crate::meshop_part_tag::entries());
     table.extend(crate::meshop_stash::entries());
+    table.extend(crate::meshop_strand_grow::entries());
+    table.extend(crate::meshops::meshop_strand_tubes::entries());
     // Their Selection input picks edges and points (#19).
     table.extend(crate::meshop_types::with_element(
         crate::mesh_stack_tools::edge_entries(),
@@ -720,6 +762,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     ));
     table.extend(crate::meshop_bridge::entries());
     table.extend(crate::meshop_edge_slide::entries());
+    table.extend(crate::meshops::meshop_offset_cut::entries());
     table.extend(crate::meshop_chamfer_edit::entries());
     table.extend(crate::meshop_types::with_element(
         crate::mesh_stack_tools::vertex_entries(),
@@ -755,6 +798,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     // The Deform finish tools' ops (mesh_stack_deform.rs).
     table.extend(crate::mesh_stack_deform::entries());
     table.extend(crate::meshop_bend::entries());
+    table.extend(crate::meshops::meshop_bend_box::entries());
     table.extend(crate::meshop_twist::entries());
     table.extend(crate::meshop_transform_effector::entries());
     table.extend(crate::meshop_rotate_effector::entries());
@@ -762,13 +806,16 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_push_influence::entries());
     table.extend(crate::meshop_morph_influence::entries());
     table.push(super::meshop_mdd::entry());
+    table.push(super::meshop_point_cache::entry());
     #[cfg(feature = "physics")]
     table.extend(crate::physics::physics_ocean::entries());
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
     table.extend(crate::meshop_cage::entries());
+    table.extend(crate::meshop_mesh_wrap::entries());
     table.extend(crate::meshop_lattice::entries());
     table.extend(crate::meshop_spline_deformer::entries());
+    table.extend(crate::meshop_spline_nodes::entries());
     table.extend(crate::meshop_bezier_deformer::entries());
     table.extend(crate::meshop_curve_constraint::entries());
     table.extend(crate::curve_ops::entries());

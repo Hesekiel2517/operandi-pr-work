@@ -33,6 +33,37 @@ impl Operandi {
         true
     }
 
+    /// A right-click that didn't drag: Shift fills between, a mouse region
+    /// selects, anything else opens the selection menu.
+    pub(super) fn still_right_click(&mut self, p: Pos2, r: Rect, mods: Modifiers) {
+        if !self.fill_between_click(p, r, mods) && !self.mouse_region_click(p, r) {
+            self.selection_context_requested = true;
+        }
+    }
+
+    /// Shift + right-click without a drag, in Vertices, Edges and Polygons
+    /// mode (#2822, SRB-01): adds the element under the pointer and
+    /// everything between it and the last pick. Over empty space it does
+    /// nothing, and no menu opens (SRB-06). False when the click isn't one
+    /// of these: other keys, Items mode (SRB-07), or a tool that is on,
+    /// where this click isn't measured.
+    fn fill_between_click(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
+        let shift_only = mods.shift && !(mods.ctrl || mods.alt || mods.command || mods.mac_cmd);
+        let mode = self.editor.scene.selection.mode;
+        if !shift_only || mode.is_item_selection() || self.tool_on_in_3d() {
+            return false;
+        }
+        // An Instancer's copy in front hides the element behind it.
+        if self.pick_replica_copy(p, r).is_none()
+            && let Some(&(item, hit)) = self.click_hits(p, r).first()
+            && hit != Component::Item
+            && self.run_ok(Command::SelectBetweenClick { item, hit })
+        {
+            self.selection_status();
+        }
+        true
+    }
+
     /// Runs `work`, whose commands make one undo step: a single click that
     /// switches the mode and selects is taken back by a single Undo.
     pub(crate) fn as_one_step(&mut self, work: impl FnOnce(&mut Self)) {
@@ -101,13 +132,20 @@ impl Operandi {
     /// the previous polygon seeds in case that click starts a double-click.
     pub(crate) fn remember_polygon_click_seeds(&mut self) {
         let selection = &self.editor.scene.selection;
-        self.polygon_click_seeds = (selection.mode == Mode::Polygon
-            && selection.component_count() > 1)
-            .then(|| crate::PolygonClickSeeds {
-                selection: Box::new(selection.clone()),
-                view: self.active_view,
-                tab: self.scenes.active_tab().id,
-                revision: self.editor.revision,
+        self.polygon_click_seeds =
+            (selection.mode == Mode::Polygon && self.editor.picked_count() > 1).then(|| {
+                let mut selection = Box::new(selection.clone());
+                // On a Mesh Stack's result the seeds are the picks made
+                // there (MSS-30), as the command that expands them reads.
+                if let Some(item) = selection.item {
+                    selection.faces = self.editor.picked_components(item).faces;
+                }
+                crate::PolygonClickSeeds {
+                    selection,
+                    view: self.active_view,
+                    tab: self.scenes.active_tab().id,
+                    revision: self.editor.revision,
+                }
             });
     }
 
@@ -127,7 +165,7 @@ impl Operandi {
             && seeds.tab == self.scenes.active_tab().id
             && seeds.revision == self.editor.revision
             && seeds.selection.faces_of(item).contains(&face)
-            && self.editor.scene.selection.faces_of(item).contains(&face))
+            && self.editor.picked_components(item).faces.contains(&face))
         .then_some(seeds.selection)
     }
 
@@ -145,7 +183,7 @@ impl Operandi {
             return None;
         }
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if mods.ctrl
             || mods.alt
             || mods.command
@@ -173,7 +211,7 @@ impl Operandi {
             },
         };
         if self.run_ok(command) {
-            let total = self.editor.scene.selection.component_count();
+            let total = self.editor.picked_count();
             self.status = format!("Select Connected: {total} selected Polygons");
         }
         Some(input::GestureKind::Blocked)
@@ -194,7 +232,7 @@ impl Operandi {
         delay: f64,
     ) -> Option<input::GestureKind> {
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if self.editor.scene.selection.mode != Mode::Edge
             || mods.ctrl
             || mods.alt
@@ -222,7 +260,7 @@ impl Operandi {
                 add: mods.shift,
             });
         }
-        let after = self.editor.scene.selection.component_count();
+        let after = self.editor.picked_count();
         // With Shift the first press already added the clicked edge.
         let grew = if mods.shift {
             after > before
@@ -259,6 +297,12 @@ impl Operandi {
                 self.paint_selection_hit(item, Component::Vertex(vertex), remove);
             }
             return;
+        }
+        if through && mode == Mode::Polygon {
+            // #2972: view rays never cross a polygon seen edge-on.
+            for (item, face) in self.edge_on_polygons_near(g.last, pos, r) {
+                self.paint_selection_hit(item, Component::Polygon(face), remove);
+            }
         }
         let surface = self.pick_surface();
         let camera = self.camera.clone();
@@ -357,6 +401,16 @@ impl Operandi {
             .flatten()
             .any(|c| selected(c) == remove)
     }
+    /// Whether a click at `p` would find anything, another mesh included.
+    pub(crate) fn press_is_on_something(&self, p: Pos2, r: Rect) -> bool {
+        self.glyph_at(p, r).is_some()
+            || self.pick_replica_copy(p, r).is_some()
+            || !self.click_hits(p, r).is_empty()
+            || self.pick_reference_member(p, r).is_some()
+            || self.pick_backdrop(p, r).is_some()
+            || self.on_other_mesh(p, r)
+    }
+
     /// Picks at `p` and applies the click; true when it hit a component.
     /// A click on an Instancer copy selects the whole Instancer (a
     /// double-click picks the copy alone, copy_pick_click.rs).
@@ -450,14 +504,7 @@ impl Operandi {
             "{} selected {:?}",
             match s.mode {
                 // Picks on a Mesh Stack's result (MSS-30) count too.
-                Mode::Vertex | Mode::Edge | Mode::Polygon => {
-                    s.component_count()
-                        + self.editor.stack_selection().map_or(0, |st| match s.mode {
-                            Mode::Vertex => st.vertices.len(),
-                            Mode::Edge => st.edges.len(),
-                            _ => st.faces.len(),
-                        })
-                }
+                Mode::Vertex | Mode::Edge | Mode::Polygon => self.editor.picked_count(),
                 Mode::Item | Mode::Center | Mode::Pivot => usize::from(s.item.is_some()),
             },
             s.mode

@@ -56,7 +56,7 @@ jobs:
       github.repository == 'operandi3d/operandi' &&
       (github.event_name == 'push' || github.event.release.tag_name == 'test-build')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15  # a 101-change post took about 4 minutes on 2026-12-30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,6 +66,7 @@ jobs:
           sparse-checkout: |
             scripts/discord-updates.py
             scripts/discord-changelog.py
+            scripts/discord-missed-prs.txt
             scripts/guide-name-check.sh
           sparse-checkout-cone-mode: false
 

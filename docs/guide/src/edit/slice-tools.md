@@ -55,6 +55,7 @@ across.
 | **Slice Selected** | Cuts only the selected polygons, not the whole ring. With edges selected, the cut crosses only those edges: a polygon is cut when both sides the cut crosses are selected, and a lone selected edge cuts just the polygons either side of it. | Off |
 | **Slice N-gon** | Also cuts through polygons with more than four sides. | Off |
 | **Preserve Curvature** | Bends new points out to follow the surface's curve. | Off |
+| **Select New Polygon** | Adds what the slice made to the selection: the new loops in Edge mode, every piece of the cut polygons in Polygon mode, and the new points in Vertex mode. Press **1**, **2** or **3** afterwards to switch between them. Off, nothing new is selected. | On |
 
 ## Polygon Slice
 
@@ -150,6 +151,23 @@ click out, or a shape you draw on a face.
    points. For **Primitive Slice**, press on a face and drag.
 2. Choose what the cut does with **Operation**.
 3. Press **Q** to keep it.
+
+### Changing the shape of a Primitive Slice
+
+Once you let go, the shape has handles:
+
+- **Side squares** change its width or height (a circle's **Radius**). The
+  middle stays where it is.
+- **Corner brackets** change both sizes. The opposite corner stays where it
+  is; with **Edit From Center** on, or for a circle, the middle does.
+- **The middle square** moves the shape, and the **arrows** move it in one
+  direction only.
+
+Press anywhere else to move the shape's middle there, at the same size. The
+cut is redone each time; press **Q** to keep it before you draw another one.
+
+With **Edit From Center** on you draw from the middle, always square or
+round. A circle is always drawn from its middle.
 
 ### Their properties
 

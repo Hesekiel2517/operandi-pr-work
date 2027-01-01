@@ -38,7 +38,9 @@ impl Layout {
         let Some(Tile::Pane(pane)) = self.main.tiles.get(source).cloned() else {
             return Err("No dock source".into());
         };
+        gather(&mut self.main, panes);
         let area = smallest_holding(&self.main, panes).ok_or("No view area in the main window")?;
+        let area = group_in_split(&mut self.main, area, panes);
         self.dock_tile_at(source, area, side, None)?;
         let tree = &mut self.main;
         let tile = tree.tiles.find_pane(&pane).ok_or("The panel moved")?;
@@ -185,6 +187,40 @@ fn siblings_holding(
         .collect()
 }
 
+/// Put `panes` in a split of their own again when they share one with other
+/// panels. Side-by-side views lose theirs once the side columns are in the
+/// tree: a row in a row is laid out, and saved, as one row. Docking beside
+/// that whole row would put the dock at the window's edge.
+fn gather(tree: &mut Tree<Pane>, panes: &[Pane]) {
+    let Some(area) = smallest_holding(tree, panes) else {
+        return;
+    };
+    let Some(Tile::Container(egui_tiles::Container::Linear(row))) = tree.tiles.get(area) else {
+        return;
+    };
+    let (dir, children) = (row.dir, row.children.clone());
+    let holds = |c: &TileId| holds_any(tree, *c, panes);
+    let Some(first) = children.iter().position(holds) else {
+        return;
+    };
+    let inside: Vec<TileId> = children.iter().copied().filter(holds).collect();
+    // Other panels between them stay between them.
+    if inside.len() == children.len() || children[first..first + inside.len()] != inside {
+        return;
+    }
+    let mut own = egui_tiles::Linear::new(dir, inside.clone());
+    let mut total = 0.;
+    for &child in &inside {
+        own.shares.set_share(child, row.shares[child]);
+        total += row.shares[child];
+    }
+    let own = tree.tiles.insert_container(own);
+    if let Some(Tile::Container(egui_tiles::Container::Linear(row))) = tree.tiles.get_mut(area) {
+        row.children.splice(first..first + inside.len(), [own]);
+        row.shares.set_share(own, total);
+    }
+}
+
 /// The smallest tile holding every one of `panes`; a row of tabs counts
 /// as one tile.
 fn smallest_holding(tree: &Tree<Pane>, panes: &[Pane]) -> Option<TileId> {
@@ -214,6 +250,41 @@ fn smallest_holding(tree: &Tree<Pane>, panes: &[Pane]) -> Option<TileId> {
         area = parent;
     }
     Some(area)
+}
+
+/// The tile to dock at when `panes` stand in split `area`. Views split side
+/// by side join the window's own row of columns, so `area` can hold the
+/// side columns too: then the children from the first to the last one with
+/// one of `panes` get a split of their own, at the same sizes.
+fn group_in_split(tree: &mut Tree<Pane>, area: TileId, panes: &[Pane]) -> TileId {
+    use egui_tiles::{Container, Linear};
+    let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get(area) else {
+        return area;
+    };
+    let holds = |&c: &TileId| holds_any(tree, c, panes);
+    let (Some(first), Some(last)) = (
+        row.children.iter().position(holds),
+        row.children.iter().rposition(holds),
+    ) else {
+        return area;
+    };
+    if last == first || last - first + 1 == row.children.len() {
+        return area;
+    }
+    let mut inner = Linear::new(row.dir, row.children[first..=last].to_vec());
+    let mut room = 0.;
+    for &child in &inner.children {
+        room += row.shares[child];
+    }
+    for child in inner.children.clone() {
+        inner.shares.set_share(child, row.shares[child]);
+    }
+    let group = tree.tiles.insert_container(inner);
+    if let Some(Tile::Container(Container::Linear(row))) = tree.tiles.get_mut(area) {
+        row.children.splice(first..=last, [group]);
+        row.shares.set_share(group, room);
+    }
+    group
 }
 
 fn holds_any(tree: &Tree<Pane>, tile: TileId, panes: &[Pane]) -> bool {
@@ -272,6 +343,56 @@ mod tests {
         linear.shares[tile] / total
     }
 
+    /// The UV layout as a file has it: both views in one row with the side
+    /// columns. A dock goes beside the views, not at the window's edge.
+    #[test]
+    fn a_dock_goes_beside_views_that_share_a_row_with_other_panels() {
+        for side in [Side::Left, Side::Right, Side::Bottom] {
+            let mut layout = Layout::single_viewport();
+            let mut tiles = Tiles::default();
+            let panes = [
+                Pane::Toolbox,
+                Pane::Viewport(0),
+                Pane::Viewport(1),
+                Pane::Items,
+            ];
+            let row = panes.map(|pane| tiles.insert_pane(pane));
+            let [tools, _, _, items] = row;
+            let root = tiles.insert_horizontal_tile(row.to_vec());
+            if let Some(Tile::Container(egui_tiles::Container::Linear(l))) = tiles.get_mut(root) {
+                for (tile, share) in row.into_iter().zip([0.2, 0.3, 0.3, 0.2]) {
+                    l.shares.set_share(tile, share);
+                }
+            }
+            layout.main = Tree::new("one-row", root, tiles);
+            layout.next_viewport = 2;
+            let (pane, source) = layout.new_dock_tab(Slot::new("Mesh Stack"));
+            layout.dock_tile_beside_views(source, side, 0.5).unwrap();
+            layout.validate().unwrap();
+            let same = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{side:?}: {a} {b}");
+            same(share_of(&layout, tools), 0.2);
+            same(share_of(&layout, items), 0.2);
+            let halved = usize::from(side == Side::Bottom);
+            same(
+                extent(&layout, 0)[halved],
+                if halved == 0 { 0.15 } else { 0.5 },
+            );
+            let ends = |layout: &Layout| match layout.main.tiles.get(root) {
+                Some(Tile::Container(c)) => {
+                    let row: Vec<TileId> = c.children().copied().collect();
+                    (row[0], row[row.len() - 1])
+                }
+                _ => panic!("the row is gone"),
+            };
+            assert_eq!(ends(&layout), (tools, items), "{side:?}");
+            layout
+                .remove_giving_room_to(pane, &[Pane::Viewport(0), Pane::Viewport(1)])
+                .unwrap();
+            same(share_of(&layout, tools), 0.2);
+            assert_eq!(ends(&layout), (tools, items), "{side:?}");
+        }
+    }
+
     #[test]
     fn a_dock_on_each_side_leaves_the_views_exactly_as_they_were() {
         use egui_tiles::LinearDir::{Horizontal, Vertical};
@@ -311,6 +432,74 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// The panes under `tile`, left to right and top to bottom.
+    fn across(tree: &Tree<Pane>, tile: TileId) -> Vec<Pane> {
+        match tree.tiles.get(tile) {
+            Some(Tile::Pane(pane)) => vec![*pane],
+            Some(Tile::Container(c)) => c.children().flat_map(|&t| across(tree, t)).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Views split side by side join the row of the side columns. A dock
+    /// still stands beside the views, not at the window's edge.
+    #[test]
+    fn a_dock_stands_beside_views_that_share_the_columns_row() {
+        for side in [Side::Left, Side::Right, Side::Bottom] {
+            let mut layout = Layout::single_viewport();
+            let mut tiles = Tiles::default();
+            let row = [
+                Pane::Toolbox,
+                Pane::Viewport(0),
+                Pane::Viewport(1),
+                Pane::Items,
+            ]
+            .map(|p| tiles.insert_pane(p));
+            let mut linear =
+                egui_tiles::Linear::new(egui_tiles::LinearDir::Horizontal, row.to_vec());
+            for (tile, share) in row.into_iter().zip([1., 4., 2., 1.]) {
+                linear.shares.set_share(tile, share);
+            }
+            let root = tiles.insert_container(linear);
+            layout.main = Tree::new("joined-row", root, tiles);
+            layout.next_viewport = 2;
+            let width = |layout: &Layout, pane: Pane| {
+                let tree = &layout.main;
+                let mut tile = tree.tiles.find_pane(&pane).unwrap();
+                let mut out = 1.;
+                while let Some(parent) = tree.tiles.parent_of(tile) {
+                    if let Some(Tile::Container(egui_tiles::Container::Linear(l))) =
+                        tree.tiles.get(parent)
+                        && l.dir == egui_tiles::LinearDir::Horizontal
+                    {
+                        out *= share_of(layout, tile);
+                    }
+                    tile = parent;
+                }
+                out
+            };
+            let (pane, source) = layout.new_dock_tab(Slot::new("Mesh Stack"));
+            layout.dock_tile_beside_views(source, side, 0.25).unwrap();
+            layout.validate().unwrap();
+            let v0 = Pane::Viewport(0);
+            let v1 = Pane::Viewport(1);
+            let order = across(&layout.main, root);
+            let expected = match side {
+                Side::Left => [Pane::Toolbox, pane, v0, v1, Pane::Items],
+                _ => [Pane::Toolbox, v0, v1, pane, Pane::Items],
+            };
+            assert_eq!(order, expected, "{side:?}");
+            // The side columns keep their width, and the views 2 to 1.
+            for column in [Pane::Toolbox, Pane::Items] {
+                assert!((width(&layout, column) - 0.125).abs() < 1e-4, "{side:?}");
+            }
+            let (a, b) = (width(&layout, v0), width(&layout, v1));
+            assert!((a / b - 2.).abs() < 1e-3, "{side:?}: {a} {b}");
+            let views = if side == Side::Bottom { 0.75 } else { 0.5625 };
+            assert!((a + b - views).abs() < 1e-4, "{side:?}: {a} {b}");
         }
     }
 

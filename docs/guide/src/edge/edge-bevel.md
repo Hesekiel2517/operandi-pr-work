@@ -46,10 +46,10 @@
 | **Mitering Style** | Edge Bevel: how strips meet where three or more come together. **Default**: a rounded corner, its rows wrapping around in an even grid. **Neutral**: a rounded corner whose lines run straight up into it. **Uniform**: rows nest as smooth arches under a pointed arch. **Pinch**: rows meet in V seams under an arch pinched to a point. Needs **Segments** 2 or more. | Default |
 | **Parallel** | Edge Chamfer: keeps each new edge the offset away from the original edge, also where an edge you didn't select splits the flat surface at a corner. | — |
 | **Stop At Edge** | Edge Chamfer: the whole chamfer stops growing where the first of its new points meet on an edge between them, or where one reaches the end of its edge. A tight spot holds back every edge you selected; the **Offset** you typed stays as it is. In **Width** mode each point stops by itself. Off: points moving toward each other cross. | — |
-| **Auto Weld** | Edge Chamfer: merges new points that land on another point. Points that meet where the chamfer stops always merge. | — |
+| **Auto Weld** | Edge Bevel: the whole bevel stops growing where its new points first meet, or where one reaches the end of its edge, and the points that met become one. Bevel all the edges of a cube this way and each side closes to a single point. The **Inset** you typed stays as it is. Small rounds that close on the way don't stop the rest. Off: an **Inset** that passes the end of an edge is refused, and sides moving toward each other cross. Edge Chamfer: merges new points that land on another point; points that meet where the chamfer stops always merge. | Off |
 | **Edge End** | Edge Chamfer. **Profile**: an inner end keeps its point. **Triangle Fan**: it slides along the edge beyond and closes with triangles. | Profile |
 | **Boundary Extend** | Edge Chamfer: a selected open edge (one with a polygon on one side only) has no corner to cut, so it grows a strip of new polygons instead, in line with its polygon and as wide as the **Offset** (a little narrower in **Width** mode). **Segments** sets its rows; **Square** makes one row. Strips that meet at a corner join up. Off: open edges are left as they are. | On |
-| **Use Material**, **Material Name** | Gives the new polygons a material. | Off |
+| **Use Material**, **Material Name** | Gives the new polygons a material. Off: they take the material of the polygons beside the edge. With **Segments** 1, a new cylinder's rim takes the material of its cap; with more, half of the rows take each side's. Where three edges meet, each piece of the corner takes the material of the polygon nearest to it (Edge Chamfer with **Segments** 2 or 3, Edge Bevel with 2 or 4). | Off |
 
 The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't available yet.
 
@@ -57,9 +57,12 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 
 - On a scaled item, the distances you type are in the mesh's own units: 0.2 on an item scaled by 2 looks like 0.4 in the scene. Dragging still follows the pointer.
 - Where a bevelled loop turns a corner, every row turns it mitred, like a picture frame, whether the corner points out or in. A gentle turn makes the bevel a little narrower there; a square turn keeps the full width.
+- An edge you didn't select that only splits a flat side makes no difference at an outer corner of three or more bevelled edges: the corner is the same as on a whole side, and that edge now ends at it. This is for **Mitering Style** Default and rounded bevels. At other corners, such as those of a sunk shape, the new point slides along that edge, unless the bevel would then fold over itself. There, too, you get the whole side's corner.
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
-- Small rounded corners that a wide bevel would fold over close to a single point instead.
+- Small rounded corners that a wide bevel would fold over close to a single point instead. So do points packed closer together than the **Inset**, such as the corners of a letter cut in with a Boolean.
+- Edge Bevel also works at an edge three polygons share. The flat strip goes between two of them and the third one is cut back beside it. That takes **Segments** 1 and the other options at their starting values. Where the polygons on the edge itself face opposite ways, use **Flip** or **Align** first. Edge Chamfer can't work on such a mesh yet.
+- If a large flat side looks smeared after a bevel with **Segments** 2 or more, run **Recalculate Vertex Normals**: it makes the flat side shade flat again and keeps the bevel smooth.
 - The new polygons fill the space the two faces give up in the UV map. Where the edge is a UV seam, they stay joined to one of the faces and run a little past it, which can cover a neighbouring island if they are packed tight.
 
 - To make an open sheet or shell bigger, select its open edges and use Edge Chamfer: with **Boundary Extend** on, each one grows in line with its polygon and the corners stay joined. Edge Bevel can't work on open edges.

@@ -257,6 +257,28 @@ fn isolate_of_an_unselected_item_takes_it_alone_and_never_shows_what_eyes_hide()
     assert!(!drawn(&a, child) && !drawn(&a, one));
 }
 
+/// The view and clicks follow an isolate as it goes on and off, with
+/// nothing else changing: what they keep between frames is made anew.
+#[test]
+fn isolate_updates_the_view_and_clicks_at_once() {
+    let (mut a, ctx, cube, _, other, _) = family_and_two();
+    a.force_resident = true;
+    let seen = |a: &mut Operandi| {
+        draw(a, &ctx, SIZE, vec![]);
+        let through = (DVec3::new(0.3, 9., 0.2), DVec3::new(0.3, -9., 0.2));
+        let hits = a.pick_surface().segment_hits(through.0, through.1);
+        (
+            a.resident_cache.orbit_items.resident.contains(&cube),
+            hits.iter().any(|&(id, ..)| id == cube),
+        )
+    };
+    assert_eq!(seen(&mut a), (true, true));
+    click_eye(&mut a, &ctx, other, Modifiers::ALT);
+    assert_eq!(seen(&mut a), (false, false), "{}", a.status);
+    click_eye(&mut a, &ctx, other, Modifiers::ALT);
+    assert_eq!(seen(&mut a), (true, true), "{}", a.status);
+}
+
 #[test]
 fn an_eye_sweep_follows_the_preference() {
     for auto_hide in [true, false] {

@@ -163,6 +163,23 @@ pub struct ItemCommon {
     /// stays as it is. Native version 166.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<Box<crate::motion_blur::ItemMotion>>,
+    /// A mesh's points per sample time, played by a Point Cache Playback
+    /// row in its Mesh Stack (meshop_point_cache.rs). Kept here so every
+    /// item kind's constructor stays as it is. Scene feature
+    /// `embedded_point_cache`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_cache: Option<crate::meshops::meshop_point_cache::EmbeddedPointCache>,
+    /// On a mesh with Mesh Instances: a center edit leaves them where they
+    /// are, instead of moving their shape against it (center_pivot.rs). Kept
+    /// here so every item kind's constructor stays as it is. Scene feature
+    /// `instance_centers`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_copies_in_place: bool,
+    /// What a click on each of a mesh's command regions does
+    /// (command_regions.rs). Kept here so every item kind's constructor stays
+    /// as it is. Scene feature `command_regions`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command_regions: Vec<crate::scene_items::command_regions::CommandRegion>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {
@@ -205,6 +222,8 @@ pub enum ItemCommonEdit {
     StaticMesh(bool),
     /// A mesh's Render section motion blur rows (CP-27, CP-28).
     Motion(crate::motion_blur::ItemMotionEdit),
+    /// Keep Copies in Place, on a mesh with Mesh Instances (center_pivot.rs).
+    KeepCopies(bool),
 }
 
 impl ItemCommonEdit {
@@ -227,6 +246,7 @@ impl ItemCommonEdit {
             ItemCommonEdit::StaticMesh(true) => "Change Type to Static Mesh",
             ItemCommonEdit::StaticMesh(false) => "Change Type to Mesh",
             ItemCommonEdit::Motion(e) => e.label(),
+            ItemCommonEdit::KeepCopies(_) => "Keep Copies in Place",
         }
     }
 
@@ -293,6 +313,7 @@ impl ItemCommon {
             }
             ItemCommonEdit::Extra(e) => self.apply_extra(e)?,
             ItemCommonEdit::Motion(e) => self.motion = e.applied(self.motion.as_deref())?,
+            ItemCommonEdit::KeepCopies(on) => self.keep_copies_in_place = *on,
         }
         Ok(())
     }
@@ -354,6 +375,33 @@ impl Scene {
         }
     }
 
+    /// On an evaluated copy: turns `id`'s eye the way a link or modifier
+    /// set its Visible, so what it hides is hidden in renders and exports
+    /// too, not only in the 3D views. Only the driven value counts: Default
+    /// shows the item too, even when its own eye is off (RLN-Q03).
+    pub(crate) fn follow_driven_visible(&mut self, id: u64) {
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        match item.common.display.visible {
+            DisplayVisible::Default | DisplayVisible::Yes => {
+                (item.visible, item.hides_children) = (true, false);
+            }
+            DisplayVisible::No => (item.visible, item.hides_children) = (false, false),
+            DisplayVisible::NoHideChildren => {
+                (item.visible, item.hides_children) = (false, true);
+            }
+        }
+        self.animation.rig.driven_visible.insert(id);
+    }
+
+    /// Whether `item` stays drawn under `parent`, which a link or modifier
+    /// set to No (Hide Children): its own Visible is Yes (RLN-Q03).
+    fn stays_under(&self, item: &Item, parent: &Item) -> bool {
+        item.common.display.visible == DisplayVisible::Yes
+            && self.animation.rig.driven_visible.contains(&parent.id)
+    }
+
     /// Whether `item`'s eye shows it: its own eye is on and no ancestor's
     /// eye is "all off" (GV-01/02). A child under a hidden parent keeps its
     /// own `visible` flag; it is hidden through the parent.
@@ -409,7 +457,7 @@ impl Scene {
             let Some(p) = parent.and_then(|p| self.item(p)) else {
                 return false;
             };
-            if !p.visible && p.hides_children {
+            if !p.visible && p.hides_children && !self.stays_under(item, p) {
                 return true;
             }
             parent = p.parent;
@@ -426,7 +474,9 @@ impl Scene {
             let Some(p) = parent.and_then(|p| self.item(p)) else {
                 return false;
             };
-            if p.common.display.visible == DisplayVisible::NoHideChildren {
+            if p.common.display.visible == DisplayVisible::NoHideChildren
+                && !self.stays_under(item, p)
+            {
                 return true;
             }
             parent = p.parent;
@@ -508,6 +558,11 @@ impl Scene {
             }
             if matches!(edit, ItemCommonEdit::Motion(_)) && !self.items[index].is_mesh() {
                 return Err("Select a mesh item".into());
+            }
+            if matches!(edit, ItemCommonEdit::KeepCopies(_))
+                && !self.items[index].is_instance_source()
+            {
+                return Err("Select the mesh that the instances show".into());
             }
             let mut common = self.items[index].common.clone();
             common.apply(edit)?;

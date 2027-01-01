@@ -34,6 +34,8 @@ pub struct Parameters {
     pub shift: f64,
     /// Edge Relax's options besides Offset, which is `shift` (ER-10, ER-11).
     pub edge_relax: crate::edge_relax::EdgeRelaxOptions,
+    /// Offset Cut's options; its distance is `offset_cut.width`.
+    pub offset_cut: crate::offset_cut::OffsetCutSettings,
     /// Smart Inset's options; its distance is `smart_inset.offset`.
     pub smart_inset: crate::SmartInsetParameters,
     pub extent: DVec3,
@@ -166,6 +168,8 @@ pub struct Parameters {
     pub linear_align: crate::LinearAlignOptions,
     /// Bend's options.
     pub bend: crate::BendOptions,
+    /// DForm's options.
+    pub bend_box: crate::BendBoxOptions,
     /// The Symmetry Tool's options.
     pub symmetry_fix: crate::symmetry_fix::SymmetryFix,
     /// Loop Slice, Edge Slice and Polygon Slice options and cuts.
@@ -231,13 +235,14 @@ impl Default for Parameters {
             inset: 0.,
             shift: 0.,
             edge_relax: Default::default(),
+            offset_cut: Default::default(),
             smart_inset: Default::default(),
             extent: DVec3::ZERO,
             group_polygons: true,
             extrude_sides: 1,
             extrude_mode: Default::default(),
             extrude_uvs: Default::default(),
-            extrude_uv_map: Some("Texture".into()),
+            extrude_uv_map: Some(crate::user_defaults::texture_map()),
             extrude_uv_selected: true,
             delta: DVec3::ZERO,
             rotation_delta: DVec3::ZERO,
@@ -290,6 +295,7 @@ impl Default for Parameters {
             radial_align: Default::default(),
             linear_align: Default::default(),
             bend: Default::default(),
+            bend_box: Default::default(),
             symmetry_fix: Default::default(),
             slice: Default::default(),
             contour: Default::default(),

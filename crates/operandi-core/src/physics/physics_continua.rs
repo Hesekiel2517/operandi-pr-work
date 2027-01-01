@@ -27,6 +27,7 @@ use crate::physics_values::GivenValues;
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
 };
+pub use crate::physics_continua_melting::{ContinuumMelting, MeltingEdit};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene};
 
@@ -95,7 +96,8 @@ impl ContinuumKind {
         self.own_values().friction_angle
     }
     /// Whether it is a solid on the MPM solver (sand, snow, soil, jelly):
-    /// only those have a stiffness and a Poisson's ratio.
+    /// only those have a stiffness and a Poisson's ratio, and only those
+    /// can melt.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
@@ -230,6 +232,17 @@ pub struct ContinuumSettings {
     /// 202). The MPM types' is `density`.
     #[serde(skip_serializing_if = "is_water_density")]
     pub liquid_density: f64,
+    /// N/m (Liquid; oil on water about 0.03): where parts of the liquid
+    /// whose particles carry different `density` values meet, it pulls the
+    /// border between them smooth and round. 0 is none (PHYS-Q73).
+    #[serde(skip_serializing_if = "is_zero_tension")]
+    pub interface_tension: f64,
+    /// Seconds (Liquid): how readily parts of different `density` unmix,
+    /// the lighter drifting up through the mix and the heavier down. 0
+    /// keeps them mixed where they were stirred, as milk in coffee
+    /// (PHYS-Q73).
+    #[serde(skip_serializing_if = "is_zero_tension")]
+    pub separation: f64,
     /// Liquid: the mesh is a source, kept full of liquid from Keep Full
     /// Start to Keep Full End, and what leaves it at Velocity pours on: a
     /// tap or a nozzle (PHYS-Q61, `scene-features/keep_full.feature`). Off
@@ -293,6 +306,10 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// It melts when hot and sets when it cools
+    /// (`physics_continua_melting.rs`); MPM solids with the MLS method.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub melting: Option<ContinuumMelting>,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
     /// and the mesh only sets the domain
     /// (`scene-features/liquid_take.feature`).
@@ -377,6 +394,8 @@ impl Default for ContinuumSettings {
             reseed: true,
             surface_tension: 0.0,
             liquid_viscosity: 0.0,
+            interface_tension: 0.0,
+            separation: 0.0,
             liquid_density: WATER_DENSITY,
             keep_full: false,
             keep_full_start: None,
@@ -392,6 +411,7 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            melting: None,
             fill_mesh: true,
             take_from: None,
             take_by: String::new(),
@@ -512,6 +532,8 @@ pub enum ContinuumEdit {
     SurfaceTension(f64),
     LiquidViscosity(f64),
     LiquidDensity(f64),
+    InterfaceTension(f64),
+    Separation(f64),
     /// Liquid: the mesh is a source that stays full.
     KeepFull(bool),
     /// Liquid: the source's first and last frame (`None`: the solver's).
@@ -532,6 +554,11 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Melting on (the default melting settings when it had none) or off
+    /// (its settings go), and one melting setting
+    /// (`physics_continua_melting.rs`).
+    Melts(bool),
+    Melting(MeltingEdit),
     /// Liquid: start with the mesh full.
     FillMesh(bool),
     /// Liquid: the item whose elements it takes in, or `None`.
@@ -557,6 +584,8 @@ pub const MAX_POISSON_RATIO: f64 = 0.49;
 /// N/m: well past any real liquid (mercury is about 0.49); a guard
 /// against typos, not physics.
 pub const MAX_SURFACE_TENSION: f64 = 10.0;
+/// Seconds: the most Separation a liquid takes.
+pub const MAX_SEPARATION: f64 = 10.0;
 
 /// The deepest narrow band, voxels: the solver's own limit
 /// (`operandi_physics::MAX_NARROW_BAND`, checked where the adapter builds
@@ -609,6 +638,8 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
             ContinuumEdit::LiquidViscosity(_) => "Liquid Viscosity",
             ContinuumEdit::LiquidDensity(_) => "Liquid Density",
+            ContinuumEdit::InterfaceTension(_) => "Interface Tension",
+            ContinuumEdit::Separation(_) => "Separation",
             ContinuumEdit::KeepFull(_) => "Keep Full",
             ContinuumEdit::KeepFullStart(_) => "Keep Full Start",
             ContinuumEdit::KeepFullEnd(_) => "Keep Full End",
@@ -624,6 +655,8 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::Melts(_) => "Melts",
+            ContinuumEdit::Melting(m) => m.label(),
             ContinuumEdit::FillMesh(_) => "Fill Mesh",
             ContinuumEdit::TakeFrom(_) => "Take In From",
             ContinuumEdit::TakeBy(_) => "Take In by Value",
@@ -665,6 +698,10 @@ impl ContinuumEdit {
             ContinuumEdit::LiquidDensity(v) => {
                 between("Liquid Density", *v, MIN_LIQUID_DENSITY, MAX_LIQUID_DENSITY)
             }
+            ContinuumEdit::InterfaceTension(v) => {
+                between("Interface Tension", *v, 0.0, MAX_SURFACE_TENSION)
+            }
+            ContinuumEdit::Separation(v) => between("Separation", *v, 0.0, MAX_SEPARATION),
             ContinuumEdit::NarrowBand(v) if *v == 1 || *v > MAX_NARROW_BAND => Err(format!(
                 "Narrow Band must be 0 (off) or 2 to {}",
                 MAX_NARROW_BAND
@@ -693,6 +730,7 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ContinuumEdit::Melting(m) => m.check(),
             // A value rules set, as Emit From Elements reads.
             ContinuumEdit::TakeBy(name) if !name.is_empty() => {
                 crate::physics_values::check(name, None)
@@ -734,6 +772,8 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
             ContinuumEdit::LiquidViscosity(v) => c.liquid_viscosity = *v,
             ContinuumEdit::LiquidDensity(v) => c.liquid_density = *v,
+            ContinuumEdit::InterfaceTension(v) => c.interface_tension = *v,
+            ContinuumEdit::Separation(v) => c.separation = *v,
             ContinuumEdit::KeepFull(v) => c.keep_full = *v,
             ContinuumEdit::KeepFullStart(v) => c.keep_full_start = *v,
             ContinuumEdit::KeepFullEnd(v) => c.keep_full_end = *v,
@@ -749,6 +789,10 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::Melts(on) => {
+                c.melting = on.then(|| c.melting.unwrap_or_default());
+            }
+            ContinuumEdit::Melting(m) => m.apply(c.melting.get_or_insert_with(Default::default)),
             ContinuumEdit::FillMesh(v) => c.fill_mesh = *v,
             ContinuumEdit::TakeFrom(v) => c.take_from = *v,
             ContinuumEdit::TakeBy(v) => c.take_by = v.clone(),
@@ -831,4 +875,15 @@ pub(crate) fn has_jelly(scene: &Scene) -> bool {
         .continua()
         .filter_map(Item::continuum)
         .any(|c| c.kind == ContinuumKind::Jelly)
+}
+
+/// Whether the scene has a liquid with Interface Tension or Separation
+/// between parts of different density
+/// (`scene-features/liquid_interface.feature`): an older Operandi would
+/// leave the parts as they mix.
+pub(crate) fn has_liquid_interface(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.interface_tension != 0.0 || c.separation != 0.0)
 }

@@ -8,7 +8,7 @@
 ## How to use
 
 1. Make sure the mesh you want to work on is selected in the **Items list**.
-2. Click **Pen** in the **Draw** section of the **Create** tool tab.
+2. Click **Pen** in the **Draw** section of the **Main** tool tab.
 3. Click in the **3D view** to place each point. The polygon follows the
    points in the order you click them.
 4. **Shift**-click to start the next polygon.
@@ -20,7 +20,7 @@
 |---|---|---|
 | **Mode** | What a click does: **Add** points, **Edit** them, or **Delete** them. | Add |
 | **Type** | What the points make: **Polygon**, **Vertices**, **Subdivision**, **Polyline**, **Catmull-Clark** or **B-Spline**. (**Spline Patch** is greyed: not available yet.) | Polygon |
-| **Current Point** | Which point the Position fields edit. | the last one |
+| **Current Point** | Which point the Position fields edit. It's filled in the 3D view; the others are hollow. Click a point to make it current. | the last one |
 | **Position X**, **Y**, **Z** | The current point's position. | where you clicked |
 | **Flip Polygon** | Reverses the new polygons so they face the other way. | Off |
 | **Close** | Joins the last point back to the first (for **Polyline** and walls). | Off |

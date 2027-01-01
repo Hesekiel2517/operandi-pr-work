@@ -123,12 +123,18 @@ fn a_photometric_light_without_a_readable_file_is_a_plain_point() {
 
 #[test]
 fn lights_sharing_a_file_share_one_table_after_the_records() {
-    let (mut scene, light) = photometric(DOWNLIGHT, std::f64::consts::TAU, DVec3::ZERO);
+    // Its own copy: another test loading the same file between two lights
+    // makes the second one read it again, into a table of its own.
+    let path = std::env::temp_dir().join(format!("operandi-ies-shared-{}.ies", std::process::id()));
+    std::fs::copy(DOWNLIGHT, &path).unwrap();
+    let file = path.to_string_lossy();
+    let (mut scene, light) = photometric(&file, std::f64::consts::TAU, DVec3::ZERO);
     scene.add_light(light, Transform::default()).unwrap();
     scene
         .add_light(LightSettings::new(LightKind::Point), Transform::default())
         .unwrap();
     let shown = scene_lights(&scene);
+    std::fs::remove_file(&path).unwrap();
     assert_eq!(shown.len(), 3);
     let table_rows = shown[0].profile.as_ref().unwrap().rows.len();
     assert_eq!(rows_needed(&shown), table_rows);
@@ -158,6 +164,52 @@ fn reading_the_file_again_builds_a_new_table() {
     std::fs::remove_file(&path).unwrap();
     assert!((entry(&second, 90, 18) - 0.4).abs() < 1e-6);
     assert_ne!(first, second);
+}
+
+/// #2683: loading a changed file again by command shows the new pattern, as
+/// Browse... does.
+#[test]
+fn loading_a_file_again_by_command_reads_it_again() {
+    let path =
+        std::env::temp_dir().join(format!("operandi-ies-command-{}.ies", std::process::id()));
+    let shown = path.to_string_lossy().into_owned();
+    let mut a = crate::tests::box_app();
+    a.execute("item.create light.photometric");
+    let item = a.editor.scene.active().unwrap().id;
+    let line = format!("light.photometryFile filename:{{{shown}}} item:{item}");
+    let file = |edge: u32| {
+        format!(
+            "IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 2 1 1 2 0 0 0\n1 1 1\n0 90\n0\n1000 {edge}\n"
+        )
+    };
+    std::fs::write(&path, file(500)).unwrap();
+    a.execute(&line);
+    let first = super::viewport_ies::table(&shown).expect("the first file reads");
+    std::fs::write(&path, file(0)).unwrap();
+    a.execute(&line);
+    let second = super::viewport_ies::table(&shown).expect("the second file reads");
+    std::fs::remove_file(&path).ok();
+    assert!(first.rows != second.rows, "{}", a.status);
+}
+
+/// Browse... and the command leave the same scene.
+#[test]
+fn a_chosen_file_loads_like_the_command() {
+    let mut a = crate::tests::box_app();
+    a.execute("item.create light.photometric");
+    let item = a.editor.scene.active().unwrap().id;
+    let mut typed = a.editor.clone();
+    let file = std::path::absolute(DOWNLIGHT).unwrap();
+    a.photometry_chosen(item, file.clone());
+    assert_eq!(a.status, "Photometry file loaded");
+    let line = format!(
+        "light.photometryFile filename:{{{}}} item:{item}",
+        file.display()
+    );
+    operandi_core::command_line::run_line(&mut typed, &line)
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.editor.scene, typed.scene);
 }
 
 #[test]

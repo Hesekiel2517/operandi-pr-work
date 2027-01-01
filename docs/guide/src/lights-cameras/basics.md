@@ -1,4 +1,4 @@
-<!-- help-ids: light.temperature, light.mesh, environment.light, operandi.environment.loadImage ; template: tutorial ; since: 0.1.0 -->
+<!-- help-ids: light.temperature, light.mesh, light.photometryFile, environment.light, operandi.environment.loadImage ; template: tutorial ; since: 0.1.0 -->
 # Lights and cameras basics
 
 A new scene has one camera, one light and a sky. Press **5** for **Items** to
@@ -35,6 +35,24 @@ Select the camera and change **Focal Length** in **Properties**. It starts at
    Item** and choose **Camera**.
 2. Right-click it and choose **Set as Render Camera** to render through it.
 
+## Cut between cameras
+
+The render camera is a channel, so it can change over time:
+
+1. Click **Render** at the top of the Shader Tree. **Render Camera** is on its
+   **Frame** tab in **Properties**.
+2. Go to the first frame, pick a camera and click the light in front of
+   **Render Camera** to key it.
+3. Go to the frame of the cut and pick another camera. **Auto Key** keys it.
+
+Each key is a cut: the picture never moves from one camera to the next.
+Render Range follows the cuts, and so does a
+[playblast](../animation/playblast.md) through **Render Camera**.
+
+[Render passes](../rendering/render-passes.md) and
+[actions](../animation/actors-and-actions.md) can each store their own render
+camera.
+
 ## Add a light
 
 1. Click the arrow beside **Add Item**, open **Lights** and pick one.
@@ -65,6 +83,23 @@ point or spot light. For a directional light, raise **Spread Angle**.
 
 Click **Perspective** at the top of the view, open **Light** and pick yours. You
 now look out from the light, and it lights what you see.
+
+## Use a real lamp's light
+
+1. Add a **Photometric Light**.
+2. In **Properties**, next to **Photometry File**, click **Browse...** and pick
+   the lamp's IES file. Lamp makers offer them for download.
+
+The file also sets **Radiant Intensity**, **Width** and **Height**. A script does
+the same with a command:
+
+```
+light.photometryFile filename:{/lights/downlight.ies}
+```
+
+It loads the file into the selected light, or into the one you name with
+`item:`. The command uses the file where it is, even when **Browse...** would
+copy it into your project.
 
 ## Change the sky
 

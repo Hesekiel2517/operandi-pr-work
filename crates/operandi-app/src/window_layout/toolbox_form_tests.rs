@@ -22,9 +22,41 @@ pub(crate) fn button_by_line(a: &Operandi, line: &str) -> Rect {
     })
 }
 
+/// Opens the list of the Main tab's button that `line` is behind, when
+/// it isn't on the tab itself.
+fn open_list_with(a: &mut Operandi, ctx: &Context, line: &str) {
+    let (button, key) = match line {
+        "Ellipsoid" => ("Sphere", PointerButton::Secondary),
+        "Paste Tool" => ("Paste Selection", PointerButton::Secondary),
+        "Ruler" => ("menu:Measure", PointerButton::Primary),
+        "Item Merge" => ("menu:Clean Up", PointerButton::Primary),
+        _ => return,
+    };
+    if a.shown_category() != Some(toolbox::Category::Create) {
+        return;
+    }
+    let at = button_by_line(a, button).center();
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        pressed,
+        modifiers: Modifiers::NONE,
+        button: key,
+    };
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(a, ctx, SIZE, vec![press(true), press(false)]);
+    draw(a, ctx, SIZE, vec![]);
+    draw(a, ctx, SIZE, vec![]);
+}
+
 /// Clicks the form button that runs `line`, with `mods` held.
 pub(crate) fn click_line(a: &mut Operandi, ctx: &Context, line: &str, mods: Modifiers) {
-    let at = button_by_line(a, line).center();
+    open_list_with(a, ctx, line);
+    let at = a
+        .form_rects
+        .get(&format!("hold-row:{line}"))
+        .copied()
+        .unwrap_or_else(|| button_by_line(a, line))
+        .center();
     draw_held(a, ctx, SIZE, vec![Event::PointerMoved(at)], mods);
     draw_held(
         a,
@@ -271,6 +303,12 @@ fn shipped_forms_read_and_every_line_is_a_command() {
                         widgets.contains(&w.as_str()),
                         "{id}: widget {w} isn't listed"
                     );
+                    continue;
+                }
+                // The Layouts pie has no file: it is made from the starred
+                // layouts as the app runs (`pie_named`).
+                Item::Missing(m) if m == crate::pie_menu::LAYOUTS => {
+                    assert!(a.pie_named(&m).is_some(), "{id}: no pie {m}");
                     continue;
                 }
                 Item::Missing(m) => panic!("{id}: no form {m}"),
@@ -1327,7 +1365,7 @@ fn sculpt_tab_rows_run_and_light_from_their_commands() {
     assert!(a.line_state("sculpt.remesh").unwrap().on);
 }
 
-/// Batch 7: the Create tab's unit-primitive lines add 1 m primitives as one
+/// Batch 7: the Main tab's unit-primitive lines add 1 m primitives as one
 /// undo step each, into the mesh (Unit) or as a new item (New Unit).
 #[test]
 fn unit_primitive_lines_add_one_undo_step_each() {
@@ -1447,7 +1485,7 @@ fn columns_and_binding_placeholders() {
     );
 }
 
-/// Batch 7: the Create tab's cells light from their commands, and Merge
+/// Batch 7: the Main tab's cells light from their commands, and Merge
 /// with one mesh selected says what it needs instead of running.
 #[test]
 fn create_tab_cells_light_and_merge_explains() {
@@ -1465,6 +1503,9 @@ fn create_tab_cells_light_and_merge_explains() {
         a.drop_utility();
         a.drop_draw();
     }
+    // Merge is under Clean Up in Items mode.
+    a.run(Command::Mode(Mode::Item));
+    draw(&mut a, &ctx, SIZE, vec![]);
     let undo = a.editor.history.undo.len();
     click_line(&mut a, &ctx, "Item Merge", Modifiers::NONE);
     assert_eq!(a.editor.history.undo.len(), undo);
@@ -1523,6 +1564,84 @@ fn duplicate_tab_instance_rows_grey_and_run() {
     assert_eq!(a.editor.scene.item(copy).unwrap().instance_of, None);
     a.execute("undo");
     assert_eq!(a.editor.scene.instance_source(copy), Some(other));
+}
+
+// Propagate kit port: the two buttons under Instances grey until the
+// selection has a source picked last and something to work on, then run
+// their commands as one undo step each.
+#[test]
+fn duplicate_tab_propagate_and_replace_rows_grey_and_run() {
+    let ctx = Context::default();
+    let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+    let why = |a: &Operandi, line: &str| a.line_state(line).unwrap().unavailable;
+    let source = a.editor.scene.items[0].id;
+    a.run(Command::NewMesh);
+    let target = a.editor.scene.selection.item.unwrap();
+    a.run(Command::SelectItem(Some(source)));
+    for line in ["item.propagate", "item.replaceWithInstance"] {
+        assert!(why(&a, line).is_some(), "{line} with only a source");
+    }
+    // The first id is the item picked last: the source.
+    a.run(Command::SelectItems(vec![source, target]));
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "item.propagate", Modifiers::NONE);
+    let copy = a.editor.scene.selection.item.unwrap();
+    assert_eq!(a.editor.scene.instance_source(copy), Some(source));
+    a.execute("undo");
+    assert!(a.editor.scene.item(copy).is_none());
+    a.run(Command::SelectItems(vec![source, target]));
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "item.replaceWithInstance", Modifiers::NONE);
+    assert!(a.editor.scene.item(target).is_none(), "{}", a.status);
+    let made = a.editor.scene.selection.item.unwrap();
+    assert_eq!(a.editor.scene.instance_source(made), Some(source));
+}
+
+/// PKT-Q10: a mesh's Keep Copies in Place row shows once it has an instance,
+/// and a click sets it as one undo step.
+#[test]
+fn keep_copies_in_place_shows_on_a_mesh_with_instances() {
+    let ctx = Context::default();
+    let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+    let source = a.editor.scene.items[0].id;
+    let row = |a: &mut Operandi, events: Vec<egui::Event>| {
+        let item = a.editor.scene.item(source).unwrap().clone();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240., 120.))),
+            events,
+            ..Default::default()
+        };
+        let mut rect = Rect::NOTHING;
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                rect = ui.scope(|ui| a.keep_copies_row(ui, &item)).response.rect;
+            });
+        });
+        rect
+    };
+    assert_eq!(row(&mut a, vec![]).height(), 0., "no instances, no row");
+    a.run(Command::NewMesh);
+    let target = a.editor.scene.selection.item.unwrap();
+    a.run(Command::SelectItems(vec![source, target]));
+    a.execute("item.replaceWithInstance");
+    let steps = a.editor.history.undo.len();
+    let at = row(&mut a, vec![]).center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    row(&mut a, vec![egui::Event::PointerMoved(at), press(true)]);
+    row(&mut a, vec![press(false)]);
+    let on = |a: &Operandi| {
+        let item = a.editor.scene.item(source).unwrap();
+        item.common.keep_copies_in_place
+    };
+    assert!(on(&a), "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.execute("undo");
+    assert!(!on(&a));
 }
 
 // UIC-160/223: the Create buttons use the ordinary command and show its active state.
@@ -1672,5 +1791,27 @@ fn brush_vertex_maps_use_dedicated_art_in_both_themes() {
                 "{slug} at {px}px"
             );
         }
+    }
+}
+
+/// #1907: Instance sits with Duplicate on the Duplicate tab and brings the
+/// children; held Alt, it leaves them out.
+#[test]
+fn duplicate_tab_instance_button_brings_children_and_alt_leaves_them() {
+    let ctx = Context::default();
+    for (modifiers, new_items) in [(Modifiers::NONE, 2), (Modifiers::ALT, 1)] {
+        let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+        let parent = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let child = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(child).unwrap().parent = Some(parent);
+        a.run(Command::SelectItem(Some(parent)));
+        draw(&mut a, &ctx, TALL, vec![]);
+        let before = a.editor.scene.items.len();
+        click_tall(&mut a, &ctx, "Instance", modifiers);
+        let scene = &a.editor.scene;
+        assert_eq!(scene.items.len(), before + new_items, "{}", a.status);
+        let copy = scene.selection.item.unwrap();
+        assert_eq!(scene.instance_source(copy), Some(parent));
     }
 }

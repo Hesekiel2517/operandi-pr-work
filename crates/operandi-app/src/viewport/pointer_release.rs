@@ -86,13 +86,47 @@ impl Operandi {
             ui.ctx().request_repaint();
             return;
         }
+        let right_click = button == PointerButton::Secondary
+            && g.modifiers.is_none()
+            && g.start == g.last
+            && g.start == pos;
         self.finish_gesture(ui, r, pos, button, g);
+        if right_click {
+            self.right_click_placed_tool(pos, r);
+        }
         // The press is over: the next change is a new tweak.
         self.release_pointer();
         self.snap_session = Default::default();
         self.snap_marker = None;
         self.snap_reticle = None;
         self.i2_gesture_ticket = None;
+    }
+
+    /// A plain left click without a drag, for the tools that take one.
+    fn finish_still_click(
+        &mut self,
+        g: &input::Navigation,
+        button: PointerButton,
+        pos: Pos2,
+        r: Rect,
+    ) {
+        let still = |p: Pos2| g.start.distance(p) < click_finish::CLICK_SLOP;
+        let plain = button == PointerButton::Primary && g.modifiers.is_none();
+        if !(plain && still(pos) && still(g.last)) {
+            return;
+        }
+        match &g.kind {
+            // RAC-02: a still left click with Radial Align places its
+            // handles.
+            input::GestureKind::Handle(axis, _, Tool::RadialAlign) if is_off_handle(*axis) => {
+                self.radial_align_click();
+            }
+            input::GestureKind::DeformBox(drag) => self.bend_box_click(drag, g.start, r),
+            // UIC-78: a plain click (no drag) finishes a numeric session
+            // that waits for Apply.
+            input::GestureKind::Numeric(drag) => self.click_finish_numeric(drag),
+            _ => {}
+        }
     }
 
     /// The released gesture's last step: its final move, then what its
@@ -126,8 +160,8 @@ impl Operandi {
             path.push(pos);
             if g.start.distance(pos) < 1. && path.iter().all(|p| p.distance(g.start) < 1.) {
                 self.run(Command::EndSelection { cancel: true });
-                if !*middle && !self.mouse_region_click(g.start, r) {
-                    self.selection_context_requested = true;
+                if !*middle {
+                    self.still_right_click(g.start, r, g.modifiers);
                 }
             } else {
                 self.finish_lasso(path, *middle, g.modifiers, r);
@@ -144,26 +178,7 @@ impl Operandi {
             self.gesture_move(&g, pos, r);
         }
         ui.ctx().request_repaint();
-        // PF-11a: a still left click with Radial Align sets its centre.
-        if let input::GestureKind::Handle(axis, _, Tool::RadialAlign) = g.kind
-            && is_off_handle(axis)
-            && button == PointerButton::Primary
-            && g.modifiers.is_none()
-            && g.start.distance(pos) < click_finish::CLICK_SLOP
-            && g.start.distance(g.last) < click_finish::CLICK_SLOP
-        {
-            self.radial_align_click(g.start, r);
-        }
-        // UIC-78: a plain click (no drag) finishes a numeric
-        // session that waits for Apply.
-        if let input::GestureKind::Numeric(drag) = &g.kind
-            && button == PointerButton::Primary
-            && g.modifiers.is_none()
-            && g.start.distance(pos) < click_finish::CLICK_SLOP
-            && g.start.distance(g.last) < click_finish::CLICK_SLOP
-        {
-            self.click_finish_numeric(drag);
-        }
+        self.finish_still_click(&g, button, pos, r);
         if let input::GestureKind::Utility(drag) = &g.kind {
             self.utility_release(drag, pos, r);
         }

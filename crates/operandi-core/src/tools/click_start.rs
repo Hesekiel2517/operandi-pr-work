@@ -130,7 +130,16 @@ impl Editor {
                 Some(Ok(()))
             }
             Command::Apply => Some(self.apply_armed()),
-            Command::ToolClick { point, plane } => Some(self.first_click(*point, *plane)),
+            Command::ToolClick { point, plane } => {
+                // What the click shows is the tool's first own undo step.
+                let (task, serial) = (self.tweak_session(), self.history.history_serial);
+                let start = self.tweak_before(cmd);
+                let result = self.first_click(*point, *plane);
+                if result.is_ok() {
+                    self.track_tweak(true, start, task, serial, false);
+                }
+                Some(result)
+            }
             // CS-22: nothing was shown, so Drop and Cancel change nothing;
             // the tool's own drop still keeps its values for next time.
             Command::Drop | Command::Cancel => {
@@ -311,6 +320,17 @@ impl Editor {
         // next tool can scale them in at once.
         if tool == Tool::EdgeExtend {
             staged.session.extend_from_click = true;
+        }
+        // RAC-02, RAC-13: Radial Align's handles start at the selection's
+        // own centre, not at the click; a Center or Radius set before is
+        // dropped for the selection's own values.
+        if tool == Tool::RadialAlign
+            && let Some(live) = staged.session.live.as_mut()
+            && live.params.uv.is_none()
+            && let Some(center) = crate::deform_finish::radial_start_center(&live.base)
+        {
+            live.params.hands_on.radial_center = Some(center);
+            live.params.radial_align.radius = 0.;
         }
         // CS-13: Linear and Radial falloffs were fitted to the target when
         // the tool was picked (TP-17); the target hasn't changed since.

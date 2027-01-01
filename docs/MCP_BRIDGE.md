@@ -68,7 +68,8 @@ target/debug/operandi-mcp --kits [DATA_FOLDER]
   Kit Manager. Their commands, Mesh Stack steps, channel drivers, timers,
   `start` and `stop` run. Tools, widgets and item drawings need the window.
 - From kits of API 1 to 3 it takes commands made of command lines, importers,
-  item kinds and materials. `[python]` parts and renderers aren't started.
+  item kinds, materials and renderers. A `[python]` part starts only if its
+  kit has a renderer that runs a `command`, which `render` then uses.
 - What kits print, and why one didn't start, goes to stderr.
 - It is off unless asked for, so a recipe gives the same result on every
   machine. Nothing in the session can approve a kit.
@@ -200,11 +201,11 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `command_run` | one-shot commands (poly.*, edge.*, vert.*, item.*, symmetry.set, select.symmetrical, smoothing.set); an argument the command doesn't take is an error | the matching `Command` variant |
 | `command_help` | a short list of every command; `command` gives one's arguments: name, type, unit, default (below); `find` gives every command with those words, at most 20 in full; `command` also takes a Mesh Operation type (`curve.sweep`) or a selection operation type (`operandi.edgeAngle.selop`) and answers its values, units and defaults (`command_help_types.rs`) | `crates/operandi-mcp/src/commands.rs` |
 | `primitive_add` | Cube, Sphere, Cylinder, Cone, Ellipsoid, Torus, Capsule, Arc or Tube (any case) on the active mesh from the tool's Reset values plus the given settings; `position` is the centre in **world space** (below), e.g. `{"shape": "torus", "params": {"ring_radius": 1, "sides": 32}}` or `{"shape": "tube", "params": {"points": [[0,0,0],[0,1,0]]}}`; one undo step | Cube/Sphere/Cylinder: `Activate` → `Preview` → `Apply` → `Drop`; others `ArmCone`/`ArmEllipsoid`/`ArmShape` → `Configure…` → `Apply` → `Drop` |
-| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's counts, `evaluated` after its Mesh Stack and `smoothed` with its smoothed polygons refined (`view_faces`, `render_faces`), its subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, override, at most 10,000), each with its unit | reads `Scene` |
+| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's counts, `evaluated` after its Mesh Stack and `smoothed` with its smoothed polygons refined (`view_faces`, `render_faces`), its subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, shading random, its point's time offset and speed, colour and named attributes when it has them, override, at most 10,000), each with its unit | reads `Scene` |
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect (textures, shaders and outputs), eye, group tag, material); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
-| `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
-| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
+| `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model (Operandi's, or a kit's as `<kit id>.<name>`), name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
+| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (a scene image's name or id, or a PNG/JPEG path; a file of a loaded image sequence is the sequence), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
 | `subdivision_set` | make polygons `polygon_type` (face, subdivision or catmull_clark) whatever they were, or Shift+Tab / Tab (`toggle`: subdivision or catmull_clark), on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
 | `camera_set` / `light_set` | camera or light properties, one undo step | `EditCamera` / `EditLight` (the panels' edits), `SetRenderCamera` |
 | `environment_set` | the environment (Shader Tree > Environments): type, zenith/sky/ground/nadir colours, exponents, haze, intensity, visibility, fog (stored; not rendered yet) and `image` (an HDRI, as Load Image…); default the top environment, made when there is none; one undo step "Environment Properties"; answers the environment as `item_get` reports it (`item_get` on an environment item gives the same `environment` block) | `item.channel` on the environment and its Environment Material, `SetEnvironmentImage` |
@@ -235,8 +236,8 @@ radians, Scale `delta` is factors; Extrude uses `extent`, Bevel `inset` and
 ignored, so a recipe can't silently run with defaults. The transform
 tools' own options go in `transform_options`: `translate`, `rotate` and
 `scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
-the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
-and `radial_handle`...); an option the tool doesn't have is refused.
+the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's
+`radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
 on; `params` holds the tool's own values by key. A kit tool that reacts to
@@ -371,9 +372,19 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.actionCenter.query`** — Read the Action Center as JSON: name (the menu's name, or null for a mixed pair), center_mode, axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes as world directions), and groups [{item, center, axes}], one per piece that moves about its own centre (Local) or per item in Items mode. With a transform tool open these are that tool's; otherwise the ones Move would start with. With nothing to act on, center and axes are null and reason says why. No arguments.
 - **`operandi.falloff.weights`** — Read the whole falloff stack's weight for every point of a mesh, in point order, or null with no falloff.
   - `item` (integer): The mesh; the active one when left out.
-- **`operandi.symmetry.query`** — Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre) and topology. No arguments.
+- **`operandi.symmetry.query`** — Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre), topology and join_at_center (dragged pairs join at the plane). No arguments.
 - **`poly.setPart`** — Set the Part tag of the selected polygons.
   - `name` (string, required): Part name.
+- **`poly.setSmooth`** — Set the smoothing group of the selected polygons; empty removes it.
+  - `name` (string, required): The group's characters, e.g. "AB".
+- **`poly.smgp`** — Add or remove smoothing group characters on the selected polygons.
+  - `smgp` (string, required): The characters.
+  - `mode` (string): "toggle" (default), "set", "add" or "remove".
+  - `set` (boolean): Accepted for ported scripts; does nothing.
+- **`select.smgp`** — Select polygons by smoothing group.
+  - `mode` (string): "set" (default), "add", "remove" or "expand".
+  - `smgp` (string): The characters; empty: polygons without a group.
+  - `exact` (boolean): Exactly these characters. Default false.
 - **`uv.unwrap`** — UV Unwrap of the visible polygons of every selected mesh into the UV map (one-shot for now); unnamed attributes keep the last values. Selected edges are seams in Edges mode only. A closed shape with no seam comes out as one island per polygon.
   - `iter` (integer): 0 keeps the Initial Projection (default 100).
   - `gaps` (number): Relative Gap Size, 0-1 (default 0.2).
@@ -432,7 +443,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `newName` (string): The new map's name (with writeNew).
   - `bestrot` (boolean): Find Best Box Rotation.
 - **`operandi.uvMap.select`** — Select a UV map of the active mesh (the UV view, the UV tools and Unwrap use it), one undo step.
-  - `name` (string, required): The map's name.
+  - `name` (string): The map's name; left out, no UV map is selected.
 - **`operandi.uvMap.rename`** — Rename a UV map of the active mesh, one undo step.
   - `name` (string, required): The map's name now.
   - `newName` (string, required): Its new name.
@@ -553,6 +564,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `keepMaps` (boolean): Operandi only: weight and colour maps carry over (default true).
   - `vertNormals` (boolean): Operandi only: smooth shade the result (default true).
 - **`operandi.multires.subdivide`** — Add a multiresolution level above the top one (Catmull-Clark) and step to it; the first one makes the mesh multiresolution, with its current shape as the base. One undo step.
+  - `levels` (integer): How many levels to add at once (default 1).
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.level`** — Step a multiresolution mesh to level (0 = base), or step:up / step:down. Detail sculpted at higher levels rides along on changes made at lower ones. One undo step.
   - `level` (integer): The level to show, 0 (the base) up to the top.
@@ -561,6 +573,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.multires.deleteHigher`** — Delete the multiresolution levels above the current one (at the base, the mesh becomes plain again). One undo step.
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.apply`** — Keep the mesh as it is at its current level as a plain mesh, dropping the base and the other levels. One undo step.
+  - `item` (integer): The mesh item (default the active one).
+- **`operandi.multires.off`** — Go back to a multiresolution mesh's base as a plain mesh, dropping every level and the detail sculpted on it (operandi.multires.apply keeps the current shape instead). One undo step.
   - `item` (integer): The mesh item (default the active one).
 - **`operandi.multires.query`** — Read a mesh's multiresolution state as JSON: multiresolution (bool), level, levels, polygons per level (base first) and in_step (false once the mesh's polygons changed under it).
   - `item` (integer): The mesh item (default the active one).
@@ -593,11 +607,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `removeDisconnected` (boolean): Drop small loose pieces (default false).
   - `threshold` (number): With removeDisconnected: smallest piece kept, as a share of the biggest, 0-1 (default 1).
   - `vertNormals` (boolean): Smooth shade the result (default true).
-- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25); the drivers are untouched.
-  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add.
+- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25), which are untouched; unionAll joins the mesh's own overlapping pieces instead, and every other selected mesh, into the one picked first.
+  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add, 4 unionAll (no driver).
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.
+  - `closeHoles` (boolean): Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.
 - **`poly.solidDrill`** — Solid Drill: cut the active mesh's polygons with a closed driver (DRILL-06); no driver faces are added.
   - `mode` (integer|string, required): 0 core, 1 tunnel, 2 stencil, 3 slice (or the word).
   - `material` (string): Stencil's material for the inside pieces; default Stencil, created if missing.
@@ -836,6 +851,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
   - `matrices` (string): Which scatters carry their copies' world rows: all (default), none, or scatter ids ("<replicator>|<source>"), comma-separated.
   - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
+  - `job` (string): The id in a kit render job's job.json: the scene as it was when that frame started, whatever changed since (only while it renders).
   - `transforms` (boolean): Only where things are: camera, lights and meshes {id, visible, world}, without evaluating materials, geometry or the environment.
 - **`operandi.itemGroup.add`** — Add items to an item group by name (item_query.rs), making it when missing, as the Groups panel does.
   - `name` (string, required): The item group's name.
@@ -865,6 +881,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`item.instanceSource`** — Make the selected instances (or items:) instances of another mesh. The new source is item: or the last-picked item; an instance given as the source stands for its own source, so there are no chains. Selected items that aren't instances are left alone. Refused when the source isn't a mesh or nothing would change.
   - `item` (item reference): The new source mesh (default the last-picked item).
   - `items` (string): Instance ids, comma-separated (default the other selected items).
+- **`item.propagate`** — Copy the source (item: or the last-picked item) to every other selected item: each copy takes that item's world position and rotation, keeps the source's scale, and goes under that item's parent right after it. mode instance makes Mesh Instances of a mesh source (other items are copied); mode copy copies the source with all its children. group true puts the copies under a new Group Locator.
+  - `item` (item reference): The source (default the last-picked item).
+  - `mode` (string): instance (default) or copy.
+  - `group` (boolean): Put the copies under a new Group Locator named after the source (default false).
+- **`item.propagateChildren`** — Copy the children of the host (item: or the last-picked item) under every other selected item, keeping their local transforms. Mesh children become Mesh Instances. Refused when the host has no children.
+  - `item` (item reference): The item whose children are copied (default the last-picked item).
+- **`item.replaceWithInstance`** — Replace the selected items with Mesh Instances of the mesh (item: or the last-picked item). Each instance takes the replaced item's name, place in the Items list, parent, children and world position, rotation and scale. Group Locators, ancestors of the mesh and its own instances are left alone.
+  - `item` (item reference): The mesh to instance (default the last-picked item).
 - **`item.instanceToMesh`** — Make each selected instance (or items:) an independent mesh: it keeps its id, name, parent, place among its siblings, visibility, transform and polygon materials, and holds its own copy of the source's mesh. The source and its other instances are untouched. Items that aren't instances are ignored; refused when none is an instance. The converted items end up last in the selection.
   - `items` (string): Item ids, comma-separated (default the selected items).
 - **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
@@ -938,6 +962,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`deformer.stash`** — Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.
   - `deformer` (string): The Stash step, op:<item>:<op>; default the selected one.
   - `clear` (boolean): Forget the stored mesh; default false.
+- **`operandi.meshStack.end`** — End a mesh item's Mesh Stack at one of its steps, as wiring that step into the stack's mesh output does: the steps after it keep their order and settings but aren't evaluated. Ending it at the last step turns them all on again; step:base turns them all off. One undo step.
+  - `item` (integer, required): The mesh item whose stack it is.
+  - `step` (string, required): The step's id (op:<op>), or base.
 - **`operandi.meshStack.place`** — Place nodes on a mesh item's Mesh Stack graph level (stack:<item>), saved with the stack: base, result, op:<id>, sel:<id>, falloff:<id> or item:<id>, each key@x/y as drawn. forget drops nodes' places (a selection or falloff node no step uses leaves the level). Layout only, never the result. One undo step.
   - `item` (integer, required): The mesh item whose stack it is.
   - `place` (string): Places, key@x/y,... (op:3@120/40).
@@ -1055,6 +1082,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`symmetry.set`** — Set modelling symmetry.
   - `axis` (string): "off" (default), "x", "y" or "z".
   - `offset` (number): Symmetry plane offset along the axis, metres; default 0.
+  - `join_at_center` (boolean): Dragged points stop at the symmetry plane, and mirrored pairs that meet there join on release; left out, it stays as it was.
 - **`select.symmetrical`** — Add the symmetrical counterparts of the selection. No arguments.
 - **`operandi.cloud.set`** — Set Point Cloud: mesh item (default the active item) becomes a points-only cloud, as the Replica tools make: points place the copies' pivots (item space, metres), rotations (XYZ angles in radians, as item rotations) and scales (factors; one number is a uniform scale) go in the cloud's Replica Rotation and Replica Scale maps, one per point. Each point's instance id is its index, so rewriting a cloud with as many points keeps every copy's random values. Point a Replicator's Point Source at the item (operandi.replicator.set) to place copies there. One undo step; a list of the wrong length or a value that isn't finite is refused and nothing changes.
   - `item` (integer): Mesh item id; default the active item.
@@ -1065,10 +1093,25 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.generator.freeze`** — Makes a mesh with one point per point and its attributes as vertex maps; every Instancer and operator that read the item reads the mesh instead.
+  - `item` (integer, required): The item ID.
+- **`operandi.pointOp.move`** — Swaps the operator with its neighbour in the instancer's chain; up is towards the Instancer.
+  - `item` (integer, required): The item ID.
+  - `instancer` (integer, required): The Instancer whose stack it is.
+  - `direction` (string, required): up or down.
+- **`operandi.pointOp.remove`** — Every item that read the operator reads its input instead.
+  - `item` (integer, required): The item ID.
+- **`operandi.pointOp.set`** — Sets input item ID, enabled, strength in percent, seed and kind (transform or shade with their settings, a shade with its mode).
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
+  - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
 - **`operandi.pushApart.set`** — Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.replicator.addOperator`** — Makes a Point Transform or Point Shade that reads the Instancer's Point Source and becomes its new Point Source.
+  - `item` (integer, required): The item ID.
+  - `type` (string, required): transform or shade.
 - **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
   - `item` (integer, required): The item ID.
   - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
@@ -1080,6 +1123,103 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`rename.rename`** — Gives every selected item a name; the second and later ones get (2), (3) and so on.
+  - `name` (string, required): The new name.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.searchAndReplace`** — Replaces a piece of text everywhere it occurs in the selected items' names.
+  - `search` (string, required): The text to look for, as typed; no patterns.
+  - `replace` (string): What to put there; left out, the text is taken out.
+  - `ignoreCase` (boolean): Capitals make no difference; default false.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.addNumericSuffix`** — Adds a number to the end of the selected items' names, counting up in the order they were selected.
+  - `separator` (string): Goes before the number; default _.
+  - `startIndex` (signed integer): The first number; default 0, and below 0 counts from 0.
+  - `minimumLength` (integer): Shorter numbers get zeros in front, up to 64; default 1.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.addPrefixSuffix`** — Adds text to the start or the end of the selected items' names.
+  - `string` (string, required): The text to add.
+  - `separator` (string): Goes between the text and the name; default nothing.
+  - `prefixOrSuffix` (string): prefix (the start) or suffix (the end, the default).
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.stripCharacters`** — Takes characters off the start or the end of the selected items' names; one always stays.
+  - `startOrEnd` (string): start or end (the default).
+  - `count` (signed integer): How many; default 1, and below 1 works like 1.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.toLower`** — Turns the selected items' names into lower case.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.toUpper`** — Turns the selected items' names into upper case.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`rename.removeWhitespace`** — Takes every space out of the selected items' names.
+  - `type` (string): What to rename: item, the default. File paths and vertex maps can't be renamed this way yet.
+  - `subType` (string): Accepted and not used.
+  - `layers` (array of integers): Shader Tree layers to rename as well as the selected items (Operandi's own argument).
+- **`item.addDeformer`** — Add a deformer step on top of the Mesh Stack of every selected mesh, driven by one new effector item, which is selected afterwards. A selected weight map limits it; selected polygons don't. morphDeform uses the picked morph map and has no effector.
+  - `type` (string, required): rotation, deform.bend, deform.vortex (Twist), deform.magnet or morphDeform.
+  - `mesh` (boolean): Accepted and not used.
+  - `category` (string): Accepted and not used.
+- **`weightMap.addDeformer`** — Add a Transform Effector step on top of the Mesh Stack of every selected mesh, driven by one new effector item, which is selected afterwards. A selected weight map limits it; without one it moves the whole mesh. No arguments.
+- **`deform.lattice.create`** — Add a Lattice step on top of the selected mesh's Mesh Stack, with its effector item and its control points, which are locators under it.
+  - `divX` (integer): Parts along X, 1 to 15; default 2. There is one more control point than parts.
+  - `divY` (integer): Parts along Y, 1 to 15; default 4.
+  - `divZ` (integer): Parts along Z, 1 to 15; default 2.
+  - `autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.
+  - `parent` (string): The item the lattice goes under, by id, or none; default the mesh.
+  - `mesh` (string): Not supported: select the mesh instead.
+- **`deform.crvConst.create`** — Add a Curve Constraint step on top of the selected mesh's Mesh Stack: every point within Threshold (1 m) moves toward the nearest place on the curve, less the farther it is.
+  - `curve` (string, required): The mesh item that holds the curve, by id, or none for the selected mesh's own curves.
+- **`deform.wrap.create`** — Add a Mesh Wrap step on top of the selected mesh's Mesh Stack: moving the points of the cage mesh bends the mesh inside it. The cage must be a closed mesh whose polygons all face the same way, and it is fitted as it is now.
+  - `cage` (string, required): The cage mesh item, by id.
+  - `level` (integer): 1 to 6. Accepted and not used: the result is always exact.
+- **`deform.spline.create`** — Add a Spline Nodes step on top of the selected mesh's Mesh Stack, with a row of node items around the world's origin. Moving a node bends the mesh; in Setup mode it moves the node's setup place instead.
+  - `useMesh` (boolean): True: a node on each point of the selected mesh's first curve; number, axis and length aren't used.
+  - `restMesh` (boolean): Not supported yet.
+  - `number` (integer): How many nodes, 2 to 100.
+  - `axis` (string): x, y or z: the world axis they are laid out on.
+  - `length` (number): From the first node to the last, in meters.
+  - `mesh` (string): Not supported: select the mesh instead.
+- **`deform.bezier.create`** — Add a Bezier Nodes step on top of the selected mesh's Mesh Stack: as deform.spline.create, but each node item also has an incoming and an outgoing tangent (user channels inTangent and outTangent) and a break channel. With break off the outgoing tangent mirrors the incoming one.
+  - `useMesh` (boolean): True: a node on each point of the selected mesh's first curve; number, axis and length aren't used.
+  - `restMesh` (boolean): Not supported yet.
+  - `number` (integer): How many nodes, 2 to 100.
+  - `axis` (string): x, y or z: the world axis they are laid out on.
+  - `length` (number): From the first node to the last, in meters.
+  - `mesh` (string): Not supported: select the mesh instead.
+- **`poly.pcrAssign`** — Make the selected polygons a command region, out of any other region they were in. Give it an item, a command or both. The command can be anything Undo takes back, a tool or a view change.
+  - `name` (string, required): The region's name.
+  - `selItem` (string): The item a click selects, by id.
+  - `cmd` (string): The command line a click runs.
+  - `color` (string): Red, green and blue from 0 to 1; default 0.5 1 0.5.
+- **`poly.pcrName`** — Rename the command region the selected polygons are in; its other polygons go along.
+  - `name` (string, required): The region's name.
+- **`poly.pcrItemToSelect`** — Set the item a click on the command region of the selected polygons selects.
+  - `item` (string, required): The item's id, or none.
+- **`poly.pcrCommand`** — Set the command line a click on the command region of the selected polygons runs; empty for none.
+  - `cmd` (string, required): The command line: anything Undo takes back, a tool or a view change.
+- **`poly.pcrColor`** — Set the color the command region of the selected polygons lights up in.
+  - `color` (string, required): Red, green and blue from 0 to 1.
+- **`poly.pcrAdd`** — Add the selected polygons to the command region some of them are in already. No arguments.
+- **`poly.pcrClear`** — Take the selected polygons out of their command region. A region without polygons goes. No arguments.
+- **`item.pcrClear`** — Take the named command region off all its polygons, on every selected mesh.
+  - `name` (string, required): The region's name.
+- **`poly.pcrSelect`** — Select by the command regions the selected polygons are in: set leaves only them, add grows, remove takes them out, toggle turns each of their polygons on or off.
+  - `mode` (string): set (default), add, remove or toggle.
+- **`item.pcrSelect`** — Select the polygons of the named command region on every selected mesh, in Polygon mode.
+  - `name` (string, required): The region's name.
+  - `mode` (string): set (default), add, remove or toggle.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).
@@ -1154,6 +1294,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
   - `actor` (integer): Actor id (default the current actor).
 - **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing. No arguments.
+- **`operandi.action.query`** — Answers with one action's channels, each with its keys (frame, value, slopes) and its values at frames, as the action plays them, without making it active. action:none answers the actor's animation outside every action. With action layers the values are what all of them play and the keys are the active layer's, as in operandi.anim.query; layer:none answers the action without its layers and layer:<id> what one layer holds. A row's from says where it comes from: action, layer, scene (outside every action), setup or none; value is what a channel with no keys holds. Without channels or item it lists what the action holds; a channel named in channels is always listed. Changes nothing.
+  - `action` (string): Action id, or none (default the current actor's active action).
+  - `actor` (integer): With action:none: the actor (default the current one).
+  - `channels` (string): item:name,... of the actor (default every channel the action holds).
+  - `layer` (string): Layer id, or none for the action without its layers (default what plays).
+  - `item` (integer): Only the channels of this item.
+  - `frames` (string): Frames to evaluate each channel at, 0,12,24.
 - **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
   - `name` (string): Its name (default Action).
   - `transfer` (boolean): Move the scene-level keys into it (default false).
@@ -1181,6 +1328,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.action.offset`** — Move all keys of an action by a number of frames, one undo step.
   - `action` (integer): Action id (default the current actor's active action).
   - `frames` (number, required): Frames to move by; negative is earlier.
+- **`operandi.action.move`** — Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `by` (number, required): Places to move down; negative moves up.
 - **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
   - `on` (boolean): On or off (default the other).
 - **`operandi.actorPose.store`** — Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.
@@ -1281,7 +1431,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `rotation` (string): Pivot rotation x,y,z (radians).
 - **`operandi.rig.linkAdd`** — Link driven (item:channel) to driver (item:channel), one undo step. mode direct (default: the raw value, no unit conversion) or relationship (through a curve keyed with operandi.rig.relationshipKey). Groups (pos, a vector user channel) link component by component; text channels are refused.
   - `driven` (string, required): The driven channel, item:name.
-  - `driver` (string, required): The driver channel, item:name.
+  - `driver` (string, required): The driver channel, item:name, or a modifier's output, <modifier id>:out.
   - `mode` (string): direct (default) or relationship.
 - **`operandi.rig.linkRemove`** — Remove a link by piece, or every link driving driven (item:channel, or a group), one undo step.
   - `piece` (integer): The link piece id.
@@ -1367,19 +1517,19 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channel` (string, required): The channel to drive, item:name.
   - `target` (integer, required): Item that gets the user channel.
   - `name` (string): User channel name.
-- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, blend, math, clamp or switch; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, or an expression's variable names; up to 16); expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power.
+- **`operandi.rig.modifierAdd`** — Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, A.X to B.Z, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.
   - `kind` (string, required): Modifier kind.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
-  - `op` (string): Math operation.
+  - `op` (string): Operation of a Math, Math Multi or Logic.
   - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
-- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.
+- **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
-  - `op` (string): Math operation.
+  - `op` (string): Operation of a Math, Math Multi or Logic.
 - **`operandi.rig.bake`** — Bake items (default the selection) over the current range (or start..end frames): their evaluated transforms become keys on every frame and their rig pieces are disabled, not deleted. One undo step.
   - `items` (string): Item ids, comma separated.
   - `start` (number): First frame (default the current range's).
@@ -1579,12 +1729,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
-- **`operandi.graph.set`** — Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value. On a Node Material's graph every layer using the graph follows; an input with a wire is refused.
+- **`operandi.graph.set`** — Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). A modifier's unwired A, B, Min and so on hold a value too (it runs operandi.rig.set). On a Node Material's graph every layer using the graph follows. An input with a wire is refused.
   - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
   - `port` (string, required): The port, <node>.<port>: item:3.pos.X, or free:Noise.amplitude on a Node Material's graph.
   - `value` (any): The value: a number; on a Node Material's graph also {0.5,0.5,0.5}, true, false or text.
   - `reset` (boolean): On a Node Material's graph: put back the input's default instead of a value.
-- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
+- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `node` (string, required): The node, piece:<id>.
   - `name` (string, required): operation or expression.
@@ -1818,6 +1968,69 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.keySet.new`** — Make a key set, empty or from the selected channels or items, one undo step. It becomes the current one and the channel selection is cleared.
+  - `name` (string): Its name (default Key Set).
+  - `from` (string): empty, channels or items (default empty, or what channels: or items: gives).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+- **`operandi.keySet.add`** — Add channels, or whole items, to a key set, one undo step. An error when it has them already, or when no set is current and none is named.
+  - `set` (integer): Key set id (default the current one).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3: whole items instead of channels.
+- **`operandi.keySet.remove`** — Take channels, or whole items, out of a key set, one undo step.
+  - `set` (integer): Key set id (default the current one).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `items` (string): Item ids, 1,2,3: whole items instead of channels.
+- **`operandi.keySet.rename`** — Rename a key set, one undo step.
+  - `set` (integer): Key set id (default the current one).
+  - `name` (string, required): New name.
+- **`operandi.keySet.delete`** — Delete a key set, one undo step. No other set becomes current.
+  - `set` (integer): Key set id (default the current one).
+- **`operandi.keySet.current`** — Pick the key set the Key button keys, or none; not an undo step.
+  - `set` (string, required): Key set id, or none.
+- **`operandi.keySet.key`** — Key every channel of a key set at the key time, whatever is selected, one undo step. Whole items in the set are passed by.
+  - `set` (integer): Key set id (default the current one).
+- **`operandi.drivenAction.set`** — Give an action a channel named Driver that plays it, one undo step: 0 is its first key and 1 its last. Nothing changes until the driver has two keys. Refused on an action that is driven already.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.remove`** — Delete every driver of an action with its keys, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyForward`** — Key a driver from 0 at the current time to 1 after the length of the action, one undo step. A driver without keys is used; else a new one is added, so the action plays again.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyReverse`** — Like keyForward, from 1 to 0.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.enable`** — Let the drivers of an action play it or not, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.drivenAction.disableAll`** — With on:true no driven action of the actor plays, and its active action does, one undo step. Each action keeps its own enable switch.
+  - `actor` (integer): Actor id (default the current one).
+  - `on` (boolean): True turns them off (default the other).
+- **`operandi.drivenAction.selectDrivers`** — Select the drivers, so that the timeline and the Graph Editor show them.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.onionSkin.add`** — Add onion skinning to an actor at the starting values, one undo step. The copies show while one of its actions is active, and not while playing.
+  - `actor` (integer): Actor id (default the current one).
+- **`operandi.onionSkin.remove`** — Remove onion skinning and its settings from an actor, one undo step.
+  - `actor` (integer): Actor id (default the current one).
+- **`operandi.onionSkin.set`** — Change the settings given, together one undo step; the others stay.
+  - `actor` (integer): Actor id (default the current one).
+  - `on` (boolean): Show the copies.
+  - `mode` (string): frames | keys | markers: Copies every frameStep frames, at the active action's keys, or at the actor's and action's markers.
+  - `before` (integer): Copies at earlier times, 0 to 5.
+  - `after` (integer): Copies at later times, 0 to 5.
+  - `frameStep` (integer): Frames between copies in frames mode, at least 1.
+  - `colorBefore` (string): Color of the earlier copies as r,g,b, each 0 to 1.
+  - `colorAfter` (string): Color of the later copies as r,g,b, each 0 to 1.
+  - `alpha` (number): How solid the nearest copies are, 0 to 1; never drawn under 0.1.
+  - `alphaStep` (number): What each further copy loses of it, 0 to 1.
+  - `greyStep` (number): How far each further copy goes towards grey, 0 to 1.
+  - `meshes` (string): none | selected | all: Which of the actor's meshes get copies.
+  - `locators` (string): none | selected | all: Which of its other items get copies.
+  - `lazy` (boolean): Redraw the copies when an edit is finished, not during it.
+- **`operandi.onionSkin.show`** — Change the app-wide onion skin choices (a preference, not saved in the scene and not undoable).
+  - `actors` (string): off | active | all: None, the current actor's, or every actor's.
+  - `everyView` (boolean): In every 3D view, not just the active one.
+- **`operandi.onionSkin.addMarker`** — Add a marker at the current time to the actor or its active action, one undo step. It goes when they are deleted.
+  - `actor` (integer): Actor id (default the current one).
+  - `to` (string): actor | action: Whose marker it is (default actor).
 - **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
   - `filename` (string): The WAV file. Omit in the app to choose one.
 - **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.
@@ -1877,7 +2090,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
 - **`operandi.physics.force.set`** — Set one setting of the selected (or given) Dynamics Forces. One undo step.
   - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain, byValue, water, waterDensity, waterDrag, wake, wakeSize, wakeCell or wakeDamping.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1), an item with an Ocean op (or none for flat water at the force) for water. SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s; water × Archimedes' lift), speed m/s (water: the current along the force's Z axis), sizes m, waterDensity kg/m³, waterDrag 1/s; wake on/off makes the floating bodies' waves over a square wakeSize m wide around the force, wakeCell m cells, wakeDamping 1/s; softening is where a Surface force fades out near the surface.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of item ids it pushes (or all) for bodies: dynamic bodies, Particles, cloth, Material Bodies, liquids or Smoke Domains, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1), an item with an Ocean op (or none for flat water at the force) for water. SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s; water × Archimedes' lift), speed m/s (water: the current along the force's Z axis), sizes m, waterDensity kg/m³, waterDrag 1/s; wake on/off makes the floating bodies' waves over a square wakeSize m wide around the force, wakeCell m cells, wakeDamping 1/s; softening is where a Surface force fades out near the surface.
   - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break), elements (where elements have a value, by byValue); default point.
@@ -1901,14 +2114,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end, a value's name (none to clear) for byValue. Rate per second (per event for impacts, hits, deaths, breaks; per element and unit of the value for elements), speed m/s, spread degrees, lifetime s, spin rad/s; value a number or none (with name).
   - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The emitter; default the selected ones.
-- **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.
-  - `preset` (string): cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.
+- **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape, preset:solidBody as solid bodies filled with tetrahedra. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `preset` (string): cloth (default), softBody: Keep Shape 0.5, stiffer bend and stretch, or solidBody: Solid on with VBD (Cage on from 1000 points; closed meshes only).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.remove`** — Take the cloth settings off the selected (or given) meshes; their Pin maps stay. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.set`** — Set one setting of the selected (or given) cloth meshes. One undo step.
-  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, pushBodies, thickness, friction, selfCollide, substeps, shape, massPerLength or value.
-  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines; value a number or none (with name).
+  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, pushBodies, thickness, friction, selfCollide, substeps, shape, massPerLength, method, passes, solid, tetSize, density, stiffness, poisson, cage or value.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines; method xpbd or vbd; solid on fills a closed mesh with tetrahedra about tetSize m apart, with density kg/m³, stiffness (Young's modulus) Pa and poisson 0 to 0.49 (cage on: a coarse cage carries the mesh); value a number or none (with name).
   - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.pin`** — Pin (or with pinned:false unpin) the selected (or given) points of a mesh: weight 1 in its Pin weight map, which cloth reads. One undo step.
@@ -1930,8 +2143,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom, takeBy, colorBy, colorLow, colorHigh, colorFrom or colorTo.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). colorBy (a value's name, or none), colorLow and colorHigh [r, g, b] 0 to 1, colorFrom and colorTo numbers: the viewport shows the points from colorLow at colorFrom to colorHigh at colorTo by that value (only the drawing). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, interfaceTension, separation, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom, takeBy, colorBy, colorLow, colorHigh, colorFrom or colorTo.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), interfaceTension N/m (0 to 10) and separation s (0 to 10) between parts of different particle density, keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). colorBy (a value's name, or none), colorLow and colorHigh [r, g, b] 0 to 1, colorFrom and colorTo numbers: the viewport shows the points from colorLow at colorFrom to colorHigh at colorTo by that value (only the drawing). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
   - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
@@ -1978,6 +2191,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.whitewater.set`** — Set one setting of the selected (or given) Whitewater items. One undo step.
   - `attr` (string, required): enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles, seed, colorBy, colorLow, colorHigh, colorFrom or colorTo.
   - `value` (any, required): The new value: a number, on/off or an item id (source: a liquid). SI units: the rates are particles a voxel makes a second (0 to 100000); the From and To of trappedAir and speed are m/s; waveCrest From and To are a crest's sharpness (0 flat, about 3 a thin sheet's edge); foamLifetime seconds; buoyancy times gravity (-100 to 100); the drags 1/s; maxParticles at most 16000000. A From above its To moves the To with it, and the other way round.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.world.add`** — Add a World item: a new mesh item that runs a simulation of the given kind in a Dynamics Solver (the scene's first) and shows what it makes at every simulated frame, points or a mesh in place of its own, or values on the items it reads as weight maps. It reads the selected (or given) items. Selects it. One undo step.
+  - `kind` (string, required): The kind of simulation, by its name in this build (operandi.physics.query lists the World items and their kinds).
+  - `links` (any): The items it reads: an item id or a list of them; default the selected items.
+- **`operandi.physics.world.set`** — Set one setting of the selected (or given) World items: their own (enable, solver, links) or one of their kind's settings. One undo step.
+  - `attr` (string, required): enable, solver, links, or the name of one of its kind's settings.
+  - `value` (any, required): The new value: on/off for enable, a Dynamics Solver's id (or null for the scene's first) for solver, an item id or a list for links; for a setting, the value as its kind reads it (a number, a word, a list), or null to take the kind's default again.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
@@ -2605,6 +2825,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`light.mesh`** — Set a Mesh Light's Prototype mesh (or none).
   - `light` (integer): The Mesh Light's item id; default the active item.
   - `mesh` (string, required): The mesh item id, or "none". A Mesh Light that renders replaces this mesh in the render, so hiding the light from the camera hides the mesh too: give it a copy to keep the part.
+- **`light.photometryFile`** — Load an IES photometry file into a Photometric light (Light Properties > Photometry File > Browse...). Sets the light's file, Radiant Intensity, Width and Height in one undo step; a file that can't be read changes nothing.
+  - `filename` (string, required): The IES file's path. A relative path counts from the working folder.
+  - `item` (integer): Item id; default the active item.
 - **`texture.setIMap`** — Set an Image Map layer's Image: a scene image by name or file path, or none.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
@@ -2619,6 +2842,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.shader.create`** — Add a kit's material (a renderer-owned material) to the Shader Tree.
   - `type` (string, required): The kit material type, <kit id>.<name>.
   - `layer` (integer): The selected layer it is placed relative to.
+  - `x` (number): Its place on the Material Group's board.
+  - `y` (number): Its place on the Material Group's board.
 - **`texture.delete`** — Delete a texture layer (Shader Tree or environment) and its unshared Texture Locator.
   - `item` (integer, required): The texture layer's id.
 - **`texture.setLocator`** — Set a texture layer's Texture Locator item (or none).
@@ -2650,6 +2875,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `crease_by_hard_edges` (boolean): Smoothing breaks at hard edges (hardedge.set); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
+- **`image.list`** — List the scene's images as JSON: images [{id, name, path, width, height, sequence}], in the Images list's order; sequence is true for numbered files that play. The commands that take an image take any of its name, path and id. No arguments.
 - **`Center`** — Center selection mode. No arguments.
 - **`Pivot`** — Pivot selection mode. No arguments.
 - **`operandi.center.toBounds`** — Move centers to a point on each mesh's world bounding box.
@@ -2803,7 +3029,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.statistics.paste`** — Paste row from: onto row: (sets add members, maps overwrite values), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
   - `from` (string, required): The copied row.
-- **`operandi.statistics.clear`** — Clear a vertex map's values to zero (the map stays), one undo step.
+- **`operandi.statistics.clear`** — Remove a vertex map's values from the current mode's selection, or every value when nothing is selected. Cleared points and corners have no value (not 0) and the map stays. One undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
 - **`operandi.stitch.shape`** — Adds the shape as a hidden mesh under the Stitch Generator and lays copies of it; the mesh can be edited like any other.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
@@ -2853,10 +3079,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sets` (array of strings): Set names; default every set of the current mode.
 - **`vertMap.new`** — Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.
   - `name` (string, required): The new map's name.
-  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
-  - `init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.
-  - `color` (string): For type rgb or rgba: the colour every point gets, "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
-  - `value` (number): The weight every point gets, e.g. 0.5.
+  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at the points' own positions, or empty with init false; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
+  - `init` (boolean): Give points a starting value: value for a weight map (0 when left out), color for a colour map (light grey when left out), their own position for an absolute morph. It goes on the current mode's selected points, or the points of its selected edges or polygons, and the others get no value; a selection on one active mesh limits them all. With nothing selected, and in Items and Materials mode, every point gets it, but in the component modes not a point only hidden or locked polygons use. false leaves the map empty. A relative morph always starts empty. Default: an absolute morph gets its values; other maps only when value or color is given.
+  - `color` (string): For type rgb or rgba: the colour the points start with (see init), "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
+  - `value` (number): The weight the points start with (see init), e.g. 0.5.
 - **`select.vertexMap`** — Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
@@ -2881,6 +3107,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.
+- **`morph.push`** — Add distance times each point's base normal to the picked morph, on every active mesh that has it. Selected points, or the points of selected edges or polygons, only; every point when nothing is selected. The base mesh stays. One undo step.
+  - `distance` (number): Meters outward (default 0); negative pushes inward.
+  - `absolute` (boolean): Replace the stored move instead of adding to it (default false).
+  - `pushExisting` (boolean): Push along the move a point already has, where it has one (default false).
+  - `angleCorrection` (boolean): Push a point farther where polygons meet at an angle: 1.73 times at a box corner (default false).
 - **`operandi.morph.mirror`** — Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.
   - `source` (string, required): The morph map to mirror.
   - `dest` (string): The map to write into: the source (default), another morph of the same kind, or a new name.
@@ -2973,6 +3204,20 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`unhide`** — Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step. No arguments.
 - **`operandi.selection.query`** — Read the selection as JSON: mode (vertex, edge, polygon, item, center, pivot), tag_mode (material, part, selection_set, or null), item (the active one), items (every selected one, active first), vertices, edges ([a, b]) and faces of the active mesh in pick order, meshes [{item, vertices, edges, faces}] for every active mesh, and on_stack {level, vertices, edges, faces} or null: components picked on the active mesh's Mesh Stack result, whose numbers are that result's (level: top, base, or an operation's id). Each mode keeps its own list, also while another mode is on. With item, the lists are that mesh's and meshes is left out.
   - `item` (integer): Read this mesh's own vertices, edges and polygons.
+- **`select.element`** — Select one component by number. The mesh must be a selected item. A mesh or number that doesn't exist changes nothing and is no error. The component mode stays as it is.
+  - `layer` (number, required): The mesh's number, from 1 in the order the meshes were made.
+  - `type` (string, required): vertex, polygon or edge (or 0, 1, 2).
+  - `mode` (string, required): set, add, remove or toggle (or 0-3); set clears the others of the same type.
+  - `index` (number, required): The element's number, from 0; for an edge its first point, or alone the edge's own number.
+  - `index2` (number): An edge's second point.
+  - `index3` (integer): Accepted, not used yet: a polygon, for one side of a UV seam.
+- **`operandi.select.elements`** — Select many components of one kind by number, as one step. The mesh must be a selected item. Numbers that don't exist are left out. The component mode stays as it is.
+  - `layer` (number, required): The mesh's number, from 1 in the order the meshes were made.
+  - `type` (string, required): vertex, polygon or edge (or 0, 1, 2).
+  - `mode` (string, required): set, add, remove or toggle (or 0-3); set clears the others of the same type.
+  - `numbers` (string): The elements' numbers, from 0, with ranges: 0-5 8 12.
+- **`operandi.select.booleanSeam`** — Select, on every selected mesh, the edges its latest Boolean, Solid Drill or Axis Drill made where the surfaces cross. Switches to Edges mode. One undo step. Refused when no selected mesh has such edges.
+  - `mode` (string): set (default) replaces the edge selection; add or remove changes it.
 - **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
   - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
   - `layer` (integer): Layer index. 0 is the first layer and the default.
@@ -2990,6 +3235,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.render.rendererSetting`** — Set one of the scene's kit renderer's own settings: key is the setting's key, value its new value (true/false, a number or text, as the setting takes). Without value, list the settings as JSON or read key's value.
   - `key` (string): The setting's key (from the list).
   - `value` (string): The new value; leave out to read.
+  - `renderer` (string): The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen.
+- **`operandi.render.rendererChoices`** — Give one of a kit renderer's settings new choices: a JSON list of values, or of {value, label} objects, which holds the setting's default. The setting must say choices_change. Changes nothing in the scene.
+  - `key` (string, required): The setting's key.
+  - `choices` (string, required): The choices, a JSON list.
+  - `renderer` (string): The kit renderer's id (default the scene's own).
 - **`operandi.render.snapshot`** — Write the render snapshot (scene.json, scene.bin, materials/) for the current frame or frame into the folder path, without rendering. Needs a render camera.
   - `path` (string, required): The folder to write (made if needed).
   - `frame` (number): The frame (default the current one).
@@ -3125,13 +3375,15 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).
-  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass>, <mesh> (baked into), <map> (UV map), <file> (the scene's name) and [parts left out when they don't apply].
   - `folder` (string): The folder files go to.
   - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
   - `udim` (boolean): One set of pictures per UDIM tile (default false).
   - `udimStart` (integer): First UDIM tile (default 1001).
   - `udimEnd` (integer): Last UDIM tile (default 1001).
 - **`operandi.bake.item.delete`** — Delete bake items, one undo step.
+  - `items` (string, required): Bake item ids or names, comma separated.
+- **`operandi.bake.item.duplicate`** — Duplicate bake items with all their settings and lists, one undo step. Each copy comes right after its bake item.
   - `items` (string, required): Bake item ids or names, comma separated.
 - **`operandi.bake.item.set`** — Change the given settings of a bake item, one undo step; the others stay.
   - `item` (string): Bake item id or name (default the only one).
@@ -3147,7 +3399,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).
-  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass>, <mesh> (baked into), <map> (UV map), <file> (the scene's name) and [parts left out when they don't apply].
   - `folder` (string): The folder files go to.
   - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
   - `udim` (boolean): One set of pictures per UDIM tile (default false).
@@ -3179,7 +3431,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.shot.move`** — Move a shot to row index (from 0), one undo step.
   - `shot` (string): Shot id or code (default the selected row).
   - `index` (integer, required): The row it moves to, from 0.
-- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none).
+- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none). actor: with action: picks the action that actor plays, and shows the actor as a column.
   - `shot` (string): Shot id or code (default the selected row).
   - `code` (string): New code.
   - `name` (string): Name.
@@ -3190,24 +3442,31 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `render` (boolean): Ticked for Render Marked.
   - `group` (string): A pass group (id or name).
   - `passes` (string): Its passes, split by | (Oak|Walnut).
+  - `actor` (string): An actor (id or name).
+  - `action` (string): The action it plays in the shot (id or name; none: the animation outside every action; empty: no pick).
   - `column` (string): A free column (for name templates).
   - `value` (string): The free column's value (empty removes it).
 - **`operandi.shot.current`** — Pick the row the panel selects; not an undo step.
   - `shot` (string): Shot id or code, or none.
-- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
+- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group and the action it picks for each shown actor, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
   - `shot` (string): Shot id or code (default the selected row).
-- **`operandi.shot.leave`** — Put back the frame range and render camera the scene had before the shot, one undo step; passes stay as they are. No arguments.
+- **`operandi.shot.leave`** — Put back the frame range, render camera and actions the scene had before the shot, one undo step; passes stay as they are. No arguments.
 - **`operandi.shot.skip`** — Skip one combination of the groups a shot picks several passes in, one undo step.
   - `shot` (string): Shot id or code (default the selected row).
   - `combo` (string, required): One pass per such group, in column order, split by |.
   - `skip` (boolean): false takes it back in (default true).
-- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's name or a free CSV column), one undo step.
+- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's or an actor's name, or a free CSV column), one undo step.
   - `template` (string): The template; empty uses {code}_{passes}.
 - **`operandi.shot.showGroup`** — Add a pass group column (each shot picks its passes there), one undo step.
   - `group` (string, required): Pass group id or name.
   - `index` (integer): Column place, from 0 (default the end).
 - **`operandi.shot.hideGroup`** — Remove the column (the pass group stays), one undo step.
   - `group` (string, required): Pass group id or name.
+- **`operandi.shot.showActor`** — Add an actor's column (each shot picks the action it plays there), one undo step.
+  - `actor` (string, required): Actor id or name.
+  - `index` (integer): Column place among the actors, from 0 (default the end).
+- **`operandi.shot.hideActor`** — Remove the column (the actor and the shots' picks stay, but hidden picks don't count), one undo step.
+  - `actor` (string, required): Actor id or name.
 - **`operandi.shot.render`** — Render shots one after another with Cycles, each frame of each shot to <name>_<frame>.<format>; the scene comes back as it was. The app runs it; cancel:true stops after the current picture.
   - `shots` (string): Shot ids or codes, split by | (default every ticked shot).
   - `marked` (boolean): Only ticked shots (default true without shots).
@@ -3217,7 +3476,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `width` (integer): Picture width (with height).
   - `height` (integer): Picture height (with width).
   - `cancel` (boolean): Stop the running batch.
-- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |) and the free columns.
+- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |), one per shown actor (action:Name) and the free columns.
   - `path` (string, required): The .csv file.
   - `semicolon` (boolean): Separate fields with ; for a spreadsheet set to German.
 - **`operandi.shot.importCsv`** — Read a CSV into the shot list, one undo step; new codes make shots, create:true makes missing passes and group:Name columns; dryRun:true only reports.

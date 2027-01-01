@@ -22,6 +22,9 @@ pub struct Symmetry {
     /// Topology: Select Symmetrical finds counterparts through connectivity
     /// (SYM-SEL-06, SYM-B2-07).
     pub topology: bool,
+    /// Join at Center: dragged points stop at the plane, and mirror partners
+    /// that meet there become one point (JC-01, `join_at_center.rs`).
+    pub join_at_center: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -50,10 +53,18 @@ impl Symmetry {
         vector: DVec3::X,
         work_plane: false,
         topology: false,
+        join_at_center: false,
     };
     pub fn x() -> Self {
         Self {
             axis: Some(0),
+            ..Self::OFF
+        }
+    }
+    /// Off, keeping Join at Center for when it is on again (JC-02).
+    pub fn off_like(self) -> Self {
+        Self {
+            join_at_center: self.join_at_center,
             ..Self::OFF
         }
     }
@@ -548,7 +559,8 @@ pub(crate) fn check_mirrorable(mesh: &Mesh) -> Result<()> {
     let simple = a.typed_maps.is_empty()
         && a.vertex_sets.is_empty()
         && a.polygon_sets.is_empty()
-        && a.edge_sets.is_empty()
+        // The Boolean seam stays with the originals.
+        && (a.edge_sets.keys()).all(|k| k == crate::geometry::mesh_attributes::BOOLEAN_SEAM_KEY)
         && a.point_uvs.is_empty()
         && a.corner_weights.is_empty()
         && a.corner_colors.is_empty()

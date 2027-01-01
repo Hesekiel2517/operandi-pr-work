@@ -3,9 +3,12 @@
 //! text lines, symmetry guides, gesture outlines and the view's own menu.
 //! Each was a section of `view_ui` (untangle batch 7).
 use super::*;
+use crate::input_devices::mode_pointer;
 
 /// The flat base's height handle: a square this many points across.
 const HEIGHT_HANDLE_SIZE: f32 = 9.;
+/// Between the tool's instructions and the Sculpt HUD under them, points.
+const HINT_GAP: f32 = 4.;
 const HEIGHT_HANDLE_COLOR: Color32 = Color32::from_rgb(80, 200, 90);
 /// Edge Insert's sliding readout sits up and right of the pointer.
 const EDGE_INSERT_LABEL_OFFSET: Vec2 = vec2(12., -14.);
@@ -13,6 +16,25 @@ const EDGE_INSERT_LABEL_OFFSET: Vec2 = vec2(12., -14.);
 const ITEM_TOOLTIP_OFFSET: Vec2 = vec2(14., 14.);
 /// The plane widget's axes are this long, in points.
 const PLANE_WIDGET_AXIS: f32 = 26.;
+/// The view's lower-left corner that the plane widget and its text fill.
+const PLANE_BADGE_SIZE: Vec2 = vec2(98., 90.);
+/// The plane widget's text, from the view's lower-left corner.
+const PLANE_BADGE_TEXT: Vec2 = vec2(12., -8.);
+/// A live renderer's name, from the view's lower-left corner or from the
+/// right of the plane widget.
+const RENDERER_NAME_OFFSET: Vec2 = vec2(10., -10.);
+/// The Frame Time readout's distance from the view's right edge and from
+/// the view's buttons above it.
+const FRAME_TIME_MARGIN: f32 = 10.;
+
+/// The corner of view `r` that the plane widget fills.
+pub(super) fn plane_badge_rect(r: Rect) -> Rect {
+    let corner = r.left_bottom();
+    Rect::from_min_max(
+        corner - vec2(0., PLANE_BADGE_SIZE.y),
+        corner + vec2(PLANE_BADGE_SIZE.x, 0.),
+    )
+}
 
 impl Operandi {
     /// The view's right-click menu: modeling operations and the lasso's
@@ -64,7 +86,7 @@ impl Operandi {
     /// (2026-12-01). During the drag the shape holds wherever the pointer
     /// goes, other panels included (NC-25), and stays the one picked at
     /// the press (NC-26: the gesture's kind is fixed then).
-    pub(super) fn set_navigation_cursor(&self, ui: &Ui, response: &Response, _r: Rect) {
+    pub(super) fn set_navigation_cursor(&self, ui: &Ui, response: &Response, r: Rect) {
         if let Some(g) = &self.navigation
             && let input::GestureKind::Navigate(kind) = g.kind
         {
@@ -83,7 +105,67 @@ impl Operandi {
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
             nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
+        } else if self.tool_press_hides_pointer() {
+            // MPT-10: the pointer is hidden from a tool's press to its release.
+            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+        } else if self.tool_pointer_shows() {
+            if response
+                .hover_pos()
+                .is_some_and(|at| !self.on_a_tool_handle(at, r))
+            {
+                self.show_view_pointer(ui, response, mode_pointer::ModePointer::Tool);
+            }
+        } else if self.navigation.as_ref().is_none_or(|g| {
+            matches!(
+                g.kind,
+                input::GestureKind::Select | input::GestureKind::Lasso(..)
+            )
+        }) {
+            self.show_mode_pointer(ui, response);
         }
+    }
+
+    /// Shows the selection mode's pointer over `view`, a 3D or UV view.
+    pub(crate) fn show_mode_pointer(&self, ui: &Ui, view: &Response) {
+        if let Some(pointer) = self.selection_mode_pointer() {
+            self.show_view_pointer(ui, view, pointer);
+        }
+    }
+
+    /// Shows `pointer` when the mouse is on the view itself. Over a control
+    /// that floats on it, such as a header button, the arrow stays (MPT-15):
+    /// egui counts the view as hovered there too, because a button takes
+    /// only clicks and leaves drags to the view.
+    pub(crate) fn show_view_pointer(
+        &self,
+        ui: &Ui,
+        view: &Response,
+        pointer: mode_pointer::ModePointer,
+    ) {
+        let on_a_control = || {
+            let hovered = ui.ctx().interaction_snapshot(|i| i.hovered.clone());
+            hovered.into_iter().any(|id| {
+                id != view.id
+                    && ui
+                        .ctx()
+                        .read_response(id)
+                        .is_some_and(|w| w.sense.interactive())
+            })
+        };
+        if view.hover_pos().is_some() && !on_a_control() {
+            mode_pointer::show(ui.ctx(), pointer);
+        }
+    }
+
+    /// The selection mode's pointer (MPT-02): a crosshair with the mode's
+    /// mark in Vertices, Edges, Polygons and Materials while a click would
+    /// select. None keeps the arrow: in the item modes (MPT-01) and while a
+    /// picker has the clicks. A tool shows its own pointer (tool_pointer.rs).
+    pub(crate) fn selection_mode_pointer(&self) -> Option<mode_pointer::ModePointer> {
+        if self.pointer_kept_plain() || self.any_tool_on() {
+            return None;
+        }
+        mode_pointer::pointer(self.editor.scene.selection.mode, self.tag_mode_active())
     }
 
     /// The lasso being drawn and the Box Zoom rectangle being dragged.
@@ -165,60 +247,32 @@ impl Operandi {
                 painter.add(Shape::line(closed, Stroke::new(1_f32, colour)));
             }
         }
-        // Points still without a mirror partner, as small yellow
-        // squares (at most 10,000 drawn): the Symmetry Tool's, and the
-        // unpaired warning when a tool starts (section 8).
-        if self.editor.session.live.is_some()
-            && self.viewport_preferences.show_asymmetries
-            && let Some(item) = self.editor.scene.active()
-            && let Ok(world) = self.editor.scene.world_matrix(item.id)
-        {
-            let colour = palette::selection();
-            for &v in self.editor.symmetry_unpaired.iter().take(10_000) {
-                if let Some(q) = item
-                    .mesh
-                    .vertices
-                    .get(v as usize)
-                    .and_then(|&p| project(world.transform_point3(p)))
-                {
-                    painter.rect_filled(Rect::from_center_size(q, vec2(6., 6.)), 0., colour);
-                }
-            }
-        }
+        self.draw_unpaired_points(painter, r);
     }
 
-    /// How to finish or leave the active tool, with the user's own keys
-    /// (tool_exit_hint.rs); live tools lead with what they do.
+    /// The tool's instructions inside the view, for a layout without the
+    /// center bar (center_bar.rs).
     pub(super) fn draw_tool_hint_line(&self, painter: &Painter, r: Rect) {
-        // How to finish or leave the active tool, with the user's own
-        // keys (tool_exit_hint.rs); live tools lead with what they do.
-        let exit = self.tool_exit_hint();
-        let lead = self.editor.session.live.as_ref().map(|l| {
-            if matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude) {
-                "Handles edit this stage · Shift-click continues on caps"
-            } else {
-                "Live tool · drag handles or edit properties"
-            }
-        });
-        let line = match (lead, exit) {
-            (Some(lead), Some(exit)) => Some(format!("{lead} · {exit}")),
-            (Some(lead), None) => Some(lead.to_owned()),
-            (None, exit) => exit,
-        };
-        if let Some(line) = line {
-            let font = FontId::proportional(11.);
-            let line = painter.layout_no_wrap(line, font, palette::label());
-            let at = r.left_bottom() + vec2(100., -16. - line.size().y);
-            // It gives way while the value strip stands on it (UIC-332).
-            let area = Rect::from_min_size(at, line.size());
-            let left = self.opacity_beside_value_strip(area);
-            if left > 0. {
-                painter.galley_with_override_text_color(
-                    at,
-                    line,
-                    palette::label().gamma_multiply(left),
-                );
-            }
+        let line = self.tool_instructions(None);
+        if self.layouts.mixed_dock || line.is_empty() {
+            return;
+        }
+        let font = FontId::proportional(11.);
+        let line = painter.layout_no_wrap(line, font, palette::label());
+        let mut at = r.left_bottom() + vec2(100., -16. - line.size().y);
+        // Above the Sculpt HUD, which stays.
+        if let Some(hud) = self.sculpt_hud_over(Rect::from_min_size(at, line.size())) {
+            at.y = hud.top() - HINT_GAP - line.size().y;
+        }
+        // It gives way while the value strip stands on it (UIC-332).
+        let area = Rect::from_min_size(at, line.size());
+        let left = self.opacity_beside_value_strip(area);
+        if left > 0. {
+            painter.galley_with_override_text_color(
+                at,
+                line,
+                palette::label().gamma_multiply(left),
+            );
         }
     }
 
@@ -308,13 +362,30 @@ impl Operandi {
         }
     }
 
+    /// Whether this view draws the work plane widget.
+    fn plane_badge_shown(&self) -> bool {
+        self.display.settings.drawing.plane_badge
+            && !self.advanced_widgets_hidden()
+            && !self.cycles_hides_overlays()
+    }
+
+    /// Where a live renderer's name starts (its lower-left corner) in view
+    /// `r`: the view's own corner, or beside the plane widget, on the line
+    /// of its text, while that shows.
+    pub(crate) fn renderer_name_origin(&self, r: Rect) -> Pos2 {
+        let corner = r.left_bottom();
+        if self.plane_badge_shown() {
+            let beside = plane_badge_rect(r).right() + RENDERER_NAME_OFFSET.x;
+            pos2(beside, corner.y + PLANE_BADGE_TEXT.y)
+        } else {
+            corner + RENDERER_NAME_OFFSET
+        }
+    }
+
     /// The work plane widget in the view's corner: the plane's square, the
     /// three axes and which plane it is.
     pub(super) fn draw_plane_widget(&self, painter: &Painter, r: Rect, plane: u8) {
-        if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
-            return;
-        }
-        if self.display.settings.drawing.plane_badge {
+        if self.plane_badge_shown() {
             let origin = r.left_bottom() + vec2(43., -48.);
             // The view's usual axes, also while it is turned (WP-96).
             let (_, right, up, _) = self.camera.unturned().basis();
@@ -355,7 +426,7 @@ impl Operandi {
                 );
             }
             painter.text(
-                r.left_bottom() + vec2(12., -8.),
+                r.left_bottom() + PLANE_BADGE_TEXT,
                 Align2::LEFT_BOTTOM,
                 format!(
                     "{} · {}",
@@ -475,23 +546,17 @@ impl Operandi {
         self.draw_cycles_view_status(ui, self.drawing_view, r);
         // Window > Frame Time, or while an orbit benchmark runs.
         if self.show_frame_time || self.orbit_bench.is_some() {
-            painter.text(
-                r.right_top() + vec2(-10., 10.),
-                Align2::RIGHT_TOP,
-                format!(
-                    "{}\n{}",
-                    self.frame_stats.label(),
-                    self.frame_stats.rebuilds_label()
-                ),
-                FontId::monospace(12.),
-                theme::text(),
-            );
+            // Under the view's own buttons, which cover the corner.
+            let below = viewport_buttons::HEADER_CLEARANCE + FRAME_TIME_MARGIN;
+            self.frame_stats
+                .draw(painter, r.right_top() + vec2(-FRAME_TIME_MARGIN, below));
         }
     }
 
     fn draw_scene_hud(&self, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
         self.draw_locators(painter, r);
+        self.draw_onion_locators(painter, r);
         self.draw_selection_normals(painter, r);
         self.draw_edited_normals(painter, r);
         self.draw_item_labels(painter, r);
@@ -544,19 +609,32 @@ impl Operandi {
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
+        self.draw_spline_nodes(painter, r);
         self.draw_kit_event_tool(painter, r);
         self.draw_bend(
             painter,
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         );
-        // UIC-05: Bend's handles say what dragging them does.
+        self.draw_bend_box(
+            painter,
+            r,
+            response.hover_pos().filter(|_| self.navigation.is_none()),
+        );
+        // UIC-05: Bend's and DForm's handles say what dragging them does.
         if let Some(text) = response
             .hover_pos()
             .filter(|_| self.navigation.is_none())
-            .and_then(|p| self.bend_tooltip(p, r))
+            .and_then(|p| self.bend_tooltip(p, r).or(self.bend_box_tooltip(p, r)))
         {
-            response.clone().on_hover_text(text);
+            self.show_handle_tip(response, r, text);
+        }
+        if let Some(text) = response
+            .hover_pos()
+            .filter(|_| self.navigation.is_none())
+            .and_then(|p| self.primitive_slice_tooltip(p, r))
+        {
+            self.show_handle_tip(response, r, text);
         }
         // MN-09.1: falloff, camera/light, Tweak and Click to Start.
         if let Some(text) = response
@@ -564,7 +642,7 @@ impl Operandi {
             .filter(|_| self.navigation.is_none())
             .and_then(|p| self.other_handle_tip(p, r))
         {
-            response.clone().on_hover_text(text);
+            self.show_handle_tip(response, r, text);
         }
         self.draw_slice(
             painter,
@@ -611,7 +689,7 @@ impl Operandi {
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         // AAX-08: Automatic's axis handle, over the tool's handles.
         self.draw_axis_handle(
@@ -624,14 +702,14 @@ impl Operandi {
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         if let Some(tip) = self.draw_solid_sketch(
             painter,
             r,
             response.hover_pos().filter(|_| self.navigation.is_none()),
         ) {
-            response.clone().on_hover_text(tip);
+            self.show_handle_tip(response, r, tip);
         }
         self.draw_symmetry_guides(painter, r);
         self.draw_pen_draft(painter, r);

@@ -14,7 +14,7 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
 - **Polygon Tag Type ▸**
   - **Material** · `operandi.select.polygonTagType type:material`
   - **Part** · `operandi.select.polygonTagType type:part`
-  - **Smoothing Group (no smoothing group tags yet)** · `operandi.select.polygonTagType type:smoothingGroup`
+  - **Smoothing Group** · `operandi.select.polygonTagType type:smoothingGroup`
   - **Selection Set** · `operandi.select.polygonTagType type:selectionSet`
 - **Conditional ▸**
   - **Edges by Length...** · `Edges by Length...`
@@ -24,6 +24,8 @@ The entries of the **Select** menu, in order. A **▸** opens a submenu. Keys in
   - **Polygons by Area...** · `Polygons by Area...`
   - **Colinear by Angle...** · `Colinear by Angle...`
   - **Random Selection...** · `Random Selection...`
+  - **Non-Adjacent Polygons...** · `Select Non-Adjacent Polygons...`
+  - **Non-Adjacent Vertices...** · `Select Non-Adjacent Vertices...`
 - **Lasso Style ▸**
   - **Freeform** · `operandi.lasso.style style:freeform`
   - **Rectangle** · `operandi.lasso.style style:rectangle`

@@ -22,6 +22,8 @@ pub(super) struct Tip {
     /// `{key:Action}` in the title and text is that action's key.
     pub title: String,
     pub text: String,
+    /// The day it was added ("2026-12-31"): the newest shows first.
+    pub added: String,
     /// Shows once after the update, also with the tips turned off.
     #[serde(default)]
     pub news: bool,
@@ -40,15 +42,21 @@ pub(super) struct Tip {
 #[serde(rename_all = "camelCase")]
 pub(super) enum TryIt {
     Find,
+    /// The search field of Properties, with the keyboard in it.
+    PropertiesSearch,
     Symmetry,
 }
 
 impl TryIt {
-    /// How much room it needs beside the window.
-    pub(super) fn width(self) -> f32 {
+    /// How much room it needs beside the window; None for what has a place
+    /// of its own.
+    pub(super) fn width(self) -> Option<f32> {
         match self {
-            Self::Find => window_layout::find_window::WIDTH,
-            Self::Symmetry => window_layout::option_popovers::OptionPopover::Symmetry.outer_width(),
+            Self::Find => Some(window_layout::find_window::WIDTH),
+            Self::PropertiesSearch => None,
+            Self::Symmetry => {
+                Some(window_layout::option_popovers::OptionPopover::Symmetry.outer_width())
+            }
         }
     }
 }
@@ -61,7 +69,11 @@ pub(super) struct PictureKey {
     #[serde(default)]
     pub before: String,
     /// The Input Map action.
+    #[serde(default)]
     pub action: String,
+    /// Instead of an action: a key that is always the same ("Space").
+    #[serde(default)]
+    pub fixed: Option<String>,
     /// The middle of the keys, in the picture's points.
     pub at: [f32; 2],
     /// Drawn held down.

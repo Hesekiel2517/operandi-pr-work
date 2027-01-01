@@ -149,7 +149,9 @@ fn the_three_zones_take_their_places_around_the_views() {
         left.width() / inner
     );
     let height = lower.bottom() - left.top();
-    assert!((lower.height() / height - 0.35).abs() < 0.03);
+    // The center bar stands in the lower zone's room (center_bar.rs).
+    let bar = a.center_bar.drawn.as_ref().unwrap().0.height();
+    assert!(((lower.height() + bar) / (height + bar) - 0.35).abs() < 0.03);
     // All closed: the views exactly as before, in any order.
     for zone in [Zone::Left, Zone::Right, Zone::Lower] {
         run(&mut a, &ctx, &zone.line());
@@ -270,7 +272,7 @@ fn a_zone_shows_what_is_picked_and_the_layout_keeps_it() {
 }
 
 #[test]
-fn layout_files_never_hold_the_zones() {
+fn a_layout_files_frame_never_holds_the_zones() {
     let (mut a, ctx) = app();
     let saved = a.capture_layout().unwrap().canonical().to_json();
     run(&mut a, &ctx, &Zone::Right.line());
@@ -572,7 +574,7 @@ fn every_panel_of_the_zone_menu_opens_and_draws_in_each_zone() {
     let (mut a, ctx) = app();
     let groups = (a.upper_frame.clone(), a.lower_frame.clone());
     for zone in Zone::BUILD {
-        for (_, contents) in crate::window_layout::zone_menu::all_panels(&[]) {
+        for (_, contents) in crate::window_layout::zone_menu::all_panels(&[], &[]) {
             for content in contents {
                 let line = crate::window_layout::zone_menu::show_line(zone, content);
                 run(&mut a, &ctx, &line);

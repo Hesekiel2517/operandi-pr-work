@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
-    ContinuumSettings, continuum_preset,
+    ContinuumSettings, MeltingEdit, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
 use crate::physics_values::SLEEP;
@@ -128,6 +128,7 @@ impl Editor {
                     self.check_take_source(id)?;
                 }
                 let items = self.continua_among(items)?;
+                self.check_liquid_word(&items, &edit)?;
                 let before = self.scene.clone();
                 for id in items {
                     let restart = match edit {
@@ -145,6 +146,28 @@ impl Editor {
                 Ok(())
             }
         }
+    }
+
+    /// Refuses the material-point Density or Viscosity on liquids only,
+    /// which read Liquid Density and Liquid Viscosity, so a script that
+    /// sets them hears so instead of changing nothing.
+    fn check_liquid_word(&self, items: &[u64], edit: &ContinuumEdit) -> Result<()> {
+        let word = match edit {
+            ContinuumEdit::Density(_) => "liquidDensity",
+            ContinuumEdit::Viscosity(_) => "liquidViscosity",
+            _ => return Ok(()),
+        };
+        let liquid = |id: &u64| {
+            (self.scene.item(*id))
+                .and_then(|i| i.continuum())
+                .is_some_and(|c| c.kind.is_flip())
+        };
+        if items.iter().all(liquid) {
+            return Err(format!(
+                "A liquid reads {word}; this setting is for Material Bodies"
+            ));
+        }
+        Ok(())
     }
 
     /// The Resolution and Domain Margin material body `id` takes when its
@@ -279,6 +302,8 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
         "liquidViscosity" => ContinuumEdit::LiquidViscosity(number(a)?),
         "liquidDensity" => ContinuumEdit::LiquidDensity(number(a)?),
+        "interfaceTension" => ContinuumEdit::InterfaceTension(number(a)?),
+        "separation" => ContinuumEdit::Separation(number(a)?),
         "keepFull" => ContinuumEdit::KeepFull(boolean(a)?),
         "keepFullStart" => ContinuumEdit::KeepFullStart(auto_or_frame(a)?),
         "keepFullEnd" => ContinuumEdit::KeepFullEnd(auto_or_frame(a)?),
@@ -300,6 +325,10 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "takeFrom" => ContinuumEdit::TakeFrom(optional_id(a)?),
         "takeBy" => ContinuumEdit::TakeBy(take_by(a)?),
         "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
+        "melts" => ContinuumEdit::Melts(boolean(a)?),
+        other if MeltingEdit::from_attr(other, 0.0).is_some() => {
+            ContinuumEdit::Melting(MeltingEdit::from_attr(other, number(a)?).expect("checked"))
+        }
         other => return Err(format!("Unknown material setting {other}")),
     })
 }
@@ -432,6 +461,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "surfaceTension": c.surface_tension,
                 "liquidViscosity": c.liquid_viscosity,
                 "liquidDensity": c.liquid_density,
+                "interfaceTension": c.interface_tension,
+                "separation": c.separation,
                 "keepFull": c.keep_full,
                 "keepFullStart": c.keep_full_start,
                 "keepFullEnd": c.keep_full_end,
@@ -444,6 +475,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "material": material,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             });
+            row["melting"] = json!(c.melting);
             // Apart: one json! this long passes the macro's recursion limit.
             row["fillMesh"] = json!(c.fill_mesh);
             row["takeFrom"] = json!(c.take_from);

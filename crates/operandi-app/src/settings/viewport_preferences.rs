@@ -137,6 +137,12 @@ pub struct ViewportPreferences {
     /// Ghosted Mesh Drawing's Opacity, percent.
     #[serde(default = "ghost_opacity")]
     pub ghost_opacity: u8,
+    /// Kit Surfaces at Half Resolution While Moving: ray marched kit items
+    /// (kit_raymarch_gpu.rs) march every other pixel while the view is
+    /// navigated or their values change, and sharpen once it rests. On by
+    /// default, as in the SDF modelling kit for Modo.
+    #[serde(default = "shown")]
+    pub kit_half_res_moving: bool,
 }
 fn topology_opacity() -> u8 {
     50
@@ -168,6 +174,7 @@ impl Default for ViewportPreferences {
             topology_hide_back_points: true,
             ghost_style: GhostStyle::Hide,
             ghost_opacity: GHOST_OPACITY,
+            kit_half_res_moving: true,
         }
     }
 }
@@ -207,34 +214,36 @@ impl crate::Operandi {
     /// A view that has no display settings yet starts from these: Grid
     /// Visibility decides its ground grid.
     /// It draws with the built-in Performance preset (viewport-modes trial,
-    /// Jason 2026-12-19: new views start on it, not Default). A saved
+    /// Jason 2026-12-19: new views start on it, not Default), with the
+    /// inactive meshes in Wireframe (Jason 2026-12-29). A saved
     /// "Default for 3D Viewport" (Viewport Properties > All Tabs) wins over
     /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
-        crate::view::advanced_view::start_lighting(&mut display.settings.drawing);
-        if let Some(simple) = crate::view_display::built_in()
+        if let Some(simple) = self
+            .viewport_presets()
             .into_iter()
             .find(|p| p.name == crate::view_display::STARTING_PRESET)
         {
             display.settings = simple.apply_to(display.settings);
         }
-        display.settings.drawing.grid = self.viewport_preferences.grid_visibility;
         if let Some(saved) = self.corner.properties.presets.default {
             display.settings = saved;
         }
         display
     }
-    /// At launch, after the layout opened: every 3D view starts on the
-    /// new-view look (Performance, or the user's own "Default for 3D Viewport"),
-    /// whatever look its layout was saved with (Jason 2026-12-20: a heavy
-    /// scene must never open straight into Lux). Switching layouts later
-    /// in the session still brings their saved looks.
+    /// At launch, after the layout opened: every 3D view starts in the
+    /// new-view Shading Style (Performance, or the one in the user's own
+    /// "Default for 3D Viewport"), whatever its layout was saved with
+    /// (Jason 2026-12-20: a heavy scene must never open straight into Lux).
+    /// The other Viewport Properties the user changed stay (#3054).
+    /// Switching layouts later in the session still brings their saved looks.
     pub(crate) fn start_views_on_new_look(&mut self) {
         let fresh = self.new_view_display();
-        self.display = fresh.clone();
+        let presets = self.viewport_presets();
+        self.display = self.display.at_launch(&fresh, &presets);
         for display in self.displays.values_mut() {
-            *display = fresh.clone();
+            *display = display.at_launch(&fresh, &presets);
         }
     }
     /// Hand what core reads (new names, Backdrop sizing) and the new-view
@@ -348,6 +357,7 @@ impl crate::Operandi {
                 "Where polygons are only a few points across, their wire fades out, \
                  so dense meshes stay readable and draw faster",
             );
+            kit_rows(ui, v, &d);
             rows::check_d(
                 ui,
                 "Show Asymmetries",
@@ -513,6 +523,17 @@ fn card_memory_limit_rows(ui: &mut eframe::egui::Ui, limit: &mut Option<u32>, au
 /// Stack's full result draws over a picked lower row. The reference keeps
 /// these under its procedural modelling defaults; here they sit with the
 /// other drawing preferences (*provisional*, MSS-Q16).
+fn kit_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences, d: &ViewportPreferences) {
+    crate::form::rows::check_d(
+        ui,
+        "Kit Surfaces at Half Resolution While Moving",
+        &mut v.kit_half_res_moving,
+        d.kit_half_res_moving,
+        "Ray marched kit items draw every other pixel while you navigate or change \
+         them, and sharpen once the view rests",
+    );
+}
+
 fn ghost_rows(ui: &mut eframe::egui::Ui, v: &mut ViewportPreferences, d: &ViewportPreferences) {
     use crate::form::{Unit, rows};
     let styles: Vec<_> = GhostStyle::ALL.iter().map(|&s| (s, s.label())).collect();
@@ -551,6 +572,17 @@ mod tests {
         assert!(!a.viewport_preferences.show_asymmetries, "{}", a.status);
         a.execute("pref.value display.show_asymmetries ?");
         assert_eq!(a.status, "false");
+    }
+    #[test]
+    fn kit_half_resolution_is_on_by_default_and_scriptable() {
+        let mut a = crate::Operandi::empty();
+        assert!(a.viewport_preferences.kit_half_res_moving);
+        a.execute("pref.value display.kit_half_res_moving false");
+        assert!(!a.viewport_preferences.kit_half_res_moving, "{}", a.status);
+        // A file from before the preference loads with it on.
+        let old: ViewportPreferences =
+            serde_json::from_str(r#"{"version":2,"workplane_opacity":40}"#).unwrap();
+        assert!(old.kit_half_res_moving);
     }
     /// GS-10: each view's Show Work Plane is the only switch. A file that
     /// still holds the app-wide one loads, and saving drops it.

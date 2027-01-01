@@ -5,17 +5,18 @@
 //! their placement (SAFE-07..09, meshop_types.rs).
 //!
 //! - **Boolean** (`boolean.meshop.item`): the direct Boolean's engine
-//!   (`boolean::boolean_gathered`: pre-flight, Manifold with the boolmesh
+//!   (`boolean::boolean_with`: pre-flight, Manifold with the boolmesh
 //!   cross-check, polygons rebuilt from provenance) with the mesh below as
 //!   the target and one linked Driver Surface (BOP-30). Use World
 //!   Transform on places the driver where it appears relative to the
 //!   target; off, as if the target sat at the origin (BOP-22). Union All
-//!   is a fifth Operation (BOP-31).
+//!   is a fifth Operation (BOP-31), where the driver is optional (BTY-02).
 //! - **Merge Meshes** (`pmodel.meshmerge`): adds each source's result to
 //!   the mesh below, nothing welded (MM-07/08), placed by the source's
 //!   world transform without undoing the target's, or by its own points
 //!   with Source World Transform off (MM-05). Index picks sources by link
-//!   order (MM-06); Merge Hierarchy adds their child meshes (MM-11); the
+//!   order (MM-06); Merge Hierarchy adds their child meshes (MM-11) and
+//!   what linked item groups hold (`merge_sources.rs`, MMS-xx); the
 //!   polygon type and map switches drop what they turn off (MM-10).
 //!
 //! Operandi keeps the links in the op's values (`driver`, `sources`,
@@ -23,9 +24,8 @@
 //! MM-02/03), which the LXO reader and writer translate.
 use crate::boolean::{BooleanOp, Gathered, Input, boolean_with};
 use crate::boolean_smoothing::Kinds;
-use crate::meshop_types::{
-    Field, FieldKind, OpContext, OpDef, Source, Typed, TypedOp, field_links,
-};
+use crate::merge_sources::{MESH_LAYER_KEY, MeshLayer, merged_meshes};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Source, Typed, TypedOp};
 use crate::{Mesh, PolygonRepresentation, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -51,6 +51,13 @@ pub struct BooleanMeshOp {
     /// Use World Transform (BOP-22).
     #[serde(rename = "useWorldXfrm")]
     pub use_world: bool,
+    /// Close Holes (BOOL-19), as the direct Boolean's.
+    #[serde(
+        rename = "closeHoles",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub close_holes: bool,
 }
 impl Default for BooleanMeshOp {
     fn default() -> Self {
@@ -58,31 +65,35 @@ impl Default for BooleanMeshOp {
             mode: 0,
             driver: 0,
             use_world: true,
+            close_holes: false,
         }
     }
 }
 
+/// Whether a Boolean step in `scene` has Close Holes on.
+pub(crate) fn has_boolean_close_holes(scene: &crate::Scene) -> bool {
+    let mut ops = (scene.items.iter())
+        .filter_map(|i| i.mesh_stack.as_ref())
+        .flat_map(|s| s.ops.iter());
+    ops.any(|o| o.kind.type_id() == BOOLEAN_OP && o.kind.values()["closeHoles"] == true)
+}
+
 impl TypedOp for BooleanMeshOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let (op, label) = match self.mode {
-            0..=3 => {
-                let op = BooleanOp::ALL[self.mode as usize];
-                (op, op.label())
-            }
-            // Every driver already acts as one solid (BOOL-07), so Union
-            // All is Union with all of them (BOP-20).
-            4 => (BooleanOp::Union, BOOLEAN_MODES[4]),
-            _ => return Err("Boolean Operation must be 0 (Union) to 4 (Union All)".into()),
-        };
-        let what = format!("Boolean {label}");
-        if self.driver == 0 {
+        let op = *BooleanOp::ALL
+            .get(self.mode as usize)
+            .ok_or("Boolean Operation must be 0 (Union) to 4 (Union All)")?;
+        let what = format!("Boolean {}", op.label());
+        // BTY-02: Union All joins the mesh's own pieces, driver or not.
+        let alone = op == BooleanOp::UnionAll;
+        if self.driver == 0 && !alone {
             return Err(format!("{what}: choose its Driver Surface"));
         }
-        let Some(g) = gather(ctx, self.use_world, &what)? else {
+        let Some(g) = gather(ctx, self.use_world, !alone, &what)? else {
             return Ok(ctx.input.clone());
         };
-        // Union All's UVs weren't measured.
-        Ok(boolean_with(&g, op, &what, self.mode != 4, Kinds::Join)?.0)
+        let kinds = op.kinds(Kinds::Join);
+        Ok(boolean_with(&g, op, &what, true, kinds, self.close_holes)?.0)
     }
 }
 
@@ -90,8 +101,14 @@ impl TypedOp for BooleanMeshOp {
 /// item's space, for the Boolean and drill engines. `None` when the mesh
 /// below is empty (nothing to cut). Faces from the mesh below are tagged
 /// `geometry` and from drivers `driver` (PG), and the tags ride through
-/// the engines' rebuild.
-fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathered>> {
+/// the engines' rebuild. Without any driver polygons it's an error when
+/// `needs_driver`.
+fn gather(
+    ctx: &OpContext,
+    use_world: bool,
+    needs_driver: bool,
+    what: &str,
+) -> Result<Option<Gathered>> {
     let sources = ctx.sources()?;
     if ctx.input.faces.is_empty() {
         return Ok(None);
@@ -131,7 +148,7 @@ fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathere
             point_offset,
         });
     }
-    if drivers.is_empty() {
+    if drivers.is_empty() && needs_driver {
         return Err(format!("{what}: the driver has no polygons"));
     }
     let n = ctx.input.faces.len() as u32;
@@ -142,6 +159,7 @@ fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathere
         combined,
         target,
         drivers,
+        aside: Vec::new(),
         // Everything is already in this item's space.
         to_world: glam::DMat4::IDENTITY,
     }))
@@ -155,7 +173,8 @@ fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathere
 pub struct DrillMeshOp {
     /// 0 Core, 1 Tunnel, 2 Stencil, 3 Slice.
     pub mode: u32,
-    /// Axis Drill only: 0 X, 1 Y, 2 Z.
+    /// Axis Drill only: 0 X, 1 Y, 2 Z, 3 Auto (the flat outline's own
+    /// direction, BTY-21).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<u32>,
     pub material: String,
@@ -163,7 +182,7 @@ pub struct DrillMeshOp {
     #[serde(rename = "useWorldXfrm")]
     pub use_world: bool,
     /// Axis Drill's Select Sliced Edges, Edge Selection Set and Front Face
-    /// Only: kept, not built yet (MOQ-26).
+    /// Only (BTY-22/23).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub select_edges: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,6 +204,8 @@ impl Default for DrillMeshOp {
         }
     }
 }
+/// The Axis Drill step's Axis value after X, Y and Z.
+const DRILL_AUTO: usize = crate::DrillAxis::ALL.len();
 impl DrillMeshOp {
     fn run_as(&self, ctx: &OpContext, kind: crate::DrillKind) -> Result<Mesh> {
         let op = *[
@@ -195,17 +216,32 @@ impl DrillMeshOp {
         ]
         .get(self.mode as usize)
         .ok_or("Operation must be 0 (Core) to 3 (Slice)")?;
-        let axis = match self.axis.unwrap_or(2) {
-            0 => crate::DrillAxis::X,
-            1 => crate::DrillAxis::Y,
-            2 => crate::DrillAxis::Z,
-            _ => return Err("Axis must be 0 (X), 1 (Y) or 2 (Z)".into()),
+        let axis = self.axis.unwrap_or(2) as usize;
+        let auto = axis == DRILL_AUTO;
+        let axis = match crate::DrillAxis::ALL.get(axis) {
+            Some(&axis) => axis,
+            None if auto => crate::DrillAxis::default(),
+            None => return Err("Axis must be 0 (X), 1 (Y), 2 (Z) or 3 (Auto)".into()),
+        };
+        let name = self
+            .selection_set_name
+            .as_deref()
+            .unwrap_or_default()
+            .trim();
+        let select = self.select_edges.unwrap_or(false);
+        if select && name.is_empty() {
+            return Err("Select Sliced Edges needs an Edge Selection Set name".into());
+        }
+        let step = crate::drill_front::StepOptions {
+            auto,
+            front_only: self.front_only.unwrap_or(false),
+            sliced_edges: select.then(|| name.to_owned()),
         };
         let what = format!("{} {}", kind.label(), op.label());
         if self.driver == 0 {
             return Err(format!("{what}: choose its driver"));
         }
-        let Some(g) = gather(ctx, self.use_world, &what)? else {
+        let Some(g) = gather(ctx, self.use_world, true, &what)? else {
             return Ok(ctx.input.clone());
         };
         let o = crate::DrillOptions {
@@ -214,7 +250,7 @@ impl DrillMeshOp {
             material: self.material.clone(),
             ..Default::default()
         };
-        Ok(crate::drill::drill_mesh(&g, kind, &o, &what)?.0)
+        Ok(crate::drill::drill_mesh(&g, kind, &o, &step, &what)?.0)
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -243,6 +279,10 @@ impl TypedOp for AxisDrillOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         self.0.run_as(ctx, crate::DrillKind::Axis)
     }
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        let on = values["selectEdges"].as_bool().unwrap_or(false);
+        (key == "selectionSetName" && !on).then(|| "Used by Select Sliced Edges".into())
+    }
 }
 
 /// Merge Meshes' values (MM-04), with Operandi's `sources` (the links,
@@ -250,9 +290,11 @@ impl TypedOp for AxisDrillOp {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MergeMeshesOp {
-    /// The sources, in link order (Index counts in this order).
+    /// The sources, in link order (Index counts in this order): mesh
+    /// items, Group Locators and item groups.
     pub sources: Vec<u64>,
-    /// Merge Hierarchy: the sources' child meshes merge too.
+    /// Merge Hierarchy: the sources' child meshes merge too, and the
+    /// meshes of linked item groups.
     pub hierarchy: bool,
     /// Source World Transform.
     pub world: bool,
@@ -285,7 +327,8 @@ pub struct MergeMeshesOp {
     pub text: bool,
     pub line: bool,
     pub curve_fill: bool,
-    /// Internal; kept and saved as read.
+    /// Mesh Layer: the step of a source's own stack the merge stops at,
+    /// as [`crate::merge_sources::MeshLayer`] writes it.
     pub filter_ident: String,
 }
 impl Default for MergeMeshesOp {
@@ -455,9 +498,9 @@ impl TypedOp for MergeMeshesOp {
 }
 
 /// The meshes `id` stands for: itself if it's a mesh, else its mesh
-/// descendants (a group); with `children`, a mesh's descendants too. An id
-/// that names nothing is kept, so it shows as a missing input (SAFE-08).
-fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
+/// descendants (a group). An id that names nothing is kept, so it shows as
+/// a missing input (SAFE-08).
+fn meshes_of(scene: &crate::Scene, id: u64) -> Vec<u64> {
     let Some(item) = scene.item(id) else {
         return vec![id];
     };
@@ -465,7 +508,7 @@ fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
     if item.is_mesh() {
         out.push(id);
     }
-    if !item.is_mesh() || children {
+    if !item.is_mesh() {
         let mut stack = vec![id];
         while let Some(p) = stack.pop() {
             for i in scene.items.iter().filter(|i| i.parent == Some(p)) {
@@ -481,11 +524,15 @@ fn meshes_of(scene: &crate::Scene, id: u64, children: bool) -> Vec<u64> {
     out
 }
 
+/// The meshes a type's values link to in a scene, for the item whose stack
+/// reads them (`None`: not known).
+type Expand = fn(&serde_json::Value, &crate::Scene, Option<u64>) -> Vec<u64>;
+
 /// A table entry whose links expand: a group stands for its meshes, and
 /// `expand` may pick and add more (Merge Meshes' Index and Hierarchy).
 struct ExpandLinks<T> {
     inner: Typed<T>,
-    expand: fn(&serde_json::Value, &crate::Scene, Vec<u64>) -> Vec<u64>,
+    expand: Expand,
     created: fn(&mut serde_json::Value, &[u64]),
 }
 impl<T: TypedOp> OpDef for ExpandLinks<T> {
@@ -511,14 +558,14 @@ impl<T: TypedOp> OpDef for ExpandLinks<T> {
         self.inner.read(version, values)
     }
     fn links(&self, values: &serde_json::Value, scene: &crate::Scene) -> Vec<u64> {
-        let ids = field_links(self.inner.fields(), values);
-        let mut out = Vec::new();
-        for id in (self.expand)(values, scene, ids) {
-            if !out.contains(&id) {
-                out.push(id);
-            }
-        }
-        out
+        (self.expand)(values, scene, None)
+    }
+    fn links_of(&self, values: &serde_json::Value, scene: &crate::Scene, reader: u64) -> Vec<u64> {
+        (self.expand)(values, scene, Some(reader))
+    }
+    fn mesh_layer(&self, values: &serde_json::Value) -> MeshLayer {
+        // Only Merge Meshes has the value.
+        MeshLayer::read(values[MESH_LAYER_KEY].as_str().unwrap_or_default())
     }
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         (self.created)(values, picked)
@@ -526,27 +573,18 @@ impl<T: TypedOp> OpDef for ExpandLinks<T> {
     fn groups(&self) -> Vec<(String, String)> {
         self.inner.groups()
     }
+    fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
+        self.inner.field_unavailable(key, values)
+    }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         self.inner.run(ctx, values)
     }
 }
 
-fn boolean_links(_: &serde_json::Value, scene: &crate::Scene, ids: Vec<u64>) -> Vec<u64> {
-    ids.into_iter()
-        .flat_map(|id| meshes_of(scene, id, false))
-        .collect()
-}
-fn merge_links(values: &serde_json::Value, scene: &crate::Scene, ids: Vec<u64>) -> Vec<u64> {
-    let text = values["index"].as_str().unwrap_or_default();
-    let hierarchy = values["hierarchy"].as_bool().unwrap_or(false);
-    let Ok(picks) = index_picks(text, ids.len()) else {
-        // Bad text: link nothing; the op fails with the reason.
-        return Vec::new();
-    };
-    picks
-        .into_iter()
-        .flat_map(|i| meshes_of(scene, ids[i], hierarchy))
-        .collect()
+/// The one mesh, or Group Locator, a Boolean or a drill is driven by.
+fn driver_links(values: &serde_json::Value, scene: &crate::Scene, _: Option<u64>) -> Vec<u64> {
+    let driver = values["driver"].as_u64().filter(|&id| id != 0);
+    driver.map_or_else(Vec::new, |id| meshes_of(scene, id))
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
@@ -554,6 +592,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     let merge_fields = vec![
         Field::new("sources", "Source", FieldKind::Items),
         check("hierarchy", "Merge Hierarchy"),
+        // MMS-40: under Merge Hierarchy.
+        Field::new(MESH_LAYER_KEY, "Mesh Layer", FieldKind::MeshLayer),
         check("world", "Source World Transform"),
         check("useWorldXfrm", "Use World Transforms"),
         Field::new("index", "Index", FieldKind::Text),
@@ -575,7 +615,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         check("text", "Text"),
         check("line", "Polyline"),
         check("curveFill", "Curve Fill"),
-        Field::new("filterIdent", "Filter", FieldKind::Hidden),
     ];
     vec![
         Arc::new(ExpandLinks::<BooleanMeshOp> {
@@ -592,13 +631,14 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     ),
                     Field::new("driver", "Driver Surface", FieldKind::Item),
                     check("useWorldXfrm", "Use World Transform"),
+                    check("closeHoles", "Close Holes"),
                 ],
             )
             .with_groups(&[
                 ("geometry", "Polygons from Geometry"),
                 ("driver", "Polygons from Driver Surface"),
             ]),
-            expand: boolean_links,
+            expand: driver_links,
             // BOP-10: the other selected mesh drives (provisional stand-in
             // for the create dialog, MOQ-16).
             created: |values, picked| {
@@ -628,7 +668,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 ("geometry", "Polygons from Geometry"),
                 ("driver", "Polygons from Driver Surface"),
             ]),
-            expand: boolean_links,
+            expand: driver_links,
             created: |values, picked| {
                 if let Some(&driver) = picked.first() {
                     values["driver"] = driver.into();
@@ -650,17 +690,17 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     Field::new(
                         "axis",
                         "Axis",
-                        FieldKind::Choice(vec!["X".into(), "Y".into(), "Z".into()]),
+                        FieldKind::Choice(["X", "Y", "Z", "Auto"].map(Into::into).into()),
                     ),
                     Field::new("material", "Material", FieldKind::Text),
                     Field::new("driver", "Template Surface", FieldKind::Item),
                     check("useWorldXfrm", "Use World Transform"),
-                    Field::new("selectEdges", "selectEdges", FieldKind::Hidden),
-                    Field::new("selectionSetName", "selectionSetName", FieldKind::Hidden),
-                    Field::new("frontOnly", "frontOnly", FieldKind::Hidden),
+                    check("frontOnly", "Front Face Only"),
+                    check("selectEdges", "Select Sliced Edges"),
+                    Field::new("selectionSetName", "Edge Selection Set", FieldKind::Text),
                 ],
             ),
-            expand: boolean_links,
+            expand: driver_links,
             created: |values, picked| {
                 if let Some(&driver) = picked.first() {
                     values["driver"] = driver.into();
@@ -669,7 +709,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         }),
         Arc::new(ExpandLinks::<MergeMeshesOp> {
             inner: Typed::new(MERGE_MESHES_OP, "Merge Meshes", "Edit", false, merge_fields),
-            expand: merge_links,
+            expand: merged_meshes,
             // MM-20: it starts with no sources.
             created: |_, _| {},
         }),

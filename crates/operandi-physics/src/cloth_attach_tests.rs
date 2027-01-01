@@ -582,6 +582,34 @@ both_solvers! {
 }
 
 both_solvers! {
+    fn a_rope_tied_to_a_ball_drapes_over_it_instead_of_through_it() {
+        // A rope rooted on top of a ball and laid out sideways: it falls
+        // and drapes over the ball. Only its root starts on the ball, so
+        // the rest of the rope still meets it. Before, a cloth tied to a
+        // body didn't meet it at all, and hair rooted on a head swung
+        // through the head.
+        let centre = [0.0, 1.0, 0.0];
+        let r = 0.1;
+        let points: Vec<Vec3> = (0..=20)
+            .map(|i| [0.15 * i as f32 / 20.0, centre[1] + r + 0.002, 0.0])
+            .collect();
+        let mut desc = ClothDesc::new(ClothId(CLOTH), points, Vec::new());
+        desc.lines = (0..20).map(|i| [i, i + 1]).collect();
+        desc.thickness = 0.002;
+        desc.attachments = vec![tie(HOOK, vec![0])];
+        let mut setup = scene(desc, SECOND);
+        setup.bodies.push(body(HOOK, BodyKind::Static, centre));
+        setup.colliders.push(collider(BodyId(HOOK), ColliderShape::Sphere { radius: r }));
+        let sim = run(setup, SECOND);
+        let p = cloth(&sim, SECOND).positions;
+        let inside = p.iter().filter(|q| length(**q, centre) < r - 0.001).count();
+        let lowest = p.iter().map(|q| q[1]).fold(f32::MAX, f32::min);
+        assert_eq!(inside, 0, "no point goes into the ball: {p:?}");
+        assert!(lowest < centre[1] + 0.05, "the rope drapes down the ball's side: {lowest}");
+    }
+}
+
+both_solvers! {
     fn a_leaf_tied_near_a_cores_centre_lets_it_land_and_rest() {
         // One light leaf tied a centimetre or two from the centre of a
         // small core dropped on the floor. The core turned exactly as the
@@ -606,4 +634,90 @@ both_solvers! {
         assert!(high < 0.05, "the core hopped up to {high} m");
         assert!(spin < 3.0, "the core spun at {spin} rad/s");
     }
+}
+
+both_solvers! {
+    fn a_core_on_the_floor_keeps_its_leaves_above_it() {
+        // Ten cupped leaves tied to a small core that lands on the floor
+        // and rests there on some of them. The core was met after the
+        // floor, so it pushed its own leaves up to 15 mm down through it.
+        let frames = 60;
+        let drop = 0.8;
+        let mut setup = scene(lettuce_leaf(CLOTH, drop, 0.14), frames);
+        setup.cloths.clear();
+        for n in 0..10u8 {
+            let mut leaf = lettuce_leaf(CLOTH + u64::from(n), 0.0, 0.14);
+            let (sin, cos) = (f32::from(n) * 2.399 + 0.3).sin_cos();
+            for p in &mut leaf.points {
+                // Tipped out from the core, then turned to its own side.
+                let (y, z) = (0.76 * p[1] - 0.64 * p[2], 0.64 * p[1] + 0.76 * p[2]);
+                *p = [cos * p[0] + sin * z, y + drop - 0.02, cos * z - sin * p[0]];
+            }
+            leaf.self_collide = true;
+            leaf.bend_compliance = 2.0e-3;
+            setup.cloths.push(leaf);
+        }
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        let lowest = (1..=frames)
+            .flat_map(|f| sim.frame(f).unwrap().state.cloths.clone())
+            .flat_map(|c| c.positions)
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        println!("lowest leaf point {:.1} mm", lowest * 1000.0);
+        assert!(lowest > -0.001, "a leaf went {lowest} m into the floor");
+    }
+}
+
+/// A sheet with Keep Shape, one edge tied to a free box that starts at
+/// 1 m/s, no gravity: the shape hold only passes momentum between the two,
+/// so together they keep what the box brought. Weighed as bare cloth, the
+/// shape hold moved the box with every pull and the pair sped up without
+/// end (a lettuce leaf on its core reached 50 m/s in three seconds).
+#[test]
+fn a_shape_holding_sheet_does_not_push_the_body_it_is_tied_to() {
+    let n = 6;
+    let points: Vec<Vec3> = (0..n * n)
+        .map(|k| [0.1 + 0.03 * (k % n) as f32, 5.0, 0.03 * (k / n) as f32])
+        .collect();
+    let triangles = (0..(n - 1) * n)
+        .filter(|k| k % n < n - 1)
+        .flat_map(|k| [[k, k + n, k + 1], [k + 1, k + n, k + n + 1]])
+        .map(|t| t.map(|i| i as u32))
+        .collect();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.shape_stiffness = 0.3;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc.damping = 0.0;
+    desc.attachments = vec![tie(LOAD, (0..n as u32).map(|k| k * n as u32).collect())];
+    let sheet = desc.mass_per_area * (0.03 * (n - 1) as f32).powi(2);
+    let mut setup = scene(desc, 72);
+    setup.settings.gravity = [0.0; 3];
+    let mut load = body(LOAD, BodyKind::Dynamic, [0.0, 5.0, 0.0]);
+    load.mass = MassSpec::Mass(0.1);
+    load.start_velocity.linear = [0.0, 1.0, 0.0];
+    load.may_sleep = false;
+    setup.bodies.push(load);
+    setup.colliders.push(collider(
+        BodyId(LOAD),
+        ColliderShape::Box {
+            half_extents: [0.05; 3],
+        },
+    ));
+    let sim = run(setup, 72);
+    let last = &sim.frame(72).unwrap().state;
+    let v = state(&sim, 72, LOAD).velocity.linear;
+    let speed = v.iter().map(|a| a * a).sum::<f32>().sqrt();
+    let cloth = &last.cloths[0].velocities;
+    let mean = cloth.iter().map(|v| v[1]).sum::<f32>() / cloth.len() as f32;
+    let momentum = 0.1 * v[1] + sheet * mean;
+    assert!(speed < 1.3, "the box sped up to {speed} m/s");
+    assert!(
+        (momentum - 0.1).abs() < 0.03,
+        "momentum {momentum}, not 0.1"
+    );
 }

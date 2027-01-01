@@ -37,8 +37,21 @@ pub enum SelectRequest {
     },
     /// SL-60..62: each selected edge grown into a loop with stop rules.
     ConditionalLoop(ConditionalLoopOptions),
+    /// Select polygons without shared edges or vertices.
+    NonAdjacent {
+        options: crate::non_adjacent_selection::NonAdjacentOptions,
+        deselect: bool,
+    },
+    /// Select vertices that do not share an edge.
+    NonAdjacentVertices {
+        options: crate::non_adjacent_vertices::NonAdjacentVertexOptions,
+        deselect: bool,
+    },
     /// Taz' conditional selection kits (select_conditional.rs).
     Conditional(crate::select_conditional::ConditionalSelect),
+    /// Polygons by smoothing group, on every selected mesh
+    /// (smoothing_groups.rs).
+    SmoothingGroup(crate::smoothing_groups::GroupSelect),
 }
 impl SelectRequest {
     pub fn label(&self) -> &'static str {
@@ -50,7 +63,10 @@ impl SelectRequest {
             Self::Diagonal(_) => "Select Diagonal Edges",
             Self::CoplanarPolygons { .. } => "Coplanar Polygons",
             Self::ConditionalLoop(_) => "Conditional Loop",
+            Self::NonAdjacent { .. } => "Select Non-Adjacent Polygons",
+            Self::NonAdjacentVertices { .. } => "Select Non-Adjacent Vertices",
             Self::Conditional(c) => c.label(),
+            Self::SmoothingGroup(_) => "Select by Smoothing Group",
         }
     }
 }
@@ -633,6 +649,9 @@ impl crate::Editor {
     /// Run `request` on the active mesh: one undo step that changes only
     /// the selection. Symmetry adds the mirrored elements.
     pub(crate) fn select_tool(&mut self, request: SelectRequest) -> Result<()> {
+        if let SelectRequest::SmoothingGroup(group) = &request {
+            return self.select_smoothing_group(group);
+        }
         self.require_idle()?;
         let label = request.label();
         let picked = picked_for(&self.scene, &request)?;
@@ -651,7 +670,12 @@ impl crate::Editor {
             s.faces = f.into();
         }
         let symmetry = self.active_symmetry();
-        if symmetry.axis.is_some() {
+        if symmetry.axis.is_some()
+            && !matches!(
+                request,
+                SelectRequest::NonAdjacent { .. } | SelectRequest::NonAdjacentVertices { .. }
+            )
+        {
             self.scene.select_symmetrical(symmetry)?;
         }
         if self.scene != before {
@@ -669,14 +693,60 @@ pub fn picked_for(scene: &Scene, request: &SelectRequest) -> Result<Picked> {
         .ok_or("Select a mesh first")?;
     let mesh = &item.mesh;
     let s = &scene.selection;
-    if s.mode == Mode::Item {
+    if s.mode == Mode::Item
+        && !matches!(
+            request,
+            SelectRequest::NonAdjacent { .. } | SelectRequest::NonAdjacentVertices { .. }
+        )
+    {
         return Err(format!(
             "{} works on vertices, edges or polygons; pick a component mode first",
             request.label()
         ));
     }
     Ok(match request {
+        SelectRequest::NonAdjacentVertices { options, deselect } => {
+            let mut vertices = crate::non_adjacent_vertices::select(mesh, *options)?;
+            if *deselect {
+                let remove: BTreeSet<u32> = vertices.into_iter().collect();
+                vertices = s
+                    .vertices
+                    .iter()
+                    .copied()
+                    .filter(|v| !remove.contains(v))
+                    .collect();
+            }
+            Picked {
+                vertices: Some(vertices),
+                mode: Some(Mode::Vertex),
+                ..Default::default()
+            }
+        }
+        SelectRequest::NonAdjacent { options, deselect } => {
+            let mut faces = crate::non_adjacent_selection::select(mesh, *options)?;
+            if *deselect {
+                let remove: BTreeSet<u32> = faces.into_iter().collect();
+                faces = s
+                    .faces
+                    .iter()
+                    .copied()
+                    .filter(|f| !remove.contains(f))
+                    .collect();
+            }
+            Picked {
+                faces: Some(faces),
+                mode: Some(Mode::Polygon),
+                ..Default::default()
+            }
+        }
         SelectRequest::Conditional(c) => crate::select_conditional::picked(scene, c)?,
+        SelectRequest::SmoothingGroup(g) => Picked {
+            faces: Some(crate::smoothing_groups::faces_in_group(
+                mesh, &g.label, g.exact,
+            )),
+            mode: Some(Mode::Polygon),
+            ..Default::default()
+        },
         SelectRequest::ShortestPath => shortest_path(mesh, s)?,
         SelectRequest::PathToLast => {
             let mut probe = s.clone();

@@ -16,6 +16,7 @@ use crate::Operandi;
 use crate::pass_list_ui::{CsvPreview, PassView};
 use crate::unavailable::Gate;
 use eframe::egui::{self, RichText, Ui};
+use operandi_core::render_camera_channel;
 use operandi_core::render_passes::{self, ChannelAddr, PassBatch, PassGroup, PassRequest};
 use operandi_core::shots::shot_activate;
 use std::path::PathBuf;
@@ -73,6 +74,8 @@ pub(crate) struct PassJob {
     /// Before a shot list batch: the shot entered (entered again at the
     /// end; `None`: the batch leaves its shot) and the selected row.
     restore_shot: Option<(Option<u64>, Option<u64>)>,
+    /// The action each actor played before a shot list batch.
+    restore_actions: Vec<(u64, Option<u64>)>,
 }
 
 impl PassJob {
@@ -441,8 +444,11 @@ impl Operandi {
             }
         }
         drop(tree);
+        let nothing_picked = owners.is_empty();
+        let render = Target::Layer(operandi_core::render_channels::RENDER_LAYER);
+        owners.push(("Render".into(), render));
         owners.push(("Scene".into(), Target::Scene));
-        if owners.len() == 1 {
+        if nothing_picked {
             ui.weak("Select items (or shader layers) to list their channels");
         }
         for (name, target) in owners {
@@ -674,7 +680,7 @@ impl Operandi {
         let active = g.active == Some(pid);
         let mut text = RichText::new(&p.name).strong();
         if active {
-            text = text.color(crate::theme::on_orange());
+            text = text.color(crate::theme::orange());
         }
         let r = ui
             .add(egui::Label::new(text).sense(egui::Sense::click()))
@@ -754,6 +760,57 @@ impl Operandi {
         });
     }
 
+    /// A pass's render camera: a menu of the scene's cameras by name.
+    /// Returns a picked camera, or `Some(None)` to inherit the base.
+    fn camera_cell(
+        &self,
+        ui: &mut Ui,
+        (pid, row): (u64, &Row),
+        value: &str,
+        held: bool,
+    ) -> Option<Option<u64>> {
+        let cameras = self.camera_items();
+        let current: Option<u64> = value.parse().ok();
+        let name = cameras.iter().find(|(id, _)| Some(*id) == current);
+        let mut text = RichText::new(name.map_or("(missing)", |(_, n)| n.as_str()));
+        if !held {
+            text = text.weak().italics();
+        }
+        let differs = row.base.as_deref().is_some_and(|b| b != value);
+        let mut button = egui::Button::new(text).frame(false);
+        if self.passes_ui.highlight && differs {
+            button = button
+                .fill(crate::theme::orange().gamma_multiply(0.5))
+                .frame(true);
+        }
+        let mut picked = None;
+        let tip = if held {
+            "The camera this pass renders through. Click to pick another"
+        } else {
+            "Inherited from the base (this pass stores no camera). Click to pick one"
+        };
+        ui.push_id(("pass-camera", pid), |ui| {
+            let menu = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                for (id, name) in &cameras {
+                    if (ui.selectable_label(held && Some(*id) == current, name)).clicked() {
+                        picked = Some(Some(*id));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let inherit = egui::Button::new("Clear (Inherit Base)");
+                let gate =
+                    crate::unavailable::unless(held, "This pass stores nothing here already");
+                if ui.gated(gate, inherit).clicked() {
+                    picked = Some(None);
+                    ui.close();
+                }
+            });
+            menu.0.on_hover_text(tip);
+        });
+        picked
+    }
+
     fn value_cell(
         &mut self,
         ui: &mut Ui,
@@ -804,6 +861,14 @@ impl Operandi {
             ui.weak("—");
             return;
         };
+        if row.addr == render_camera_channel::addr() {
+            match self.camera_cell(ui, (pid, row), &value, held) {
+                Some(Some(id)) => lines.push(set(pid, &id.to_string())),
+                Some(None) => lines.push(clear(pid)),
+                None => {}
+            }
+            return;
+        }
         let mut text = RichText::new(&value);
         if !held {
             text = text.weak().italics();
@@ -1118,9 +1183,15 @@ impl Operandi {
             let s = &self.editor.scene.shots;
             (s.active.as_ref().map(|a| a.shot), s.current)
         });
+        let actors = &self.editor.scene.animation.actors.list;
+        let restore_actions = match shots {
+            true => actors.iter().map(|a| (a.id, a.active)).collect(),
+            false => Vec::new(),
+        };
         self.passes_ui.job = Some(PassJob {
             restore_time,
             restore_shot,
+            restore_actions,
             batch,
             folder,
             next: 0,
@@ -1218,6 +1289,10 @@ impl Operandi {
         }
         if let Some(t) = job.restore_time {
             let _ = self.editor.set_current_time(t, false);
+        }
+        // One picked by hand inside the entered shot isn't the shot's.
+        for (actor, action) in &job.restore_actions {
+            let _ = self.editor.activate_action(*actor, *action);
         }
         for (gid, pid) in &job.restore {
             if self.editor.scene.pass_group(*gid).is_some() {

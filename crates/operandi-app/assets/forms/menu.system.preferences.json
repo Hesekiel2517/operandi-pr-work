@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "menu.system.preferences",
+  "label": "System: Preferences (Windows and Linux)",
+  "style": "menu",
+  "showWhen": "operandi.menuBar.is window",
+  "slot": { "form": "menu.system", "at": "tail", "sort": 1 },
+  "controls": [
+    { "command": "Preferences", "label": "Preferences…", "shortcut": "Preferences" },
+    { "command": "Reset Preferences", "label": "Reset Preferences…" }
+  ]
+}

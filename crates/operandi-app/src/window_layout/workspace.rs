@@ -394,126 +394,15 @@ impl Operandi {
         }
     }
 
-    /// Selected-item Properties: category tabs down the right edge, one per
-    /// kind of property the selection has, and the rows beside them.
-    /// `tabs_id` keeps two copies (the panel and Mini Properties) apart.
-    pub(crate) fn properties_body(&mut self, ui: &mut Ui, body: Rect, tabs_id: &str) {
-        // A selected op adds one tab per falloff, named after it (MSF-04).
-        let owned: Vec<String> = if self.mesh_op_tab() {
-            self.mesh_op_tabs()
-        } else {
-            self.property_tabs()
-                .into_iter()
-                .map(str::to_owned)
-                .chain(self.kit_property_tabs())
-                .collect()
-        };
-        let tabs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        // #140: a texture layer's Layer / Texture Locator choice is the
-        // Shader Tree's (its locator row opens the Texture Locator tab), so
-        // the strip shows and sets that.
-        // Tabs after those two (User Channels, Tags; RS-T10) are ordinary.
-        let locator_tabs = self.shader_properties_active()
-            && tabs.get(1) == Some(&crate::shading_panel::LOCATOR_TAB);
-        let later = tabs
-            .iter()
-            .skip(2)
-            .position(|t| *t == self.properties_tab)
-            .map(|k| k + 2);
-        let active = if locator_tabs {
-            later.unwrap_or(usize::from(
-                self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator,
-            ))
-        } else {
-            tabs.iter()
-                .position(|t| *t == self.properties_tab)
-                .unwrap_or(0)
-        };
-        let tab = tabs.get(active).copied().unwrap_or("");
-        let content = if tabs.is_empty() {
-            self.properties_tab_rects.clear();
-            body
-        } else {
-            let strip = Rect::from_min_max(
-                pos2(body.right() - crate::side_tabs::WIDTH, body.top()),
-                body.max,
-            );
-            if let Some(index) = crate::side_tabs::show(
-                ui,
-                tabs_id,
-                strip,
-                &tabs,
-                active,
-                &mut self.properties_tab_rects,
-            ) {
-                self.properties_tab = tabs[index].to_owned();
-                if locator_tabs {
-                    self.shading.layer_tab = if index == 1 {
-                        crate::shading_panel::LayerTab::TextureLocator
-                    } else {
-                        crate::shading_panel::LayerTab::Layer
-                    };
-                }
-            }
-            Rect::from_min_max(body.min, pos2(strip.left() - 2., body.bottom()))
-        };
-        // Presets ⏷ / One Tab ⏷ / All Tabs ⏷ (panel_presets.rs) over the
-        // rows; what their menus asked for runs here, with the panel's rows.
-        let content = if tabs.is_empty() || self.panel_preset_kind().is_none() {
-            content
-        } else {
-            let header = Rect::from_min_size(
-                content.min,
-                vec2(content.width(), crate::panel_presets::HEADER),
-            );
-            // Its right edge lines up with the rows', which stop short of
-            // the scroll bar.
-            let room = crate::form::layout::scroll_bar_room(ui);
-            let menus =
-                Rect::from_min_max(header.min, pos2(header.right() - room, header.bottom()));
-            ui.scope_builder(UiBuilder::new().max_rect(menus), |ui| {
-                self.panel_preset_header(ui, tab, &owned);
-            });
-            self.run_panel_preset(ui, &owned);
-            Rect::from_min_max(pos2(content.left(), header.bottom()), content.max)
-        };
-        ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
-            ScrollArea::vertical()
-                .id_salt("item-properties")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Rows stop short of the scroll bar (it floats over
-                    // the content otherwise).
-                    let room = crate::form::layout::scroll_bar_room(ui);
-                    ui.set_max_width((ui.available_width() - room).max(0.));
-                    // One tab's rows share one label edge (UIC-111).
-                    crate::form::rows::scope(ui, &format!("properties/{tab}"), |ui| {
-                        self.properties_tab_rows(ui, tab);
-                    });
-                });
-        });
-    }
-    /// One Properties tab's rows.
-    pub(crate) fn properties_tab_rows(&mut self, ui: &mut Ui, tab: &str) {
-        if self.shader_properties_active() {
-            self.shading_properties(ui);
-        } else if self.mesh_op_tab() {
-            self.mesh_op_properties_panel(ui, tab);
-        } else {
-            // A tab only kits fill has no rows of Operandi's.
-            if self.kit_property_tabs().iter().any(|t| t == tab) {
-                self.item_name_row(ui);
-            } else {
-                self.item_properties(ui, tab);
-            }
-            self.kit_item_sections(ui, tab);
-        }
-    }
     /// The Properties panel's categories for what is selected now.
     pub(crate) fn property_tabs(&self) -> Vec<&'static str> {
         use operandi_core::shader_tree::NodeKind;
         if self.mesh_op_tab() {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
+        }
+        // NG-221: a rig node picked on the Schematic, over the items.
+        if let Some(tab) = self.rig_node_tab() {
+            return vec![tab];
         }
         // #279: a light picked in the Shader Tree shows its own tabs.
         if self.shader_properties_active() {
@@ -545,7 +434,7 @@ impl Operandi {
                 None => {}
             }
             if self.render_item_selected() {
-                return crate::render_item_ui::TABS.to_vec();
+                return self.render_item_tabs();
             }
             let tree = &self.editor.scene.shader_tree;
             let Some(node) = self.shading.selected.last().and_then(|&id| tree.get(id)) else {
@@ -612,6 +501,7 @@ impl Operandi {
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.generator.is_some() => i.generator.iter().map(|g| g.kind.name()).collect(),
             Some(i) if i.push_apart.is_some() => vec![crate::items::push_apart_ui::PUSH_APART_TAB],
+            Some(i) if i.point_op.is_some() => i.point_op.iter().map(|o| o.kind.name()).collect(),
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.section_cut.is_some() => {
                 vec![crate::items::section_cut_ui::SECTION_CUT_TAB]
@@ -635,6 +525,13 @@ impl Operandi {
                 None => vec!["Mesh", "Surface"],
             },
         };
+        self.push_physics_tabs(&mut tabs);
+        tabs.extend(shared);
+        tabs
+    }
+
+    /// The tabs of the active item's physics, after its kind's own.
+    fn push_physics_tabs(&self, tabs: &mut Vec<&'static str>) {
         // Physics: a body's own tab, after the kind's (physics_ui.rs). Only
         // on bodies: Animate > Dynamics makes an item one (Leo, 2026-12-06).
         if let Some(i) = self.editor.scene.active()
@@ -664,6 +561,9 @@ impl Operandi {
         {
             tabs.push(crate::items::physics_whitewater_ui::WHITEWATER_TAB);
         }
+        if self.editor.scene.active().is_some_and(|i| i.is_world()) {
+            tabs.push(crate::items::physics_world_ui::WORLD_TAB);
+        }
         if let Some(i) = self.editor.scene.active() {
             if i.smoke_domain().is_some() {
                 tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
@@ -672,14 +572,17 @@ impl Operandi {
                 tabs.push(crate::physics_smoke_ui::SOURCE_TAB);
             }
         }
-        tabs.extend(shared);
-        tabs
     }
+
     /// The active item's properties for one category tab: a mesh's Surface
     /// tab holds smoothing, its Mesh tab everything else.
     /// UIC-104: item properties start with a Name row, the same on every
     /// tab. Enter renames (one undo step); Escape puts the name back.
-    fn item_name_row(&mut self, ui: &mut Ui) {
+    pub(crate) fn item_name_row(&mut self, ui: &mut Ui) {
+        // Several tabs on show: once, on the first of them.
+        if self.property_pages.shared_rows_elsewhere {
+            return;
+        }
         let Some(name) = self.editor.scene.active().map(|i| i.name.clone()) else {
             return;
         };
@@ -852,8 +755,11 @@ impl Operandi {
                     // which then spans the row; short labels ("Y") keep
                     // the three columns (UIC-110/111). The field always
                     // fits the panel instead of running past its edge.
-                    let (rects, _) = crate::form::rows::frame(ui, Some(&row.shown_label()), "");
-                    self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    let label = row.shown_label();
+                    crate::form::find_rows::row(ui, &label, |ui| {
+                        let (rects, _) = crate::form::rows::frame(ui, Some(&label), "");
+                        self.item_transform_cells(ui, item, selected, row, rects.field, current);
+                    });
                 })
             },
         );
@@ -1142,7 +1048,7 @@ impl Operandi {
         response.ctx.data_mut(|d| d.insert_temp(id, key.to_owned()));
     }
 
-    fn item_properties(&mut self, ui: &mut Ui, tab: &str) {
+    pub(crate) fn item_properties(&mut self, ui: &mut Ui, tab: &str) {
         self.item_properties_view(ui, tab, false);
     }
 
@@ -1203,6 +1109,10 @@ impl Operandi {
         }
         if tab == crate::items::physics_whitewater_ui::WHITEWATER_TAB {
             self.whitewater_tab(ui);
+            return;
+        }
+        if tab == crate::items::physics_world_ui::WORLD_TAB {
+            self.world_tab(ui);
             return;
         }
         if tab == crate::physics_smoke_ui::DOMAIN_TAB {
@@ -1335,10 +1245,13 @@ impl Operandi {
             self.locator_shape_properties(ui, item);
         } else if item.replicator.is_some() {
             self.replicator_properties(ui, item);
+            self.instancer_operator_stack(ui, item);
         } else if item.generator.is_some() {
             self.generator_properties(ui, item);
         } else if item.push_apart.is_some() {
             self.push_apart_properties(ui, item);
+        } else if item.point_op.is_some() {
+            self.point_op_properties(ui, item);
         } else if item.volume.is_some() {
             self.volume_properties(ui, item);
         } else if item.section_cut.is_some() {
@@ -1354,6 +1267,7 @@ impl Operandi {
             self.muscle_item_properties(ui, item);
         } else {
             self.subdivision_properties(ui, item);
+            self.keep_copies_row(ui, item);
             // CP-27, CP-28: the mesh's own render rows (camera_motion_ui.rs).
             self.mesh_render_rows(ui, item);
         }
@@ -1593,7 +1507,14 @@ impl Operandi {
     pub(crate) fn command_entry(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Command");
-            let response = command_line_field(ui, &mut self.command);
+            let room = vec2(
+                ui.available_width() - self.recorder_strip_width(ui),
+                ui.available_height(),
+            );
+            let response = ui
+                .allocate_ui(room, |ui| command_line_field(ui, &mut self.command))
+                .inner;
+            self.recorder_strip(ui, &response);
             self.text_editors.insert(response.id);
             if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 response.surrender_focus();

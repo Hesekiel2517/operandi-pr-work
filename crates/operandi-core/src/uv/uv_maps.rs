@@ -17,7 +17,7 @@
 use crate::scene_items::vertex_map_names;
 use crate::statistics::MapKind;
 use crate::uv::uv_map_paste::{PasteScope, Source, paste};
-use crate::uv_tools::{DEFAULT_UV_MAP, target_uv_map};
+use crate::uv_tools::target_uv_map;
 use crate::{Editor, Mesh, Result};
 use glam::DVec2;
 use std::collections::BTreeMap;
@@ -34,6 +34,8 @@ pub enum UvMapEdit {
     New(Option<String>),
     /// Click a map: it becomes the selected map.
     Select(String),
+    /// Let go of the selected map: none is selected (CUM-20).
+    LetGo,
     Rename {
         from: String,
         to: String,
@@ -57,9 +59,38 @@ pub struct UvMapClipboard {
     pub points: Option<BTreeMap<u32, DVec2>>,
 }
 
-/// The mesh's selected UV map: the stored one while the mesh still has it,
-/// otherwise `target_uv_map`'s choice ("Texture", else the first). `None`
-/// when the mesh has no UV map.
+/// What `MeshAttributes::current_uv_map` holds while no UV map is selected
+/// (CUM-20). No map gets this name: `check_name` refuses an empty one.
+const NONE_SELECTED: &str = "";
+
+/// Whether the mesh's UV map was let go of (CUM-20..35).
+pub fn none_selected(mesh: &Mesh) -> bool {
+    mesh.attributes.current_uv_map.as_deref() == Some(NONE_SELECTED)
+        && !mesh.uv_maps.contains_key(NONE_SELECTED)
+}
+
+/// The UV map the lists highlight and the UV view shows: `current_map`,
+/// or `None` while none is selected.
+pub fn selected_map(mesh: &Mesh) -> Option<String> {
+    current_map(mesh).filter(|_| !none_selected(mesh))
+}
+
+/// `selected_map`, or why a command that works on its UVs can't run
+/// (CUM-31).
+pub fn need_selected_map(mesh: &Mesh) -> Result<String> {
+    selected_map(mesh).ok_or_else(|| {
+        if mesh.uv_maps.is_empty() {
+            "The mesh has no UV map yet".into()
+        } else {
+            "No UV map is selected: click one in the Vertex Maps list".into()
+        }
+    })
+}
+
+/// The UV map a command that makes UVs writes to, and the 3D view draws
+/// with: the stored one while the mesh still has it, otherwise
+/// `target_uv_map`'s choice ("Texture", else the first), also while none is
+/// selected (CUM-32). `None` when the mesh has no UV map.
 pub fn current_map(mesh: &Mesh) -> Option<String> {
     (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, None))
 }
@@ -69,7 +100,7 @@ pub fn current_map(mesh: &Mesh) -> Option<String> {
 pub fn free_name(mesh: &Mesh, base: &str) -> String {
     let base = base.trim();
     let base = if base.is_empty() {
-        DEFAULT_UV_MAP
+        &crate::user_defaults::texture_map()
     } else {
         base
     };
@@ -92,9 +123,10 @@ pub fn ensure_map(mesh: &mut Mesh) -> String {
         return name;
     }
     let rows = empty_rows(mesh);
-    mesh.uv_maps.insert(DEFAULT_UV_MAP.into(), rows);
-    mesh.attributes.current_uv_map = Some(DEFAULT_UV_MAP.into());
-    DEFAULT_UV_MAP.into()
+    let name = crate::user_defaults::texture_map();
+    mesh.uv_maps.insert(name.clone(), rows);
+    mesh.attributes.current_uv_map = Some(name.clone());
+    name
 }
 
 fn check_name(name: &str) -> Result<String> {
@@ -143,7 +175,7 @@ pub fn apply(
                     }
                     n
                 }
-                None => free_name(mesh, DEFAULT_UV_MAP),
+                None => free_name(mesh, &crate::user_defaults::texture_map()),
             };
             let rows = empty_rows(mesh);
             mesh.uv_maps.insert(name.clone(), rows);
@@ -154,13 +186,20 @@ pub fn apply(
             if !mesh.uv_maps.contains_key(name) {
                 return Err(format!("The mesh has no UV map called {name}"));
             }
-            if current_map(mesh).as_deref() == Some(name.as_str())
+            if selected_map(mesh).as_deref() == Some(name.as_str())
                 && mesh.attributes.current_uv_map.is_some()
             {
                 return Ok(None);
             }
             mesh.attributes.current_uv_map = Some(name.clone());
             Ok(Some(format!("Select UV Map {name}")))
+        }
+        UvMapEdit::LetGo => {
+            if selected_map(mesh).is_none() {
+                return Ok(None);
+            }
+            mesh.attributes.current_uv_map = Some(NONE_SELECTED.into());
+            Ok(Some("Deselect UV Map".into()))
         }
         UvMapEdit::Rename { from, to } => {
             let to = check_name(to)?;
@@ -175,7 +214,7 @@ pub fn apply(
             if mesh.uv_maps.contains_key(&to) {
                 return Err(format!("The mesh already has a UV map called {to}"));
             }
-            let was_current = current_map(mesh).as_deref() == Some(from.as_str());
+            let was_current = selected_map(mesh).as_deref() == Some(from.as_str());
             mesh.uv_maps.remove(from);
             mesh.uv_maps.insert(to.clone(), rows);
             rename_companions(mesh, from, &to);
@@ -193,14 +232,16 @@ pub fn apply(
                     return Err(format!("The mesh has no UV map called {n}"));
                 }
             }
+            let none = none_selected(mesh);
             let current = current_map(mesh);
             for n in names {
                 mesh.uv_maps.remove(n);
                 remove_companions(mesh, n);
             }
             // The selection moves to the first map left (in list order,
-            // VMO-01), if any.
+            // VMO-01), if any. With none selected it stays that way.
             mesh.attributes.current_uv_map = match current {
+                _ if none => Some(NONE_SELECTED.into()),
                 Some(c) if mesh.uv_maps.contains_key(&c) => Some(c),
                 _ => crate::scene_items::vertex_map_order::first_uv_map(mesh),
             };
@@ -255,7 +296,8 @@ pub fn apply(
 impl Editor {
     /// The meshes `edit` changes, active first. New Map adds the map to
     /// every active mesh under one name none of them uses (VML-20, 21);
-    /// selecting one selects it on each that has it (VML-04). The other
+    /// selecting one selects it on each that has it (VML-04), and letting
+    /// go does so on all of them. The other
     /// edits are the active mesh's.
     fn uv_edit_targets(&self, edit: UvMapEdit) -> Result<(UvMapEdit, Vec<u64>)> {
         let active = self
@@ -263,12 +305,13 @@ impl Editor {
             .active()
             .ok_or("Select a mesh to edit its UV maps")?;
         let mut ids = vec![active.id];
-        let others = self.scene.active_meshes().into_iter();
+        let others = self.scene.active_meshes_not_hidden().into_iter();
         let others = others.filter(|id| *id != active.id);
         match edit {
             UvMapEdit::New(name) => {
                 ids.extend(others);
-                let name = name.map_or(Ok(DEFAULT_UV_MAP.to_owned()), |n| check_name(&n))?;
+                let name =
+                    name.map_or(Ok(crate::user_defaults::texture_map()), |n| check_name(&n))?;
                 let name = self.free_map_name(&ids, MapKind::Uv, &name);
                 Ok((UvMapEdit::New(Some(name)), ids))
             }
@@ -282,6 +325,10 @@ impl Editor {
                     return Err(format!("The mesh has no UV map called {name}"));
                 }
                 Ok((UvMapEdit::Select(name), ids))
+            }
+            UvMapEdit::LetGo => {
+                ids.extend(others);
+                Ok((UvMapEdit::LetGo, ids))
             }
             edit => Ok((edit, ids)),
         }

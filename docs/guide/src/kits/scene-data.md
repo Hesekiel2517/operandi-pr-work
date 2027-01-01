@@ -52,12 +52,15 @@ These choose what comes back:
 | `time=2.5` | Reads the scene at that many seconds, without moving the timeline. |
 | `transforms=True` | Only where the camera, lights and meshes are. Small enough to ask for many times a second. |
 | `matrices="none"` | Leaves out the position of every scattered copy. |
+| `job="4"` | The scene as it was when that render started. A kit that [renders with a command](renderers.md#render-with-a-command) gets it from `job.scene_snapshot()`. |
 
 ## Follow scene changes from a render bridge
 
 Use `operandi.scene_snapshot(transforms=True)` in Python or run
 `operandi.scene.snapshot transforms:true` to read the document's camera,
-lights and mesh transforms during a move. This mode always reads the
+lights and mesh transforms during a move. Items moved by a channel link, a
+constraint or an expression are where the rig puts them, as in the full
+answer. This mode always reads the
 current document and ignores `time`, `geometry`, `matrices` and `lxo`.
 For a bridge that follows the 3D view, `operandi.view_camera()` also includes the `camera` item ID
 while you look through a scene camera. Its eye follows the view during
@@ -152,8 +155,13 @@ says about the light, under the same names and with the same values:
 | `visibility` | `camera`, `diffuse`, `specular`, `reflection`, `refraction`. |
 | `light_group` | The light's own pass name (LPE Label), if it has one. |
 | `links` | Light linking, if it is on: `mode` (`include` or `exclude`) and `items` (item IDs). |
+| `user_channels` | The light's user channels by name, if it has any: a number, a list with one number for each component, or text. |
 | `mesh`, `use_mesh_transform` | Mesh light: the item ID of the mesh that glows, or `null` without one, and whether the glow stays where that mesh is (otherwise the light's transform places the mesh's shape). A render draws that mesh as the light, not as itself: send the mesh or the light, not both. |
 | `radiance` | Dome light: the even light it adds from every direction, linear RGB (colour × intensity, with Dissolve and the light material's opacity applied). |
+
+When a light uses a group, `links.items` holds the current members. Adding or
+removing a member changes the live picture for renderers that support light
+linking, even if the settings on the light stay the same.
 
 A key a light kind doesn't use is left out. `intensity` keeps its old
 meaning: the light material's opacity is not in it (a render snapshot's

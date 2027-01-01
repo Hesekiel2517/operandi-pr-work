@@ -11,7 +11,7 @@ The window has a bar along the top and three columns under it.
 |---|---|
 | **Top bar** | **Search** narrows the Library to forms whose name, id, buttons or commands match. **Find on Screen**: click any button in the window and its form opens here instead of the button running (**Esc** stops). **+ New** makes a form or a group. **Backup** saves all your forms to one file and reads them back. |
 | **Library** (left) | Every form, in groups. Each shows its name, with its id in grey after it. An orange dot means it has your changes. A sub-menu sits indented under the menu that opens it. Click a form to open it. |
-| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. |
+| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. A name too long to fit ends in "…"; point at it to read it whole, or widen the window. |
 | **Inspector** (right) | The settings of what you clicked on the canvas, in sections that fold. |
 
 ## Editing a form
@@ -35,7 +35,8 @@ The window has a bar along the top and three columns under it.
   selected, at the end of the form.
   - **+ Button…** (**+ Menu Item…** in a menu): type a command line and
     press **Enter**, or pick one you ran recently. The new button is
-    selected, so the next one goes beside it.
+    selected, so the next one goes beside it. The box grows to show a
+    long command.
   - **+ Row** (toolbox tabs): an empty row of buttons side by side. It is
     selected, so **+ Button…** fills it. Every row also keeps a **+** at
     its end, however many buttons it holds, and you can drop a button
@@ -58,7 +59,8 @@ For a button:
   on the button's command, ready for you to press the keys; the Input Map
   warns if another command already uses them. **Shows Key Of** doesn't
   set a key: it names another command whose key the button shows
-  instead of its own.
+  instead of its own. The **Command** box grows to show a long command
+  whole; **Enter** sets it and **Esc** keeps the old one.
 - **Look** (not in menus): **Width**, **Toggle** and **Pop-up**.
 - **When It Shows**: the **Level** it shows from (Basic, Standard or
   Advanced). A section title, a row and a button stack can also show only
@@ -102,10 +104,11 @@ Pie…**. See [Pie menus](pie-menus.md).
 ### Dynamic Toolbox
 
 A **Dynamic Toolbox** shows different tools in each selection mode. It
-starts with five groups: **Vertices**, **Edges** and **Polygons** hold the
+starts with seven groups: **Vertices**, **Edges** and **Polygons** hold the
 standard Vertex, Edge and Polygon tools, **Items** holds the
-[item tools](#the-items-tools), and **Materials** holds the
-[material tools](#the-materials-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
+[item tools](#the-items-tools), **Materials** holds the
+[material tools](#the-materials-tools), and **Center** and **Pivot** hold the
+[center and pivot tools](#the-center-and-pivot-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
 to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
@@ -137,8 +140,9 @@ The toolbox comes with a Dynamic Toolbox of its own. Hold **Space** and it
 opens beside the pointer after a moment; it closes when you let go.
 Click a tool while you hold Space to start it. Click the circle at the top
 right before you let go to keep the toolbox open. If you turn off **Key
-Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
-nothing extra.
+Toggles** (**Preferences > Input > Keys**), holding Space does
+nothing extra. If you put another command on Space in the Input Map (other
+than **Mini Properties** or **Select Next Mode**), Space runs that instead.
 
 To open it with a key of its own, so it stays until you close it, give
 `operandi.panel.popover panel:form.toolbox.dynamic` a key in **Edit > Input
@@ -159,7 +163,7 @@ In **Items** mode the Dynamic Toolbox has these, top to bottom:
 | **Match and Parent** | **Match Position**, **Match Rotation**, **Match Scale** or **Match All**: the items take on those of the item you select last, which stays put. **Parent** puts them under the item selected last, and **Unparent** takes them out again |
 | **Clean Up** | **Freeze** and **Reset** the transform, **Merge** and **Unmerge** meshes |
 
-A primitive here works like the one on the **Create** tab: click it, drag
+A primitive here works like the one on the **Main** tab: click it, drag
 in the 3D view to draw it, adjust it, and click it again to drop the tool.
 The difference is where it goes: the shape becomes a new item with its own
 name, and the mesh you had selected isn't touched. If you drop the tool
@@ -185,6 +189,18 @@ most of these work on a whole material at once:
 The other polygon tools work in this mode too; they are on the **Polygon**
 tab. A Dynamic Toolbox without a **Materials** group shows its **Polygons**
 group here instead.
+
+### The Center and Pivot tools
+
+In **Center** mode these change the selected items' centers, in **Pivot**
+mode their pivots:
+
+| Section | What is there |
+|---|---|
+| **Center to Bounding Box** or **Pivot to Bounding Box** | **Middle**, **Top**, **Bottom**, **Left**, **Right**, **Front** and **Back** of each mesh's own bounding box |
+| **Match** | **Match Position** and **Match Rotation**: the centers or pivots take on that of the item you select last |
+
+See [Centers and Pivots](../modeling/center-pivot.md) for what moves along.
 
 ### Turning a form into a Dynamic Toolbox
 

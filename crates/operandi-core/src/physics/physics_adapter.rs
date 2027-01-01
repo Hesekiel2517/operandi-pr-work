@@ -147,6 +147,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     // from them.
     crate::physics_particle_adapter::add_particles(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_takes(&start, solver_id, &mut out);
+    crate::physics::physics_world_adapter::add_worlds(&start, scene, solver_id, &mut out);
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     crate::physics::physics_water_adapter::add_floats(&start, &mut out);
@@ -452,6 +453,10 @@ pub(crate) fn push_body(
         },
         may_sleep: body.may_sleep,
         start_asleep: body.start_asleep,
+        linear_damping: body.linear_damping as f32,
+        angular_damping: body.angular_damping as f32,
+        gravity_scale: body.gravity_scale as f32,
+        temperature: body.temperature as f32,
         reshape: None,
     });
     out.setup.colliders.push(op::ColliderDesc {

@@ -1,9 +1,27 @@
 //! The routes a command takes before the tool sessions see it, in the
 //! order `dispatch_after_mesh_stack` asks them. Were the first part of that
 //! function (split-the-giants, 2026-12-01).
+use super::falloff_commands::is_falloff_edit;
 use super::*;
 
 impl Editor {
+    /// The Deformers tab's commands (`meshops::add_deformer`); `None` when
+    /// `cmd` isn't one.
+    fn route_deformer(&mut self, cmd: &Command) -> Option<Result<()>> {
+        Some(match cmd {
+            Command::AddDeformer(deformer) => self.add_tab_deformer(*deformer),
+            Command::AddLattice(setup) => self.add_lattice(*setup),
+            Command::AddSplineNodes(setup) => self.add_spline_nodes(*setup, false),
+            Command::AddBezierNodes(setup) => self.add_spline_nodes(*setup, true),
+            Command::SetNodeTangent { item, outgoing, to } => {
+                self.set_node_tangent(*item, *outgoing, *to)
+            }
+            Command::AddCurveConstraint(curve) => self.add_curve_constraint(*curve),
+            Command::AddMeshWrap(cage) => self.add_mesh_wrap(*cage),
+            _ => return None,
+        })
+    }
+
     /// Edits that run the same whatever tool is open: their own preflight
     /// refuses a Pen draft, a live stage or a session instead of confirming,
     /// dropping or consuming it, so they come before every other route.
@@ -73,9 +91,7 @@ impl Editor {
                 .map(|()| None);
         }
         if let Command::AddEdgeLoop { a, b, t } = cmd {
-            return self
-                .add_edge_loop(a, b, t, &Default::default())
-                .map(|()| None);
+            return self.add_edge_loop_whole_ring(a, b, t).map(|()| None);
         }
         if let Command::SetPosition(assignment) = &cmd {
             return self.set_position(assignment.clone()).map(|()| None);
@@ -101,6 +117,15 @@ impl Editor {
         }
         if let Command::RenameMaterial { old, new } = &cmd {
             return self.rename_material(old, new).map(|()| None);
+        }
+        if let Command::RenameTool(edit) = &cmd {
+            return self.rename_tool(edit).map(|()| None);
+        }
+        if let Command::CommandRegion(edit) = &cmd {
+            return self.edit_command_regions(edit).map(|()| None);
+        }
+        if let Some(done) = self.route_deformer(&cmd) {
+            return done.map(|()| None);
         }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
@@ -315,9 +340,6 @@ impl Editor {
             return self.dispatch_mode(*mode).map(|()| None);
         }
         if let Command::SetPolygonTagKind(kind) = cmd {
-            if let Some(reason) = kind.unavailable_reason() {
-                return Err(format!("{}: {reason}", kind.label()));
-            }
             self.polygon_tag_kind = kind;
             self.scene.set_tag_kind(kind);
             self.revision = self.revision.wrapping_add(1);
@@ -500,7 +522,9 @@ impl Editor {
                 "Drop or Cancel Polygon Reduction before changing selection or context".into(),
             );
         }
+        // The falloff places the rings, before and after an Apply (FET-10).
         if self.session.bridge.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureBridge(_)
@@ -514,7 +538,9 @@ impl Editor {
         {
             return Err("Drop or Cancel Bridge before changing selection or context".into());
         }
+        // The falloff weighs the spikes, before and after an Apply (FO-14).
         if self.session.spike.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureSpike(_)
@@ -528,15 +554,13 @@ impl Editor {
         {
             return Err("Drop or Cancel Spike before changing selection or context".into());
         }
+        // #35: the falloff shapes the Ellipsoid while it's open.
         if self.session.ellipsoid.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureEllipsoid(_)
                     | Command::ResetEllipsoid
-                    // #35: the falloff shapes the Ellipsoid while it's open.
-                    | Command::SpatialFalloff(_)
-                    | Command::AddedFalloffs(_)
-                    | Command::SpatialFalloffMix(_)
                     | Command::Apply
                     | Command::Drop
                     | Command::Cancel
@@ -552,17 +576,8 @@ impl Editor {
         }
         // Torus/Capsule/Arc/Tube own input like the numeric Ellipsoid.
         // #35: the falloff shapes the Torus and Capsule while they're open.
-        let shaped_by_falloff = |kind: crate::ShapeKind| {
-            matches!(kind, crate::ShapeKind::Torus | crate::ShapeKind::Capsule)
-        };
         if let Some(active) = self.session.shape.as_ref().map(|s| s.kind())
-            && !(shaped_by_falloff(active)
-                && matches!(
-                    &cmd,
-                    Command::SpatialFalloff(_)
-                        | Command::AddedFalloffs(_)
-                        | Command::SpatialFalloffMix(_)
-                ))
+            && !(active.takes_falloff() && is_falloff_edit(cmd))
             && !matches!(
                 &cmd,
                 Command::ConfigureShape(_)

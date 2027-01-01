@@ -317,9 +317,9 @@ Operandi's geometry, not Storm's picture.
   sends the whole scene again.
 - **While it starts**, the bottom centre of the view says "Storm:
   Starting Storm…" with the seconds waited, until the first picture.
-  After that the lower-left corner says **Storm**; hover it to see what Storm can't
-  draw of this scene (for example "Storm can't draw shadows on macOS
-  yet … use Cycles for shadows").
+  After that the lower-left corner says **Storm**, beside the work plane's
+  marker; hover it to see what Storm can't draw of this scene (for example
+  "Storm can't draw shadows on macOS yet … use Cycles for shadows").
 - **A scene with no lights** is lit from the camera in this view so you
   can see it (the note says so). A render (F9) with Storm stays black,
   as the scene asks.
@@ -333,6 +333,18 @@ shows Wireframe. The choice isn't saved with the scene or the layout.
 `operandi.view.hydra on:true` (or `on:false`; bare toggles) does the
 same from a script for the active view.
 
+### Adjust a live renderer from the view
+
+Press **O** over a view drawn by a renderer kit. If it has settings to
+show, **Viewport Properties** opens on that renderer’s tab, for example
+**Storm Options**. You can still choose **Lux Options** or **Cycles
+Options** where available.
+
+You edit the same settings as on the **Render** item. Changes apply to
+every view using that renderer and to renders made with it. Undo works,
+and the settings save with the scene. You can keep a different renderer
+selected for **F9**.
+
 ### Other kits' live renderers
 
 A renderer kit whose renderer runs live (it says `live = true` in its
@@ -345,6 +357,10 @@ button if it stops. Picking it in a view that shows Storm swaps the renderer;
 turning its kit off puts the view back to its shading style.
 `operandi.view.hydra on:true renderer:<kit id>.<name>` picks it from a
 script.
+
+A renderer that is its own program and draws live through its kit (it has
+a [`live_command`](../kits/renderers.md#draw-live-with-a-command)) is listed
+too, and works the same way.
 
 Arnold and 3Delight, which draw through the Hydra kit, are listed the
 same way once their own kits are installed (Get Arnold Kit…, Get

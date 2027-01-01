@@ -342,3 +342,29 @@ fn part_keeps_its_phrase() {
     ));
     assert_eq!(a.action_center_label(), "Part");
 }
+
+/// WLT-01, WLT-02: one of World and Local at a time, and a click on the lit
+/// one turns it off.
+#[test]
+fn world_and_local_are_two_switches_with_one_lit() {
+    let mut a = app();
+    let lit = |a: &Operandi| {
+        ["world", "local"].map(|word| {
+            let line = format!("operandi.transform.axes {word}");
+            a.line_state(&line).expect(word).on
+        })
+    };
+    let off = a.editor.action_context;
+    assert_eq!(lit(&a), [false, false]);
+    a.execute("operandi.transform.axes world");
+    assert_eq!(lit(&a), [true, false]);
+    assert_eq!(
+        lines(&a.editor.action_context),
+        ["action center world axis"]
+    );
+    a.execute("operandi.transform.axes local");
+    assert_eq!(lit(&a), [false, true]);
+    a.execute("operandi.transform.axes local");
+    assert_eq!(lit(&a), [false, false]);
+    assert_eq!(a.editor.action_context, off);
+}

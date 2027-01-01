@@ -8,7 +8,7 @@
 //! doesn't depend on the frame rate.
 use super::decode::{FULL_SCALE, RawAxes};
 use super::prefs::{AxisLock, SpaceMousePreferences, ZoomWith};
-use crate::camera::Camera;
+use crate::camera::{Camera, zoomed_distance};
 
 /// Orbit rate at full deflection, radians per second (provisional).
 pub const ROTATE_RATE: f64 = 2.;
@@ -134,7 +134,7 @@ pub fn apply(camera: &mut Camera, mut s: Step) -> bool {
         camera.target += (right * s.right + up * s.up) * camera.distance;
     }
     if s.zoom != 1. {
-        camera.distance = (camera.distance * s.zoom).clamp(0.03, 1e7);
+        camera.distance = zoomed_distance(camera.distance, s.zoom);
     }
     true
 }

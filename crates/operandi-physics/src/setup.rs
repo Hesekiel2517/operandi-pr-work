@@ -200,6 +200,18 @@ pub enum MassSpec {
     Mass(f32),
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
 /// One body (one item made dynamic, kinematic or a collider).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyDesc {
@@ -214,12 +226,28 @@ pub struct BodyDesc {
     /// (gravity doesn't move it) until something hits it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// How fast the body's motion and spin die away as in still air (per
+    /// second, 0 for none): each step divides its velocity by 1 + step
+    /// length × damping.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linear_damping: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angular_damping: f32,
+    /// How much of the solver's gravity pulls the body (1 all, 0 none).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gravity_scale: f32,
     /// The body's shape changes during the run (reshape.rs): its polygons
     /// in its own frame at the start. It needs exactly one collider, a
     /// convex hull, which follows the shape the shape hook gives after
     /// each frame. Rapier only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reshape: Option<crate::reshape::BodyShape>,
+    /// Kelvin above the ambient air, as smoke's temperature: melting
+    /// material that touches the body takes on this temperature instead of
+    /// the air's (`mpm_melt.rs`). 0 (the default) is the air's own: the
+    /// body neither heats nor cools.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub temperature: f32,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.
@@ -464,13 +492,15 @@ impl SimSetup {
         hash_json(&setup)
     }
 
-    /// The fingerprint of everything but the whitewater and the rules on
-    /// it (when they come after every other rule). When only those change, every frame keeps its bodies, liquid
-    /// and the rest, and only its whitewater is made again. A whitewater
-    /// that reaches out ([`SimSetup::whitewater_reaches_out`]) is part of
-    /// the fingerprint: everything is simulated again.
-    pub fn hash_without_whitewater(&self) -> u64 {
-        let mut setup = self.clone().normalized();
+    /// The fingerprint of everything but the one-way layers: the
+    /// whitewater (and the rules on it, when they come after every other
+    /// rule) and the kit worlds, which read the frame and push nothing
+    /// back. When only those change, every frame keeps its bodies, liquid
+    /// and the rest, and only the layers that changed are made again. A
+    /// whitewater that reaches out ([`SimSetup::whitewater_reaches_out`])
+    /// is part of the fingerprint: everything is simulated again.
+    pub fn hash_without_layers(&self) -> u64 {
+        let mut setup = self.without_kit_worlds().normalized();
         let on_white = |r: &crate::rules::RuleDesc| {
             matches!(r.target, crate::rules::RuleTarget::Whitewater(_))
         };
@@ -480,8 +510,8 @@ impl SimSetup {
         let trailing = (setup.rules.iter())
             .skip_while(|r| !on_white(r))
             .all(on_white);
-        // A registered world may read the whitewater: with one, a change
-        // to it is a change to everything.
+        // A built-in world may read the whitewater and push the bodies:
+        // with one, a change to it is a change to everything.
         if setup.worlds.is_empty() && !setup.whitewater_reaches_out() {
             setup.whitewaters.clear();
             if trailing {
@@ -489,6 +519,21 @@ impl SimSetup {
             }
         }
         hash_json(&setup)
+    }
+
+    /// The setup without its kit worlds (`WorldDesc::kit`): everything
+    /// they read, and all that simulates with the kits missing.
+    pub fn without_kit_worlds(&self) -> SimSetup {
+        let mut setup = self.clone();
+        setup.worlds.retain(|w| !w.is_kit());
+        setup
+    }
+
+    /// The key of world `desc` (`WorldFrame::key`): its description, its
+    /// kit and version, and the rest of the setup it reads. A frame made
+    /// with another key is stale.
+    pub fn world_key(&self, desc: &crate::solver_world::WorldDesc) -> u64 {
+        hash_json(&(desc, self.without_kit_worlds().setup_hash()))
     }
 
     /// Whether anything but the whitewater itself reads it, or it reads
@@ -580,6 +625,7 @@ impl SimSetup {
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
             crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
+            crate::rule_fields::FieldSource::Liquid(id) => self.flips.iter().any(|f| f.id == id),
         })
     }
 
@@ -849,6 +895,7 @@ impl SimSetup {
         for cloth in &self.cloths {
             crate::cloth::validate_cloth(cloth, pose_ok)?;
             crate::cloth::validate_attachments(cloth, bodies)?;
+            crate::cloth_extension::make_all(cloth)?;
         }
         Ok(())
     }
@@ -938,6 +985,14 @@ impl SimSetup {
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
                     || self.whitewaters.iter().any(|w| w.id.0 == b.0)
             })?;
+            if let ForceKind::LiquidFlow { liquid } = force.kind
+                && flips.binary_search(&liquid).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads liquid {}, which the setup doesn't have",
+                    force.id.0, liquid.0
+                ));
+            }
             if let ForceKind::Flow { domain } = force.kind
                 && smokes.binary_search(&domain).is_err()
             {

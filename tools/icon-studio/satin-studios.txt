@@ -73,6 +73,7 @@ bake-curvature satin-charcoal
 bake-keys satin-wires
 bake-thickness satin-charcoal
 bake-weights satin-charcoal
+bend-plus-plus satin-charcoal
 bezier-instance satin-silver
 bezier-replica satin-silver
 bezier-tangent satin-silver
@@ -171,6 +172,16 @@ deform-flare satin-silver
 deform-shear satin-silver
 deform-taper satin-silver
 deform-twist satin-silver
+deformer-bend satin-charcoal
+deformer-bezier satin-charcoal
+deformer-curve-constraint satin-charcoal
+deformer-lattice satin-charcoal
+deformer-magnet satin-charcoal
+deformer-morph satin-charcoal
+deformer-rotation satin-charcoal
+deformer-spline satin-charcoal
+deformer-transform satin-charcoal
+deformer-twist satin-charcoal
 diagonal-redirect satin-silver
 dimensions satin-silver
 disable-ik satin-charcoal
@@ -206,6 +217,7 @@ first-key satin-charcoal
 fix-black-dots satin-silver
 flex satin-silver
 freeze satin-silver
+game-navigation satin-charcoal
 geometry-to-brush satin-charcoal
 graph-editor satin-wires
 ground-align satin-silver
@@ -298,6 +310,7 @@ item-merge satin-silver
 item-mesh satin-silver
 item-unmerge satin-silver
 jitter satin-silver
+key-actor satin-silver
 key-channels satin-wires
 key-items satin-wires
 key-keeping-shape satin-charcoal

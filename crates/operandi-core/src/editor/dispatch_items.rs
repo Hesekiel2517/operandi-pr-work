@@ -11,7 +11,13 @@ impl Editor {
         self.require_idle()?;
         let before = self.scene.clone();
         let edits_pivots = self.edits_pivots(&cmd);
+        let grows_group = matches!(cmd, Command::AddToGroup { .. });
         let label = self.item_command_meshes_and_backdrops(cmd)?;
+        // Merge Meshes can read a group: a new member must not read the
+        // mesh it would be merged into (SAFE-07).
+        if grows_group {
+            self.refuse_loop(&before)?;
+        }
         // Deleted items leave every group.
         self.scene.prune_groups();
         if let Err(e) = self.identities.validate_scene(&self.scene) {
@@ -217,6 +223,19 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::ArrayGenerator => {
+                self.scene
+                    .add_generator(crate::duplication::generator::GeneratorKind::Array)?;
+            }
+            AddItemKind::PointTransform => {
+                use crate::duplication::point_op::{OpKind, TransformOp};
+                self.scene
+                    .add_point_op(OpKind::Transform(TransformOp::default()))?;
+            }
+            AddItemKind::PointShade => {
+                use crate::duplication::point_op::{OpKind, ShadeOp};
+                self.scene.add_point_op(OpKind::Shade(ShadeOp::default()))?;
+            }
             AddItemKind::StitchGenerator => {
                 self.scene.add_stitches()?;
             }
@@ -246,6 +265,9 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::ArrayGenerator => "New Array Generator",
+            AddItemKind::PointTransform => "New Point Transform",
+            AddItemKind::PointShade => "New Point Shade",
             AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
@@ -603,7 +625,11 @@ impl Editor {
                 "Remove from Group"
             }
             Command::LoadPhotometry { item, path } => {
+                // The scene keeps the path, so it can't depend on the folder
+                // this run started in, nor on who asked for the file.
+                let path = crate::kits::render_snapshot_lights::absolute(&path);
                 let file = crate::photometry::Photometry::load(std::path::Path::new(&path))?;
+                crate::photometry::note_load(&path);
                 let target = self
                     .scene
                     .item_mut(item)

@@ -38,12 +38,19 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         kit_dir: dir.to_path_buf(),
         label: "Storm (Hydra)".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        live_command: None,
+        ignores: Vec::new(),
+        uses: Vec::new(),
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
         cache_dir: dir.join("cache"),
         env: Vec::new(),
         live: true,
+        renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -139,6 +146,66 @@ fn starting_and_stopped_messages_sit_at_the_bottom_centre() {
     assert!(shown.right() < button.left(), "{shown:?} {button:?}");
     assert!(shown.left() > r.center().x - 100. && button.right() < r.center().x + 100.);
     assert!((shown.center().y - button.center().y).abs() < 3.);
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where the renderer's plain name was drawn in the lower half of view `r`
+/// (the Display button above says it too).
+#[cfg(unix)]
+fn name_rect(out: &egui::FullOutput, r: egui::Rect) -> Option<egui::Rect> {
+    out.shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Storm" => {
+            Some(t.galley.rect.translate(t.pos.to_vec2()))
+                .filter(|at| r.contains_rect(*at) && at.top() > r.center().y)
+        }
+        _ => None,
+    })
+}
+
+/// A live renderer's name stands beside the plane widget's text, and in the
+/// view's own corner when that widget is off.
+#[cfg(unix)]
+#[test]
+fn a_drawing_renderers_name_stays_clear_of_the_plane_widget() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("name-place");
+    let size = Vec2::new(800., 600.);
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    // There before the helper names it: it is opened then.
+    std::fs::write(dir.join("frames.bin"), "").unwrap();
+    let table = vec![storm(&dir, SHOWN_ON_CUE)];
+    kit_render::set_kit_renderers(table.clone());
+    a.execute("operandi.view.hydra on:true");
+    frames_until(&mut a, &ctx, &table, "the helper", |a| {
+        a.storm_views.running(view)
+    });
+    let pixels = crate::storm_view::live_view_pixels(&ctx, a.viewport_rect);
+    let bounds = [glam::DVec3::splat(-0.5), glam::DVec3::splat(0.5)];
+    write_box_picture(&dir, 1, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "a picture", |a| {
+        a.storm_views.picture_key(view).is_some()
+    });
+    for (fixed, word) in [(false, "Automatic"), (true, "Fixed")] {
+        a.editor.scene.workplane.fixed = fixed;
+        kit_render::set_kit_renderers(table.clone());
+        let out = draw(&mut a, &ctx, size, vec![]);
+        let plane = text_rect(&out, &format!("· {word}")).expect("the plane widget's text");
+        let name = name_rect(&out, a.viewport_rect).expect("the renderer's name");
+        assert!(name.left() > plane.right(), "{name:?} on {plane:?}");
+        assert!((name.bottom() - plane.bottom()).abs() < 1.);
+    }
+    a.display.settings.drawing.plane_badge = false;
+    kit_render::set_kit_renderers(table);
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let name = name_rect(&out, a.viewport_rect).expect("the renderer's name");
+    assert!(
+        (name.left() - r.left() - 10.).abs() < 1.,
+        "{name:?} in {r:?}"
+    );
+    assert!((r.bottom() - name.bottom() - 10.).abs() < 1.);
     kit_render::set_kit_renderers(Vec::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -582,6 +649,7 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
     let preview_meshes = operandi_cycles::scene_meshes_at(&scene, false).unwrap();
     let (eye, right, up, forward) = app.camera.basis();
     let hydra = super::storm_view::Job {
+        renderer_displacement: false,
         scene: app
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Display {
@@ -653,6 +721,11 @@ fn the_display_menu_lists_every_live_kit_renderer_storm_first() {
         id: "elsewhere.r".into(),
         kit_id: "elsewhere".into(),
         label: "Aardvark".into(),
+        command: None,
+        live_command: None,
+        ignores: Vec::new(),
+        uses: Vec::new(),
+        reads_snapshot: true,
         helper: None,
         ..storm(&dir, QUIET)
     };
@@ -865,6 +938,162 @@ fn a_rotation_keeps_the_wire_on_storms_picture() {
     if still.is_some() {
         assert!(still != turned, "the view turned");
     }
+    kit_render::set_kit_renderers(Vec::new());
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A view can use a different kit from the Render item. Follow a real
+/// click all the way to the helper's snapshot without switching F9.
+#[cfg(unix)]
+#[test]
+fn o_edits_the_live_renderers_settings_and_leaves_the_final_renderer_alone() {
+    use crate::tests::{key, pointer};
+    use egui::{Event, Key, Modifiers};
+    use operandi_core::kit_render::SettingValue;
+
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("view-options");
+    let mut kit = storm(&dir, "#!/bin/sh\ncat > commands.log\n");
+    kit.settings = serde_json::from_str(
+        r#"[{"key":"soft","type":"bool","label":"Soft shadows","default":false}]"#,
+    )
+    .unwrap();
+    let table = vec![kit];
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    let before = a.editor.scene.render.clone();
+    kit_render::set_kit_renderers(table.clone());
+    assert!(a.set_live_renderer(&table[0].id));
+    let frame = |a: &mut Operandi, events| {
+        kit_render::set_kit_renderers(table.clone());
+        draw(a, &ctx, Vec2::new(1440., 900.), events)
+    };
+    frame(&mut a, vec![]);
+    let over = a.corner.areas[&view].center();
+    frame(&mut a, vec![Event::PointerMoved(over), key(Key::O)]);
+    frame(&mut a, vec![]);
+    crate::ui_inventory::take_rects();
+    frame(&mut a, vec![]);
+    let rows = &a.corner.properties.rows;
+    assert!(rows.contains_key("tab Storm Options"), "{rows:?}");
+    assert!(rows.contains_key("tab Lux Options"));
+    assert_eq!(
+        rows.contains_key("tab Cycles Options"),
+        operandi_cycles::available()
+    );
+    assert!(!a.cycles_options_open());
+    assert_eq!(a.editor.scene.render, before);
+    let fields = crate::ui_inventory::take_rects();
+    let at = fields["Soft Shadows"].center();
+    let steps = a.editor.history.undo.len();
+    frame(&mut a, vec![Event::PointerMoved(at)]);
+    frame(&mut a, vec![pointer(at, true, Modifiers::NONE)]);
+    frame(&mut a, vec![pointer(at, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let edited = &a.editor.scene.render;
+    assert_eq!(edited.renderer, before.renderer);
+    assert_eq!(
+        edited.renderer_settings[&table[0].id]["soft"],
+        SettingValue::Bool(true)
+    );
+    frames_until(&mut a, &ctx, &table, "live setting", |_| {
+        helper_saw_soft_shadows(&dir)
+    });
+    a.run(operandi_core::Command::Undo);
+    assert_eq!(a.editor.scene.render, before);
+    a.stop_live_renderer();
+    frame(&mut a, vec![]);
+    assert!(!a.corner.properties.rows.contains_key("tab Storm Options"));
+    assert!(a.corner.properties.rows.contains_key("tab Lux Options"));
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[cfg(unix)]
+fn helper_saw_soft_shadows(dir: &Path) -> bool {
+    use serde_json::Value;
+    let commands = std::fs::read_to_string(dir.join("commands.log")).unwrap_or_default();
+    commands.lines().any(|line| {
+        let Ok(cmd) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        let Some(path) = cmd["snapshot"].as_str() else {
+            return false;
+        };
+        let Ok(data) = std::fs::read(Path::new(path).join("scene.json")) else {
+            return false;
+        };
+        let scene: Value = serde_json::from_slice(&data).unwrap();
+        scene["render"]["renderer_settings"]["soft"] == true
+    })
+}
+
+/// A picture of the first view on cue (`write_box_picture`), after saying
+/// what it is doing.
+#[cfg(unix)]
+const SAYS_WHAT_IT_DOES: &str = "#!/bin/sh
+echo \"frames: $PWD/frames.bin\"
+echo 'status: 3 of 8 samples'
+for n in 1 2 3; do
+  while [ ! -f go$n ]; do sleep 0.01; done
+  echo \"frame: 0 $((n * 2))\"
+done
+while read line; do :; done
+";
+
+/// Preferences > Display > 3D Information Overlays > Live Renderer Progress:
+/// the line passes on what the renderer says, says Finished only of the view
+/// as it is now, and isn't there unless it is asked for.
+#[cfg(unix)]
+#[test]
+fn the_progress_line_says_finished_only_of_the_view_as_it_is_now() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("progress");
+    std::fs::write(dir.join("frames.bin"), "").unwrap();
+    let table = vec![storm(&dir, SAYS_WHAT_IT_DOES)];
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    let size = Vec2::new(800., 600.);
+    kit_render::set_kit_renderers(table.clone());
+    a.execute("operandi.view.hydra on:true");
+    draw(&mut a, &ctx, size, vec![]);
+    let pixels = crate::storm_view::live_view_pixels(&ctx, a.viewport_rect);
+    let bounds = [glam::DVec3::splat(-0.5), glam::DVec3::splat(0.5)];
+    let line = |a: &Operandi| a.storm_views.progress_line(view);
+    let says = |a: &Operandi, what: &str| line(a).is_some_and(|l| l.contains(what));
+    assert_eq!(line(&a), None, "the message at the bottom centre says it");
+
+    // The picture `write_box_picture` lays out is a finished one.
+    write_box_picture(&dir, 1, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "Finished", |a| {
+        says(a, "Storm: Finished · ")
+    });
+    kit_render::set_kit_renderers(table.clone());
+    let out = draw(&mut a, &ctx, size, vec![]);
+    assert!(text_rect(&out, "Storm: ").is_none(), "off unless asked for");
+    a.defaults_preferences.overlays.live_renderer_progress = true;
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let shown = text_rect(&out, "Storm: Finished").expect("the line");
+    let r = a.viewport_rect;
+    assert!(shown.right() <= r.right() && shown.right() > r.right() - 20.);
+
+    // The view turned: the finished picture is of the view before.
+    a.camera.yaw += 0.2;
+    kit_render::set_kit_renderers(table.clone());
+    draw(&mut a, &ctx, size, vec![]);
+    frames_until(&mut a, &ctx, &table, "the renderer's words", |a| {
+        assert!(!says(a, "Finished"), "{:?}", line(a));
+        says(a, "Storm: 3 of 8 samples · ")
+    });
+    // A late picture of the old view changes nothing.
+    write_box_picture(&dir, 2, 1, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "the late picture", |a| {
+        a.storm_views.picture_key(view) == Some(4)
+    });
+    assert!(!says(&a, "Finished"), "{:?}", line(&a));
+    // The view's own picture does.
+    write_box_picture(&dir, 3, 2, &a.camera, pixels, bounds);
+    frames_until(&mut a, &ctx, &table, "Finished", |a| says(a, "Finished"));
     kit_render::set_kit_renderers(Vec::new());
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);

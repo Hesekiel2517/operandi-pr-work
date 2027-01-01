@@ -5,7 +5,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // ------------------------------------------------------ preset browser
     // Names from the registry thread (2026-11-11), Stage 1 PB-100..122.
     // Layouts stage 6 (LAY-50, UIC-205): every palette.
-    script("layout.window", Presets, "Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory or vertexNormalTools. Bare open: toggles; open:true on an open one brings it forward (LAY-50).")
+    script("layout.window", Presets, "Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory, vertexNormalTools or smoothingGroups. Bare open: toggles; open:true on an open one brings it forward (LAY-50).")
         .args(&[
             arg(
                 "hash",
@@ -22,6 +22,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                     "commandHistory",
                     "formEditor",
                     "vertexNormalTools",
+                    "smoothingGroups",
                 ]),
                 N,
             ),
@@ -130,7 +131,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
         .example("operandi.workbench.addDivider label:Bevels")
         .ui(),
-    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet.")
+    script("operandi.workbench.addChain", View, "Adds the current tool chain (action centre, falloff, symmetry and the open tool) to workbench form: as a one-click custom tool (as:preset). as:macro and as:script aren't in Operandi yet (attr.formWorkbenchAddRecordedMacro adds a recorded macro).")
         .operandi()
         .aliases(&["operandi.workbench.addPipe"])
         .args(&[opt("as", ArgType::Choice(&["preset", "macro", "script"]), N, Some("preset")), opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
@@ -271,10 +272,15 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.
-    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material); a form's showWhen names it. Running it says which mode is on.")
+    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material, center, pivot); a form's showWhen names it. Running it says which mode is on.")
         .operandi()
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")
+        .quiet(),
+    script("operandi.menuBar.is", View, "Available only while the menus are in the system's own menu bar (system, as on a Mac) or in Operandi's window (window, as on Windows and Linux); a menu form's showWhen names it. Running it says which one is on.")
+        .operandi()
+        .args(&[arg("place", ArgType::Choice(&["system", "window"]), N)])
+        .example("operandi.menuBar.is window")
         .quiet(),
     script("operandi.notBuilt", View, "A placeholder for a command Operandi doesn't have yet (name:, e.g. \"Shortest Path\"); does nothing but say so.")
         .operandi()
@@ -338,7 +344,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("name", TEXT, N)])
         .example("operandi.viewport.delete Front")
         .ui(),
-    script("operandi.panel.kind", View, "Makes view-area panel: (the active one without it) show kind: (3D View, UV View or Empty), in the same place (the content arrow, LAY-73).")
+    script("operandi.panel.kind", View, "Makes view-area panel: (the active one without it) show kind: (3D View, UV View, Empty, a kit's view as {Kit View <kit>.<view>}, or any panel by name, such as Properties or Schematic), in the same place (the content arrow, LAY-73).")
         .operandi()
         .args(&[arg("kind", TEXT, N), opt("panel", INT, N, None)])
         .example("operandi.panel.kind {UV View}")
@@ -350,9 +356,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui(),
     // The three-mode tool bar (TMB-13d, TMB-27): bindable, no default keys.
     // The maintainer, 2026-11-30: each layout's button look in Compact and Collapsed.
-    script("operandi.toolbox.buttons", Tools, "Sets how the tool bar's buttons look in mode: compact or collapsed, for this layout: style: icons (the icon alone, the name in the tooltip), both (icon and name) or text (the name alone). Compact shows icons and Collapsed both until changed; Open keeps each form's own look. The Form Editor shows the same choice.")
+    script("operandi.toolbox.buttons", Tools, "Sets how the tool bar's buttons look in mode: compact or collapsed, for this layout: style: icons (the icon alone, the name in the tooltip), both (icon and name) or text (the name alone), each with one tool to a row, or, in Collapsed only, rows (the same rows as Open). Compact shows icons and Collapsed both until changed; Open keeps each form's own look. The Form Editor shows the same choice.")
         .operandi()
-        .args(&[arg("mode", ArgType::Choice(&["compact", "collapsed"]), N), arg("style", ArgType::Choice(&["icons", "both", "text"]), N)])
+        .args(&[arg("mode", ArgType::Choice(&["compact", "collapsed"]), N), arg("style", ArgType::Choice(&["icons", "both", "text", "rows"]), N)])
         .example("operandi.toolbox.buttons compact both")
         .ui(),
     script("operandi.toolbox.mode", Tools, "Shows the tool bar in mode: open (icon and name per button, group labels, the Transform row; Tool Properties below), compact (one column of icons; Tool Properties as a popover while a tool is active) or collapsed (only the tab strip; a tab opens its tools beside it); bare steps to the next mode, from collapsed back to open. The active tool and the shown tab stay; each layout remembers its mode.")
@@ -373,7 +379,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.toolbox.set uv")
         .ui(),
     // A layout's open command (LAY-02): which toolbox tab opens.
-    script("operandi.toolbox.tab", Tools, "Opens a toolbox tab, switching to the first toolbox set that has it: create, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it.")
+    script("operandi.toolbox.tab", Tools, "Opens a toolbox tab, switching to the first toolbox set that has it: main, select, deform, duplicate, polygon, edge, vertex, edit, topology, curve, sculpt, uv, setup, constraints, weighting, rig, baking, animation or workbench. The Model and UV layouts open with it.")
         .operandi()
         .args(&[arg("tab", ArgType::Choice(&["create", "select", "deform", "duplicate", "polygon", "edge", "vertex", "edit", "topology", "curve", "sculpt", "uv", "setup", "constraints", "weighting", "rig", "baking", "animation", "workbench"]), N)])
         .example("operandi.toolbox.tab uv")
@@ -411,7 +417,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .ui(),
     // Help > Tips (the maintainer, 2026-12-25; tips_window/).
-    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
+    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, those not seen yet first, or brings the Tips panel to the front.")
         .operandi()
         .ui(),
     // Help > What's This? and F1 (UIC-06, help_mode.rs).
@@ -441,6 +447,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("index", INT, N, None)])
         .example("operandi.scene.openRecent index:0")
         .ui(),
+    script("operandi.scene.revert", Files, "Goes back to the current scene's last saved version (asks first when changes or undo steps would be lost).")
+        .operandi()
+        .example("operandi.scene.revert")
+        .side_effect(),
     script("operandi.project.new", Files, "Makes a project folder at path: called name: and sets it; without path: opens the New Project dialog.")
         .operandi()
         .args(&[opt("path", ArgType::Path, N, None), opt("name", TEXT, N, None)])
@@ -528,6 +538,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.lasso.within", Selection, "Lasso within selection: a lasso without Shift or Ctrl keeps only the selected elements it encloses, in front and behind; bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
+        .ui(),
+    script("operandi.view.gameNavigation", View, "Game Navigation: walk through the scene with W, A, S and D and look round with the mouse, in a Perspective or Camera view. Esc leaves.")
+        .operandi()
+        .aliases(&["Game Navigation"])
         .ui(),
     script("operandi.view.cycles", ViewportOptions, "Draws the active Perspective view live with Cycles; bare toggles.")
         .operandi()

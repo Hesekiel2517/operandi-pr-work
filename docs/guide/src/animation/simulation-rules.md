@@ -11,7 +11,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
 | **Target** | The Particles item, the Material Body (liquids too), the cloth, the [Whitewater](whitewater.md#rules-mist-and-emitters), the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a liquid particle's `density` and `viscosity`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 | **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
@@ -31,6 +31,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
 - `density(Steam)`, `temperature(Steam)` and `fuel(Steam)` are what the [Smoke Domain](smoke-and-fire.md) named Steam holds where the particle or point is; `flowx(Steam)`, `flowy(Steam)`, `flowz(Steam)` are how fast its air moves there, in m/s. Outside the domain they are 0. See [Reading smoke and bodies](#reading-smoke-and-bodies).
 - `dist(Pan)` is how far the particle or point is from the surface of the body named Pan, in metres, below 0 inside it. It names a rigid body; for a cloth or soft body, use `near()`.
+- `depth(Beer)` is how far under the surface of the liquid named Beer the particle or point is, in metres, below 0 above it; `flowx(Beer)`, `flowy(Beer)`, `flowz(Beer)` are how fast the liquid flows there, 0 outside it.
 - `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
 - `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).
@@ -58,7 +59,7 @@ The values act on the constraint's moving axis: a hinge's turn, a slider's slide
 - A motor brakes after three seconds: target the hinge, **When** `time > 3`, **Set** `motorSpeed`, **To** `@motorSpeed * 0.9`.
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
-Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds to fill itself between frames takes the values of the particle nearest it; one that a source adds starts with the liquid's given values. A liquid particle's `density`, in kg/m³, makes that part of the liquid heavier or lighter than the liquid's own **Density**, so oil floats on water in one liquid: **Set** `density`, **To** `if(@y < 0.1, 800, 1000)` once, with **When** `@density <= 0`. The light part rises through the heavy part. Rising stirs the two together; the liquid's **Separation** unmixes them again into a clean layer, and its **Interface Tension** pulls the border between them smooth and round (see [Sand, snow and liquids](sand-snow-liquids.md)). A liquid particle's `viscosity`, in Pa·s, makes its part thicker or thinner than the liquid's own **Viscosity**, so honey stays thick inside water. For both, 0 means the liquid's own. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
 
 ## Reading smoke and bodies
 
@@ -66,12 +67,14 @@ A rule can read what is around its particles, points or bodies:
 
 - **Smoke**: `density()`, `temperature()`, `fuel()` and `flowx()`, `flowy()`, `flowz()` name a Smoke Domain of the same Dynamics Solver. The smoke moves after everything else in a frame, so a rule reads the smoke of the frame before; at the first frame there is none yet. A body in a domain whose **Collide** is on keeps the smoke out of itself, so it reads no smoke at its own centre.
 - **Bodies**: `dist()` names a rigid body of the same solver (static, keyed or dynamic). It is measured to where the body is in this frame, to the nearest of its collision shapes.
+- **Liquids**: `depth()` and `flowx()`, `flowy()`, `flowz()` name a liquid of the same solver. Depth is measured to the nearest air, not to the walls of the liquid's box. The liquid moves after the other solvers, so particles, cloth and sand read the liquid of the frame before; a rule on the liquid reads it as it just moved.
 
 Examples:
 
 - A match head lights where the flame is hot: **When** `temperature(Flame) > 400`, **Set** `burning`, **To** `1`.
 - Embers drift with the smoke: **Set** `vx`, **To** `@vx + flowx(Smoke) * dt * 4`, and the same for `vy` and `vz`.
 - Kernels heat up on a hot pan: target the solver, **Set** `heat`, **To** `@heat + dt * (dist(Pan) < 0.004)`.
+- Bubbles rise to the top of a glass of beer and stop there: on the bubbles, **Set** `under`, **To** `depth(Beer) > 0`, and a Directional force up with **Scale by Value** `under`.
 - Grains near a wall glow: **Set** `glow`, **To** `1 - smoothstep(0, 0.05, dist(Wall))`.
 
 ## Making new particles

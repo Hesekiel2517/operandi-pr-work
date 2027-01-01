@@ -78,6 +78,15 @@ pub enum ForceKind {
     /// read it where they are each substep; a body reads it once a frame,
     /// around it (PHYS-Q50, our own design).
     Flow { domain: SmokeId },
+    /// Liquid moving as a liquid moves where the element is
+    /// (liquid_field.rs): it pulls the element's velocity towards the
+    /// liquid's, as Flow does with smoke, so bubbles, flotsam and foam
+    /// ride the liquid. Outside the liquid it does nothing. Every solver
+    /// but the liquid steps before it, so this is the liquid of the frame
+    /// before. Particles, cloth points and material points read it each
+    /// substep; bodies, which the liquid pushes itself, don't
+    /// (PHYS-Q50, our own design, *provisional*).
+    LiquidFlow { liquid: crate::flip::FlipId },
 }
 
 /// How a falloff's weight drops from 1 at its centre to 0 at its edge
@@ -265,10 +274,19 @@ pub(crate) struct ForceField {
     body_values: Vec<(BodyId, Vec<f32>)>,
 }
 
-/// The air of smoke domain `.0` around a body whose centre of mass is
-/// at `.1` and which reaches `.2` metres from it, m/s; `None` outside
-/// the domain (smoke_world.rs `air_around`).
-pub(crate) type AirAt<'a> = dyn Fn(SmokeId, Vec3, f32) -> Option<Vec3> + 'a;
+/// What a Flow force moves things with: a smoke domain's air or a
+/// liquid's flow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlowFrom {
+    Smoke(SmokeId),
+    Liquid(crate::flip::FlipId),
+}
+
+/// The air of smoke domain or the flow of liquid `.0` around a body
+/// whose centre of mass is at `.1` and which reaches `.2` metres from
+/// it, m/s; `None` outside the domain or the liquid (smoke_world.rs
+/// `air_around`, liquid_field.rs).
+pub(crate) type AirAt<'a> = dyn Fn(FlowFrom, Vec3, f32) -> Option<Vec3> + 'a;
 
 /// Where a force reads the air of a Flow force.
 #[derive(Clone, Copy)]
@@ -332,19 +350,33 @@ impl ForceField {
         Some(Values { channels })
     }
 
-    /// Each Flow force and the smoke domain it reads.
-    pub fn flows(&self) -> impl Iterator<Item = (ForceId, SmokeId)> + '_ {
+    /// Each Flow force and the smoke domain or liquid it reads.
+    pub(crate) fn flows(&self) -> impl Iterator<Item = (ForceId, FlowFrom)> + '_ {
         self.forces.iter().filter_map(|f| match f.kind {
-            ForceKind::Flow { domain } => Some((f.id, domain)),
+            ForceKind::Flow { domain } => Some((f.id, FlowFrom::Smoke(domain))),
+            ForceKind::LiquidFlow { liquid } => Some((f.id, FlowFrom::Liquid(liquid))),
             _ => None,
         })
     }
 
-    /// Whether a force reads the smoke (so its points stay off the
-    /// graphics card, which doesn't).
+    /// Whether a force reads the smoke or a liquid (so its points stay
+    /// off the graphics card, which reads neither).
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pub fn reads_smoke(&self) -> bool {
-        self.flows().next().is_some()
+        self.flows().next().is_some() || !self.liquid_flows().is_empty()
+    }
+
+    /// The liquids Liquid Flow forces read, each once.
+    pub fn liquid_flows(&self) -> Vec<crate::flip::FlipId> {
+        let mut ids = Vec::new();
+        for f in &self.forces {
+            if let ForceKind::LiquidFlow { liquid } = f.kind
+                && !ids.contains(&liquid)
+            {
+                ids.push(liquid);
+            }
+        }
+        ids
     }
 
     /// The air Flow forces push bodies with in the next frame: per force
@@ -516,7 +548,12 @@ impl ForceField {
                         (ForceKind::Flow { domain }, Air::Points(fields)) => {
                             fields.flow(domain, p.com)
                         }
-                        (ForceKind::Flow { .. }, Air::Bodies) => self.body_air_of(desc.id, p.id),
+                        (ForceKind::Flow { .. } | ForceKind::LiquidFlow { .. }, Air::Bodies) => {
+                            self.body_air_of(desc.id, p.id)
+                        }
+                        (ForceKind::LiquidFlow { liquid }, Air::Points(fields)) => {
+                            fields.liquid_flow(liquid, p.com)
+                        }
                         _ => None,
                     };
                     let reach = Reach {
@@ -613,7 +650,9 @@ impl ForceField {
                     6
                 }
                 // The card has no surface meshes or smoke air.
-                ForceKind::Surface { .. } | ForceKind::Flow { .. } => return None,
+                ForceKind::Surface { .. }
+                | ForceKind::Flow { .. }
+                | ForceKind::LiquidFlow { .. } => return None,
             };
             let (region, curve, shape) = match desc.falloff {
                 None => (0, 0, [0.0; 3]),
@@ -828,7 +867,7 @@ fn force_on(f: &ForceDesc, reach: Reach, strength: f32, p: &Probe, time: f32) ->
             }
             None => (none, none),
         },
-        ForceKind::Flow { .. } => match flow {
+        ForceKind::Flow { .. } | ForceKind::LiquidFlow { .. } => match flow {
             // Wind's pull, towards the smoke's air instead of a speed,
             // taken exactly over the substep: however strong, it brings
             // the element up to the air's speed and never past it.
@@ -960,8 +999,8 @@ pub(crate) fn validate_force(f: &ForceDesc, known: impl Fn(BodyId) -> bool) -> R
                         && s.triangles.iter().flatten().all(|&i| (i as usize) < n)
                 })
         }
-        // Its domain is checked with the setup's smoke.
-        ForceKind::Flow { .. } => true,
+        // Its domain or liquid is checked with the setup's.
+        ForceKind::Flow { .. } | ForceKind::LiquidFlow { .. } => true,
     };
     if !numbers_ok {
         return bad("a setting is negative or not a number");

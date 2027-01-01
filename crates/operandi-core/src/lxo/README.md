@@ -20,9 +20,24 @@ Export writes the minimal "LXE" profile Operandi reads back.
   validates it.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
-- `actor_import.rs`: actors and their actions (spec actors-actions,
-  AF-01..09).
-- `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `actor_import.rs`: actors, their actions, drivers and onion skinning
+  (spec actors-actions, AF-01..13).
+- `mesh_stack_import.rs`: Mesh Operations as Mesh Stack steps (spec
+  lxo-mesh-operations, LMO-xx) in the order of the file's list, with the
+  Morph Influences (`morph_influence_import.rs`), Push and Bend
+  (`mesh_op_deformer_import.rs`) in their place between them.
+  `mesh_op_selection_import.rs` reads a step's selection rows,
+  `mesh_op_falloff_import.rs` its falloffs, `mesh_op_list_import.rs` lists of
+  numbers (Loop Slice's own places), and `mesh_op_words.rs` has how
+  the file writes their choices. Open: docs/questions/lxo-mesh-operations.md.
+- `channel_set_import.rs`: channel sets (spec lxo-channel-sets) and key sets.
+- `dynamics_import.rs`: Modo's dynamics setup (rigid bodies, the
+  solver, Hinge/Point/Spring constraints, forces) as Operandi physics
+  items and body blocks; what has no equivalent is listed in the report.
+- `sim_cache_import.rs`: a dynamics simulation Modo saved with the scene
+  (`BAKE` chunks) played back as position and rotation keys on the
+  bodies, thinned by Bake to Keys (needs the `physics` feature). Soft-body
+  point caches are reported, not read yet.
 - `render_pass_import.rs`: render pass groups into the Render Passes
   (#1012, provisional RP-Q14). Planned before the scene conversion
   consumes the items, added after; material values are found by
@@ -56,6 +71,10 @@ Export writes the minimal "LXE" profile Operandi reads back.
   shared with presets. `place` adds locators and pictures once the scene
   exists. Settings whose stored form isn't measured are in its `*_UNREAD`
   tables and get counted (docs/questions/lxo-texture-layers.md).
+- `environment_import.rs`: environments with their material and the layers
+  above it, through the same converter (spec lxo-environments, LEV-xx;
+  docs/questions/lxo-environments.md). Their pictures are placed by
+  `render/sky_placement.rs`.
 - `preset_items.rs`: `.lxp` presets for the material converter.
 - `metadata.rs`, `q001.rs`, `wire.rs`: small fixed byte profiles.
 

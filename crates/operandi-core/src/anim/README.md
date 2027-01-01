@@ -23,6 +23,7 @@ here; the timeline, graph editor and channel panel live in the app's
 - `channel_lock.rs` (locked channels, refused in core) and
   `channel_menu_edits.rs` (Remove Value, Select Input/Output Items, Paste's
   kind rule): the Channels panel's row menu edits.
+- `actors/action_query.rs`: `operandi.action.query`, the keys of an action that isn't playing.
 - `actors/`: actors, their actions (AA-xx) and poses (PO-xx). `Animation::channels` always
   holds what plays now; an action keeps its own copy of what it changes and
   `parked` keeps the scene keys it hides. `play.rs` keeps the two equal:
@@ -32,6 +33,15 @@ here; the timeline, graph editor and channel panel live in the app's
   (AL-xx). `curve_mix.rs`: what plays around the layer being edited. A
   channel's `curve.keys` are that layer's own keys; `Curve::value_at` is what
   plays, and `Curve::for_export` gives one curve for files without layers.
+- `actors/driven.rs`, `driven_commands.rs`: driven actions (DA-xx). A
+  driver is a user channel whose item is the action's id. `driving.rs`:
+  which run of which driven action plays a channel at a time.
+- `actors/onion.rs`, `onion_commands.rs`: onion skinning
+  (OS-xx): an actor's settings and the times that get a copy. The copies'
+  shapes are in `duplication/onion_shapes.rs`; the app draws them
+  (`anim/onion_view.rs` there).
+- `key_sets.rs`: key sets (KYS-xx), groups whose Key button keys every
+  member channel.
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.
@@ -66,6 +76,9 @@ time; it never writes the rest value. The rig code in
   `channel_haul_drag.rs`, held in `AnimSession::channel_haul_drag` (preview
   with no history; release hands back ONE `operandi.channel.setValues` line;
   any command, time change or document swap cancels a held drag first).
+- `curve_drag_preview.rs`: a graph editor curve drag shown in the scene, held
+  in `AnimSession::curve_preview`: the scene has the dragged curves until the
+  release or a cancel puts the one from the press back.
 - `channel_set_values.rs`: `operandi.channel.setValues`, many number channels
   as one undo step, through the single-edit checks (`refusal`); also the
   checked no-history write a drag previews with.

@@ -71,9 +71,7 @@ impl Operandi {
             // picked like a body.
             .filter(|i| {
                 i.physics_body()
-                    .is_some_and(|b| b.role == BodyRole::Dynamic)
-                    || i.is_particles()
-                    || i.is_whitewater()
+                    .map_or(i.is_force_target(), |b| b.role == BodyRole::Dynamic)
             })
             .map(|i| (i.id, i.name.clone()))
             .collect();
@@ -86,6 +84,11 @@ impl Operandi {
             .collect();
         let domains: Vec<(Option<u64>, String)> = std::iter::once((None, "None".to_string()))
             .chain((self.editor.scene.smoke_domains()).map(|i| (Some(i.id), i.name.clone())))
+            .chain(
+                (self.editor.scene.items.iter())
+                    .filter(|i| i.is_liquid())
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
             .collect();
         let mut next = old.clone();
         // UIC-112: each row is a channel (physics_channels.rs).
@@ -395,7 +398,7 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
     .on_hover_text(
         "Directional pushes along Y; Wind pulls bodies to its speed; Radial pushes out; \
              Newton pulls in; Drag slows; Vortex turns around Y; Turbulence pushes at random; \
-             Surface pulls to a mesh; Smoke Flow moves things with a Smoke Domain's air",
+             Surface pulls to a mesh; Flow moves things with a Smoke Domain's air or a liquid's flow",
     );
     let unit = format!(" {}", next.kind.strength_unit(next.per_mass));
     light(&["forceStrength"], next.strength != new.strength);
@@ -502,7 +505,7 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
-        // Flow Domain has its own row (`domain_row`).
+        // Flow Source has its own row (`domain_row`).
         ForceType::Directional | ForceType::Radial | ForceType::Flow => {}
     }
 }
@@ -521,20 +524,21 @@ fn surface_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<
     .on_hover_text("The mesh it pulls particles and bodies to, as it is at the start frame");
 }
 
-/// Smoke Flow: the Smoke Domain whose air it moves with (PHYS-Q50).
+/// Flow: the Smoke Domain whose air, or the liquid whose flow, it
+/// moves with (PHYS-Q50).
 fn domain_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, domains: &[(Option<u64>, String)]) {
     let choices: Vec<(Option<u64>, &str)> = domains.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
         ui,
         &format!("force-domain-{id}"),
-        "Flow Domain",
+        "Flow Source",
         &mut next.domain,
         &choices,
     )
     .response
     .on_hover_text(
-        "The Smoke Domain whose air carries what is inside it, as the frame before left it; \
-         outside its box the force does nothing",
+        "The Smoke Domain whose air, or the liquid whose flow, carries what is inside it, as the \
+         frame before left it; outside it the force does nothing",
     );
 }
 
@@ -692,13 +696,14 @@ fn falloff_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights)
     );
 }
 
-/// All Bodies, then one switch per dynamic body, Particles item and
-/// Whitewater item.
+/// Everything, then one switch per item a force can push: dynamic
+/// bodies, Particles, cloth, Material Bodies, liquids, Smoke Domains and
+/// Whitewater.
 fn body_rows(ui: &mut Ui, next: &mut PhysicsForce, bodies: &[(u64, String)]) {
     let mut all = next.bodies.is_empty();
-    crate::option_row::check(ui, "All Dynamic Bodies", &mut all).on_hover_text(
-        "Push every dynamic body, particle system and whitewater, \
-             or only the ones switched on below",
+    crate::option_row::check(ui, "Everything", &mut all).on_hover_text(
+        "Push everything the simulation moves, or only the items switched on below \
+         (bodies, Particles, cloth, Material Bodies, liquids, Smoke Domains, Whitewater)",
     );
     if all {
         next.bodies.clear();

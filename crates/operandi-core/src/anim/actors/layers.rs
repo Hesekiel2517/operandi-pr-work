@@ -127,6 +127,7 @@ impl Action {
             setup,
             silent: false,
             closed: None,
+            driven: None,
         };
         let Some(base) = base else {
             // AL-03: a layer adds nothing to a channel the action doesn't
@@ -178,10 +179,10 @@ impl Action {
     }
 
     /// The action's own values, then each layer's.
-    pub(super) fn maps(&self) -> impl Iterator<Item = &BTreeMap<ChannelKey, Held>> {
+    pub(crate) fn maps(&self) -> impl Iterator<Item = &BTreeMap<ChannelKey, Held>> {
         std::iter::once(&self.values).chain(self.layers.iter().map(|l| &l.values))
     }
-    pub(super) fn maps_mut(&mut self) -> impl Iterator<Item = &mut BTreeMap<ChannelKey, Held>> {
+    pub(crate) fn maps_mut(&mut self) -> impl Iterator<Item = &mut BTreeMap<ChannelKey, Held>> {
         std::iter::once(&mut self.values).chain(self.layers.iter_mut().map(|l| &mut l.values))
     }
 
@@ -229,7 +230,8 @@ impl Action {
     }
 
     /// The same action for other items: `moved` gives each channel's new
-    /// place, `new_id` the ids. Channels without a place are left out.
+    /// place, `new_id` the ids. Channels without a place are left out, and
+    /// so is the driving: its drivers are channels of the scene.
     pub(super) fn moved<E>(
         &self,
         item: impl Fn(u64) -> Option<u64>,

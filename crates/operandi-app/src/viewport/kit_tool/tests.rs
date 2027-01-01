@@ -184,6 +184,8 @@ fn loom_view_and_headless_rays_agree_on_transformed_instance_and_ignore_hidden()
     scene.sync_instances(None);
     let hidden = block(&mut scene, DVec3::new(1., 1., 0.));
     scene.item_mut(hidden).unwrap().visible = false;
+    // Selected it would show (#2764).
+    scene.selection.item = Some(source);
     let surface = Surface::new(&scene);
     let (camera, rect) = view();
     let clock = clock(&loom());
@@ -198,7 +200,7 @@ fn loom_view_and_headless_rays_agree_on_transformed_instance_and_ignore_hidden()
     };
     let filter = FaceFilter::default();
     let (origin, dir) = camera.ray(rect.center(), rect);
-    let ray = WorldRay::new(origin, dir, 0., camera.ortho_depth().1).unwrap();
+    let ray = WorldRay::new(origin, dir, 0., camera.ortho_slab().1).unwrap();
     let hidden_faces = |item: &operandi_core::Item| {
         operandi_core::Protection::of(&item.mesh, &item.elements)
             .map_or_else(Vec::new, |protection| protection.face_hidden)

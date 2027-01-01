@@ -220,6 +220,9 @@ fn display_visible_no_hides_a_mesh_from_picking() {
         items: vec![mesh],
         edit: ItemCommonEdit::Visible(DisplayVisible::No),
     });
+    // Its selection still shows it here (#2764), but not in Items mode.
+    assert!(a.pick_component(at, r).is_some());
+    a.run(Command::Mode(Mode::Item));
     assert!(a.pick_component(at, r).is_none());
     a.run(Command::Undo);
     assert!(a.pick_component(at, r).is_some());
@@ -375,7 +378,9 @@ fn photometry_chosen_loads_the_file() {
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     let l = a.editor.scene.item(id).unwrap();
     let l = l.light.as_ref().unwrap();
-    assert_eq!(l.photometry_file, path.to_string_lossy());
+    // The light keeps the full path (on Windows without the "..").
+    let full = std::path::absolute(&path).unwrap();
+    assert_eq!(l.photometry_file, full.to_string_lossy());
     assert_eq!((l.width, l.height), (0.3, 0.2));
     // LP-PH-05: the viewport shape follows the file (more marks than the
     // no-file star) and is longest straight down.

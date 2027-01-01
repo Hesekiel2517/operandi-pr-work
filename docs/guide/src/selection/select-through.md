@@ -9,7 +9,7 @@
 Press **;** (semicolon), or click its button, the first of the four small
 switches just left of **Vertices** on the **Mode bar**. The button is lit
 while it is on. It is off until you turn it on, and it stays as you left it.
-To use another key, change **Select Through** in **Edit > Input Map…**.
+To use another key, change **Select Through** in **System > Input Map…**.
 
 ## What a press does
 

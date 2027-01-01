@@ -120,6 +120,7 @@ impl Scene {
         if self.groups.len() == before {
             return Err("Missing group".into());
         }
+        crate::merge_sources::unlink_group(self, id);
         Ok(())
     }
 

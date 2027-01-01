@@ -203,7 +203,7 @@ impl ToolFields for LiveFields {
                 Ok(()) => true,
                 Err(error) => {
                     app.status = error;
-                    false
+                    forget_error_of_undrawn_tool(app)
                 }
             };
         }
@@ -218,6 +218,22 @@ impl ToolFields for LiveFields {
         }
         format!("{}: {error}", Operandi::field_name(key, key))
     }
+}
+
+/// #3082: a tool whose starting values are refused too (Twist Bevel with
+/// Group Polygons on a whole closed mesh) has no good values to go back to.
+/// While it has drawn nothing there is nothing to keep or lose, so its error
+/// is let go and Drop closes it. False when the tool changed the scene.
+fn forget_error_of_undrawn_tool(app: &mut Operandi) -> bool {
+    let scene = &app.editor.scene;
+    let Some(live) = app.editor.session.live.as_mut() else {
+        return false;
+    };
+    let undrawn = live.base == *scene;
+    if undrawn {
+        live.preview_error = None;
+    }
+    undrawn
 }
 
 /// How far Element Move's held element has moved; zero with nothing held.
@@ -318,11 +334,25 @@ pub(crate) fn live_footer<P>(app: &Operandi, f: &mut ToolForm<P>) {
         f.note(status.clone());
     }
     let own_apply_row = live_tool(app).is_some_and(|live| live.tool == Tool::Extrude);
-    if !own_apply_row && (armed.is_some() || app.editor.started_from_armed()) {
+    let extend_live = live_tool(app).is_some_and(|l| l.tool == Tool::EdgeExtend);
+    if !own_apply_row && (armed.is_some() || (app.editor.started_from_armed() && !extend_live)) {
         f.buttons(vec![
             tf::Button::command("Apply", Command::Apply)
                 .tip("Run the tool once with these values; it stays ready for a click")
                 .enabled_if(armed.is_some(), APPLY_STARTED),
+        ]);
+    }
+    // PF-12: an Edge Extend that has moved nothing yet can add its new row
+    // in place, on top of the source edges, for another tool to shape.
+    let extend = live_tool(app).filter(|l| l.tool == Tool::EdgeExtend && !app.editor.is_armed());
+    if let Some(live) = extend {
+        f.buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Add the new row in place, without moving it")
+                .enabled_if(
+                    app.editor.scene == live.base,
+                    "The new row is there already; Drop the tool to keep it",
+                ),
         ]);
     }
     let drop = app.shortcut("Drop");
@@ -877,6 +907,7 @@ impl Operandi {
                     .note("Each polygon moves along its own normal on new points, joined by side polygons. Nothing selected shifts every polygon.");
             }
             Tool::EdgeRelax => crate::tools::edge_relax_panel::edge_relax_form(p, &mut f),
+            Tool::OffsetCut => crate::tools::offset_cut_panel::offset_cut_form(p, &mut f),
             Tool::VertexCreate
             | Tool::VertexBevel
             | Tool::VertexExtrude
@@ -914,6 +945,7 @@ impl Operandi {
             Tool::Push
             | Tool::Smooth
             | Tool::Bend
+            | Tool::BendBox
             | Tool::Jitter
             | Tool::Quantize
             | Tool::RadialAlign
@@ -1845,6 +1877,7 @@ fn edge_bevel_form(
     edge_bevel_shape_fields(p, f, user, bevel, (profiled, round), corner_shape);
     if bevel {
         mitering_style_field(p, f, round);
+        auto_weld_field(f, "Stop the bevel where its new points meet, and join them");
     } else {
         edge_chamfer_fields(f);
     }
@@ -2047,8 +2080,21 @@ fn mitering_style_field(p: &Parameters, f: &mut Form, round: bool) {
     );
 }
 
-/// The options only Edge Chamfer has: Parallel, Stop At Edge, Auto Weld and
-/// Edge End.
+/// Auto Weld, on Edge Bevel and Edge Chamfer alike.
+fn auto_weld_field(f: &mut Form, tip: &str) {
+    f.field(
+        check(
+            "edge_bevel_weld",
+            "Auto Weld",
+            |p| p.edge_bevel.auto_weld,
+            |p, on| p.edge_bevel.auto_weld = on,
+        )
+        .tip(tip),
+    );
+}
+
+/// Parallel, Stop At Edge and Edge End, which only Edge Chamfer has, with
+/// Auto Weld in its place among them.
 fn edge_chamfer_fields(f: &mut Form) {
     use operandi_core::EdgeEnd;
     f.field(
@@ -2068,17 +2114,9 @@ fn edge_chamfer_fields(f: &mut Form) {
             |p, on| p.edge_bevel.stop_at_edge = on,
         )
         .tip("Stop the whole chamfer where its new points first meet, or reach the end of an edge"),
-    )
-    .field(
-        check(
-            "edge_bevel_weld",
-            "Auto Weld",
-            |p| p.edge_bevel.auto_weld,
-            |p, on| p.edge_bevel.auto_weld = on,
-        )
-        .tip("Merge new points that land on another point"),
-    )
-    .field(
+    );
+    auto_weld_field(f, "Merge new points that land on another point");
+    f.field(
         tf::segments(
             "edge-bevel-end",
             "Edge End",
@@ -2695,5 +2733,17 @@ mod edge_profile_tests {
         assert_eq!(grey(false, Square), [true, false, true, true]);
         assert_eq!(grey(true, Round), [false, true, false, false]);
         assert_eq!(grey(true, Square), [false, true, false, false]);
+    }
+
+    /// Edge Bevel's Auto Weld (the maintainer, 2026-12-31) has the same row
+    /// as Edge Chamfer's, usable from the start.
+    #[test]
+    fn auto_weld_is_on_both_tools() {
+        for bevel in [false, true] {
+            let mut f = Form::new();
+            edge_bevel_form(&Parameters::default(), &mut f, bevel, &[]);
+            let row = f.field_mut("edge_bevel_weld").expect("an Auto Weld row");
+            assert!(row.disabled_tip.is_none());
+        }
     }
 }

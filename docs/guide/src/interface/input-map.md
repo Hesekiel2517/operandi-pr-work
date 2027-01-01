@@ -2,7 +2,7 @@
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
-**Edit > Input Map…**. Every action has a row with its key, and any action
+**System > Input Map…**. Every action has a row with its key, and any action
 can have more keys besides, each working in its own place.
 
 ## One key, different jobs

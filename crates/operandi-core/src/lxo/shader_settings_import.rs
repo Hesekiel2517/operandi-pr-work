@@ -125,10 +125,15 @@ mod tests {
                 .map(|(k, v)| ((*k).to_owned(), v.clone()))
                 .collect(),
             links: Vec::new(),
+            markers: Vec::new(),
             user: Vec::new(),
             grads: BTreeMap::new(),
+            unset: Default::default(),
             grad_forms: BTreeMap::new(),
             tags: BTreeMap::new(),
+            ident: None,
+            blocks: BTreeMap::new(),
+            lists: BTreeMap::new(),
         }
     }
 

@@ -183,6 +183,7 @@ impl From<RawField> for ToolField {
                 choices: raw.choices,
                 hint: raw.hint,
                 port: None,
+                after: None,
             },
             haul: raw.haul,
         }
@@ -394,6 +395,8 @@ impl ToolDecl {
                     .iter()
                     .find(|f| f.haul == Some(Haul { button, axis }))
                     .map(|f| f.field.key.clone())
+                    .into_iter()
+                    .collect()
             };
             Pair {
                 sideways: key(Axis::Sideways),

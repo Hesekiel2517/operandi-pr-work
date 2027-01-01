@@ -10,6 +10,7 @@
 use crate::anim::anim_ui::RowLight;
 use crate::*;
 use operandi_core::animation::ChannelKey;
+use operandi_core::meshop_bend_box::ring_channel;
 
 /// The channel name of value `name` of op `op` (`op<id>.<name>`).
 pub(crate) fn op_channel(op: u64, name: &str) -> String {
@@ -21,8 +22,15 @@ impl Operandi {
     /// mesh item `item`, or `None` when that value isn't a number channel
     /// (text, a link, a list) or animation's UI is off.
     pub(crate) fn op_row_light(&self, item: u64, op: u64, name: &str) -> Option<RowLight> {
-        let key = ChannelKey::new(item, &op_channel(op, name));
         let scene = &self.editor.scene;
+        let ops = scene.item(item).and_then(|i| i.mesh_stack.as_ref());
+        let kind = ops.and_then(|s| s.ops.iter().find(|o| o.id == op));
+        // A DForm ring's rows light up for the ring they show.
+        let name = kind.map_or_else(
+            || name.to_owned(),
+            |o| ring_channel(o.kind.type_id(), &o.kind.values(), name),
+        );
+        let key = ChannelKey::new(item, &op_channel(op, &name));
         operandi_core::animation::keyable(scene, key.item, &key.channel)
             .then(|| self.row_light(std::slice::from_ref(&key)))
             .flatten()

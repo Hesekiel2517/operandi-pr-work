@@ -7,11 +7,16 @@ pub mod click_select;
 pub mod element_state;
 pub mod instance_select;
 pub mod mesh_picks;
+pub(crate) mod mode_button;
 pub(crate) mod mode_eligibility;
 #[cfg(test)]
 mod mode_undo_tests;
 pub mod multi_active;
+pub mod non_adjacent_selection;
+pub mod non_adjacent_vertices;
+pub(crate) mod select_between_click;
 pub mod select_conditional;
+pub mod select_element;
 pub mod select_tools;
 pub mod selection;
 pub(crate) mod selection_continuation;

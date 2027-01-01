@@ -348,7 +348,7 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 7] = [
+    let toggles: [(&str, StateHandler); 9] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
         }),
@@ -360,6 +360,12 @@ fn toggle_answers(r: &mut Commands) {
         }),
         ("view3d.showDistortion", |a, _| {
             CommandState::lit(a.display.settings.drawing.distortion)
+        }),
+        ("operandi.view3d.showChecker", |a, _| {
+            CommandState::lit(a.display.settings.drawing.checker)
+        }),
+        ("operandi.view3d.toggleAnalysis", |a, _| {
+            CommandState::lit(a.analysis_on())
         }),
         ("view3d.showLocators", |a, _| {
             CommandState::lit(a.display.settings.drawing.locators)
@@ -374,6 +380,8 @@ fn toggle_answers(r: &mut Commands) {
     for (name, state) in toggles {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer(crate::view::pan_zoom_2d::COMMAND, |a, _| a.pan_zoom_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     r.answer(crate::view::view_lock::COMMAND, |a, _| a.view_lock_state())
         .unwrap_or_else(|e| panic!("{e}"));
     // Lazy Selection and Shortest Path Mode light while on (SL-03, SL-70).
@@ -430,7 +438,7 @@ fn toggle_answers(r: &mut Commands) {
 fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
-    let lit: [(&str, StateHandler); 9] = [
+    let lit: [(&str, StateHandler); 10] = [
         ("Polygon Pen", |a, _| {
             CommandState::lit(a.editor.session.pen_draft.is_some())
         }),
@@ -457,6 +465,9 @@ fn polygon_answers(r: &mut Commands) {
             )
         }),
         ("Set Part", |a, _| CommandState::lit(a.set_part.is_some())),
+        ("Set Smoothing Group", |a, _| {
+            CommandState::lit(a.smoothing_group.asks_to_set())
+        }),
         ("Set Material", |a, _| {
             CommandState::lit(a.set_material.is_some())
         }),
@@ -484,6 +495,7 @@ fn polygon_answers(r: &mut Commands) {
     edit_answers(r);
     sculpt_answers(r);
     crate::multires_ui::multires_answers(r);
+    crate::sculpting::sculpt_hud::hud_answer(r);
     create_answers(r);
     // A placeholder is never runnable: it says what isn't built.
     r.answer("operandi.notBuilt", |_, c| CommandState {
@@ -494,7 +506,7 @@ fn polygon_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// The Create tab's sessions, draw tools and utilities light while they
+/// The Main tab's sessions, draw tools and utilities light while they
 /// are on (layouts stage 3 batch 7; the old cells read the state
 /// themselves).
 fn create_answers(r: &mut Commands) {
@@ -543,7 +555,7 @@ fn create_answers(r: &mut Commands) {
     }
     r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
         .unwrap_or_else(|e| panic!("{e}"));
-    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
+    for name in ["Ruler", "Protractor", "Retopo Sketch", "Morph Push"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -624,6 +636,13 @@ fn edit_answers(r: &mut Commands) {
         CommandState::unless(crate::unavailable::unless(
             mode_is(a, c.rest),
             "Not in that selection mode",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.menuBar.is", |a, c| {
+        CommandState::unless(crate::unavailable::unless(
+            a.menu_bar_is(c.rest),
+            "The menus aren't there",
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
@@ -867,6 +886,10 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
+    super::transform_axes_commands::register(&mut r);
+    crate::items::rename_tab::register(&mut r);
+    crate::items::deformers_tab::register(&mut r);
+    crate::items::controls_tab::register(&mut r);
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
@@ -1007,7 +1030,12 @@ fn key_commands(r: &mut Commands) {
 fn kit_downloads_and_libraries(r: &mut Commands) {
     on_words(
         r,
-        &["operandi.kit.tool", "operandi.kit.itemDraw"],
+        &[
+            "operandi.kit.tool",
+            "operandi.kit.itemDraw",
+            "operandi.kit.itemRedraw",
+            "operandi.kit.surfaces",
+        ],
         |a, c| a.kit_command(c.entry.name, c.rest),
     );
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
@@ -1176,7 +1204,7 @@ fn view_hydra(a: &mut Operandi, c: &Call<'_>) {
                 a.stop_live_renderer();
             }
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     }
 }
 
@@ -1186,7 +1214,7 @@ fn set_flag(a: &mut Operandi, rest: &str, flag: fn(&mut Operandi) -> &mut bool) 
             let now = on.unwrap_or(!*flag(a));
             *flag(a) = now;
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     }
 }
 
@@ -1195,99 +1223,7 @@ fn set_flag(a: &mut Operandi, rest: &str, flag: fn(&mut Operandi) -> &mut bool) 
 /// style, View's view flags, Window's entries). Each entry ran this code
 /// straight from the menu before.
 fn menu_commands(r: &mut Commands) {
-    on_words(r, &["operandi.scene.current"], |a, c| {
-        match index_word(c.rest).filter(|i| *i < a.scenes.tabs.len()) {
-            Some(i) => {
-                a.switch_scene(i);
-            }
-            None => {
-                a.status =
-                    "operandi.scene.current: index: takes an open scene's place, from 0".into()
-            }
-        }
-    });
-    on_words(
-        r,
-        &["operandi.project.new", "operandi.project.set"],
-        |a, c| {
-            let new = c.entry.name == "operandi.project.new";
-            // CMD-12: without path: the dialog opens.
-            let Some(path) = named_word(c.rest, "path", 0) else {
-                a.open_project_dialog(if new {
-                    project_ui::ProjectDialogKind::New
-                } else {
-                    project_ui::ProjectDialogKind::Set
-                });
-                return;
-            };
-            let root = PathBuf::from(&path);
-            let result = if new {
-                let name = named_word(c.rest, "name", 1).unwrap_or_else(|| {
-                    root.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                });
-                operandi_core::project::Project::create(&root, &name)
-            } else {
-                operandi_core::project::Project::open(&root)
-            };
-            match result {
-                Ok(project) => a.set_project(project),
-                Err(e) => a.status = e.to_string(),
-            }
-        },
-    );
-    // File > Open Recent (recent_scenes.rs).
-    on_words(
-        r,
-        &["operandi.scene.openRecent"],
-        |a, c| match index_word(c.rest).filter(|i| *i < a.recent_scenes.len()) {
-            Some(i) => a.open_recent_scene(i),
-            None if a.recent_scenes.is_empty() => a.status = "No recent scenes yet".into(),
-            None => {
-                a.status =
-                    "operandi.scene.openRecent: index: takes an Open Recent place, from 0".into()
-            }
-        },
-    );
-    on_words(r, &["operandi.scene.clearRecent"], |a, _| {
-        a.clear_recent_scenes()
-    });
-    on_words(
-        r,
-        &["operandi.project.openRecent"],
-        |a, c| match index_word(c.rest).filter(|i| *i < a.recent_projects.len()) {
-            Some(i) => a.open_recent_project(i),
-            None if a.recent_projects.is_empty() => a.status = "No recent projects yet".into(),
-            None => {
-                a.status =
-                    "operandi.project.openRecent: index: takes a Recent Projects place, from 0"
-                        .into()
-            }
-        },
-    );
-    on_words(
-        r,
-        &["operandi.project.loadPreset", "operandi.project.savePreset"],
-        |a, c| {
-            let Some(preset) = project_preset(c.rest) else {
-                a.status = format!(
-                    "{}: preset: is layout, viewportDisplay or inputMap",
-                    c.entry.name
-                );
-                return;
-            };
-            let Some(ctx) = a.frame_ctx.clone() else {
-                a.status = "No window to apply the preset to".into();
-                return;
-            };
-            if c.entry.name == "operandi.project.loadPreset" {
-                a.load_project_preset(&ctx, preset);
-            } else {
-                a.save_project_preset(&ctx, preset);
-            }
-        },
-    );
+    scene_and_project_commands(r);
     on(r, &["operandi.inputMap"], |a, _| {
         a.open_input_map();
     });
@@ -1296,19 +1232,17 @@ fn menu_commands(r: &mut Commands) {
         &["operandi.select.polygonTagType"],
         |a, c| match tag_kind(c.rest) {
             Some(kind) => a.run(Command::SetPolygonTagKind(kind)),
-            None => {
-                a.status = "operandi.select.polygonTagType: type: is material, part, \
-                        smoothingGroup or selectionSet"
-                    .into()
-            }
+            None => a.refuse(
+                "operandi.select.polygonTagType: type: is material, part, \
+                        smoothingGroup or selectionSet",
+            ),
         },
     );
     on_words(r, &["operandi.lasso.style"], |a, c| {
         match lasso_style(c.rest) {
             Some(style) => a.lasso_style = style,
             None => {
-                a.status =
-                    "operandi.lasso.style: style: is freeform, rectangle, circle or ellipse".into()
+                a.refuse("operandi.lasso.style: style: is freeform, rectangle, circle or ellipse")
             }
         }
     });
@@ -1324,6 +1258,9 @@ fn menu_commands(r: &mut Commands) {
     });
     on_words(r, &["operandi.view.showFalloffs"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.show_falloffs)
+    });
+    on_words(r, &["operandi.sculpt.hud"], |a, c| {
+        set_flag(a, c.rest, |a| &mut a.sculpt.settings.hud)
     });
     on(r, &["operandi.viewport.close"], |a, _| {
         a.close_view(a.active_view)
@@ -1353,7 +1290,7 @@ fn menu_commands(r: &mut Commands) {
                 a.reveal_registry_panel(kind)
             });
         if let Err(error) = result {
-            a.status = error;
+            a.refuse(&error);
         }
     });
     on_words(r, &["operandi.window.frameTime"], |a, c| {
@@ -1364,10 +1301,10 @@ fn menu_commands(r: &mut Commands) {
             let on = on.unwrap_or(!a.mcp.is_on());
             match a.frame_ctx.clone() {
                 Some(ctx) => a.set_mcp(&ctx, on),
-                None => a.status = "No window to run the MCP bridge in".into(),
+                None => a.refuse("No window to run the MCP bridge in"),
             }
         }
-        Err(e) => a.status = e,
+        Err(e) => a.refuse(&e),
     });
     on_words(r, &["operandi.window.size"], |a, c| {
         let size = match named_word(c.rest, "size", 0)
@@ -1377,7 +1314,7 @@ fn menu_commands(r: &mut Commands) {
             Some("compact") => vec2(1100., 720.),
             Some("standard") => vec2(1440., 900.),
             _ => {
-                a.status = "operandi.window.size: size: is compact or standard".into();
+                a.refuse("operandi.window.size: size: is compact or standard");
                 return;
             }
         };
@@ -1385,6 +1322,100 @@ fn menu_commands(r: &mut Commands) {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         }
     });
+}
+
+/// The open scenes, the project and what was opened lately.
+fn scene_and_project_commands(r: &mut Commands) {
+    on_words(r, &["operandi.scene.current"], |a, c| {
+        match index_word(c.rest).filter(|i| *i < a.scenes.tabs.len()) {
+            Some(i) => {
+                a.switch_scene(i);
+            }
+            None => a.refuse("operandi.scene.current: index: takes an open scene's place, from 0"),
+        }
+    });
+    on_words(
+        r,
+        &["operandi.project.new", "operandi.project.set"],
+        |a, c| {
+            let new = c.entry.name == "operandi.project.new";
+            // CMD-12: without path: the dialog opens.
+            let Some(path) = named_word(c.rest, "path", 0) else {
+                a.open_project_dialog(if new {
+                    project_ui::ProjectDialogKind::New
+                } else {
+                    project_ui::ProjectDialogKind::Set
+                });
+                return;
+            };
+            let root = PathBuf::from(&path);
+            let result = if new {
+                let name = named_word(c.rest, "name", 1).unwrap_or_else(|| {
+                    root.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                });
+                operandi_core::project::Project::create(&root, &name)
+            } else {
+                operandi_core::project::Project::open(&root)
+            };
+            match result {
+                Ok(project) => a.set_project(project),
+                Err(e) => a.refuse(&e.to_string()),
+            }
+        },
+    );
+    // File > Open Recent (recent_scenes.rs).
+    on_words(
+        r,
+        &["operandi.scene.openRecent"],
+        |a, c| match index_word(c.rest).filter(|i| *i < a.recent_scenes.len()) {
+            Some(i) => a.open_recent_scene(i),
+            None if a.recent_scenes.is_empty() => a.refuse("No recent scenes yet"),
+            None => {
+                a.refuse("operandi.scene.openRecent: index: takes an Open Recent place, from 0")
+            }
+        },
+    );
+    on_words(r, &[crate::files::scene_revert::COMMAND], |a, _| {
+        a.request_revert()
+    });
+    on_words(r, &["operandi.scene.clearRecent"], |a, _| {
+        a.clear_recent_scenes()
+    });
+    on_words(
+        r,
+        &["operandi.project.openRecent"],
+        |a, c| match index_word(c.rest).filter(|i| *i < a.recent_projects.len()) {
+            Some(i) => a.open_recent_project(i),
+            None if a.recent_projects.is_empty() => a.refuse("No recent projects yet"),
+            None => a.refuse(
+                "operandi.project.openRecent: index: takes a Recent Projects place, from 0",
+            ),
+        },
+    );
+    on_words(
+        r,
+        &["operandi.project.loadPreset", "operandi.project.savePreset"],
+        |a, c| {
+            let Some(preset) = project_preset(c.rest) else {
+                a.refuse(&format!(
+                    "{}: preset: is layout, viewportDisplay or inputMap",
+                    c.entry.name
+                ));
+                return;
+            };
+            let Some(ctx) = a.frame_ctx.clone() else {
+                a.refuse("No window to apply the preset to");
+                return;
+            };
+            if c.entry.name == "operandi.project.loadPreset" {
+                a.load_project_preset(&ctx, preset);
+            } else {
+                a.save_project_preset(&ctx, preset);
+            }
+        },
+    );
 }
 
 /// Undo and Redo's answer (menus as forms): greyed with the history's own
@@ -1424,6 +1455,10 @@ fn file_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.openRecent", |a, _| {
         CommandState::unless(a.recent_scenes.is_empty().then_some("No recent scenes yet"))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer(crate::files::scene_revert::COMMAND, |a, _| {
+        CommandState::unless(a.revert_unavailable())
     })
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.scene.clearRecent", |a, _| {
@@ -1693,11 +1728,7 @@ fn select_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.select.polygonTagType", |a, c| {
         match tag_kind(c.rest) {
-            Some(kind) => CommandState {
-                unavailable: kind.unavailable_reason().map(str::to_owned),
-                on: a.editor.polygon_tag_kind == kind,
-                title: None,
-            },
+            Some(kind) => CommandState::lit(a.editor.polygon_tag_kind == kind),
             None => CommandState::unless(Some("No such polygon tag type")),
         }
     })
@@ -1753,6 +1784,7 @@ fn phrases(r: &mut Commands) {
     subdivision_and_item_phrases(r);
     retopo_and_polygon_phrases(r);
     snapping_and_view_phrases(r);
+    super::falloff_reset_command::register(r);
 }
 
 /// Tools, primitives and their resets.
@@ -1819,7 +1851,7 @@ fn tool_phrases(r: &mut Commands) {
         };
         a.run(Command::InsertShapeUnit(shape, UnitDestination::NewMesh))
     });
-    // The Create tab's Shift (New Unit) and Ctrl (Unit) variants (layouts
+    // The Main tab's Shift (New Unit) and Ctrl (Unit) variants (layouts
     // stage 3 batch 7): the commands the old variant route ran.
     on(
         r,
@@ -1874,7 +1906,7 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
     on(r, &["paste selection"], |a, _| a.paste_selection());
     on(r, &["paste tool"], |a, _| a.toggle_paste_tool());
     on(r, &["item merge", "merge meshes"], |a, _| {
-        // The Create tab's Merge said this before running (batch 7).
+        // The Main tab's Merge said this before running (batch 7).
         if a.editor.scene.selected_items().len() < 2 {
             a.status =
                 "Merge: select two or more meshes (Ctrl/Shift-click in the Scenes list)".into();
@@ -2031,13 +2063,15 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &["toggle transparency"], |a, _| a.toggle_transparency());
+    on(r, &["toggle analysis views"], |a, _| a.toggle_analysis());
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
     });
-    on(r, &["vertices"], |a, _| a.run(Command::Mode(Mode::Vertex)));
-    on(r, &["edges"], |a, _| a.run(Command::Mode(Mode::Edge)));
-    on(r, &["polygons"], |a, _| a.run(Command::Mode(Mode::Polygon)));
-    on(r, &["items"], |a, _| a.run(Command::Mode(Mode::Item)));
+    on(r, &["vertices"], |a, _| a.mode_command(Mode::Vertex));
+    on(r, &["edges"], |a, _| a.mode_command(Mode::Edge));
+    on(r, &["polygons"], |a, _| a.mode_command(Mode::Polygon));
+    on(r, &["items"], |a, _| a.mode_command(Mode::Item));
     on(r, &["materials"], |a, _| a.toggle_tag_mode(false));
     on(r, &["select next mode"], |a, _| a.select_next_mode());
     on(r, &["toggle item mode"], |a, _| a.toggle_item_mode());
@@ -2139,7 +2173,7 @@ fn selection_phrases(r: &mut Commands) {
                 "convert to edges" => Mode::Edge,
                 _ => Mode::Polygon,
             };
-            a.run(Command::Selection(SelectionOperation::Convert(mode)));
+            a.convert_selection(mode);
         },
     );
     on(r, &["boundary"], |a, _| {
@@ -2204,6 +2238,13 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
             format!("The selection mode isn't any of: {}", c.rest.trim())
         };
     });
+    on_words(r, &["operandi.menuBar.is"], |a, _| {
+        a.status = if a.menus_in_system_bar() {
+            "The menus are in the system's menu bar".into()
+        } else {
+            "The menus are in Operandi's window".into()
+        };
+    });
     on(r, &["faceted subdivide"], |a, _| {
         a.subdivide_with(operandi_core::SubdivideMethod::Faceted, 1)
     });
@@ -2240,6 +2281,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
         a.status = format!("Instancers: {}", d.replicators.label());
     });
     crate::vertex_normal_ui::register(r);
+    super::smoothing_group_commands::register(r);
     crate::anim_ui::register(r);
     crate::channel_links_ui::register(r);
     crate::schematic_ui::register(r);
@@ -2250,6 +2292,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
+    crate::macro_ui::register(r);
     crate::painting_ui::pie_brushes::register(r);
     crate::pie_forms::register(r);
     on_words(r, &[crate::tools::pie_tool_option::COMMAND], |a, c| {
@@ -2258,6 +2301,12 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
+    on_words(r, &[crate::view::pan_zoom_2d::COMMAND], |a, c| {
+        a.pan_zoom_command(c.rest)
+    });
+    on(r, &[crate::view::pan_zoom_2d::RESET], |a, _| {
+        a.reset_pan_zoom_command()
+    });
     on_words(r, &[crate::view::view_lock::COMMAND], |a, c| {
         a.lock_flat_view_command(c.rest)
     });
@@ -2325,6 +2374,7 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         |a, c| a.utility_by_name(&c.lowered()),
     );
     on(r, &["guides"], |a, _| a.utility_by_name("guides"));
+    on(r, &["morph push"], |a, _| a.utility_by_name("morph push"));
     on(r, &["retopo sketch"], |a, _| {
         a.utility_by_name("retopo sketch")
     });
@@ -2358,6 +2408,12 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         });
         on_words(r, &["operandi.select.polygonArea"], |a, c| {
             a.select_tool_line(K::PolygonsByArea, c.rest)
+        });
+        on_words(r, &["operandi.select.nonAdjacentVertices"], |a, c| {
+            a.select_tool_line(K::NonAdjacentVertices, c.rest)
+        });
+        on_words(r, &["operandi.select.nonAdjacent"], |a, c| {
+            a.select_tool_line(K::NonAdjacent, c.rest)
         });
         on_words(r, &["operandi.select.random"], |a, c| {
             a.select_tool_line(K::RandomSelection, c.rest)
@@ -2498,7 +2554,7 @@ fn snapping_and_view_phrases(r: &mut Commands) {
             "x" => 0,
             "y" => 1,
             "z" => 2,
-            _ => return a.run(Command::Symmetry(Symmetry::OFF)),
+            _ => return a.run(Command::Symmetry(a.editor.symmetry.off_like())),
         };
         a.run(Command::Symmetry(Symmetry {
             axis: Some(axis),
@@ -2586,7 +2642,7 @@ fn tables(r: &mut Commands) {
     on_words(r, &["operandi.form.revert"], |a, c| {
         let id = named_word(c.rest, "form", 0).unwrap_or_default();
         if id.is_empty() {
-            a.status = "Usage: operandi.form.revert <form id>".into();
+            a.refuse("Usage: operandi.form.revert <form id>");
         } else {
             a.revert_form(&id);
         }
@@ -2633,9 +2689,54 @@ fn tables(r: &mut Commands) {
         let click = named_word(c.rest, "click", 1).unwrap_or_else(|| "plain".into());
         match uv_edit_ui::IslandClick::named(&click) {
             Some(click) if !id.is_empty() => a.island_run(&id, click),
-            _ => a.status = "Usage: operandi.uv.preset <id> [plain|shift|alt|options]".into(),
+            _ => a.refuse("Usage: operandi.uv.preset <id> [plain|shift|alt|options]"),
         }
     });
+    layout_lines(r);
+    // The Help menu (help_menu.rs).
+    on_words(r, &["operandi.help.reportBug"], |a, c| {
+        a.report_bug_command(c.rest)
+    });
+    on(r, &["operandi.help.documentation"], |a, _| {
+        a.open_documentation()
+    });
+    on(r, &[crate::view::game_navigation::COMMAND], |a, _| {
+        a.start_game_navigation()
+    });
+    on(r, &["operandi.help.whatsThis"], |a, _| a.toggle_help_mode());
+    on(r, &["operandi.update.check"], |a, _| a.check_for_updates());
+    // Kits (kit_commands.rs).
+    on_words(
+        r,
+        &[
+            "operandi.kit.disable",
+            "operandi.kit.enable",
+            "operandi.kit.install",
+            "operandi.kit.list",
+            "operandi.kit.manager",
+            "operandi.kit.openFolder",
+            "operandi.kit.panelSet",
+            "operandi.kit.reload",
+            "operandi.kit.remove",
+        ],
+        |a, c| a.kit_command(c.entry.name, c.rest),
+    );
+    // Online libraries (online_library_ui.rs).
+    on_words(
+        r,
+        &[
+            "operandi.online.clearCache",
+            "operandi.online.download",
+            "operandi.online.refresh",
+        ],
+        |a, c| a.online_command(c.entry.name, c.rest),
+    );
+    toolbox_and_curve_lines(r);
+    row_tables(r);
+}
+
+/// Layouts, tool tabs and palettes.
+fn layout_lines(r: &mut Commands) {
     // Layouts (layouts.rs, LAY-30 / UIC-198).
     on_words(r, &["layout.restore"], |a, c| a.restore_layout_line(c.rest));
     // Jason, 2026-11-19: a layout's entry (pie, Layout and Window menus) is
@@ -2703,41 +2804,10 @@ fn tables(r: &mut Commands) {
     on(r, &["UI Build Mode"], |a, _| {
         a.set_build_mode(!a.dots.build_mode)
     });
-    // The Help menu (help_menu.rs).
-    on_words(r, &["operandi.help.reportBug"], |a, c| {
-        a.report_bug_command(c.rest)
-    });
-    on(r, &["operandi.help.documentation"], |a, _| {
-        a.open_documentation()
-    });
-    on(r, &["operandi.help.whatsThis"], |a, _| a.toggle_help_mode());
-    on(r, &["operandi.update.check"], |a, _| a.check_for_updates());
-    // Kits (kit_commands.rs).
-    on_words(
-        r,
-        &[
-            "operandi.kit.disable",
-            "operandi.kit.enable",
-            "operandi.kit.install",
-            "operandi.kit.list",
-            "operandi.kit.manager",
-            "operandi.kit.openFolder",
-            "operandi.kit.panelSet",
-            "operandi.kit.reload",
-            "operandi.kit.remove",
-        ],
-        |a, c| a.kit_command(c.entry.name, c.rest),
-    );
-    // Online libraries (online_library_ui.rs).
-    on_words(
-        r,
-        &[
-            "operandi.online.clearCache",
-            "operandi.online.download",
-            "operandi.online.refresh",
-        ],
-        |a, c| a.online_command(c.entry.name, c.rest),
-    );
+}
+
+/// The toolbox's own lines and the curve commands.
+fn toolbox_and_curve_lines(r: &mut Commands) {
     fn tool_set(rest: &str) -> Option<toolbox::ToolSet> {
         let tokens = command::tokens(rest).ok()?;
         let args =
@@ -2748,7 +2818,7 @@ fn tables(r: &mut Commands) {
         if let Some(set) = tool_set(c.rest) {
             a.select_tool_set(set);
         } else {
-            a.status = "Unknown or unavailable tool set".into();
+            a.refuse("Unknown or unavailable tool set");
         }
     });
     r.answer("operandi.toolbox.set", |a, c| match tool_set(c.rest) {
@@ -2797,6 +2867,11 @@ fn tables(r: &mut Commands) {
     on(r, &["operandi.dicer"], |a, _| {
         a.open_cut_dialog(cut_dialogs::CutKind::Dicer)
     });
+}
+
+/// One handler per row of the app's tables: tools, tool presets, Vertex and
+/// Edge panel rows, Transparency buttons and element actions.
+fn row_tables(r: &mut Commands) {
     for tool in Tool::ALL {
         on(r, tool_info::info(tool).names, |a, c| {
             if let Some(tool) = tool_info::by_name(&c.lowered()) {

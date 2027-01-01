@@ -18,6 +18,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::{self, AutoKey, ChannelKey, EndBehavior, MarkerShape, TimeDisplay};
 use operandi_core::time_tick::Tick;
+use operandi_layout::TimelineState;
 use std::time::Instant;
 
 const LABEL_W: f32 = 120.;
@@ -134,6 +135,35 @@ impl Default for Timeline {
 }
 
 impl Timeline {
+    /// Whether and how high the strip shows: each layout has its own
+    /// (UIC-195).
+    pub(crate) fn state(&self) -> TimelineState {
+        TimelineState {
+            open: self.open,
+            height: self.height,
+        }
+    }
+
+    pub(crate) fn set_state(&mut self, state: TimelineState) {
+        self.open = state.open;
+        // A damaged layout file's height is no reason for a broken strip.
+        self.height = if state.height.is_finite() {
+            state.height.clamp(SHORT, 600.)
+        } else {
+            SHORT
+        };
+    }
+
+    /// The strip of a layout that says nothing about it: hidden.
+    pub(crate) fn hidden() -> TimelineState {
+        Self::default().state()
+    }
+
+    /// Its top edge is being dragged.
+    pub(crate) fn resizing(&self) -> bool {
+        matches!(self.drag, Some(Drag::Height { .. }))
+    }
+
     /// TL-01: the Animate layout's tall strip with markers and tracks.
     pub(crate) fn open_tall(&mut self) {
         self.open = true;
@@ -145,8 +175,8 @@ impl Timeline {
 type Handle = (usize, f64, Vec<(ChannelKey, Tick)>);
 
 /// One track row (TL-40).
-struct TrackRow {
-    label: String,
+pub(super) struct TrackRow {
+    pub(super) label: String,
     channels: Vec<ChannelKey>,
     indent: f32,
     /// An item row's expand triangle.
@@ -1073,7 +1103,7 @@ impl Operandi {
 
     // ------------------------------------------------------------ tracks
 
-    fn track_list(&self) -> Vec<TrackRow> {
+    pub(super) fn track_list(&self) -> Vec<TrackRow> {
         let e = &self.editor;
         let scope = e.key_scope();
         let mut rows = vec![TrackRow {
@@ -1119,10 +1149,7 @@ impl Operandi {
             return rows;
         }
         for id in items {
-            let name = e
-                .scene
-                .item(id)
-                .map_or_else(|| id.to_string(), |i| i.name.clone());
+            let name = crate::anim::channel_panel_ui::owner_name(&e.scene, id);
             let ch: Vec<ChannelKey> = scope.iter().filter(|k| k.item == id).cloned().collect();
             rows.push(TrackRow {
                 label: name,
@@ -1670,6 +1697,7 @@ impl Operandi {
         self.timeline_extended_buttons(ui);
         // CP-30: the channel panel's set.
         self.channel_set_menu(ui);
+        self.key_set_menu(ui);
         // TK-41: Apply / Discard while edits are pending.
         let pending = animation::pending(&self.editor.scene).len();
         if pending > 0 {

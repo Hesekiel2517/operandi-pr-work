@@ -612,6 +612,10 @@ impl State {
             && let Some(button) = translate_mouse_button(button)
         {
             let pressed = state == winit::event::ElementState::Pressed;
+            // OPERANDI PATCH (pointer times, 2027-01-01).
+            if pressed {
+                operandi_pointer_times::clear();
+            }
 
             self.egui_input.events.push(egui::Event::PointerButton {
                 pos,
@@ -661,6 +665,8 @@ impl State {
         );
         self.pointer_pos_in_points = Some(pos_in_points);
         self.last_pointer_pos_in_points = Some(pos_in_points);
+        // OPERANDI PATCH (pointer times, 2027-01-01).
+        operandi_pointer_times::record([pos_in_points.x, pos_in_points.y]);
 
         if self.simulate_touch_screen {
             if self.any_pointer_button_down {
@@ -1003,7 +1009,7 @@ impl State {
         // OPERANDI PATCH (custom pointers, #1144): a pointer image the app
         // asked for this frame wins over egui's icon (`operandi_cursor`).
         let is_pointer_in_window = self.pointer_pos_in_points.is_some();
-        if let Some(custom) = operandi_cursor::take(is_pointer_in_window) {
+        if let Some(custom) = operandi_cursor::take(self.viewport_id, is_pointer_in_window, cursor_icon) {
             if let Some(cursor) = custom {
                 window.set_cursor_visible(true);
                 window.set_cursor(cursor);
@@ -1990,6 +1996,57 @@ pub fn short_window_event_description(event: &winit::event::WindowEvent) -> &'st
     }
 }
 
+/// OPERANDI PATCH: when each pointer move reached the window. egui's
+/// `PointerMoved` has no time, and several arrive in one frame. See
+/// `OPERANDI-PATCH.md`.
+pub mod operandi_pointer_times {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    /// Far more than one frame's worth; the oldest are dropped past it.
+    const LIMIT: usize = 1024;
+    static MOVES: Mutex<VecDeque<([f32; 2], Instant)>> = Mutex::new(VecDeque::new());
+
+    fn moves() -> std::sync::MutexGuard<'static, VecDeque<([f32; 2], Instant)>> {
+        MOVES.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A pointer move to `pos` (window points) arrived now.
+    pub fn record(pos: [f32; 2]) {
+        let mut moves = moves();
+        if moves.len() >= LIMIT {
+            moves.pop_front();
+        }
+        moves.push_back((pos, Instant::now()));
+    }
+
+    /// A button went down: older moves belong to events already handled.
+    pub fn clear() {
+        moves().clear();
+    }
+
+    /// When the move to `pos` arrived, for moves asked about in order: the
+    /// oldest one there, forgetting it and those before it.
+    pub fn take(pos: [f32; 2]) -> Option<Instant> {
+        let mut moves = moves();
+        let i = moves.iter().position(|(p, _)| *p == pos)?;
+        moves.drain(..=i).next_back().map(|(_, at)| at)
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn moves_are_taken_in_order() {
+        clear();
+        for x in [1., 2., 1.] {
+            record([x, 0.]);
+        }
+        let first = take([1., 0.]).unwrap();
+        assert!(take([1., 0.]).unwrap() >= first);
+        assert_eq!(take([2., 0.]), None);
+    }
+}
+
 /// OPERANDI PATCH: which physical key each digit came from. See
 /// `OPERANDI-PATCH.md` next to this crate's `Cargo.toml`.
 pub mod operandi_keys {
@@ -2216,9 +2273,18 @@ pub mod operandi_cursor {
         images: Vec<CursorImage>,
         made: Vec<winit::window::CustomCursor>,
         /// The image asked for this frame (taken when applied).
-        wanted: Option<usize>,
-        /// The image last put on the window.
-        shown: Option<usize>,
+        wanted: Option<Wanted>,
+        /// The window an image was last put on, and which image.
+        shown: Option<(egui::ViewportId, usize)>,
+    }
+
+    /// One frame's request for an image.
+    struct Wanted {
+        /// The window that asked; another window's frame leaves it alone.
+        window: egui::ViewportId,
+        image: usize,
+        /// Show the image only if egui's icon still ends up being this one.
+        only_for: Option<egui::CursorIcon>,
     }
 
     thread_local! {
@@ -2265,28 +2331,43 @@ pub mod operandi_cursor {
         });
     }
 
-    /// Asks for image `index` this frame (`None`: egui's icon). Ask again
-    /// every frame it should stay.
-    pub fn request(index: Option<usize>) {
-        CUSTOM.with_borrow_mut(|c| c.wanted = index);
+    /// Asks for image `image` on `window` this frame. Ask again every frame
+    /// it should stay. With `only_for`, the image stands in for that egui
+    /// icon: anything that asks egui for another icon later in the frame
+    /// wins (2026-12-28).
+    pub fn request(window: egui::ViewportId, image: usize, only_for: Option<egui::CursorIcon>) {
+        CUSTOM.with_borrow_mut(|c| {
+            c.wanted = Some(Wanted {
+                window,
+                image,
+                only_for,
+            });
+        });
     }
 
-    /// The pointer asked for this frame, if it was made and the pointer is
-    /// in the window: `Some(None)` when it is already showing, `None` when
-    /// egui's icon applies. Takes the request.
-    pub(crate) fn take(pointer_in_window: bool) -> Option<Option<winit::window::CustomCursor>> {
+    /// The pointer `window` asked for this frame, if it was made, the
+    /// pointer is in the window and egui's `icon` doesn't win: `Some(None)`
+    /// when it is already showing, `None` when egui's icon applies. Takes
+    /// the request.
+    pub(crate) fn take(
+        window: egui::ViewportId,
+        pointer_in_window: bool,
+        icon: egui::CursorIcon,
+    ) -> Option<Option<winit::window::CustomCursor>> {
         CUSTOM.with_borrow_mut(|c| {
             let wanted = c
                 .wanted
-                .take()
-                .filter(|&i| pointer_in_window && i < c.made.len());
-            let Some(i) = wanted else {
-                c.shown = None;
+                .take_if(|w| w.window == window)
+                .filter(|w| pointer_in_window && w.image < c.made.len())
+                .filter(|w| w.only_for.is_none_or(|only| only == icon));
+            let Some(Wanted { image, .. }) = wanted else {
+                // Another window's pointer stays as it is.
+                c.shown.take_if(|(shown_on, _)| *shown_on == window);
                 return None;
             };
-            let change = c.shown != Some(i);
-            c.shown = Some(i);
-            Some(change.then(|| c.made[i].clone()))
+            let change = c.shown != Some((window, image));
+            c.shown = Some((window, image));
+            Some(change.then(|| c.made[image].clone()))
         })
     }
 
@@ -2316,17 +2397,28 @@ pub mod operandi_cursor {
         #[test]
         fn a_custom_pointer_request_lasts_one_frame() {
             use super::{CUSTOM, request, take};
+            use egui::ViewportId;
+            let window = ViewportId::ROOT;
             // Nothing made: egui's icon applies.
-            request(Some(0));
-            assert!(take(true).is_none());
-            CUSTOM.with_borrow_mut(|c| c.shown = Some(0));
+            request(window, 0, None);
+            assert!(take(window, true, Default).is_none());
+            CUSTOM.with_borrow_mut(|c| c.shown = Some((window, 0)));
+            // Another window's frame leaves this one's pointer alone.
+            let other = ViewportId::from_hash_of("floating");
+            request(window, 0, None);
+            assert!(take(other, true, Default).is_none());
+            CUSTOM.with_borrow(|c| {
+                assert!(c.wanted.is_some());
+                assert_eq!(c.shown, Some((window, 0)));
+            });
+            CUSTOM.with_borrow_mut(|c| c.wanted = None);
             // Not asked again: egui's icon, and the shown one is forgotten.
-            assert!(take(true).is_none());
+            assert!(take(window, true, Default).is_none());
             assert_eq!(CUSTOM.with_borrow(|c| c.shown), None);
             // Outside the window the request is dropped.
-            request(Some(0));
-            assert!(take(false).is_none());
-            assert_eq!(CUSTOM.with_borrow(|c| c.wanted), None);
+            request(window, 0, None);
+            assert!(take(window, false, Default).is_none());
+            assert!(CUSTOM.with_borrow(|c| c.wanted.is_none()));
         }
 
         #[test]

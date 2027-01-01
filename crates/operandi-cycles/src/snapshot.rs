@@ -30,6 +30,7 @@ use operandi_core::render_snapshot::{
 };
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, NodeUse, Principled};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::Tiling;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,7 +45,7 @@ pub struct Prepared {
     mesh_material: Vec<usize>,
     /// Mesh index to the light it glows for (cylinder and mesh lights).
     light_of_mesh: Vec<Option<usize>>,
-    displacement: Displacement,
+    displacement: Option<Displacement>,
     /// Materials whose network needs pictures nobody made yet.
     unbaked: Option<Unbaked>,
 }
@@ -57,7 +58,9 @@ impl Prepared {
 
     /// For a live view, whose camera moves without a new snapshot.
     fn for_live_view(mut self) -> Self {
-        self.displacement.for_live_view();
+        if let Some(d) = &mut self.displacement {
+            d.for_live_view();
+        }
         self
     }
 }
@@ -79,6 +82,17 @@ pub fn prepare(
     meshes: &[RenderMesh],
     settings: &Settings,
     outputs: &[String],
+) -> Prepared {
+    prepare_for_renderer(scene, meshes, settings, outputs, false)
+}
+
+/// Select by the receiving renderer. A viewport may have a different renderer from the scene.
+pub fn prepare_for_renderer(
+    scene: &Scene,
+    meshes: &[RenderMesh],
+    settings: &Settings,
+    outputs: &[String],
+    renderer_displacement: bool,
 ) -> Prepared {
     let mut s = Snapshot {
         frame: scene.time.current_frame(),
@@ -124,7 +138,13 @@ pub fn prepare(
         })
         .collect();
     s.images = images.files(scene);
-    let displacement = Displacement::new(scene, meshes, settings, &mut s.notes);
+    if meshes.iter().any(crate::strand_export::is_strands) {
+        s.notes
+            .push("Hair is left out: only Cycles draws strands".to_string());
+    }
+    s.render.renderer_displacement = renderer_displacement;
+    let displacement =
+        (!renderer_displacement).then(|| Displacement::new(scene, meshes, settings, &mut s.notes));
     Prepared {
         displacement,
         snapshot: s,
@@ -162,6 +182,10 @@ fn finish_geometry(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
     // Per snapshot mesh: the hand-off mesh it came from.
     let mut sources: Vec<usize> = Vec::new();
     for (n, m) in meshes.iter().enumerate() {
+        // The hand-off can't carry curves yet (`prepare` notes it).
+        if crate::strand_export::is_strands(m) {
+            continue;
+        }
         let material = mesh_material[n];
         let key = geometry_key(m, material);
         let copied = m.transform.is_some() && snapshot_displacement::copies_alike(m);
@@ -198,7 +222,9 @@ fn finish_geometry(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
             snapshot.lights[light].mesh = Some(index);
         }
     }
-    displace(&displacement, &mut snapshot, meshes, &sources, &instances);
+    if let Some(d) = displacement {
+        displace(&d, &mut snapshot, meshes, &sources, &instances);
+    }
     snapshot.instances = instances.into_values().collect();
     snapshot
 }
@@ -332,6 +358,7 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
         }
     }
     ors::RenderSection {
+        renderer_displacement: false,
         width: settings.width,
         height: settings.height,
         pixel_aspect: 1.0,
@@ -353,11 +380,7 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
         denoise: settings.denoise,
         adaptive_threshold: f64::from(settings.adaptive_threshold),
         max_radiance: r.max_radiance,
-        renderer_settings: r
-            .renderer_settings
-            .get(&r.renderer)
-            .cloned()
-            .unwrap_or_default(),
+        renderer_settings: operandi_core::kit_render::sent_settings(r),
     }
 }
 
@@ -444,10 +467,10 @@ fn world_layer(w: &EnvironmentLayer, images: &mut Images) -> WorldLayer {
                     kind: kind.into(),
                     image,
                     colour,
-                    projection: if t.light_probe {
-                        "mirror_ball"
-                    } else {
-                        "latlong"
+                    projection: match t.reading {
+                        SkyReading::LatLong => "latlong",
+                        SkyReading::MirrorBall => "mirror_ball",
+                        SkyReading::AngularMap => "angular_map",
                     }
                     .into(),
                     to_image: mat3_rows(t.to_image),
@@ -557,6 +580,8 @@ fn material(
             approximate: false,
             network: None,
             network_notes: Vec::new(),
+            light_links: None,
+            shader: None,
             materialx_text: None,
         };
     };
@@ -619,6 +644,7 @@ fn material(
         approximate |= !exact;
         openpbr.insert("geometry_normal".into(), value);
     }
+    let shader = kit_shader(p, scene, images, &mut openpbr, &mut approximate);
     // Bump and Node Materials have no exact flat form; a
     // MaterialX graph's simple inputs (constants, image reads) still give
     // the nearest one.
@@ -653,11 +679,61 @@ fn material(
         materialx_text: Some(operandi_core::materialx::tree::write(p, scene, &mx_name)),
         id,
         name: mx_name,
+        light_links: super::ShaderLightRule::of(&p.shader, scene)
+            .link
+            .map(|(mode, items)| {
+                use operandi_core::camera_light::LinkMode;
+                ors::LightLinks {
+                    mode: match mode {
+                        LinkMode::Include => "include",
+                        LinkMode::Exclude => "exclude",
+                    }
+                    .into(),
+                    items,
+                }
+            }),
+        shader,
         openpbr,
         approximate,
         network,
         network_notes,
     }
+}
+
+/// The kit's Shading Model on `p`, for its renderer: its values here, and in
+/// `openpbr` every OpenPBR input as the Material sets it. One mixed with
+/// another Material leaves the form of the blend.
+fn kit_shader(
+    p: &Principled,
+    scene: &Scene,
+    images: &mut Images,
+    openpbr: &mut BTreeMap<String, Param>,
+    approximate: &mut bool,
+) -> Option<ors::KitShader> {
+    let k = p.kit.as_ref()?;
+    let kind = operandi_core::kits::kit_materials::kind(&k.kind)?;
+    kind.renderer.as_ref()?;
+    if !k.mixed {
+        // The see-through part of index 1 is opacity in the Principled form;
+        // OpenPBR transmits through it.
+        if let Some((_, alpha)) = p.inputs.iter().find(|(i, _)| *i == Input::Alpha) {
+            let (value, _) = flatten(alpha, false, 1.0, "raw", scene, images);
+            openpbr.insert("geometry_opacity".into(), value);
+        }
+        for (param, expr) in &k.inputs {
+            let colour = param.kind() == operandi_core::openpbr::Kind::Color3;
+            let space = if colour { "srgb" } else { "raw" };
+            let (value, exact) = flatten(expr, colour, 1.0, space, scene, images);
+            *approximate |= !exact;
+            openpbr.insert(param.name().to_owned(), value);
+        }
+    }
+    Some(ors::KitShader {
+        version: k.version,
+        values: kind.values_of(&k.values),
+        kind: k.kind.clone(),
+        mixed: k.mixed,
+    })
 }
 
 /// A Node Material's flat form, read from its MaterialX graph as far as
@@ -902,7 +978,14 @@ pub fn build(scene: &Scene, request: &ors::Request) -> operandi_core::Result<Sna
     let plan = super::kit_outputs::plan(&all, &request.outputs, &request.label);
     let meshes = super::scene_meshes(scene)?;
     let settings = super::final_settings(scene, w, h, view, &plan.outputs);
-    let mut snapshot = snapshot(scene, &meshes, &settings, &plan.names);
+    let prepared = prepare_for_renderer(
+        scene,
+        &meshes,
+        &settings,
+        &plan.names,
+        request.renderer_displacement,
+    );
+    let mut snapshot = finish(prepared, &meshes);
     snapshot.notes.extend(plan.notes);
     Ok(snapshot)
 }
@@ -921,9 +1004,27 @@ pub fn live(
     width: u32,
     height: u32,
 ) -> operandi_core::Result<(Snapshot, Option<Unbaked>)> {
+    live_for_renderer(scene, view, width, height, false)
+}
+
+/// Build a viewport or Preview snapshot for the receiving kit.
+pub fn live_for_renderer(
+    scene: &Scene,
+    view: View,
+    width: u32,
+    height: u32,
+    renderer_displacement: bool,
+) -> operandi_core::Result<(Snapshot, Option<Unbaked>)> {
     let meshes = super::scene_meshes_at(scene, false)?;
     let settings = super::final_settings(scene, width, height, view, &[]);
-    let mut prepared = prepare(scene, &meshes, &settings, &["combined".to_owned()]).for_live_view();
+    let mut prepared = prepare_for_renderer(
+        scene,
+        &meshes,
+        &settings,
+        &["combined".to_owned()],
+        renderer_displacement,
+    )
+    .for_live_view();
     let unbaked = prepared
         .unbaked
         .take()

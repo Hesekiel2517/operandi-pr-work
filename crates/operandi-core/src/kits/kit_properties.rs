@@ -67,6 +67,11 @@ pub struct FieldDecl {
     /// The key of one of the kit's `[[setting]]`s, which says the rest.
     #[serde(default)]
     pub setting: Option<String>,
+    /// `channel` only: an item without the channel still gets the row. It
+    /// shows the default, and the first change adds the user channel
+    /// (`kit_channel_rows.rs`).
+    #[serde(default)]
+    pub create: bool,
     /// Member of the current tag's object in the section's material map.
     #[serde(default)]
     pub material: Option<String>,
@@ -136,6 +141,7 @@ impl SectionDecl {
             if field.material.is_none()
                 || field.setting.is_some()
                 || field.channel.is_some()
+                || field.create
                 || field.kind.as_deref() == Some("file")
             {
                 return Err("material_map takes only material fields, without files".into());
@@ -212,6 +218,9 @@ impl FieldDecl {
         if self.material.is_some() || self.enabled_by.is_some() {
             return Err("material and enabled_by need a material_map".into());
         }
+        if self.create && self.channel.is_none() {
+            return Err("create needs a channel".into());
+        }
         match (&self.channel, &self.setting) {
             (Some(channel), None) => {
                 if !on_item {
@@ -225,6 +234,12 @@ impl FieldDecl {
                         "{channel} needs a kind: distance, angle, percent, number, count, choice, check or text"
                     ));
                 }
+                if self.create {
+                    self.check_created(channel)?;
+                    if self.kind.as_deref() == Some(super::kit_channel_rows::COLOR) {
+                        return Ok(());
+                    }
+                }
                 let row = self.row().into_iter().collect::<Vec<_>>();
                 check_decls(&row)
                     .map_err(|why| format!("{channel}: {}", why.replace("Setting value", "it")))
@@ -235,6 +250,7 @@ impl FieldDecl {
                 }
                 let own = Self {
                     channel: None,
+                    create: false,
                     setting: Some(key.clone()),
                     material: None,
                     enabled_by: None,
@@ -399,6 +415,65 @@ command = "Bevel"
         assert_eq!(item.fields[0].row().unwrap().label, "Radius");
         assert_eq!(item.fields[1].row(), None);
         assert_eq!(tool.place(), Ok(Place::Tool("Bevel".into())));
+    }
+
+    #[test]
+    fn a_row_that_makes_its_channel_is_checked() {
+        let row = |rest: &str| {
+            parse(
+                2,
+                &format!(
+                    "[[properties]]\ntarget = \"item:light\"\nlabel = \"Beam\"\n[[properties.field]]\nlabel = \"Tint\"\n{rest}"
+                ),
+            )
+        };
+        let color = "channel = \"toy.tint\"\nkind = \"color\"\n";
+        let good = row(&format!("{color}create = true\ndefault = [1.0, 1, 0.5]")).unwrap();
+        assert!(good.properties[0].fields[0].create);
+        for (rest, says) in [
+            (color.to_owned(), "kind \"color\""),
+            (format!("{color}create = true\nmax = 1.0"), "min and max"),
+            (format!("{color}create = true\ndefault = 1.0"), "colour"),
+            (
+                "channel = \"toy:tint\"\nkind = \"number\"\ncreate = true".into(),
+                "colon",
+            ),
+            (
+                "channel = \"toy halo\"\nkind = \"number\"\ncreate = true".into(),
+                "isn't a channel name",
+            ),
+            (
+                "channel = 'toy\"halo'\nkind = \"number\"\ncreate = true".into(),
+                "quote",
+            ),
+            (
+                "channel = \"toy{halo}\"\nkind = \"number\"\ncreate = true".into(),
+                "brace",
+            ),
+            (
+                "channel = \"a\"\nkind = \"choice\"\nchoices = [\"a,b\"]\ncreate = true".into(),
+                "comma",
+            ),
+            (
+                "setting = \"gauge\"\ncreate = true".into(),
+                "needs a channel",
+            ),
+        ] {
+            let why = row(&rest).unwrap_err();
+            assert!(why.contains(says), "{rest}: {why}");
+        }
+        let field = &good.properties[0].fields[0];
+        for name in [
+            "toy halo",
+            "toy\thalo",
+            "toy:halo",
+            "toy,halo",
+            "toy\"halo",
+            "toy{halo",
+            "toy}halo",
+        ] {
+            assert!(field.check_created(name).is_err(), "{name}");
+        }
     }
 
     #[test]

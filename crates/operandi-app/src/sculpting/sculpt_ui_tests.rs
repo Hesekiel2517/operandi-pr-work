@@ -1032,6 +1032,109 @@ fn vertex_map_tools_paint_through_the_viewport() {
     assert_eq!(a.sculpt.brush, Some(SculptBrush::VmSetValue));
 }
 
+/// A 1 m cube with weight 1 on every point, `b` as a 26 px brush.
+fn weighted_cube(b: SculptBrush) -> (Operandi, Context) {
+    let (mut a, ctx) = app();
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0)
+            .unwrap()
+            .into();
+    a.run(Command::NewWeightMap {
+        name: "Weight".into(),
+        value: Some(1.),
+    });
+    brush(&mut a, b, 26.);
+    frame(&mut a, &ctx, vec![]);
+    (a, ctx)
+}
+
+/// The cube's points on the side facing the Front view.
+fn front_corners(a: &Operandi) -> Vec<u32> {
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    let points = mesh.vertices.iter().enumerate();
+    points
+        .filter(|(_, p)| p.z > 0.)
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
+/// Clicks, without a drag, just inside corner `v` of the cube.
+fn click_corner(a: &mut Operandi, ctx: &Context, v: u32) {
+    let p = a.editor.scene.active().unwrap().mesh.vertices[v as usize];
+    let inside = DVec3::new(p.x * 0.98, p.y * 0.98, p.z);
+    let at = a.camera.project(inside, a.viewport_rect).unwrap().0;
+    stroke(a, ctx, at, Vec2::ZERO, 0, Modifiers::NONE);
+}
+
+fn weight(a: &Operandi, v: u32) -> Option<f64> {
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    mesh.attributes.point_weights["Weight"].get(&v).copied()
+}
+
+/// #2981: a click on a corner erases it every time, one undo step each.
+#[test]
+fn a_click_with_erase_clears_the_point_under_it() {
+    let (mut a, ctx) = weighted_cube(SculptBrush::VmErase);
+    let corners = front_corners(&a);
+    assert_eq!(corners.len(), 4);
+    let steps = a.editor.history.undo.len();
+    for (k, &v) in corners.iter().enumerate() {
+        click_corner(&mut a, &ctx, v);
+        assert_eq!(weight(&a, v), None, "corner {v}");
+        assert_eq!(a.editor.history.undo.len(), steps + k + 1);
+    }
+    a.run(Command::Undo);
+    assert_eq!(weight(&a, corners[3]), Some(1.));
+    assert_eq!(weight(&a, corners[2]), None);
+}
+
+/// #2981: with points selected, a click changes only those.
+#[test]
+fn a_click_with_erase_keeps_to_the_selection() {
+    let (mut a, ctx) = weighted_cube(SculptBrush::VmErase);
+    let corners = front_corners(&a);
+    a.editor.scene.selection.mode = Mode::Vertex;
+    a.editor.scene.selection.vertices = vec![corners[0]].into();
+    click_corner(&mut a, &ctx, corners[1]);
+    assert_eq!(weight(&a, corners[1]), Some(1.), "not selected");
+    click_corner(&mut a, &ctx, corners[0]);
+    assert_eq!(weight(&a, corners[0]), None, "selected");
+}
+
+/// #2981: the other Vertex Map Tools act on a click too.
+#[test]
+fn a_click_with_the_other_weight_brushes_acts() {
+    for b in [
+        SculptBrush::VmSetValue,
+        SculptBrush::VmScaleDown,
+        SculptBrush::VmPaint,
+        SculptBrush::VmSmooth,
+    ] {
+        let (mut a, ctx) = weighted_cube(b);
+        let v = front_corners(&a)[0];
+        // Paint raises and Smooth evens out: start them from a low point.
+        let start = match b {
+            SculptBrush::VmPaint | SculptBrush::VmSmooth => 0.2,
+            _ => 1.,
+        };
+        let item = a.editor.scene.active_mut().unwrap();
+        let map = item
+            .mesh
+            .attributes
+            .point_weights
+            .get_mut("Weight")
+            .unwrap();
+        map.insert(v, start);
+        click_corner(&mut a, &ctx, v);
+        let now = weight(&a, v).unwrap();
+        if start < 1. {
+            assert!(now > start, "{b:?}: {now}");
+        } else {
+            assert!(now < start, "{b:?}: {now}");
+        }
+    }
+}
+
 #[test]
 fn n32_weight_paint_does_not_draw_weight_tinted_vertex_dots() {
     let (mut a, ctx) = app();
@@ -1484,8 +1587,9 @@ fn field_live(a: &Operandi, key: &str) -> bool {
 }
 
 /// UIC-92, UIC-117: Offset Amount and Smooth Amount are live exactly when
-/// 1 % and 100 % sculpt differently, for a mouse, a light pen or Shift
-/// (SF-17, SF-19). Shift itself never reads either.
+/// 1 % and 100 % sculpt differently, for a mouse, a light pen or Shift.
+/// Shift reads Smooth Amount, except with the Smooth brush, which always
+/// reads its Offset Amount (SML-04, SML-09, SML-10).
 #[test]
 fn strength_fields_are_live_only_when_a_stroke_reads_them() {
     use operandi_core::sculpt::SmoothMode;
@@ -1546,8 +1650,17 @@ fn strength_fields_are_live_only_when_a_stroke_reads_them() {
                     |p: &mut operandi_core::sculpt::BrushSettings, v| p.offset_amount = v;
                 let smooth: fn(&mut _, f64) =
                     |p: &mut operandi_core::sculpt::BrushSettings, v| p.smooth_amount = v;
-                assert!(!changes(offset, true, 1.), "{case}: Shift, Offset Amount");
-                assert!(!changes(smooth, true, 1.), "{case}: Shift, Smooth Amount");
+                let is_smooth = brush == SculptBrush::Smooth;
+                assert_eq!(
+                    changes(offset, true, 1.),
+                    is_smooth,
+                    "{case}: Shift, Offset Amount"
+                );
+                assert_eq!(
+                    changes(smooth, true, 1.),
+                    !is_smooth,
+                    "{case}: Shift, Smooth Amount"
+                );
                 assert_eq!(
                     field_live(&a, "sculpt_offset_amount"),
                     changes(offset, false, 1.),
@@ -1556,7 +1669,9 @@ fn strength_fields_are_live_only_when_a_stroke_reads_them() {
                 if rows.contains(&crate::sculpt_ui::Row::SmoothAmount) {
                     assert_eq!(
                         field_live(&a, "sculpt_smooth_amount"),
-                        changes(smooth, false, 1.) || changes(smooth, false, LIGHT),
+                        changes(smooth, true, 1.)
+                            || changes(smooth, false, 1.)
+                            || changes(smooth, false, LIGHT),
                         "{case}: Smooth Amount"
                     );
                 }
@@ -1567,7 +1682,8 @@ fn strength_fields_are_live_only_when_a_stroke_reads_them() {
 }
 
 /// A middle-drag on a brush that doesn't use Offset Amount changes nothing
-/// and says why, instead of reporting a new strength (SF-17).
+/// and says why, instead of reporting a new strength. With Smooth it sets
+/// the strength (SML-09).
 #[test]
 fn middle_drag_says_when_offset_amount_is_not_used() {
     let (mut a, ctx) = app();
@@ -1582,10 +1698,10 @@ fn middle_drag_says_when_offset_amount_is_not_used() {
         during
     };
     brush(&mut a, SculptBrush::Smooth, 40.);
-    assert!(!a.status.contains("Middle-drag"), "{}", a.status);
+    assert!(a.status.contains("Middle-drag: strength"), "{}", a.status);
     let status = middle_drag(&mut a);
-    assert!(status.contains("always works at full strength"), "{status}");
-    assert_eq!(a.sculpt.settings.smooth.offset_amount, 0.25);
+    assert!(status.contains("Offset Amount: 35.0 %"), "{status}");
+    assert!((a.sculpt.settings.smooth.offset_amount - 0.35).abs() < 1e-9);
 
     brush(&mut a, SculptBrush::Push, 40.);
     assert!(a.status.contains("Middle-drag: strength"), "{}", a.status);

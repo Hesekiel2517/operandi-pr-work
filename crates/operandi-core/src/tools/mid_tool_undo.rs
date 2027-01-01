@@ -72,6 +72,8 @@ pub(crate) struct TweakState {
     /// The step's own name when it isn't the tool's ("Reset Move",
     /// MN-05.4).
     named: Option<String>,
+    /// The tool still waited for its first click (click_start.rs).
+    armed: Option<Tool>,
     session: ReopenSession,
     scene: Scene,
     identities: IdentityScene,
@@ -171,6 +173,7 @@ impl Editor {
         }
         self.session.tool_reopen = None;
         if after != before {
+            self.session.kept_by_mode_button = false;
             if before.is_some() {
                 // Leaving drops the steps undone while the tool was active
                 // (MU-MID-04: Redo is off after Escape or Q); older undone
@@ -320,6 +323,7 @@ impl Editor {
             transform: self.session.last_transform_step.clone(),
             bevel_start: false,
             named: None,
+            armed: self.session.armed,
             session,
             scene: self.scene.clone(),
             identities: self.identities.current.clone(),
@@ -331,6 +335,7 @@ impl Editor {
             falloff.restore(self);
         }
         self.falloff_element = state.element;
+        self.session.armed = state.armed;
         self.history.pending_records = state.records;
         self.scene = state.scene;
         self.identities.current = state.identities;
@@ -394,9 +399,11 @@ impl Editor {
     /// `cmd` adjusts the active tool. Bevel's Continue (Shift+click/drag
     /// starts a fresh bevel) counts too, so Undo walks back through stacked
     /// bevels one edit at a time with the tool on, and a Shift+drag is one
-    /// step with the drag it starts (Jason, 2026-11-09).
+    /// step with the drag it starts (Jason, 2026-11-09). So does an armed
+    /// tool's first click, which shows the result of the panel's values.
     pub(crate) fn is_tweak(&self, cmd: &Command) -> bool {
         is_tweak_command(cmd)
+            || (matches!(cmd, Command::ToolClick { .. }) && self.is_armed())
             || (matches!(cmd, Command::Continue)
                 && self.session.live.as_ref().is_some_and(|l| {
                     matches!(l.tool, Tool::Bevel | Tool::TwistBevel | Tool::EdgeExtend)
@@ -445,7 +452,13 @@ impl Editor {
                     l.tool == Tool::Tweak && l.params.holds() && l.params.delta == glam::DVec3::ZERO
                 })
         };
-        if let Some(start) = start.filter(|start| !only_holds(start)) {
+        // An armed tool's first click that changed no mesh.
+        let only_starts = |start: &TweakStart| {
+            start.state.armed.is_some()
+                && !self.is_armed()
+                && start.state.scene.items == self.scene.items
+        };
+        if let Some(start) = start.filter(|start| !only_holds(start) && !only_starts(start)) {
             let changed = start.state.scene != self.scene
                 || self
                     .session_snapshot()
@@ -473,6 +486,19 @@ impl Editor {
         }
         if !cmd_was_tweak || !self.session.tweak_held {
             self.session.tweaks.open = false;
+        }
+    }
+
+    /// A press that took up the last drag again (HM-02, FSD-01) and let go
+    /// without moving it leaves nothing to undo.
+    pub(crate) fn forget_unmoved_continue(&mut self) {
+        let unmoved = self.session.tweaks.undo.last().is_some_and(|start| {
+            start.transform.is_some()
+                && start.transform == self.session.last_transform_step
+                && start.scene == self.scene
+        });
+        if unmoved {
+            self.session.tweaks.undo.pop();
         }
     }
 

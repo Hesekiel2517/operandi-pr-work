@@ -290,6 +290,27 @@ pub(crate) fn inline_name(form: &Form) -> String {
     format!("{kind}: {}{more}", first.join(", "))
 }
 
+/// The line that chooses `falloff`'s kind again. Weight-map, Invert and
+/// Selection falloffs have none yet (provisional, LAY-Q51).
+pub(crate) fn falloff_line(falloff: Option<&Falloff>) -> Option<&'static str> {
+    match falloff {
+        None => Some("Falloff none"),
+        Some(Falloff::Linear(_)) => Some("Falloff linear"),
+        Some(Falloff::Radial(_)) => Some("Falloff radial"),
+        Some(_) => None,
+    }
+}
+
+/// The line that chooses the Symmetry axis `axis` again.
+pub(crate) fn symmetry_line(axis: Option<usize>) -> &'static str {
+    match axis {
+        Some(0) => "Symmetry x",
+        Some(1) => "Symmetry y",
+        Some(2) => "Symmetry z",
+        _ => "Symmetry off",
+    }
+}
+
 impl Operandi {
     // ------------------------------------------------------ frame hooks
 
@@ -483,7 +504,7 @@ impl Operandi {
 
     /// The workbench a command acts on: `given`, else the one being
     /// edited, else the toolbox's.
-    fn workbench_id(&self, given: Option<&str>) -> String {
+    pub(crate) fn workbench_id(&self, given: Option<&str>) -> String {
         given
             .map(str::to_owned)
             .or_else(|| self.workbench.editing.clone())
@@ -573,7 +594,7 @@ impl Operandi {
 
     /// Adds `control` at the end of workbench `form` (default as
     /// [`Self::workbench_id`]).
-    fn workbench_push(
+    pub(crate) fn workbench_push(
         &mut self,
         form: Option<&str>,
         control: Control,
@@ -605,20 +626,8 @@ impl Operandi {
         lines.extend(crate::view::action_center_menu::lines(
             &self.editor.action_context,
         ));
-        match &self.editor.spatial_falloff {
-            None => lines.push("Falloff none".into()),
-            Some(Falloff::Linear(_)) => lines.push("Falloff linear".into()),
-            Some(Falloff::Radial(_)) => lines.push("Falloff radial".into()),
-            // Weight-map, Invert and Selection falloffs have no line that
-            // puts them back yet (provisional, LAY-Q51).
-            Some(_) => {}
-        }
-        lines.push(match self.editor.symmetry.axis {
-            Some(0) => "Symmetry x".into(),
-            Some(1) => "Symmetry y".into(),
-            Some(2) => "Symmetry z".into(),
-            _ => "Symmetry off".into(),
-        });
+        lines.extend(falloff_line(self.editor.spatial_falloff.as_ref()).map(str::to_owned));
+        lines.push(symmetry_line(self.editor.symmetry.axis).to_owned());
         let line = tool_info::info(tool)
             .names
             .iter()
@@ -636,7 +645,11 @@ impl Operandi {
         form: Option<&str>,
     ) -> std::result::Result<String, String> {
         match kind {
-            "macro" => return Err("Recorded macros aren't in Operandi yet".into()),
+            "macro" => {
+                return Err(
+                    "Tool chains as macros aren't in Operandi yet; record one instead".into(),
+                );
+            }
             "script" => return Err("Scripts aren't in Operandi yet".into()),
             _ => {}
         }
@@ -937,7 +950,9 @@ impl Operandi {
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 match kind.as_str() {
-                    "macro" => S::unless(Some("Recorded macros aren't in Operandi yet")),
+                    "macro" => S::unless(Some(
+                        "Tool chains as macros aren't in Operandi yet; record one instead",
+                    )),
                     "script" => S::unless(Some("Scripts aren't in Operandi yet")),
                     _ => S::unless(self.workbench_pipe().err().as_deref()),
                 }
@@ -1040,7 +1055,7 @@ impl Operandi {
                 a.menu_owned_input = true;
                 for (label, kind, tip) in [
                     ("As Preset", "preset", "A custom tool in one click: the action centre, falloff, symmetry and open tool"),
-                    ("As Macro", "macro", "Not in Operandi yet: there is no macro recorder"),
+                    ("As Macro", "macro", "Not in Operandi yet: record a macro and use Add Recorded Macro"),
                     ("As Script", "script", "Not in Operandi yet"),
                 ] {
                     let line = format!("operandi.workbench.addChain as:{kind} form:{id}");
@@ -1061,6 +1076,21 @@ impl Operandi {
                     .unavailable
                     .unwrap_or_else(|| "Add the current tool chain as a preset".into()),
             );
+            for (label, file, tip) in [
+                (
+                    "Add Recorded Macro and Save to File",
+                    true,
+                    "Saves the recorded macro as a file and adds a button that runs it",
+                ),
+                (
+                    "Add Recorded Macro and Store in Config",
+                    false,
+                    "Keeps the recorded macro in your Macros folder and adds a button that runs it",
+                ),
+            ] {
+                let line = format!("attr.formWorkbenchAddRecordedMacro asFile:{file} form:{id}");
+                a.workbench_tool(ui, label, &line, tip);
+            }
             a.workbench_tool(
                 ui,
                 "Undo Edit",

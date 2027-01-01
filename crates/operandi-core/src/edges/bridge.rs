@@ -13,6 +13,7 @@ use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bridge_curve;
+pub(crate) mod bridge_falloff;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeMode {
@@ -448,6 +449,28 @@ fn plan_spans(m: &Mesh, sections: &[Section], p: &BridgeParameters) -> Result<Ve
     Ok(plans)
 }
 
+/// An end tangent shorter than this counts as zero, in the mesh's own units
+/// and before Tension (BZT-03).
+const NO_DIRECTION: f64 = 1e-10;
+/// Two sections' normals closer to parallel than this (the sine of the
+/// angle between them) face the same way or opposite ways.
+const SAME_FACING: f64 = 1e-9;
+
+fn at_an_angle(a: &Section, b: &Section) -> bool {
+    a.normal.cross(b.normal).length() > SAME_FACING
+}
+
+/// [`derivatives`], but a column with no tangent at either end or at both
+/// runs straight (BZT-01, BZT-02).
+fn curved(d: DVec3, u: DVec3, v: DVec3) -> (DVec3, DVec3) {
+    let (m0, m1) = derivatives(d, u, v);
+    if m0.length().min(m1.length()) < NO_DIRECTION {
+        (d, d)
+    } else {
+        (m0, m1)
+    }
+}
+
 /// End tangents for the column from `av` (on section `a`) to `bv` (on `b`).
 fn column_tangents(
     m: &Mesh,
@@ -460,26 +483,30 @@ fn column_tangents(
     let d = m.vertices[bv as usize] - m.vertices[av as usize];
     Ok(match mode {
         BridgeMode::Linear => (d, d),
-        // Sections whose normals are both perpendicular to the span (for
-        // example two holes in one plane) give no curve tangent; arc out
-        // of the first along its normal and into the second instead.
+        // Two sections in one plane (two holes in a wall) give no column a
+        // tangent; arc out of the first along its normal and into the
+        // second instead. Sections at an angle run straight there (BZT-01).
         BridgeMode::Curve
-            if d.dot(a.normal).abs() <= 1e-9 * d.length()
+            if !at_an_angle(a, b)
+                && d.dot(a.normal).abs() <= 1e-9 * d.length()
                 && d.dot(b.normal).abs() <= 1e-9 * d.length() =>
         {
             (a.normal * d.length(), -b.normal * d.length())
         }
-        BridgeMode::Curve => derivatives(d, a.normal, b.normal),
+        BridgeMode::Curve => curved(d, a.normal, b.normal),
         BridgeMode::Smooth => {
             let u = departure(m, a, av, d)?;
             let v = departure(m, b, bv, d)?;
-            if d.dot(u).abs() <= d.length() * 1e-14 && d.dot(v).abs() <= d.length() * 1e-14 {
-                (d, d)
-            } else {
-                derivatives(d, u, v)
-            }
+            curved(d, u, v)
         }
     })
+}
+
+/// A point of an inner ring: its own, or (a falloff weight of 0 on one side)
+/// one of the outlines' points.
+pub(crate) enum RingPoint {
+    New(DVec3),
+    At(u32),
 }
 
 /// Add one bridge's inner rings to `out` (ring by ring, each in column
@@ -490,6 +517,7 @@ fn span_grid(
     sections: &[Section],
     plan: &Plan,
     p: &BridgeParameters,
+    weights: Option<&[f64]>,
 ) -> Result<Vec<Vec<u32>>> {
     let rows = p.segments.max(1) as usize;
     let (a, b) = (&sections[plan.a], &sections[plan.b]);
@@ -499,16 +527,30 @@ fn span_grid(
         let (av, bv) = (plan.a_seq[i], plan.b_seq[j]);
         let tangents = column_tangents(source, a, b, av, bv, p.mode)?;
         let (x, y) = (source.vertices[av as usize], source.vertices[bv as usize]);
-        let ring: Vec<DVec3> = (1..rows)
-            .map(|k| hermite_point(x, y, tangents, p.tension, k as f64 / rows as f64))
+        let ring: Vec<RingPoint> = (1..rows)
+            .map(|k| {
+                let even = k as f64 / rows as f64;
+                Ok(
+                    match bridge_falloff::ring_fraction(even, (av, bv), weights) {
+                        t if t <= 0. => RingPoint::At(av),
+                        t if t >= 1. => RingPoint::At(bv),
+                        t => RingPoint::New(hermite_point(x, y, tangents, p.tension, t)?),
+                    },
+                )
+            })
             .collect::<Result<_>>()?;
         inner.push(ring);
         grid.push(vec![av]);
     }
     for k in 0..rows - 1 {
         for (column, ring) in grid.iter_mut().zip(&inner) {
-            column.push(out.vertices.len() as u32);
-            out.vertices.push(ring[k]);
+            column.push(match ring[k] {
+                RingPoint::At(end) => end,
+                RingPoint::New(point) => {
+                    out.vertices.push(point);
+                    out.vertices.len() as u32 - 1
+                }
+            });
         }
     }
     for (column, &(_, j)) in grid.iter_mut().zip(&plan.columns) {
@@ -563,6 +605,17 @@ pub fn bridge_geometry(
     selected: &[u32],
     p: BridgeParameters,
 ) -> Result<BridgeResult> {
+    bridge_geometry_weighted(source, selected, p, None)
+}
+
+/// [`bridge_geometry`] under a falloff: `weights` has each point's weight,
+/// and the rings crowd towards the lower one (FET-10).
+pub(crate) fn bridge_geometry_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    p: BridgeParameters,
+    weights: Option<&[f64]>,
+) -> Result<BridgeResult> {
     source.validate()?;
     if selected.iter().any(|&i| i as usize >= source.faces.len()) {
         return Err("Bridge selection names a missing polygon".into());
@@ -612,6 +665,7 @@ pub fn bridge_geometry(
     out.faces.clear();
     let mut donors = Vec::new();
     let mut ownership = Vec::new();
+    let mut may_be_flat = Vec::new();
     let mut remap = vec![None; source.faces.len()];
     for (fi, f) in source.faces.iter().enumerate() {
         if removed.contains(&fi) {
@@ -623,15 +677,23 @@ pub fn bridge_geometry(
         ownership.push(fi);
     }
     for plan in &plans {
-        let grid = span_grid(source, &mut out, &sections, plan, &p)?;
+        let grid = span_grid(source, &mut out, &sections, plan, &p, weights)?;
         let donor = sections[plan.a].donor;
+        let angled = at_an_angle(&sections[plan.a], &sections[plan.b]);
         for corners in span_corners(&grid, true) {
+            // Rings on an outline (weight 0) leave nothing between them.
+            if corners.len() < 3 {
+                continue;
+            }
             let mut f = source.faces[donor].clone();
             f.vertices = corners.iter().map(|&(c, k)| grid[c][k]).collect();
             if p.flip {
                 f.vertices.reverse();
             }
             f.uv = None;
+            if angled {
+                may_be_flat.push(out.faces.len());
+            }
             out.faces.push(f);
             donors.push(None);
             ownership.push(donor);
@@ -639,7 +701,9 @@ pub fn bridge_geometry(
     }
     carry_attributes(source, &mut out, &donors, &ownership, &remap);
     let kind = bridged_kind(source, selected.iter().map(|&f| f as usize));
-    set_new_kind(&mut out, donors.iter().flatten().count(), kind);
+    let first_new = donors.iter().flatten().count();
+    set_new_kind(&mut out, first_new, kind);
+    mark_flat_as_a_line(&mut out, &may_be_flat);
     out.validate()?;
     Ok(BridgeResult {
         mesh: out,
@@ -649,6 +713,18 @@ pub fn bridge_geometry(
             selected.iter().filter_map(|&f| remap[f as usize]).collect()
         },
     })
+}
+
+/// Two straight columns on one line have polygons without any width between
+/// them, which the reference keeps between sections at an angle
+/// (`b6-3-curve-both`): mark those among `faces` as meant. Between sections
+/// in one plane it isn't measured (BMO-Q04) and stays refused.
+fn mark_flat_as_a_line(out: &mut Mesh, faces: &[usize]) {
+    for &f in faces {
+        if out.normal(f) == DVec3::ZERO {
+            out.attributes.degenerate_faces.insert(f as u32);
+        }
+    }
 }
 
 /// What a bridge's new polygons are (Jason, 2026-12-26): subdivision

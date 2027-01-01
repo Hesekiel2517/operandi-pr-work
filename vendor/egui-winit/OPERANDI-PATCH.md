@@ -28,7 +28,10 @@ module at the end of `src/lib.rs`):
   hands over its navigation pointers once (`set_images`) and asks for one
   each frame (`request`); eframe makes them from the event loop
   (`prepare`), and `set_cursor_icon` shows the one asked for instead of
-  egui's icon. egui's `CursorIcon` has no custom images.
+  egui's icon. egui's `CursorIcon` has no custom images. Since 2026-12-28 a
+  request names its window, so a floating window's frame doesn't use it up,
+  and may stand in for one egui icon only (`only_for`), so any other icon
+  asked for in the same frame wins (the selection mode pointers).
 
 - Option-typed symbols (2026-12-12): on layouts where `[` `]` `{` `}` `\` `|`
   need Option (Swiss-German Option+5/6), the key event drops Option when
@@ -46,6 +49,11 @@ module at the end of `src/lib.rs`):
 - The keypad's + and - (2026-12-22) are recorded like the slash, numbered
   13 and 12 with the main row's = and -. Not in `operandi.patch`; re-apply
   by hand.
+
+- When each pointer move arrived (2027-01-01, `operandi_pointer_times`):
+  `on_cursor_moved` records the time, a button press clears the list, and
+  the app asks with `take(pos)`. egui's `PointerMoved` has no time, and the
+  sculpt Spin brush turns by it. Not in `operandi.patch`; re-apply by hand.
 
 **Upgrading eframe/egui:** copy the new egui-winit release here, re-apply
 `operandi.patch` (`patch -p0 src/lib.rs < operandi.patch` from this

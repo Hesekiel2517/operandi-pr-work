@@ -263,6 +263,10 @@ impl AppPaths {
     pub fn kits(&self) -> PathBuf {
         self.data_root.join("Kits")
     }
+    /// The user's stored macros, one file each (UIC-235).
+    pub fn macros(&self) -> PathBuf {
+        self.data_root.join("Macros")
+    }
     /// The kits shipped inside the app (Hydra): `Contents/Resources/kits`
     /// in a macOS app, `kits` beside `Operandi.exe` in a Windows build,
     /// `usr/lib/operandi/kits` in the Linux AppImage, or
@@ -357,6 +361,10 @@ impl AppPaths {
     pub fn kit_library_preferences(&self) -> PathBuf {
         self.data_root.join("kit-library-preferences.json")
     }
+    /// User choices for renderer kit updates.
+    pub fn kit_update_preferences(&self) -> PathBuf {
+        self.data_root.join("kit-updates.json")
+    }
     /// Rendering (render_preferences.rs).
     pub fn render_preferences(&self) -> PathBuf {
         self.data_root.join("render-preferences.json")
@@ -397,6 +405,10 @@ impl AppPaths {
     /// The icon pack folders (icon_packs.rs).
     pub fn icon_packs(&self) -> PathBuf {
         self.data_root.join(crate::icon_packs::FOLDER)
+    }
+    /// The Analysis button's set (viewport_buttons/analysis.rs).
+    pub fn analysis_views(&self) -> PathBuf {
+        self.data_root.join("analysis-views.json")
     }
     /// The timeline's Auto Fit (action_preferences.rs).
     pub fn action_preferences(&self) -> PathBuf {
@@ -487,6 +499,11 @@ impl AppPaths {
     /// View > Layout's Lock Thumb / Divider Dragging (panel_dot.rs).
     pub fn layout_locks(&self) -> PathBuf {
         self.data_root.join("layout-locks.json")
+    }
+    /// Kits whose ray marched surfaces stay off after a graphics driver
+    /// reset (kits/kit_item_draw/surfaces.rs).
+    pub fn kit_surfaces_off(&self) -> PathBuf {
+        self.data_root.join("kit-surfaces-off.json")
     }
     pub fn viewport_display(&self) -> PathBuf {
         self.data_root.join("viewport-display.json")

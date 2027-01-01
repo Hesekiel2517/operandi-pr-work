@@ -153,6 +153,73 @@ fn st1_add_layer_drag_into_group_and_save() {
     let _ = std::fs::remove_file(p);
 }
 
+/// UIC-143: a texture dropped on a texture becomes its nested mask, and
+/// dragging it out again undoes that. Other layers don't nest.
+#[test]
+fn a_texture_dropped_on_a_texture_becomes_its_mask() {
+    let (mut a, ctx) = shading_app();
+    let mut add = || {
+        a.shading.selected.clear();
+        a.shading_add(NewLayer::Constant);
+        a.shading.selected[0]
+    };
+    let (masked, mask) = (add(), add());
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let name = |a: &Operandi, id: u64| a.shading.row_rects[&id][1].center();
+    let steps = a.editor.history.undo.len();
+
+    let (from, to) = (name(&a, mask), name(&a, masked));
+    drag(&mut a, &ctx, from, to);
+    let parent = |a: &Operandi, id| a.editor.scene.shader_tree.get(id).unwrap().parent;
+    assert_eq!(parent(&a, mask), Some(masked));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.shading.row_rects.contains_key(&mask), "its row is open");
+
+    // NMK-37: a second one is refused, and the status line says why.
+    let second = {
+        a.shading.selected.clear();
+        a.shading_add(NewLayer::Constant);
+        a.shading.selected[0]
+    };
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.clone();
+    let (from, to) = (name(&a, second), name(&a, masked));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(a.editor.scene.shader_tree, before.shader_tree);
+    assert!(a.status.contains("already has a mask"), "{}", a.status);
+
+    // NMK-36: on a group it goes in as a normal layer.
+    let group = {
+        a.shading.selected.clear();
+        a.shading_add(NewLayer::Group);
+        a.shading.selected[0]
+    };
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (from, to) = (name(&a, second), name(&a, group));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(parent(&a, second), Some(group));
+    let tree = &a.editor.scene.shader_tree;
+    assert_ne!(tree.effect_label(tree.get(second).unwrap()), "Layer Mask");
+    draw(&mut a, &ctx, SIZE, vec![]);
+
+    // Back out: between the rows above the masked layer.
+    let row = a.shading.row_rects[&masked][1];
+    let from = name(&a, mask);
+    drag(&mut a, &ctx, from, pos2(row.center().x, row.top() + 1.));
+    assert_eq!(parent(&a, mask), None);
+    draw(&mut a, &ctx, SIZE, vec![]);
+
+    // A material goes above the texture, as before.
+    let (from, to) = (name(&a, 4), name(&a, masked));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(parent(&a, 4), None);
+    let tree = &a.editor.scene.shader_tree;
+    let top: Vec<_> = tree.children(None).map(|n| n.id).collect();
+    let at = |id| top.iter().position(|&n| n == id).unwrap();
+    assert_eq!(at(4) + 1, at(masked));
+}
+
 /// Right edges of the given text labels in one drawn frame.
 fn label_left_edges(out: &egui::FullOutput, labels: &[&str]) -> Vec<f32> {
     labels
@@ -298,10 +365,7 @@ fn texture_layer_reveals_its_locator_and_its_sub_tab() {
     a.shading.selected.clear();
     click(&mut a, &ctx, pos2(cell.min.x + 90., cell.center().y + 20.));
     assert_eq!(a.shading.selected, vec![layer]);
-    assert_eq!(
-        a.shading.layer_tab,
-        crate::shading_panel::LayerTab::TextureLocator
-    );
+    assert_eq!(a.properties_tab, crate::shading_panel::LOCATOR_TAB);
     let out = draw(&mut a, &ctx, SIZE, vec![]);
     let texts: Vec<String> = out
         .shapes
@@ -638,7 +702,7 @@ fn adding_an_image_map_asks_for_its_picture() {
 fn texture_locator_groups_have_link_buttons() {
     let (mut a, ctx) = shading_app();
     a.shading_add(NewLayer::ImageMap);
-    a.shading.layer_tab = crate::shading_panel::LayerTab::TextureLocator;
+    a.properties_tab = crate::shading_panel::LOCATOR_TAB.into();
     for _ in 0..2 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }

@@ -24,6 +24,7 @@ fn row(name: &str, place: String, line: String) -> CommandRow {
     CommandRow {
         name: name.trim_end_matches('…').to_owned(),
         place,
+        also: String::new(),
         keys: line.clone(),
         line,
         icon: None,
@@ -165,6 +166,11 @@ impl Operandi {
             row.icon = Some(Icon::Falloff);
             out.add(row);
         }
+        out.add(row(
+            "Reset Falloff",
+            "Falloff".into(),
+            "Reset Falloff".into(),
+        ));
         out.add(row(
             "Clear Falloffs",
             "Falloff".into(),

@@ -35,7 +35,11 @@ const OVERLAY_WIDTH: f32 = 220.;
 /// channel moves the same in the panel and in a view.
 fn rate(scene: &operandi_core::Scene, key: &ChannelKey) -> HaulRate {
     let (per_px, whole) = crate::anim::channels_list_values::drag_step(scene, key);
-    HaulRate { per_px, whole }
+    HaulRate {
+        per_px,
+        whole,
+        percent: crate::anim::channels_list_values::one_percent(scene, key),
+    }
 }
 
 /// The speed the held modifiers ask for (UIC-53).
@@ -91,7 +95,14 @@ impl Operandi {
 
     /// The pointer moved during a held drag: preview the new values.
     pub(crate) fn channel_haul_motion_view(&mut self, ui: &Ui, pos: Pos2) {
-        let speed = speed(ui.input(|i| i.modifiers));
+        let modifiers = ui.input(|i| i.modifiers);
+        let speed = speed(modifiers);
+        // PF-12: Ctrl snaps the percentages among the channels.
+        self.editor.channel_haul_snap_percents(
+            modifiers
+                .ctrl
+                .then_some(crate::controls::percent_snap::CTRL_PERCENT_STEP),
+        );
         // DF-01: the user's drag feel, as for every other haul.
         let feel = self.drag_feel();
         if self
@@ -169,9 +180,7 @@ impl Operandi {
             .iter()
             .take(OVERLAY_ROWS)
             .map(|t| {
-                let item = scene
-                    .item(t.key.item)
-                    .map_or_else(|| t.key.item.to_string(), |i| i.name.clone());
+                let item = crate::anim::channel_panel_ui::owner_name(scene, t.key.item);
                 let name = crate::anim::channels_list_ui::display_name(scene, &t.key);
                 let value = crate::anim::channels_list_values::number_text(scene, &t.key)
                     .unwrap_or_default();

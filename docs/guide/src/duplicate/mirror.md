@@ -34,11 +34,34 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 | **Angle** | Turns the plane about its centre. | 0° |
 | **Mode** | **Axis** sets the plane from **Axis**; **Free Rotation** lets you type its direction. | Axis |
 | **Center** | Where the plane passes. | 0 m |
+| **Slice at Plane** | Cuts the polygons along the plane first and removes the part on the far side. | Off |
+| **Keep Side** | Which side **Slice at Plane** leaves: **Positive** is the side the plane faces, such as +X for **Axis** X. | Positive |
 | **Replace Source** | Removes the original; a copy takes its place. | Off |
 | **Invert Polygons** | Turns the copies' normals the other way. | Off |
 | **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |
 
 With **Merge Vertices** on, a polygon that ends up back to back with its mirror image, such as a cap lying on the plane, is removed together with that image, so the inside stays hollow. Where the copy lands exactly on the original, as with a closed box centred on the plane, the original polygons stay and the copies on top of them are removed.
+
+Meshes with modelling errors can be mirrored too: an edge that three
+polygons share, or a polygon that faces the wrong way, is copied as it is.
+
+## Mirror half of a mesh
+
+Tick **Slice at Plane** when the mesh crosses the plane. Without it, the
+original and its copy overlap. With it, the polygons that cross are cut
+along the plane, everything on the other side goes, and the copy meets what
+is left exactly on the plane. Leave **Merge Vertices** on to join the two
+halves.
+
+- **Keep Side** picks the half that stays.
+- With polygons selected, only those are cut and mirrored. The others stay
+  whole on both sides.
+- A curve that crosses the plane is kept whole. A curve entirely on the far
+  side is removed.
+- If the cut would leave nothing, Mirror says so and changes nothing. Move
+  the plane or change **Keep Side**.
+- Copies that are separate items (**Items** mode, **Instance** and
+  **Instancer**) aren't cut, so both settings are grey there.
 
 Hold **Alt** (**Option** on a Mac) and the button turns into the **Instance** version; click it while it shows. The tab also has an **Instancer** and, for items, a **Transform** version; see [Duplicate tab](index.md).
 

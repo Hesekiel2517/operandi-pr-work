@@ -2,7 +2,8 @@
 //! up by channel. The loop check (RG-02) and the evaluation order both ask
 //! "who writes this channel?" for every piece; going through all pieces
 //! each time made a chain of a hundred linked items take seconds.
-use super::rig_eval::{channel_piece, inputs, output};
+use super::rig_eval::{channel_piece, inputs, outputs};
+use crate::Scene;
 use crate::animation::ChannelKey;
 use crate::rig::Piece;
 use std::collections::{HashMap, HashSet};
@@ -23,7 +24,7 @@ impl ChannelGraph {
             .iter()
             .filter(|p| channel_piece(p) && p.flag("enable"))
         {
-            if let Some(out) = output(p) {
+            for out in outputs(p) {
                 reads.entry(out).or_default().extend(inputs(p));
             }
         }
@@ -31,15 +32,18 @@ impl ChannelGraph {
         Self { reads, unsettled }
     }
 
-    /// Whether `piece`'s output feeds back into its own inputs.
+    /// Whether an output of `piece` feeds back into its own inputs.
     pub(super) fn loops(&self, piece: &Piece) -> bool {
-        let Some(out) = output(piece).filter(|out| self.unsettled.contains(out)) else {
+        let outs: Vec<ChannelKey> = outputs(piece)
+            .filter(|out| self.unsettled.contains(out))
+            .collect();
+        if outs.is_empty() {
             return false;
-        };
+        }
         let mut seen = HashSet::new();
         let mut stack = inputs(piece);
         while let Some(k) = stack.pop() {
-            if k == out {
+            if outs.contains(&k) {
                 return true;
             }
             if !self.unsettled.contains(&k) || seen.contains(&k) {
@@ -85,26 +89,69 @@ fn unsettled(reads: &HashMap<ChannelKey, Vec<ChannelKey>>) -> HashSet<ChannelKey
 }
 
 /// The order to evaluate `pieces` in: each after every piece that writes
-/// one of its inputs, else as they come.
-pub(super) fn evaluation_order(pieces: &[&Piece]) -> Vec<usize> {
-    let mut writers: HashMap<ChannelKey, Vec<usize>> = HashMap::new();
+/// one of its inputs, else as they come. A `world.*` or `local.*` input
+/// (RG-63) also waits for the pieces that move the item it is read from.
+pub(super) fn evaluation_order(scene: &Scene, pieces: &[&Piece]) -> Vec<usize> {
+    let mut writers = Writers::default();
     for (i, p) in pieces.iter().enumerate() {
-        if let Some(out) = output(p) {
-            writers.entry(out).or_default().push(i);
+        for out in outputs(p) {
+            if moves(&out) {
+                writers.moving.entry(out.item).or_default().push(i);
+            }
+            writers.channel.entry(out).or_default().push(i);
         }
     }
     let mut order = Vec::with_capacity(pieces.len());
     let mut seen = vec![false; pieces.len()];
     for i in 0..pieces.len() {
-        visit(i, pieces, &writers, &mut seen, &mut order);
+        visit(i, scene, pieces, &writers, &mut seen, &mut order);
     }
     order
 }
 
+/// Which pieces write each channel, and which move each item.
+#[derive(Default)]
+struct Writers {
+    channel: HashMap<ChannelKey, Vec<usize>>,
+    moving: HashMap<u64, Vec<usize>>,
+}
+
+/// Whether writing `key` changes its item's matrix.
+fn moves(key: &ChannelKey) -> bool {
+    key.transform_part().is_some() || crate::rig::pivot_part(&key.channel).is_some()
+}
+
+/// The items whose placement the matrix channel `key` reads: the item
+/// itself, and for `world.*` everything above it and the targets they aim
+/// at. Empty for any other channel.
+fn placed_by(scene: &Scene, key: &ChannelKey) -> Vec<u64> {
+    if key.channel.starts_with("local.") {
+        return vec![key.item];
+    }
+    let mut out = Vec::new();
+    if !key.channel.starts_with("world.") {
+        return out;
+    }
+    let mut next = vec![key.item];
+    while let Some(id) = next.pop() {
+        if out.contains(&id) {
+            continue;
+        }
+        out.push(id);
+        if let Some(item) = scene.item(id) {
+            next.extend(item.parent);
+            let target = item.common.target.as_ref().filter(|t| t.enable);
+            next.extend(target.map(|t| t.item));
+        }
+    }
+    out
+}
+
 fn visit(
     i: usize,
+    scene: &Scene,
     pieces: &[&Piece],
-    writers: &HashMap<ChannelKey, Vec<usize>>,
+    writers: &Writers,
     seen: &mut [bool],
     order: &mut Vec<usize>,
 ) {
@@ -112,8 +159,13 @@ fn visit(
         return;
     }
     for input in inputs(pieces[i]) {
-        for &j in writers.get(&input).into_iter().flatten() {
-            visit(j, pieces, writers, seen, order);
+        for &j in writers.channel.get(&input).into_iter().flatten() {
+            visit(j, scene, pieces, writers, seen, order);
+        }
+        for id in placed_by(scene, &input) {
+            for &j in writers.moving.get(&id).into_iter().flatten() {
+                visit(j, scene, pieces, writers, seen, order);
+            }
         }
     }
     order.push(i);

@@ -100,7 +100,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.multires.subdivide", Sculpt, "Add Level: subdivides the active mesh one more multiresolution level and steps to it; the first one makes the mesh multiresolution.")
         .on_editor(
             "Add a multiresolution level above the top one (Catmull-Clark) and step to it; the first one makes the mesh multiresolution, with its current shape as the base. One undo step.",
-            &[jopt("item", "integer", "The mesh item (default the active one).")],
+            &[
+            jopt("levels", "integer", "How many levels to add at once (default 1)."),
+            jopt("item", "integer", "The mesh item (default the active one)."),
+        ],
             crate::multires::run,
         )
         .undo()
@@ -137,6 +140,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.multires.apply"),
+    script("operandi.multires.off", Sculpt, "Turns multiresolution off: goes back to the base as a plain mesh and drops every level with its sculpted detail.")
+        .on_editor(
+            "Go back to a multiresolution mesh's base as a plain mesh, dropping every level and the detail sculpted on it (operandi.multires.apply keeps the current shape instead). One undo step.",
+            &[jopt("item", "integer", "The mesh item (default the active one).")],
+            crate::multires::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.multires.off"),
     script("operandi.multires.query", Sculpt, "Reads the active mesh's multiresolution levels as JSON (UIC-163).")
         .on_editor(
             "Read a mesh's multiresolution state as JSON: multiresolution (bool), level, levels, polygons per level (base first) and in_step (false once the mesh's polygons changed under it).",
@@ -267,14 +279,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .undo()
         .example("operandi.remesh mode:sharp depth:7"),
-    script("poly.boolean", Modeling, "Boolean of the active mesh with its drivers (Union, Intersect, Subtract, Add); bare opens the dialog.")
+    script("poly.boolean", Modeling, "Boolean of the active mesh with its drivers (Union, Intersect, Subtract, Add), or of its own pieces (Union All); bare opens the dialog.")
         .headless(
-            "Boolean of the active mesh with its drivers (BOOL-25); the drivers are untouched.",
+            "Boolean of the active mesh with its drivers (BOOL-25), which are untouched; unionAll joins the mesh's own overlapping pieces instead, and every other selected mesh, into the one picked first.",
             &[
             jopt(
                 "mode",
                 "integer|string",
-                "0 union (default), 1 intersect, 2 subtract, 3 add.",
+                "0 union (default), 1 intersect, 2 subtract, 3 add, 4 unionAll (no driver).",
             ),
             jopt(
                 "cutmesh",
@@ -291,13 +303,19 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "boolean",
                 "Add the drivers' child meshes; default false.",
             ),
+            jopt(
+                "closeHoles",
+                "boolean",
+                "Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.",
+            ),
         ],
         )
         .args(&[
-            opt("mode", ArgType::Choice(&["union", "intersect", "subtract", "add"]), N, Some("union")),
+            opt("mode", ArgType::Choice(&["union", "intersect", "subtract", "add", "unionAll"]), N, Some("union")),
             opt("cutmesh", ArgType::Choice(&["background", "lastSelected", "item"]), N, Some("background")),
             opt("item", TEXT, N, None),
             opt("children", BOOL, N, Some("false")),
+            opt("closeHoles", BOOL, N, Some("false")),
         ])
         .undo()
         .example("poly.boolean mode:subtract"),

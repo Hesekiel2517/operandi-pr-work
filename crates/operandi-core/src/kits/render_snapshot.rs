@@ -248,6 +248,9 @@ impl Default for Snapshot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RenderSection {
+    /// True only if the receiving renderer takes responsibility for displacement.
+    #[serde(default)]
+    pub renderer_displacement: bool,
     pub width: u32,
     pub height: u32,
     pub pixel_aspect: f64,
@@ -278,6 +281,7 @@ pub struct RenderSection {
 impl Default for RenderSection {
     fn default() -> Self {
         Self {
+            renderer_displacement: false,
             width: 0,
             height: 0,
             pixel_aspect: 1.0,
@@ -402,6 +406,11 @@ pub struct Light {
     /// emission. Use the mesh or the light, not both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<usize>,
+    /// The light item's user channels now, by name: a number, a list with
+    /// one number for each component, or text. How a kit's own per-light
+    /// settings reach its renderer.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub user_channels: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -469,7 +478,8 @@ pub struct WorldTexture {
     pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<[f32; 3]>,
-    /// `latlong` (equirectangular) or `mirror_ball` (light probe).
+    /// `latlong` (equirectangular), `mirror_ball` or `angular_map` (a disc,
+    /// the angle from its middle growing evenly to 180° at the rim).
     pub projection: String,
     /// World direction to the image's frame (+Y its pole, longitude 0
     /// toward +Z), row-major 3×3.
@@ -549,12 +559,20 @@ pub struct Instances {
 /// One material.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Material {
+    /// Lights included or excluded by this surface's evaluated Shader.
+    /// This limits illumination only. The light's own item links still apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_links: Option<LightLinks>,
     /// Unique in the snapshot (`m0`, `m1`, ...); the `.mtlx` file's name.
     pub id: String,
     pub name: String,
     /// `materials/<id>.mtlx` relative to the snapshot folder, or null
     /// (the studio clay).
     pub materialx: Option<String>,
+    /// The kit's own Shading Model, for its renderer. `openpbr` then has
+    /// every OpenPBR input as the Material sets it. Absent for Operandi's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<KitShader>,
     /// OpenPBR parameter name to value: a number, an RGB triple or an
     /// image read ([`Param`]).
     pub openpbr: BTreeMap<String, Param>,
@@ -573,6 +591,19 @@ pub struct Material {
     /// The MaterialX text, written to `materialx`.
     #[serde(skip)]
     pub materialx_text: Option<String>,
+}
+
+/// A Shading Model a kit adds (`[[material]] renderer`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KitShader {
+    /// `<kit id>.<name>`.
+    pub kind: String,
+    pub version: u32,
+    pub values: serde_json::Value,
+    /// Mixed with another Material: `openpbr` is the Principled surface and
+    /// the values can't apply to it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mixed: bool,
 }
 
 /// An OpenPBR parameter's value.
@@ -708,6 +739,7 @@ pub fn read(folder: &Path) -> Result<Snapshot> {
 /// What a snapshot is made for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
+    pub renderer_displacement: bool,
     /// The renderer's declared outputs (`combined` always comes along).
     pub outputs: Vec<String>,
     /// The renderer's name, for the notes ("MoonRay doesn't make: ...").
@@ -741,11 +773,13 @@ pub fn write_for_editor(e: &crate::Editor, folder: &Path, frame: Option<i64>) ->
     let id = e.scene.render.renderer.as_str();
     let request = match crate::kit_render::renderer(id) {
         Some(r) => Request {
+            renderer_displacement: r.renderer_displacement,
             outputs: r.outputs.clone(),
             label: r.label.clone(),
         },
         // Cycles, or a kit that's off: every output.
         None => Request {
+            renderer_displacement: false,
             outputs: OUTPUT_NAMES.iter().map(|s| (*s).to_owned()).collect(),
             label: crate::kit_render::label_of(id),
         },
@@ -823,12 +857,14 @@ mod tests {
             names: vec!["a".into(), "b".into()],
         });
         s.materials.push(Material {
+            shader: None,
             id: "m0".into(),
             name: "Default".into(),
             materialx: Some("materials/m0.mtlx".into()),
             materialx_text: Some("<materialx/>".into()),
             network: Some(serde_json::json!({"nodes": [], "graphs": [], "terminal": "surface"})),
             network_notes: vec!["bump heights".into()],
+            light_links: None,
             openpbr: [
                 ("base_weight".into(), Param::Number(1.0)),
                 ("base_color".into(), Param::Colour([0.5, 0.25, 1.0])),
@@ -849,6 +885,28 @@ mod tests {
         assert_eq!(json["instances"][0]["transforms"]["type"], "f32x12");
         assert_eq!(read(&dir).unwrap(), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn material_light_links_round_trip_and_stay_absent_without_a_rule() {
+        let mut material = Material::default();
+        let plain = serde_json::to_value(&material).unwrap();
+        assert!(plain.get("light_links").is_none());
+        assert_eq!(serde_json::from_value::<Material>(plain).unwrap(), material);
+
+        material.light_links = Some(LightLinks {
+            mode: "include".into(),
+            items: vec![12, 47],
+        });
+        let linked = serde_json::to_value(&material).unwrap();
+        assert_eq!(
+            linked["light_links"],
+            serde_json::json!({"mode": "include", "items": [12, 47]})
+        );
+        assert_eq!(
+            serde_json::from_value::<Material>(linked).unwrap(),
+            material
+        );
     }
 
     #[test]

@@ -10,8 +10,7 @@ use crate::nodes::schematic_path::{Crumb, GROUP, LevelAddress};
 use crate::*;
 use operandi_core::rigging::graph_groups;
 
-/// The inside bars' distance from the canvas's edges, in points.
-pub(super) const BAR_INSET: f32 = 4.;
+pub(super) use crate::nodes::schematic_banks::BAR_INSET;
 
 impl Operandi {
     /// The breadcrumb's parts below Scene while inside a group: the
@@ -70,6 +69,7 @@ impl Operandi {
         }
         self.schematic.inside = target;
         self.schematic.selected_nodes.clear();
+        self.rig_node = None;
         self.schematic.selected_wires.clear();
         self.schematic.selected_port_wires.clear();
     }

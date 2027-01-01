@@ -23,7 +23,7 @@ impl TweakPick {
 
 /// The last hover pick and what it depended on.
 pub(crate) struct HoverCache {
-    key: (Pos2, Rect, [f64; 7], u8, glam::DMat4, TweakMode, bool),
+    key: (Pos2, Rect, [f64; 10], u8, glam::DMat4, TweakMode, bool),
     mesh: operandi_core::Shared<operandi_core::Mesh>,
     /// Any edit (of any active mesh) changes the pick.
     revision: u64,
@@ -90,6 +90,9 @@ impl Operandi {
                 c.distance,
                 c.yaw,
                 c.pitch,
+                c.lens,
+                c.view_shift().x,
+                c.view_shift().y,
                 item.id as f64,
             ],
             c.view as u8,
@@ -240,9 +243,12 @@ impl Operandi {
             mode: TweakMode::AutoCenter,
             ids: &ids,
             only: &[],
-            through: false,
+            // ELP-21: a Wireframe view reaches points and edges at the
+            // back, and the middle of a polygon picks nothing there.
+            through: self.far_side_in_reach(),
         };
-        self.element_pick_among(p, r, &search)
+        let pick = self.element_pick_among(p, r, &search)?;
+        Some(self.front_of_lined_up(p, r, pick))
     }
 
     /// The element under the pointer: a point or an edge within reach
@@ -295,7 +301,12 @@ impl Operandi {
 
     /// The points and edges within reach that `search` can grab, or whose
     /// polygons it can (EMV-07), near and far.
-    fn element_candidates(&self, p: Pos2, r: Rect, search: &ElementSearch<'_>) -> PickCandidates {
+    pub(super) fn element_candidates(
+        &self,
+        p: Pos2,
+        r: Rect,
+        search: &ElementSearch<'_>,
+    ) -> PickCandidates {
         let projector = self.camera.projector(r);
         let reach = Rect::from_center_size(p, Vec2::splat(self.pick_radius() * 2.));
         // Points and edges where they show: on a smooth surface, not its

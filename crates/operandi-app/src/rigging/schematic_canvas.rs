@@ -18,7 +18,6 @@ use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortDrag, PortRef, Side, Stub, Wire,
 };
 use crate::node_canvas::nav::{CanvasNav, NavKind};
-use crate::node_canvas::paint_fan::FAN_TEXT;
 use crate::node_canvas::style::{
     CanvasStyle, DragHit, FitMargin, FitStyle, HeaderCorners, HitRadius, KeyFocus, PanAnchor,
     PortPick, SmallText, StubColour, StubRing, StubStyle, TextSize, TitleAt, WirePick, WireWidth,
@@ -73,8 +72,8 @@ const LABEL_MIN_ZOOM: f32 = 0.45;
 /// Space between a port and its label, in page units (mockup `.node
 /// .row`: 12 px in from the edge the dot sits on).
 const LABEL_PAD: f32 = 12.;
-/// Text sizes in page units. Titles grow with the zoom; port names stop at
-/// the size of a compact node's port labels (Sylvain's QA, 2026-12-27).
+/// Text sizes in page units: titles and port names grow with the zoom, as
+/// the nodes do (NG-95; Sylvain, 2026-12-29).
 const TITLE: TextSize = TextSize {
     size: 13.,
     min: 0.,
@@ -84,7 +83,7 @@ const TITLE: TextSize = TextSize {
 const LABEL: TextSize = TextSize {
     size: 11.,
     min: 0.,
-    max: FAN_TEXT,
+    max: f32::INFINITY,
     small: SmallText::Clamp,
 };
 /// A title's top-left corner, from the node's, in page units.
@@ -154,9 +153,8 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     p.card = Some(crate::node_canvas::schematic_look::card());
     p.wire_width = WIRE_WIDTH;
     p.accent = accent;
-    // Nothing is refused while drawing: a drop on a port that can't take
-    // the wire says why in the status line instead.
-    p.refused = accent;
+    // Over a port that can't take the wire (NG-34).
+    p.refused = crate::theme::error();
     p.stub = accent;
     p.stub_ring = StubRing::AroundPort {
         extra: STUB_RING_EXTRA,
@@ -520,6 +518,22 @@ fn paint_detail(f: &BoxFrame, details: &BTreeMap<&str, &str>, metrics: &Metrics,
     );
 }
 
+/// The line for the ✕ beside an unwired port (NG-128b): an unused group
+/// port goes (NG-128a), a mapped channel is unmapped on that side only
+/// (NG-17b).
+fn remove_port_line(port: &PortRef) -> String {
+    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&port.node.0) {
+        let key = port.port.split_once(':').map_or("", |(_, k)| k);
+        return format!("operandi.graph.groupPortRemove group:{g} port:{{{key}}}");
+    }
+    format!(
+        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
+        port.node.0,
+        port.port,
+        port.side.word()
+    )
+}
+
 impl Operandi {
     /// The page on the canvas: draw it, then act on what it reports.
     pub(super) fn schematic_canvas(
@@ -547,11 +561,22 @@ impl Operandi {
         let menu = self.schematic.menu_wire.as_ref().map(|w| &w.from);
         let accepts =
             |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, menu, a, b);
+        let scene = &self.editor.scene;
+        let closed = |g: u64| super::schematic_group_wire::is_closed(scene, page, g);
+        let wires = super::schematic_wire_refusal::RigWires {
+            scene,
+            model: &view.schematic,
+            frames,
+            menu,
+            closed: &closed,
+        };
+        let refuses = |a: &PortRef, b: &PortRef| wires.refusal(a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            refuses: Some(&refuses),
             tool: Some(self.schematic_tool()),
             outside_wire: menu.cloned(),
             // NG-126: the inside bars keep to the panel's edges at the view
@@ -741,6 +766,8 @@ impl Operandi {
         self.schematic_track_menu_wire(shown);
         self.schematic_events(shown, built, page, view, metrics, lines);
         self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
+        let over = shown.response.hovered();
+        self.schematic_add_browser(ui, (built, page, view), over);
         self.schematic_hover(shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
@@ -944,6 +971,10 @@ impl Operandi {
             }
             match event {
                 CanvasEvent::Refused(why) => self.status = why.clone(),
+                CanvasEvent::WireDropped {
+                    drop: WireDrop::Incompatible { .. },
+                    ..
+                } => self.status = shown.refused.clone().unwrap_or_default(),
                 CanvasEvent::MoveEnded {
                     id,
                     to,
@@ -972,7 +1003,7 @@ impl Operandi {
                     };
                     // From a nodegraph port's giving instance: one more
                     // input fed from it (NG-189).
-                    if self.schematic_port_dropped(page, view, out, inp, lines) {
+                    if self.schematic_port_dropped(page, view, out, inp, at.1, lines) {
                         continue;
                     }
                     // Through group ports, or refused when it would skip
@@ -1012,25 +1043,7 @@ impl Operandi {
                     self.schematic_clicked(hits, built, mods, lines);
                 }
                 // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
-                CanvasEvent::RemovePort(port)
-                    if let Some(g) =
-                        operandi_core::rigging::graph_groups::parse_key(&port.node.0) =>
-                {
-                    // NG-128a: an unused group port.
-                    let key = port.port.split_once(':').map_or("", |(_, k)| k);
-                    lines.push(format!(
-                        "operandi.graph.groupPortRemove group:{g} port:{{{key}}}"
-                    ));
-                }
-                CanvasEvent::RemovePort(port) => {
-                    // The channel's other side stays (NG-17b).
-                    lines.push(format!(
-                        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
-                        port.node.0,
-                        port.port,
-                        port.side.word()
-                    ));
-                }
+                CanvasEvent::RemovePort(port) => lines.push(remove_port_line(port)),
                 CanvasEvent::Resized { id, size } => {
                     Self::schematic_note_resized(&id.0, *size, lines);
                 }
@@ -1048,6 +1061,14 @@ impl Operandi {
                 }
                 CanvasEvent::DoubleClicked(hits) => {
                     self.schematic_double_clicked(view, metrics, page, hits, mods, lines);
+                }
+                // NG-458: a wire's right-click puts a node into it.
+                CanvasEvent::ContextMenu { hits, screen, .. }
+                    if hits.node.is_none()
+                        && hits.port.is_none()
+                        && let Some(wire) = &hits.wire =>
+                {
+                    self.schematic_add_into(view, wire, *screen);
                 }
                 CanvasEvent::ContextMenu { hits, screen, .. } => {
                     let node = hits.node.as_ref().map(|b| b.0.clone()).unwrap_or_default();
@@ -1104,9 +1125,8 @@ impl Operandi {
     }
 
     /// A wire let go on no port: on a group's bank it makes a port there,
-    /// wired to it (NG-127e); elsewhere an output's offers a new
-    /// nodegraph port (NG-188) and an input's lists the ports it can use
-    /// (NG-189).
+    /// wired to it (NG-127e); elsewhere the Add list opens with what fits
+    /// the wire (NG-173).
     fn schematic_empty_drop(
         &mut self,
         shown: &CanvasOutput,
@@ -1124,12 +1144,10 @@ impl Operandi {
             }
             return;
         }
-        if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_some() {
-            return;
-        }
-        if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
-            self.schematic_port_draft(from, at, shown.transform);
-            self.schematic_port_choice_open(from, at, shown.transform);
+        if let Some(screen) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
+            let at = shown.transform.to_page(screen);
+            let to = super::schematic_add::AddTo::From(from.clone(), [at.x, at.y]);
+            self.schematic_add_open(to, screen);
         }
     }
 
@@ -1293,20 +1311,7 @@ impl Operandi {
                 super::schematic_group_drag::drop_line(&self.editor.scene, built, id, to, &others)
             })
             .flatten();
-        // A group's members move with it (NG-127).
-        self.schematic_group_moves(built, view, &mut places);
-        // Elbows of wires whose both ends moved go with them (NG-135c).
-        let elbows =
-            super::schematic_elbows_ui::move_lines(&self.editor.scene, page, view, &places);
-        // Nodegraph port instances move by their own command.
-        Self::schematic_port_moves(page, &mut places, lines);
-        // Notes too (NG-184c).
-        Self::schematic_note_moves(&mut places, lines);
-        let mut step = vec![];
-        if !places.is_empty() {
-            step.push(self.schematic_save_line(page, view, &places));
-        }
-        step.extend(elbows);
+        let mut step = self.schematic_place_lines(built, view, page, places);
         if let Some((line, status)) = regroup {
             step.push(line);
             // The status bar is rewritten when the lines run; the canvas
@@ -1316,6 +1321,32 @@ impl Operandi {
         } else {
             lines.extend(super::schematic_select::folded("Move Nodes", step));
         }
+    }
+
+    /// The lines that save the places of moved boxes, each kind its own
+    /// way, with what goes along with them.
+    pub(super) fn schematic_place_lines(
+        &mut self,
+        built: &RigModel,
+        view: &PageView,
+        page: PageId,
+        mut places: Vec<(String, [f32; 2])>,
+    ) -> Vec<String> {
+        let mut step = vec![];
+        // A group's members move with it (NG-127).
+        self.schematic_group_moves(built, view, &mut places);
+        // Elbows of wires whose both ends moved go with them (NG-135c).
+        let elbows =
+            super::schematic_elbows_ui::move_lines(&self.editor.scene, page, view, &places);
+        // Notes too (NG-184c).
+        Self::schematic_note_moves(&mut places, &mut step);
+        // Nodegraph port instances move by their own command.
+        Self::schematic_port_moves(page, &mut places, &mut step);
+        if !places.is_empty() {
+            step.push(self.schematic_save_line(page, view, &places));
+        }
+        step.extend(elbows);
+        step
     }
 }
 

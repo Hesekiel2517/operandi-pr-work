@@ -139,6 +139,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Update source for a renderer kit",
+            Yes,
+            "[kit]",
+            (
+                "crates/operandi-core/src/kits/kit_manifest.rs",
+                "pub update_repo: Option<String>",
+            ),
+        ),
+        r(
             "Outside renderers",
             Yes,
             "[[renderer]]",
@@ -174,6 +183,7 @@ fn reach() -> Vec<Reach> {
                 "pub struct KitMaterialKind",
             ),
         ),
+        include!("kit_reach/shading_models.rs"),
         r(
             "Material board nodes and port types",
             Yes,
@@ -333,6 +343,24 @@ fn reach() -> Vec<Reach> {
             (
                 "crates/operandi-core/src/render/bake_items/mod.rs",
                 "pub struct BakeItem",
+            ),
+        ),
+        r(
+            "Point operator kinds",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/duplication/point_op.rs",
+                "pub enum OpKind",
+            ),
+        ),
+        r(
+            "Stored macros",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/commands/macro_file.rs",
+                "pub struct MacroFile",
             ),
         ),
     ]

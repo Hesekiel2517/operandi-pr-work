@@ -22,7 +22,7 @@ fn rect(a: &Operandi, key: &str) -> Rect {
 /// Sculpt opens the Brush tool set's Sculpt tab (Jason, 2026-11-23).
 const SCULPT: &str = "operandi.toolbox.tab sculpt";
 
-fn click(a: &mut Operandi, ctx: &Context, key: &str) {
+pub(super) fn click(a: &mut Operandi, ctx: &Context, key: &str) {
     let point = rect(a, key).center();
     draw(
         a,
@@ -37,7 +37,7 @@ fn click(a: &mut Operandi, ctx: &Context, key: &str) {
 }
 
 /// A 2 m box in Vertex mode with the Deform tab showing.
-fn deform_tab(ctx: &Context) -> Operandi {
+pub(super) fn deform_tab(ctx: &Context) -> Operandi {
     theme::install(ctx);
     let mut a = box_app();
     a.camera.view = View::Front;
@@ -54,7 +54,7 @@ fn deform_tab(ctx: &Context) -> Operandi {
     a
 }
 
-fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, by: Vec2) {
+pub(super) fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, by: Vec2) {
     draw(a, ctx, SIZE, vec![Event::PointerMoved(from)]);
     draw(a, ctx, SIZE, vec![pointer(from, true, Modifiers::NONE)]);
     for step in 1..=4 {
@@ -81,9 +81,10 @@ fn corner(a: &Operandi) -> Pos2 {
 fn deform_tab_lists_its_rows_in_order() {
     let ctx = Context::default();
     let a = deform_tab(&ctx);
-    // DEFORM-LAYOUT-CORRECTION: the reference's 18 buttons in its order,
-    // unbuilt ones greyed out; flyout faces show Soft Move, Smooth, Soft
-    // Selection Move and Bulge.
+    // DEFORM-LAYOUT-CORRECTION: the reference's buttons in its order,
+    // unbuilt ones greyed out; flyout faces show Soft Move, Smooth and Soft
+    // Selection Move. DForm stands in for Twist, Bend, Taper and Bulge
+    // (Jason, 2026-12-31).
     let order = [
         "Move Tools".to_owned(),
         "Element Move".into(),
@@ -93,15 +94,13 @@ fn deform_tab_lists_its_rows_in_order() {
         "flyout:Smooth".into(),
         "flyout:Soft Selection Move".into(),
         "Rotate Tools".into(),
-        "Twist".into(),
-        "Bend".into(),
+        "DForm".into(),
         "Vortex".into(),
         "Swirl".into(),
         "Scale Tools".into(),
         "Push".into(),
         SCULPT.into(),
-        "Taper".into(),
-        "flyout:Bulge".into(),
+        "Flare".into(),
         "Align Tools".into(),
         "Radial Align".into(),
         "Linear Align".into(),
@@ -113,12 +112,11 @@ fn deform_tab_lists_its_rows_in_order() {
         let (a_rect, b_rect) = (rect(&a, &pair[0]), rect(&a, &pair[1]));
         assert!(a_rect.top() < b_rect.top(), "{} above {}", pair[0], pair[1]);
     }
-    // The faces: Soft Move, Smooth, Soft Selection Move and Bulge.
+    // The faces: Soft Move, Smooth and Soft Selection Move.
     for (flyout, face) in [
         ("Soft Drag", "Soft Drag".to_owned()),
         ("Smooth", "Smooth".into()),
         ("Soft Selection Move", "Soft Selection Move".into()),
-        ("Bulge", "Bulge".into()),
     ] {
         assert_eq!(
             a.toolbox_rects[&face],
@@ -128,6 +126,9 @@ fn deform_tab_lists_its_rows_in_order() {
     }
     // Shear is only in the Soft Drag flyout.
     assert!(!a.form_rects.contains_key("Shear"));
+    for gone in ["Twist", "Bend", "Taper", "Bulge", "flyout:Bulge"] {
+        assert!(!a.form_rects.contains_key(gone), "{gone}");
+    }
     assert!(a.form_rects.contains_key("Ground Align"));
 }
 
@@ -135,12 +136,12 @@ fn deform_tab_lists_its_rows_in_order() {
 fn preset_row_starts_the_preset_and_a_second_click_drops_it() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
-    click(&mut a, &ctx, "Twist");
-    assert_eq!(a.editor.live_tool_label(), Some("Twist"), "{}", a.status);
+    click(&mut a, &ctx, "Swirl");
+    assert_eq!(a.editor.live_tool_label(), Some("Swirl"), "{}", a.status);
     assert_eq!(a.editor.session.live.as_ref().unwrap().tool, Tool::Rotate);
-    assert!(matches!(a.editor.spatial_falloff, Some(Falloff::Linear(_))));
+    assert!(matches!(a.editor.spatial_falloff, Some(Falloff::Radial(_))));
     // Tool Properties shows the preset and its falloff.
-    click(&mut a, &ctx, "Twist");
+    click(&mut a, &ctx, "Swirl");
     assert!(a.editor.session.live.is_none());
     assert!(a.editor.spatial_falloff.is_none());
     // A neutral session leaves no step behind.
@@ -287,14 +288,9 @@ fn soft_drag_flyout_picks_shear_and_keeps_it_on_the_face() {
 }
 
 #[test]
-fn bulge_and_smooth_are_flyouts() {
+fn smooth_is_a_flyout() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
-    right_click(&mut a, &ctx, "flyout:Bulge");
-    assert!(a.form_rects.contains_key("Flare"));
-    click(&mut a, &ctx, "Bulge");
-    assert_eq!(a.editor.live_tool_label(), Some("Bulge"));
-    a.run(Command::Drop);
     right_click(&mut a, &ctx, "flyout:Smooth");
     for key in ["Smooth", "Jitter", "Quantize"] {
         assert!(a.form_rects.contains_key(key), "{key}");
@@ -413,22 +409,23 @@ fn right_drag_changes_selection_falloff_steps() {
 fn bend(a: &Operandi) -> operandi_core::BendOptions {
     a.editor.session.live.as_ref().unwrap().params.bend
 }
-fn screen(a: &Operandi, p: DVec3) -> Pos2 {
+pub(super) fn screen(a: &Operandi, p: DVec3) -> Pos2 {
     a.camera.project(p, a.viewport_rect).unwrap().0
 }
 
 /// Bend v2 (bend-handles-2026-11-15): the row starts Bend on Automatic
-/// centre with the ring there; dragging the ring a quarter turn clockwise
-/// on screen bends 90° toward +X; the spine's end drags the spine; a
-/// sideways drag elsewhere moves the centre and never bends (G2); Ctrl+E
-/// and the command line start it too; Cancel gives back the user's centre.
+/// centre with the ring there; dragging the ring right bends (BRD-01, see
+/// `bend_ring_follows_a_sideways_drag`); the spine's end drags the spine; a
+/// press elsewhere moves the centre and its drag starts a new bend (BRD-20,
+/// BRD-21);
+/// the command line starts it (DForm has its button and key); Cancel gives back the user's centre.
 #[test]
-fn bend_ring_spine_centre_and_shortcut() {
+fn bend_ring_spine_and_centre() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
     let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
     let user_context = a.editor.action_context;
-    click(&mut a, &ctx, "Bend");
+    a.execute("bend");
     assert_eq!(a.editor.live_tool_label(), Some("Bend"), "{}", a.status);
     assert_eq!(
         a.editor.action_context.center,
@@ -452,7 +449,7 @@ fn bend_ring_spine_centre_and_shortcut() {
     );
     assert_eq!(fitted.axis, 2);
     assert_eq!(a.editor.scene.active().unwrap().mesh.vertices, before);
-    // The ring: top to right is a quarter turn clockwise.
+    // The ring: 0.005 radians a pixel, so half pi / 0.005 pixels right is 90°.
     let ring = a.bend_ring(
         &a.editor.session.live.as_ref().unwrap().params,
         a.viewport_rect,
@@ -462,7 +459,7 @@ fn bend_ring_spine_centre_and_shortcut() {
     assert!(radius > 40., "ring radius {radius}");
     let top = c - vec2(0., radius);
     assert_eq!(a.bend_hit(top, a.viewport_rect), Some(BendPart::Ring));
-    drag(&mut a, &ctx, top, vec2(radius, radius));
+    drag(&mut a, &ctx, top, vec2(314.159, 0.));
     assert!(
         (bend(&a).angle - 90.).abs() < 0.5,
         "{} ({})",
@@ -477,16 +474,22 @@ fn bend_ring_spine_centre_and_shortcut() {
     drag(&mut a, &ctx, end, vec2(0., -40.));
     assert!(bend(&a).spine.y > fitted.spine.y, "{}", a.status);
     assert!((bend(&a).angle - 90.).abs() < 0.5);
-    // Off the handles, on the model: the centre moves, nothing bends more.
+    // Off the handles, on the model: the press moves the centre and keeps
+    // the bend; the drag makes a new one from 0, with the centre staying.
     let spine = bend(&a).spine;
     let inside = c + vec2(20., 25.);
     assert_eq!(a.bend_hit(inside, a.viewport_rect), None);
+    let press = a.bend_centre_at(inside, a.viewport_rect, bend(&a).base);
+    let press = press.expect("the press lands");
+    let kept = a.editor.scene.active().unwrap().mesh.vertices.clone();
     drag(&mut a, &ctx, inside, vec2(30., 0.));
-    assert!((bend(&a).angle - 90.).abs() < 0.5, "a sideways drag bent");
-    assert!(bend(&a).base.x > 0.1, "{} ({})", bend(&a).base, a.status);
+    let thirty = 0.15_f64.to_degrees();
+    assert!((bend(&a).angle - thirty).abs() < 0.01, "{}", bend(&a).angle);
+    assert!((bend(&a).base - press).length() < 1e-9, "{}", a.status);
+    let mesh = |a: &Operandi| a.editor.scene.active().unwrap().mesh.vertices.clone();
+    assert_ne!(mesh(&a), kept);
     // BN-24 revised: the centre click refits the spine (BH-Q05 answered).
     assert_ne!(bend(&a).spine, spine, "the spine refits");
-    assert!(bend(&a).spine.x < -1., "{}", bend(&a).spine);
     // BN-46: a bare script Angle is degrees; a query answers radians.
     a.execute("tool.attr xfrm.bend angle 45");
     assert!((bend(&a).angle - 45.).abs() < 1e-9, "{}", a.status);
@@ -495,16 +498,79 @@ fn bend_ring_spine_centre_and_shortcut() {
     assert!((radians - 45f64.to_radians()).abs() < 1e-9, "{}", a.status);
     a.execute("tool.attr xfrm.bend angle 90");
     assert!((bend(&a).angle - 90.).abs() < 1e-9, "{}", a.status);
+    // Cancel takes back the new bend, Undo the one before it.
     a.run(Command::Cancel);
-    assert_eq!(a.editor.scene.active().unwrap().mesh.vertices, before);
+    assert_eq!(mesh(&a), kept);
     assert_eq!(a.editor.action_context, user_context, "TP-12");
-    assert!(a.shortcut("Bend").contains("Ctrl+E"));
+    a.run(Command::Undo);
+    assert_eq!(mesh(&a), before);
     a.execute("bend");
     assert_eq!(a.editor.live_tool_label(), Some("Bend"));
     assert_eq!(
         a.editor.action_context.center,
         operandi_core::CenterMode::Automatic
     );
+}
+
+/// BRD-01..07: only the sideways distance from the press sets Angle, 0.005
+/// radians a pixel, right adding and left taking away; up, down and going
+/// round the ring do nothing; a second drag carries on, past 360° too.
+#[test]
+fn bend_ring_follows_a_sideways_drag() {
+    let ctx = Context::default();
+    let mut a = deform_tab(&ctx);
+    a.execute("bend");
+    let plane = a.actual_plane();
+    a.run(Command::ToolClick {
+        point: DVec3::ZERO,
+        plane,
+    });
+    let params = a.editor.session.live.as_ref().unwrap().params.clone();
+    let ring = a.bend_ring(&params, a.viewport_rect);
+    let c = screen(&a, params.bend.base);
+    let radius = ring.iter().map(|p| p.distance(c)).fold(0., f32::max);
+    let (top, bottom) = (c - vec2(0., radius), c + vec2(0., radius));
+    let angle = |a: &Operandi| bend(a).angle;
+    let close = |got: f64, want: f64| assert!((got - want).abs() < 0.01, "{got}, not {want}");
+    let hundred = 0.5_f64.to_degrees(); // 28.65°
+    // The same from the top and the bottom of the ring.
+    drag(&mut a, &ctx, top, vec2(100., 0.));
+    close(angle(&a), hundred);
+    drag(&mut a, &ctx, bottom, vec2(-100., 0.));
+    close(angle(&a), 0.);
+    drag(&mut a, &ctx, bottom, vec2(-100., 0.));
+    close(angle(&a), -hundred);
+    drag(&mut a, &ctx, top, vec2(100., -60.));
+    close(angle(&a), 0.);
+    drag(&mut a, &ctx, top, vec2(0., -100.));
+    close(angle(&a), 0.);
+    // Round the ring and back to the press: the angle it began with, and on
+    // the way only the sideways distance counts.
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(top)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(top, true, Modifiers::NONE)],
+    );
+    for step in 1..=16 {
+        let (sin, cos) = (step as f32 * std::f32::consts::TAU / 16.).sin_cos();
+        let at = c + vec2(sin, -cos) * radius;
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        close(angle(&a), ((at.x - top.x) as f64 * 0.005).to_degrees());
+    }
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(top, false, Modifiers::NONE)],
+    );
+    close(angle(&a), 0.);
+    for turn in 1..=5 {
+        drag(&mut a, &ctx, top, vec2(300., 0.));
+        close(angle(&a), turn as f64 * 3. * hundred);
+    }
+    assert!(angle(&a) > 360.);
 }
 
 /// BN-31: with snapping on, a press near a point puts the centre on it,
@@ -514,7 +580,7 @@ fn bend_press_snaps_the_centre_to_a_point() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
     a.run(Command::Mode(Mode::Polygon));
-    click(&mut a, &ctx, "Bend");
+    a.execute("bend");
     assert_eq!(a.editor.live_tool_label(), Some("Bend"), "{}", a.status);
     a.snapping.enabled = true;
     // The box corner facing the eye.
@@ -637,7 +703,7 @@ fn hands_on_rows_start_their_presets() {
 fn holding_a_flyout_opens_its_list() {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
-    let point = rect(&a, "flyout:Bulge").center();
+    let point = rect(&a, "flyout:Smooth").center();
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(point)]);
     draw(
         &mut a,
@@ -649,7 +715,7 @@ fn holding_a_flyout_opens_its_list() {
     for _ in 0..30 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }
-    assert!(a.form_rects.contains_key("Flare"), "the list is open");
+    assert!(a.form_rects.contains_key("Jitter"), "the list is open");
     draw(
         &mut a,
         &ctx,
@@ -658,7 +724,7 @@ fn holding_a_flyout_opens_its_list() {
     );
     assert!(
         a.editor.session.live.is_none(),
-        "the release didn't start Bulge"
+        "the release didn't start Smooth"
     );
 }
 
@@ -674,7 +740,7 @@ fn align_row_lights_from_its_commands() {
     assert!(a.line_state("Quick Align").unwrap().on, "{}", a.status);
     assert!(!a.line_state("Ground Align").unwrap().on);
     assert!(
-        rect(&a, "Quick Align").width() < rect(&a, "Twist").width() / 2. + 1.,
+        rect(&a, "Quick Align").width() < rect(&a, "Swirl").width() / 2. + 1.,
         "half width"
     );
 }
@@ -715,7 +781,7 @@ fn deform_tab_icons_are_distinct() {
             panic!("{other} and {line} share {icon:?}");
         }
     }
-    assert!(seen.len() >= 25, "{}", seen.len());
+    assert!(seen.len() >= 22, "{}", seen.len());
     for icon in [
         icons::Icon::Move,
         icons::Icon::Rotate,
@@ -728,17 +794,14 @@ fn deform_tab_icons_are_distinct() {
     }
 }
 
-/// Presses `button`'s ring facing the Front view and takes the pointer round
+/// Presses `tool`'s ring facing the Front view and takes the pointer round
 /// it: forward by `forward` twelfths of a turn, then back by `back`. Answers
 /// the angle shown after each of the two, the second one let go.
-fn round_the_ring(button: &str, forward: i32, back: i32) -> [f64; 2] {
+fn round_the_ring(tool: &str, forward: i32, back: i32) -> [f64; 2] {
     let ctx = Context::default();
     let mut a = deform_tab(&ctx);
-    if button == "Rotate" {
-        a.activate(Tool::Rotate);
-    } else {
-        click(&mut a, &ctx, button);
-    }
+    a.execute(tool);
+    assert_eq!(a.editor.live_tool_label(), Some(tool), "{}", a.status);
     turn_the_ring(&mut a, &ctx, forward, back)
 }
 

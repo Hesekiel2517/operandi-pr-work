@@ -142,6 +142,7 @@ impl Operandi {
         let found = kit_folder::discover_all(&paths.kits(), paths.bundled_kits().as_deref());
         let mut state = KitState::read(&paths.kit_state());
         state.checked = self.kit_pythons.workers.checked();
+        self.kit_manager.updates.reload(paths, &found, &state);
         let report = kit_import::load(&found, &state);
         kit_import::replace_kit_importers(&paths.kits(), report.importers);
         let mut problems = report.problems;
@@ -221,12 +222,13 @@ impl Operandi {
             kit_jobs::push(kit_jobs::start_job(&id, &m.kit.name, &dir, &py_dir));
             if !m.meshops.is_empty() {
                 kit_jobs::install_meshop_runner();
-                problems.extend(operandi_core::kit_meshop::register_kit_ops(
-                    &id,
-                    &m.kit.name,
-                    &m.meshops,
-                ));
             }
+            // Also without any: an updated kit may have dropped its last one.
+            problems.extend(operandi_core::kit_meshop::register_kit_ops(
+                &id,
+                &m.kit.name,
+                &m.meshops,
+            ));
             self.kit_pythons.running.insert(
                 id,
                 RunningKit {
@@ -311,6 +313,24 @@ impl Operandi {
             Some(why) => Err(format!("{name}: {why}")),
             None => Ok(line),
         }
+    }
+
+    /// Queues `kit`'s renderer command on the render job in `folder`; the
+    /// refusal says why it can't run now.
+    pub(crate) fn run_kit_render(
+        &self,
+        kit: &str,
+        command: &str,
+        folder: &str,
+        job: fn(&str, &str, &str, &str) -> kit_jobs::KitJob,
+    ) -> Result<()> {
+        let line = format!("{kit}.{command}");
+        let read = self
+            .read_kit_python_line(&line)
+            .ok_or_else(|| format!("kit {kit}'s Python part isn't running"))?;
+        let line = self.allow_kit_python(read?)?;
+        kit_jobs::push(job(kit, command, &line.label, folder));
+        Ok(())
     }
 
     /// Reads a line naming a running kit's Python command; `None` when it

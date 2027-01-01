@@ -3,6 +3,7 @@ use glam::DVec3;
 use std::sync::Arc;
 
 mod activate;
+pub mod bend_ring_reach;
 mod command;
 #[cfg(test)]
 mod command_cost_probe;
@@ -25,6 +26,7 @@ mod parameters;
 mod point_copy_drag;
 pub mod preset_history;
 mod preview;
+pub(crate) use preview::mark_flat_polygons;
 mod preview_deform;
 mod preview_edges;
 mod preview_extrude;
@@ -146,6 +148,9 @@ pub struct Editor {
     /// AA-30 Auto Fit: making an action active sets the current range to
     /// its keys. An app preference for every scene, not scene data.
     pub action_auto_fit: bool,
+    /// OS-11: whose onion skins show and in which 3D views. A preference
+    /// like Auto Fit.
+    pub onion_view: crate::anim::actors::onion::OnionView,
     /// Interactive Pen options, kept between Pen sessions.
     pub pen_options: crate::PenOptions,
     /// Solid Sketch options, kept between sessions (spec Q18).

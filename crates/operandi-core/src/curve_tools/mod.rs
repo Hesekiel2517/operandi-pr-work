@@ -4,6 +4,7 @@
 
 pub mod contour;
 pub mod curve_boolean;
+pub mod curve_boolean_open;
 pub mod curve_commands;
 pub mod curve_convert;
 pub mod curve_edge_pieces;
@@ -13,6 +14,7 @@ pub mod curve_ops;
 pub mod curve_pieces;
 pub(crate) mod curve_point_delete;
 pub mod curve_tool_samples;
+pub(crate) mod curve_walk;
 pub mod curves;
 pub mod edges_to_curves;
 pub mod patch;

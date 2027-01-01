@@ -64,6 +64,8 @@ const CURVE_FIELD: &str = "curve";
 
 /// Why a branch inside one stack is refused (NG-281, NG-251).
 const NO_BRANCH: &str = "A step can't read another step of the same Mesh Stack: the list can't show a branch (NG-281). Wire in another mesh item instead";
+/// Why the wire into the stack's output can't be taken away (NG-467a).
+const END_STAYS: &str = "The stack's mesh output is always wired: drag another step's mesh to it to end the stack there";
 /// Why a chain wire can't just be taken away.
 const CHAIN_STAYS: &str =
     "The chain is the stack order: wire the step somewhere else to move it, or delete the step";
@@ -136,6 +138,7 @@ impl StackPort {
 use super::stack_chains;
 pub use super::stack_chains::{StackChain, chain_key};
 use super::stack_values;
+use super::step_switch;
 
 /// One node of a stack level.
 #[derive(Clone, Debug, PartialEq)]
@@ -152,6 +155,9 @@ pub struct StackNode {
     pub enabled: bool,
     /// A step off the chain: kept, not evaluated, no chain wires (NG-462).
     pub unplugged: bool,
+    /// A step past the one the stack ends at: on the chain, not evaluated
+    /// (NG-467a).
+    pub past_end: bool,
     /// A failed step's reason (passed through).
     pub broken: Option<String>,
     /// What a tool pipe step below sets for this step ("mirrored X",
@@ -188,6 +194,7 @@ impl StackNode {
             locked: false,
             enabled: true,
             unplugged: false,
+            past_end: false,
             broken: None,
             notes: Vec::new(),
             inputs,
@@ -306,6 +313,7 @@ fn chain_node(key: &str, label: &str, role: &'static str, input: bool, output: b
         locked: true,
         enabled: true,
         unplugged: false,
+        past_end: false,
         broken: None,
         notes: Vec::new(),
         inputs: mesh(input),
@@ -334,6 +342,7 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
         ..Default::default()
     };
     let mut unplugged = Vec::new();
+    let driven = step_switch::driven_steps(e, item);
     g.nodes
         .push(chain_node(BASE, "Base Mesh", "base", false, true));
     let mut refs = Refs::default();
@@ -351,8 +360,9 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
             role: "step",
             kind: Some(op.kind.type_id().to_owned()),
             locked: false,
-            enabled: op.enabled,
+            enabled: driven.get(&op.id).copied().unwrap_or(op.enabled),
             unplugged: op.unplugged,
+            past_end: op.past_end && !op.unplugged,
             broken: match statuses.get(i) {
                 Some(OpStatus::Failed(reason)) => Some(reason.clone()),
                 _ => None,
@@ -373,7 +383,8 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
     }
     g.nodes
         .push(chain_node(RESULT, "Result", "result", true, false));
-    g.wires.push(chain_wire(&previous, RESULT));
+    let end = stack.end().map_or(BASE.to_owned(), op_key);
+    g.wires.push(chain_wire(&end, RESULT));
     g.nodes.extend(unplugged);
     // NG-288b: rig links into the steps' values, and the items driving them.
     let ops: Vec<u64> = stack.ops.iter().map(|o| o.id).collect();
@@ -478,7 +489,10 @@ fn item_node(e: &Editor, g: &StackGraph, id: u64) -> StackNode {
     let label = e
         .scene
         .item(id)
-        .map_or(format!("Item {id} (missing)"), |i| i.name.clone());
+        .map(|i| i.name.clone())
+        // Merge Meshes can link an item group.
+        .or_else(|| e.scene.group(id).map(|g| g.name.clone()))
+        .unwrap_or_else(|| format!("Item {id} (missing)"));
     StackNode::reference(
         item_key(id),
         label,
@@ -643,6 +657,7 @@ impl StackGraph {
                     "locked": n.locked,
                     "enabled": n.enabled,
                     "unplugged": n.unplugged,
+                    "past_end": n.past_end,
                     "broken": n.broken,
                     "notes": n.notes,
                     "inputs": ports(&n.inputs),
@@ -781,7 +796,7 @@ fn plug(g: &StackGraph, source: &StackNode, target: &StackNode) -> Option<Edit> 
         let op = op_id(&source.key)?;
         let position = match op_id(&target.key) {
             Some(t) => steps.iter().position(|&x| x == t)?,
-            None if target.role == "result" => steps.len(),
+            None if target.role == "result" => end_place(g),
             None => return None,
         };
         (op, position)
@@ -800,6 +815,25 @@ fn plug(g: &StackGraph, source: &StackNode, target: &StackNode) -> Option<Edit> 
             unplug_line(g.item, op, false),
         ],
     )))
+}
+
+/// The chain node wired to the stack's `mesh` output (NG-467a).
+pub fn end_node(g: &StackGraph) -> &str {
+    let last = g.wires.iter().find(|w| w.to == RESULT && w.to_port == MESH);
+    last.map_or(BASE, |w| w.from.as_str())
+}
+
+/// How many steps of the chain run: a step added at the end goes there.
+fn end_place(g: &StackGraph) -> usize {
+    let end = op_id(end_node(g));
+    let steps = chain_steps(g);
+    let at = steps.iter().position(|&s| Some(s) == end);
+    at.map_or(0, |i| i + 1)
+}
+
+/// The line that ends the stack at chain node `key` (NG-467a).
+pub fn end_line(item: u64, key: &str) -> String {
+    format!("operandi.meshStack.end item:{item} step:{key}")
 }
 
 /// A chain node's place along the chain: Base Mesh 0, the steps from 1,
@@ -836,6 +870,15 @@ fn reorder(g: &StackGraph, source: &StackNode, target: &StackNode) -> Edit {
     let (Some(from), Some(to)) = (chain_place(g, source), chain_place(g, target)) else {
         return Err(CHAIN_STAYS.into());
     };
+    // Into the stack's output: it ends there, and the order stays.
+    if target.role == "result" {
+        let lines = if end_node(g) == source.key {
+            Vec::new()
+        } else {
+            vec![end_line(g.item, &source.key)]
+        };
+        return Ok(("End Mesh Stack".into(), lines));
+    }
     let steps = chain_steps(g);
     if from < to {
         // Skipped steps come off the chain; already next: nothing.
@@ -852,7 +895,8 @@ fn reorder(g: &StackGraph, source: &StackNode, target: &StackNode) -> Edit {
 }
 
 /// Moving step `key` into the chain right below `before` (a step or
-/// Result), its old neighbours joining up; an unplugged step is plugged
+/// Result: right after the step the stack ends at, which it then ends
+/// at), its old neighbours joining up; an unplugged step is plugged
 /// in there (NG-461).
 pub fn move_before(g: &StackGraph, key: &str, before: &str) -> Edit {
     let node = g.node(key).ok_or(format!("No node {key}"))?;
@@ -867,16 +911,24 @@ pub fn move_before(g: &StackGraph, key: &str, before: &str) -> Edit {
             .iter()
             .position(|&s| s == t)
             .ok_or(format!("{before} isn't on the chain"))?,
-        None if target.role == "result" => rest.len(),
+        None if target.role == "result" => {
+            let end = end_node(g);
+            if end == key {
+                return Ok(("Move Mesh Operation".into(), Vec::new()));
+            }
+            let at = rest.iter().position(|&s| Some(s) == op_id(end));
+            at.map_or(0, |i| i + 1)
+        }
         None => return Err(CHAIN_STAYS.into()),
     };
-    Ok((
-        "Move Mesh Operation".into(),
-        vec![format!(
-            "item.parent item:{} position:{position}",
-            op_ref(g.item, op)
-        )],
-    ))
+    let mut lines = vec![format!(
+        "item.parent item:{} position:{position}",
+        op_ref(g.item, op)
+    )];
+    if target.role == "result" && g.nodes.iter().any(|n| n.past_end) {
+        lines.push(end_line(g.item, key));
+    }
+    Ok(("Move Mesh Operation".into(), lines))
 }
 
 /// The ids wired into step `target`'s item field `field`.
@@ -934,6 +986,7 @@ pub fn disconnect(g: &StackGraph, from: Option<&str>, to: &str) -> Edit {
                 "Unplug Mesh Operation".into(),
                 vec![unplug_line(g.item, op, true)],
             )),
+            None if to_node == RESULT => Err(END_STAYS.into()),
             None => Err(CHAIN_STAYS.into()),
         };
     }

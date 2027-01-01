@@ -92,11 +92,12 @@ Big arrays live in `scene.bin`. The JSON gives each as
 | `samples` | Samples per pixel the user asked for. |
 | `colour_space` | The working space (`lin_rec709`). Write pictures in it. |
 | `outputs` | The pictures to write, `combined` first ([Outputs](#outputs)). |
-| `transparent_film` | The background leaves alpha 0 (it still lights the scene). |
+| `transparent_film` | The background leaves alpha 0 (it still lights the scene). The user can set it while your renderer is picked once the renderer lists `"transparent_background"` in [`uses`](renderers.md). |
 | `time_limit_seconds` | Stop after this long and keep what you have; 0 is none. |
 | `motion_blur` | Shutter open and close in frames, or `null` (always `null` for now). |
 | `ray_depths` | `diffuse`, `glossy`, `transmission`, `volume`, `total`: hints from the Render item. |
 | `denoise`, `adaptive_threshold`, `max_radiance` | Hints: whether Cycles would denoise, its noise threshold (0 off) and its indirect clamp (0 off). |
+| `renderer_displacement` | True when the receiving renderer asked to apply displacement itself. False leaves displacement to Operandi. Older snapshots lack this flag. |
 | `renderer_settings` | Optional. The chosen renderer's own settings the user changed, key to value (`true`, a number or text), as the renderer declared them ([Renderer settings](renderers.md#renderer-settings)). Absent when there are none; settings left out are at the renderer's defaults. |
 
 ## camera
@@ -141,6 +142,7 @@ for the keys it shares with this list (see
 | `light_group` | The light's own pass name, if any. |
 | `links` | Light linking, or absent: `mode` (`include` or `exclude`) and `items` (item ids). |
 | `mesh` | Cylinder and mesh lights: the `meshes` index of the glowing surface. That mesh already carries the light as its material's emission: use the mesh or the light, not both. |
+| `user_channels` | The light's [user channels](forms-and-keys.md#rows-that-add-their-channel) by name, or absent without any: a number, a list with one number for each component (a colour is linear `[r, g, b]`), or text. Keys and links are already applied. |
 
 ## world
 
@@ -158,7 +160,7 @@ Each layer:
 | `sky` | `sky` only: `toward_sun` (unit), `sun_size` (radians, 0 no disc), `ground_albedo`, `aerosol`. |
 | `visibility` | Seen by `[camera, diffuse, reflection, refraction]` rays. |
 | `opacity` | The layer blends over black by this. |
-| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong` or `mirror_ball`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
+| `textures` | Texture layers over it, bottom first: `kind` (`image` or `constant`), `image` (path) or `colour`, `projection` (`latlong`, `mirror_ball` or `angular_map`), `to_image` (row-major 3×3 from world direction to the image's frame: +Y its pole, longitude 0 toward +Z), `opacity`, `blend` (`blend`, `add`, `multiply`, ...), `invert`. |
 
 The colour at height `s` (the sine of the elevation, −1 straight down
 to 1 straight up), before textures:
@@ -192,7 +194,15 @@ two meshes with the same `id`.
 | `object_id` | 1-based, the same for every piece of one item. |
 | `segment_color` | The Segment output's colour for this piece. |
 
-Subdivision surfaces, displacement, deformers and the Mesh Stack are
+A renderer that declares `"renderer_displacement": true` in its [helper list](renderers.md)
+gets evaluated meshes before displacement, including the usual subdivision,
+deformers and Mesh Stack. Read the height input from the material document.
+The renderer handles all displacement, including any unsupported inputs it must
+report. Check that `render.renderer_displacement` is true before using this path,
+since older hosts ignore the request. This applies to final renders, Preview
+and the renderer selected in each viewport separately.
+
+By default, subdivision surfaces, displacement, deformers and the Mesh Stack are
 already in the triangles. A displaced surface arrives split and moved, cut
 as finely as Settings > Geometry says for the picture it is for (a live
 view's is cut the same wherever its camera is). (A later version may send
@@ -214,11 +224,21 @@ Curves (hair, strands) aren't in version 1 yet.
 |---|---|
 | `id` | `m0`, `m1`, ...: unique in the snapshot. |
 | `name` | The material's name. |
+| `light_links` | Optional Shader light linking. `mode` is `include` or `exclude`. The `items` array holds item IDs to match against each light's `id`. |
 | `materialx` | `materials/<id>.mtlx`, or `null` for the studio clay (untouched polygons). |
 | `openpbr` | A flat OpenPBR form: parameter name to a value. |
+| `shader` | Optional. The kit's own [Shading Model](materials.md#a-shading-model-of-your-own) on this material: its `kind`, `version` and `values`, with defaults for any the scene doesn't have. `openpbr` then has every OpenPBR input as the Material sets it, also those the Principled form leaves out. `mixed: true` means another Material layer is blended with it: `openpbr` is then the usual form of the blend. `materialx` and `network` stay the Principled form. |
 | `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, or bump): the MaterialX document has the whole material. |
 | `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay. A part MaterialX has no node for is a picture Operandi baked (Occlusion, Gabor Noise, Stitch Holes) or one flat value, which `network_notes` names. |
 | `network_notes` | Optional. What `network` leaves out, as text; when `network` is absent, why. |
+
+The Shader Tree has already resolved masks and inheritance for each
+surface. A light can illuminate the surface when **both** the light's
+`links` permit the mesh item and the material's `light_links` permit the
+light. An absent rule places no restriction. An empty include group allows
+no lights and an empty exclude group allows all lights. The material rule
+selects receivers only. Keep shadow casting independent of this rule.
+Older kits may ignore the optional field.
 
 A renderer may use any of the three forms. The MaterialX document is the one
 Operandi itself keeps for the material: it uses Operandi's own

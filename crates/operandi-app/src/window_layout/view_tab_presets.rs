@@ -130,6 +130,7 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.lights = f.lights;
             t.cameras = f.cameras;
             t.locators = f.locators;
+            t.onion_skins = f.onion_skins;
             t.meshes = f.meshes;
             t.grid = f.grid;
             t.backdrops = f.backdrops;
@@ -170,7 +171,10 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.uv_seams = f.uv_seams;
             t.weights = f.weights;
             t.distortion = f.distortion;
+            t.checker = f.checker;
+            t.checker_picture = f.checker_picture;
             t.edge_weights = f.edge_weights;
+            t.morph_cage = f.morph_cage;
             t.show_vertices = f.show_vertices;
             t.independent_point_size = f.independent_point_size;
             t.point_size = f.point_size;

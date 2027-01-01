@@ -106,14 +106,6 @@ impl ShadingFilter {
 /// in the panel's vertical strip, after the layer's own tab; #140).
 pub(crate) const LOCATOR_TAB: &str = "Texture Locator";
 
-/// A texture layer's Properties sub-tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum LayerTab {
-    #[default]
-    Layer,
-    TextureLocator,
-}
-
 /// A row of the Shader Tree list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ShaderKey {
@@ -254,7 +246,6 @@ pub(crate) struct ShadingPanel {
     /// The open Rename Material… dialog (#299).
     pub(crate) rename_material:
         Option<crate::materials::material_rename_dialog::RenameMaterialDialog>,
-    pub(crate) layer_tab: LayerTab,
     /// Selected rows, in click order.
     pub(crate) selected: Vec<NodeId>,
     pub(crate) anchor: Option<NodeId>,
@@ -265,6 +256,8 @@ pub(crate) struct ShadingPanel {
     pub(crate) render_selected: bool,
     /// The undo gesture of a Render item field drag (one step per drag).
     pub(crate) render_gesture: Option<u64>,
+    /// The last edit of the linked Frame Width and Height.
+    pub(crate) frame_link: Option<crate::render::frame_size_link::LinkedEdit>,
     /// Expanded section rows (Lights, Environments).
     pub(crate) open_sections: BTreeSet<&'static str>,
     /// The selected Environment or Environment Material row (ENV §7); a
@@ -514,6 +507,7 @@ pub(crate) use menus::effect_cell_text;
 
 mod channel_rows;
 mod gang;
+mod kit_shading;
 mod locator_rows;
 mod multi_layer;
 

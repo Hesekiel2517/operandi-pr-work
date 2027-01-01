@@ -51,6 +51,10 @@ pub(crate) mod dynamic;
 pub(crate) mod key;
 #[path = "form_editor_link.rs"]
 pub(crate) mod link;
+#[path = "form_editor_macro.rs"]
+mod macro_slot;
+#[path = "form_editor_script.rs"]
+mod script;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
@@ -1155,6 +1159,52 @@ impl Operandi {
         });
     }
 
+    /// A setting that holds a command line (#2777): its name above a box
+    /// as wide as the Inspector, which wraps to show the whole line. Set
+    /// as [`Self::form_text_field`] is.
+    fn form_command_field(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        form: &str,
+        index: Option<usize>,
+        attr: &str,
+        current: &str,
+    ) {
+        let key = (form.to_owned(), index, attr.to_owned());
+        if let Some(line) = self.command_draft(ui, label, &key, current)
+            && line != current
+        {
+            self.form_set(form, index, attr, &line);
+        }
+    }
+
+    /// The command box for draft `key`: what was typed, once it is
+    /// accepted. Esc drops it (UIC-51).
+    fn command_draft(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        key: &(String, Option<usize>, String),
+        current: &str,
+    ) -> Option<String> {
+        ui.label(label);
+        let drafts = &mut self.form_editor.drafts;
+        let mut text = drafts.get(key).cloned().unwrap_or_else(|| current.into());
+        let width = ui.available_width();
+        let r = crate::controls::field_edit::add_command_line(ui, &mut text, "Command line", width);
+        crate::numeric_tab::register(ui, &r, None);
+        if r.changed() {
+            drafts.insert(key.clone(), text.clone());
+        }
+        self.form_editor.rects.insert(label.to_owned(), r.rect);
+        if !r.lost_focus() {
+            return None;
+        }
+        self.form_editor.drafts.remove(key);
+        crate::numeric_tab::accepted(&r).then_some(text)
+    }
+
     fn form_set(&mut self, form: &str, index: Option<usize>, attr: &str, value: &str) {
         let index = index.map(|i| format!(" index:{i}")).unwrap_or_default();
         self.execute(&format!(
@@ -1197,7 +1247,7 @@ impl Operandi {
 
     /// The tool bar's button looks in this layout (the maintainer,
     /// 2026-11-30; TMB-03, TMB-11): Compact's and Collapsed's, each Icons
-    /// only, Icons + Text or Text only. They belong to the layout, not to
+    /// only, Icons + Text or Text only, and Same as Open for Collapsed. They belong to the layout, not to
     /// a form, so every tab's form shows the same pair; picking one runs
     /// `operandi.toolbox.buttons` (UIC-225: a UI command) like a key or a
     /// script would.
@@ -1216,7 +1266,7 @@ impl Operandi {
                 ComboBox::from_id_salt(("form-editor-bar-buttons", mode.label()))
                     .selected_text(now.label())
                     .show_ui(ui, |ui| {
-                        for look in BarButtons::ALL {
+                        for &look in BarButtons::choices(mode) {
                             if ui.selectable_label(look == now, look.label()).clicked() {
                                 picked = Some(look);
                             }
@@ -1224,8 +1274,13 @@ impl Operandi {
                     })
                     .response
                     .on_hover_text(format!(
-                        "The {} tool bar's buttons in this layout: the icon, the icon and the name, or the name",
-                        mode.label()
+                        "The {} tool bar's buttons in this layout: the icon, the icon and the name, or the name{}",
+                        mode.label(),
+                        if mode == ToolbarMode::Collapsed {
+                            ", one tool to a row, or the same rows as Open"
+                        } else {
+                            ""
+                        }
                     ));
                 if let Some(look) = picked
                     && look != now

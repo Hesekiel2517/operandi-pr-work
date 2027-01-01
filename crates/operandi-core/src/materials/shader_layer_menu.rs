@@ -370,12 +370,9 @@ impl Scene {
         for root in roots {
             let clip = self.copy_shader_layers(&[root]);
             let node = self.shader_tree.get(root).expect("listed");
-            let parent = node.parent;
-            let index = self
-                .shader_tree
-                .children(parent)
-                .position(|n| n.id == root)
-                .expect("a child of its parent");
+            // A nested mask's copy goes above the layer it masks.
+            let crate::shader_tree::Drop { parent, index } =
+                self.shader_tree.place_above(root).expect("listed");
             let library = node.extras.library;
             let copies = self.paste_shader_copies(next, &clip, parent, index)?;
             // Duplicating a Library item makes another Library item.
@@ -403,12 +400,8 @@ impl Scene {
         }
         let (parent, index) = match selected.and_then(|id| self.shader_tree.get(id)) {
             Some(n) => {
-                let index = self
-                    .shader_tree
-                    .children(n.parent)
-                    .position(|x| x.id == n.id)
-                    .expect("a child of its parent");
-                (n.parent, index)
+                let d = self.shader_tree.place_above(n.id).expect("listed");
+                (d.parent, d.index)
             }
             None => {
                 let d = self

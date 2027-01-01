@@ -24,14 +24,37 @@ watching.
 -   `gpu/screen_reflections.rs` captures the opaque color and depth for
   optional screen-space reflections. The material shader uses these
   samples for visible hits, and the snapshot yields to mesh residency.
+- `checker_picture.rs`: the pictures the UV Checker can show, ours and any
+  file; `gpu/checker_pictures.rs` and `gpu/checker_pictures.wgsl` keep them
+  on the card.
 - `gpu/view_colour.rs` and `gpu/view_colour.wgsl`: each Advanced view's
   Color Space (sRGB, Linear, OCIO). OCIO's display transform is baked once
   with the `ocio` crate into a table in the scene group; it is optional
   shading, so it yields to mesh residency like the snapshot above.
-- `gpu/wire_marks.rs`: selected polygons in a Wireframe view, as dots
+- `gpu/point_values.rs` and `gpu/point_values.wgsl`: one value per mesh
+  point in a list of its own, which corners look up by their point's number
+  (the falloff's shading, and the weight map being edited:
+  `gpu_scene/looked_up_weights.rs`), and a second list with a colour per point
+  (the Vertex Map style: `gpu_scene/looked_up_colours.rs`), and a third with
+  a colour per polygon (UV distortion on the mesh being edited:
+  `gpu_scene/looked_up_distortion.rs`). A display that only colours the mesh
+  by its points or polygons belongs here, so a change sends the list and
+  builds nothing.
+- `gpu/selection_dots.rs`: selected polygons as dots over their own
+  surface: the marks in the corners, the pattern and its colours
+- `gpu/wire_marks.rs`: the same dots in a Wireframe view, which draws no
+  surface
+- `gpu/picked_wire.rs` and `gpu_scene/picked_strokes.rs`: a big edited
+  mesh's selected polygons' outlines, drawn from the wire's own strokes,
+  each of which says which of its polygons are selected. A changed selection
+  must rewrite the polygons across the changed ones' sides too, since either
+  of the two may hold the stroke
 - `subd_gpu.rs`: subdivision drawn as patches
   ([SUBD_GPU_DESIGN.md](../../../../docs/SUBD_GPU_DESIGN.md)).
 - `material_gpu.rs`: image layers per pixel, from the shader tree's WGSL.
+  `gpu_scene/picture_reads.rs` says which reads take a picture's plain
+  numbers (roughness, masks, normal maps) and which its colours.
+  `picture_stacks.rs` holds the pictures on the card, stacked by size.
 - `gpu_arena.rs`, `gpu_chunks.rs`, `gpu_memory.rs`: packing small items,
   splitting big buffers, and the graphics memory watch. Under pressure
   `budget_depth.rs` reads one coarse level of each viewport's depth
@@ -55,10 +78,19 @@ watching.
   per-style colour formula is there.
 - `environment_gpu.rs`, `backdrop_gpu.rs`, `grid.rs` (+ `grid.wgsl`),
   `matcap.rs`, `item_outline_gpu.rs`, `outline.rs`.
+- `onion_gpu.rs`: onion skins (`anim/onion_view.rs`), see-through copies
+  drawn over the scene through the item-kind hook.
 - `splat_*.rs`, `volume_*.rs`, `item_kinds_gpu.rs`: non-mesh items, read
   in the background. `volume_scene_lights.rs` lights VDB Volumes with the
-  Advanced view's light table and shadow maps (Use Scene Lights).
+  Advanced view's light table and shadow maps (Use Scene Lights), through
+  pipelines of its own, and `volume_scene_grid.rs` keeps the smoke's shadow
+  toward each of those lights.
+- `kit_raymarch_gpu.rs`: the ray marched surfaces (`sdf` entries) of kit
+  item drawings, from the kit's own WGSL (tests in
+  `kits/kit_item_draw/tests/surface_tests.rs`).
 - `storm_gpu.rs`: Storm and Cycles pictures in a view. Storm supplies depth and Cycles uses raster depth.
+- `reuse_light.rs` + `.wgsl`: moves the live Cycles view's last clean
+  picture along with the camera, by each pixel's distance.
 - `frame_stats.rs`: Window > Frame Time and scripted timing.
 
 ## Testing
@@ -109,7 +141,8 @@ volume draw tests. The `gpu_chunks` tests are among the slowest.
   has more than `STYLES_MOST` styles, 40-byte records drawn as six-corner
   instances (`vs_stroke*`). Such an item has no
   `edge_ranges`, so an edit builds it again. The picture must match the
-  six-corner wire exactly (`wire_kept_per_stroke_makes_the_same_pictures`).
+  six-corner wire exactly, selected outlines to a rounding step
+  (`wire_kept_per_stroke_makes_the_same_pictures`).
 - **An edit keeps a big mesh's clusters** (gpu_scene.rs
   `ItemGeometry::keep_clusters`). The clusters the rewritten blocks fall
   in are measured again (`FillCull::remeasure`, `WireCull::remeasure`),

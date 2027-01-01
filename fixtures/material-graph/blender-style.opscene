@@ -1,0 +1,724 @@
+{
+  "format": "Operandi",
+  "version": 65,
+  "scene": {
+    "items": [
+      {
+        "id": 1,
+        "name": "Mesh",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [
+            [
+              -1.0,
+              -1.0,
+              -1.0
+            ],
+            [
+              1.0,
+              -1.0,
+              -1.0
+            ],
+            [
+              1.0,
+              1.0,
+              -1.0
+            ],
+            [
+              -1.0,
+              1.0,
+              -1.0
+            ],
+            [
+              -1.0,
+              -1.0,
+              1.0
+            ],
+            [
+              1.0,
+              -1.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0,
+              1.0
+            ],
+            [
+              -1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "faces": [
+            {
+              "vertices": [
+                0,
+                3,
+                2,
+                1
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                4,
+                7,
+                3
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                1,
+                2,
+                6,
+                5
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                1,
+                5,
+                4
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                3,
+                7,
+                6,
+                2
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            }
+          ],
+          "uv_maps": {
+            "Texture": [
+              [
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  1.0,
+                  0.5
+                ],
+                [
+                  0.6666666666666666,
+                  0.5
+                ],
+                [
+                  0.6666666666666666,
+                  0.0
+                ]
+              ],
+              [
+                [
+                  0.6666666666666666,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.5
+                ],
+                [
+                  1.0,
+                  1.0
+                ],
+                [
+                  0.6666666666666666,
+                  1.0
+                ]
+              ],
+              [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.3333333333333333,
+                  0.0
+                ],
+                [
+                  0.3333333333333333,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.5
+                ]
+              ],
+              [
+                [
+                  0.3333333333333333,
+                  0.5
+                ],
+                [
+                  0.3333333333333333,
+                  1.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  0.0,
+                  0.5
+                ]
+              ],
+              [
+                [
+                  0.3333333333333333,
+                  0.0
+                ],
+                [
+                  0.6666666666666666,
+                  0.0
+                ],
+                [
+                  0.6666666666666666,
+                  0.5
+                ],
+                [
+                  0.3333333333333333,
+                  0.5
+                ]
+              ],
+              [
+                [
+                  0.3333333333333333,
+                  1.0
+                ],
+                [
+                  0.3333333333333333,
+                  0.5
+                ],
+                [
+                  0.6666666666666666,
+                  0.5
+                ],
+                [
+                  0.6666666666666666,
+                  1.0
+                ]
+              ]
+            ]
+          }
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null
+      }
+    ],
+    "next_id": 2,
+    "selection": {
+      "item": 1,
+      "mode": "Polygon",
+      "vertices": [],
+      "edges": [],
+      "faces": []
+    },
+    "workplane": {
+      "fixed": false,
+      "plane": 0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "import_source": null,
+    "shader_tree": {
+      "nodes": [
+        {
+          "id": 1,
+          "parent": null,
+          "name": "Alpha Output",
+          "layer": {
+            "enable": true,
+            "invert": false,
+            "blend": "Normal",
+            "opacity": 1.0
+          },
+          "kind": {
+            "RenderOutput": "Alpha"
+          }
+        },
+        {
+          "id": 2,
+          "parent": null,
+          "name": "Final Color Output",
+          "layer": {
+            "enable": true,
+            "invert": false,
+            "blend": "Normal",
+            "opacity": 1.0
+          },
+          "kind": {
+            "RenderOutput": "FinalColor"
+          }
+        },
+        {
+          "id": 3,
+          "parent": null,
+          "name": "Base Shader",
+          "layer": {
+            "enable": true,
+            "invert": false,
+            "blend": "Normal",
+            "opacity": 1.0
+          },
+          "kind": {
+            "Shader": {
+              "effect": "FullShading",
+              "gl_display": true,
+              "cast_shadows": true,
+              "receive_shadows": true,
+              "visible_to_camera": true,
+              "visible_to_indirect": true,
+              "visible_to_reflection": true,
+              "visible_to_refraction": true,
+              "alpha_type": "Opacity",
+              "alpha_value": 1.0
+            }
+          }
+        },
+        {
+          "id": 5,
+          "parent": null,
+          "name": "Noise Ramp",
+          "layer": {
+            "enable": true,
+            "invert": false,
+            "blend": "Normal",
+            "opacity": 1.0
+          },
+          "kind": {
+            "NodeMaterial": {
+              "graph": 1
+            }
+          }
+        },
+        {
+          "id": 4,
+          "parent": null,
+          "name": "Base Material",
+          "layer": {
+            "enable": true,
+            "invert": false,
+            "blend": "Normal",
+            "opacity": 1.0
+          },
+          "kind": {
+            "Material": {
+              "shading_model": "Principled",
+              "gl_display": true,
+              "diffuse_color": [
+                0.6,
+                0.6,
+                0.6
+              ],
+              "diffuse_amount": 0.8,
+              "diffuse_roughness": 0.0,
+              "specular_color": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "specular_amount": 0.5,
+              "fresnel": 1.0,
+              "roughness": 0.4,
+              "anisotropy": 0.0,
+              "match_specular": true,
+              "reflection_color": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "reflection_amount": 0.0,
+              "reflection_fresnel": 0.0,
+              "clearcoat_amount": 0.0,
+              "clearcoat_roughness": 0.0,
+              "clearcoat_bump": 1.0,
+              "metallic": 0.0,
+              "sheen": 0.0,
+              "sheen_tint": 0.0,
+              "specular_tint": 0.0,
+              "flatness": 0.0,
+              "transparent_color": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "transparent_amount": 0.0,
+              "refractive_index": 1.0,
+              "refraction_roughness": 0.0,
+              "absorption_distance": 0.0,
+              "dissolve": 0.0,
+              "subsurface_color": [
+                0.8,
+                0.8,
+                0.8
+              ],
+              "subsurface_amount": 0.0,
+              "subsurface_distance": 0.005,
+              "luminous_color": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "luminous_intensity": 0.0,
+              "bump_amplitude": 0.005,
+              "displacement_distance": 0.02,
+              "smoothing": 1.0,
+              "smoothing_angle": 40.0,
+              "double_sided": false,
+              "openpbr": {
+                "coat_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "coat_ior": 1.6,
+                "coat_darkening": 1.0,
+                "coat_roughness_anisotropy": 0.0,
+                "fuzz_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "fuzz_roughness": 0.5,
+                "thin_film_weight": 0.0,
+                "thin_film_thickness": 0.5,
+                "thin_film_ior": 1.4,
+                "dispersion_abbe_number": 20.0,
+                "transmission_scatter": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "transmission_scatter_anisotropy": 0.0,
+                "thin_walled": false,
+                "subsurface_albedo": [
+                  0.8,
+                  0.8,
+                  0.8
+                ],
+                "subsurface_uses_diffuse": false
+              }
+            }
+          }
+        }
+      ],
+      "next_id": 6,
+      "node_graphs": {
+        "format_version": 1,
+        "graphs": [
+          {
+            "id": 1,
+            "material": {
+              "name": "Noise Ramp",
+              "output": "Material Output",
+              "nodes": [
+                {
+                  "name": "Noise Texture",
+                  "type": "ShaderNodeTexNoise",
+                  "props": {
+                    "noise_dimensions": "3D",
+                    "noise_type": "FBM",
+                    "normalize": true
+                  },
+                  "inputs": {
+                    "Detail": {
+                      "type": "VALUE",
+                      "value": 3.0
+                    },
+                    "Distortion": {
+                      "type": "VALUE",
+                      "value": 0.0
+                    },
+                    "Lacunarity": {
+                      "type": "VALUE",
+                      "value": 2.0
+                    },
+                    "Roughness": {
+                      "type": "VALUE",
+                      "value": 0.5
+                    },
+                    "Scale": {
+                      "type": "VALUE",
+                      "value": 4.0
+                    }
+                  },
+                  "location": [
+                    -600,
+                    0
+                  ]
+                },
+                {
+                  "name": "Color Ramp",
+                  "type": "ShaderNodeValToRGB",
+                  "props": {
+                    "ramp": {
+                      "elements": [
+                        [
+                          0.3,
+                          [
+                            0.05,
+                            0.1,
+                            0.6,
+                            1.0
+                          ]
+                        ],
+                        [
+                          0.7,
+                          [
+                            0.9,
+                            0.6,
+                            0.1,
+                            1.0
+                          ]
+                        ]
+                      ],
+                      "interpolation": "LINEAR"
+                    }
+                  },
+                  "inputs": {},
+                  "location": [
+                    -350,
+                    0
+                  ]
+                },
+                {
+                  "name": "Mix",
+                  "type": "ShaderNodeMix",
+                  "props": {
+                    "blend_type": "MULTIPLY",
+                    "clamp_factor": true,
+                    "clamp_result": false,
+                    "data_type": "RGBA"
+                  },
+                  "inputs": {
+                    "B_Color": {
+                      "type": "RGBA",
+                      "value": [
+                        1.0,
+                        1.0,
+                        1.0,
+                        1.0
+                      ]
+                    },
+                    "Factor_Float": {
+                      "type": "VALUE",
+                      "value": 1.0
+                    }
+                  },
+                  "location": [
+                    -150,
+                    0
+                  ]
+                },
+                {
+                  "name": "Principled BSDF",
+                  "type": "ShaderNodeBsdfPrincipled",
+                  "props": {
+                    "distribution": "MULTI_GGX",
+                    "subsurface_method": "RANDOM_WALK"
+                  },
+                  "inputs": {
+                    "IOR": {
+                      "type": "VALUE",
+                      "value": 1.5
+                    },
+                    "Metallic": {
+                      "type": "VALUE",
+                      "value": 0.0
+                    },
+                    "Roughness": {
+                      "type": "VALUE",
+                      "value": 0.45
+                    }
+                  },
+                  "location": [
+                    100,
+                    0
+                  ]
+                },
+                {
+                  "name": "Material Output",
+                  "type": "ShaderNodeOutputMaterial",
+                  "props": {
+                    "target": "ALL"
+                  },
+                  "inputs": {},
+                  "location": [
+                    400,
+                    0
+                  ]
+                }
+              ],
+              "links": [
+                {
+                  "from": [
+                    "Noise Texture",
+                    "Fac"
+                  ],
+                  "to": [
+                    "Color Ramp",
+                    "Fac"
+                  ]
+                },
+                {
+                  "from": [
+                    "Color Ramp",
+                    "Color"
+                  ],
+                  "to": [
+                    "Mix",
+                    "A",
+                    "A_Color"
+                  ]
+                },
+                {
+                  "from": [
+                    "Mix",
+                    "Result",
+                    "Result_Color"
+                  ],
+                  "to": [
+                    "Principled BSDF",
+                    "Base Color"
+                  ]
+                },
+                {
+                  "from": [
+                    "Principled BSDF",
+                    "BSDF"
+                  ],
+                  "to": [
+                    "Material Output",
+                    "Surface"
+                  ]
+                }
+              ],
+              "exposed": [
+                {
+                  "name": "Tint",
+                  "to": [
+                    "Mix",
+                    "B",
+                    "B_Color"
+                  ],
+                  "type": "RGBA",
+                  "default": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "min": null,
+                  "max": null
+                },
+                {
+                  "name": "Roughness",
+                  "to": [
+                    "Principled BSDF",
+                    "Roughness"
+                  ],
+                  "type": "VALUE",
+                  "default": 0.45,
+                  "min": 0.0,
+                  "max": 1.0
+                }
+              ]
+            },
+            "source": {
+              "app": "hand-written",
+              "file": "noise_ramp.json"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "material_graphs": {
+    "graphs": [
+      {
+        "name": "Default",
+        "placed": true,
+        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_node_material name=\"node_material\" type=\"color3\">\n    <input name=\"layer\" type=\"string\" value=\"5\" />\n    <input name=\"graph\" type=\"string\" value=\"1\" />\n    <input name=\"coverage\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"values\" type=\"string\" value=\"{&quot;Roughness&quot;:[0.45],&quot;Tint&quot;:[1.0,1.0,1.0]}\" />\n    <input name=\"driver_names\" type=\"string\" value=\"[]\" />\n  </operandi_node_material>\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.6, 0.6, 0.6\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.4, 0.4, 0.4\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Default\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
+      }
+    ],
+    "bindings": [
+      {
+        "item": 1,
+        "graph": 0
+      }
+    ]
+  }
+}

@@ -37,13 +37,17 @@ one view at a time, UV or 3D, and their handles show only there.
 
 A mesh without a UV map is always edited in 3D.
 
+To turn UVs with **Rotate**, drag round its ring, or drag left or right
+anywhere else in the UV view: right turns them clockwise, left the other way.
+The straight drag is slower, for small turns. Hold **Ctrl** for angle steps.
+
 ## Box Transform
 
 The rotation pivot starts at the center of the selected UVs' box each time
 you activate **Box Transform**. Drag the cyan pivot cross to place it anywhere
-you need for the current session. Selected UV polygons have a translucent
-fill so you can see the pivot and the texture underneath. You can lower
-the fill further in Preferences > Selection > **Selection Fill Opacity**.
+you need for the current session. Selected UV polygons are covered by a fine pattern of dots
+so you can see the pivot and the texture underneath. You can make the dots
+fainter in Preferences > Selection > **Selection Fill Opacity**.
 
 ## Falloffs in the UV view
 
@@ -55,8 +59,8 @@ drag to put the falloff back.
 
 ## Bend in the UV view
 
-**Bend** shows the same handles in the UV view as in a 3D view, lying
-flat: drag the blue ring to bend (hold **Ctrl** for angle steps), drag the
+Press **Control+E** with the pointer over the UV view to start **Bend**. It shows the same handles in the UV view as in a 3D view, lying
+flat: drag the blue ring left or right to bend (hold **Ctrl** for angle steps), drag the
 cross at the end of the spine to change its length and direction (**Ctrl**
 keeps it on U or V), or press anywhere else to move the bend's center
 there.

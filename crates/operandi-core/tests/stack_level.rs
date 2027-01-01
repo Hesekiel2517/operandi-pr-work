@@ -126,7 +126,8 @@ fn ng280_rewiring_the_chain_reorders_the_stack_in_one_undo_step() {
     );
     assert_eq!(op_ids(&e, id), [ops[2], ops[0], ops[1]]);
     assert_eq!(e.history.undo.len(), undo + 1, "one undo step");
-    // Forward, past A: A is skipped and comes off the chain (NG-462).
+    // Into the stack's output: it ends at C, and the order and the wires
+    // stay (NG-467a).
     ok(
         &mut e,
         &format!(
@@ -134,7 +135,7 @@ fn ng280_rewiring_the_chain_reorders_the_stack_in_one_undo_step() {
             ops[2]
         ),
     );
-    let unplugged: Vec<bool> = e
+    let past_end: Vec<bool> = e
         .scene
         .item(id)
         .unwrap()
@@ -143,10 +144,10 @@ fn ng280_rewiring_the_chain_reorders_the_stack_in_one_undo_step() {
         .unwrap()
         .ops
         .iter()
-        .map(|o| o.unplugged)
+        .map(|o| o.past_end)
         .collect();
     assert_eq!(op_ids(&e, id), [ops[2], ops[0], ops[1]]);
-    assert_eq!(unplugged, [false, true, true]);
+    assert_eq!(past_end, [false, true, true]);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(op_ids(&e, id), [ops[2], ops[0], ops[1]]);
     // Result's chain wire can't just be cut (a step's unplugs it, NG-462).
@@ -154,7 +155,7 @@ fn ng280_rewiring_the_chain_reorders_the_stack_in_one_undo_step() {
         &mut e,
         &format!("operandi.graph.disconnect level:{level} to:result.mesh"),
     );
-    assert!(err.contains("stack order"), "{err}");
+    assert!(err.contains("always wired"), "{err}");
 }
 
 #[test]

@@ -17,7 +17,7 @@ Material bodies belong to a Dynamics Solver, like [rigid bodies](rigid-body-phys
    - **Make Soil** for damp earth that holds together.
    - **Make Slurry** for a thick liquid such as mud or honey.
    - **Make Liquid** for water that keeps its volume and splashes.
-   - **Make Jelly** for an elastic solid such as jelly, rubber or foam: it wobbles, bounces and springs back to its shape.
+   - **Make Jelly** for an elastic solid such as jelly, rubber or foam: it wobbles, bounces and springs back to its shape. With **Melts** on it can be wax or metal that melts in a fire.
 
    The scene gets a Dynamics Solver if it has none, and the mesh gets a **Material Body** tab.
 3. Make the things it should land on **Colliders**, or Dynamic bodies.
@@ -67,6 +67,16 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
 - **Viscosity** (slurry): how thick it is, in Pa·s. A liquid's own Viscosity is under Behaviour.
 
+**Melting** (sand, snow, soil and jelly, with the MLS method). With **Melts** on, the material softens and flows when it gets hot and sets again in its new shape when it cools: wax that drips from a candle flame, chocolate that runs in the sun, a metal bar that sags in a fire.
+- Each point has a temperature, in kelvin above the air, the same scale as a [smoke or fire's](smoke-and-fire.md) temperature. It starts at the body's **temperature** value (under Values; 0 when it has none), so a body can start hot, or a [rule](simulation-rules.md) can heat part of it.
+- **Melting Point**: the temperature, in kelvin above the air, where the material is half molten.
+- **Softening Range**: how many kelvin it takes to go from solid to fully molten. Wide makes it soften slowly, like butter; 0 melts it at once, like ice.
+- **Melt Viscosity**: how thick the melt is, in Pa·s. Wax is about 0.01, honey 10.
+- **Heat Exchange**: how fast a point takes on the temperature around it, per second. Touching a body with a **Temperature** (on its Physics tab) that is the body's; inside a fire or hot smoke it is the hottest one there; elsewhere the air cools it back toward 0.
+- **Heat Conduction**: how fast heat spreads from point to point inside the material, per second.
+
+While a point is molten it forgets its shape and flows; once it is solid again it holds the shape it has then. Melts off forgets these settings (undo brings them back). The **temperature** value can be read in rules as `@temperature`, for example to colour hot points.
+
 **Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
 **Behaviour**. Rows that don't apply to the type are greyed, and hovering tells you why.
@@ -78,6 +88,8 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time. A thin sheet, such as a splash's crown, feels it only at its edge, which rolls back into a rim; its flat middle is left as it is.
 - **Viscosity** (Liquid), in Pa·s: how thick the liquid is. Thick liquid flows slowly, folds and coils as it lands, and keeps turning as a whole; with **Sticky Walls** it also clings to what it runs over. Water is 0.001, maple syrup about 0.2, honey 2 to 10; 0 (the default) is none. The solve has no step limit, so even very thick liquid doesn't need more steps.
 - **Density** (Liquid), in kg/m³: how heavy the liquid is, 1000 (water) by default. Viscosity slows a liquid by itself over the density, so the same Viscosity holds a heavier liquid back less; surface tension pulls a heavier liquid less, and bodies float higher in it. Syrup is about 1330.
+- **Separation** (Liquid), in seconds: how readily parts of the liquid whose particles carry different `density` values (set by a [rule](simulation-rules.md)) unmix. Each particle drifts through the mix around it, a lighter one up and a heavier one down, faster the more it differs, so oil stirred into water rises out of it again and lies on top with a clean line. 0.1 unmixes oil and water in a second or two; 0 (the default) keeps the parts mixed where they were stirred, like milk in coffee.
+- **Interface Tension** (Liquid), in N/m: where parts of different density meet, pulls the border between them smooth and round, as Surface Tension does at the liquid's surface: a blob of one part in the other rounds up and drops of it merge. Oil on water is about 0.03; 0 is none. Like Surface Tension it matters at small scales and makes steps smaller.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Max Substeps** (Liquid, 4 by default): the most steps the solver takes per frame, however fast the liquid moves, from 1 to 64. Fewer is faster; more follows fast splashes more finely.
 - **CFL Number** (Liquid, 4 by default): fast liquid takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Liquids from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make them about twice as fast.
@@ -136,4 +148,5 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 - While a Dynamic body is near, material with Push Bodies takes at least 20 steps a frame (at 24 frames per second) and runs on the CPU, so it is slower than without.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - To add spray, foam and bubbles to a liquid, add [Whitewater](whitewater.md).
+- Melting is heated by smoke and fire, by bodies with a Temperature, and by rules or a start temperature. The melting material doesn't heat or cool the smoke or the bodies. A molten layer thinner than about two grid cells (Resolution × 2) stays put instead of dripping: give a drip a few cells or use a finer Resolution. Melting runs on the CPU.
 - Names, defaults and ranges are Operandi's own and may still change.

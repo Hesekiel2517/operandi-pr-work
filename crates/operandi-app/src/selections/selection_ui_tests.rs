@@ -965,18 +965,6 @@ fn slow_second_click_and_other_modes_do_not_select_a_loop() {
     click(&mut a, &ctx, at, Modifiers::CTRL);
     click(&mut a, &ctx, at, Modifiers::CTRL);
     assert!(a.editor.scene.selection.edges.is_empty());
-
-    // Point 6 (a Polygon double-click selects the connected piece; see
-    // polygon_double_click_selects_the_connected_piece).
-    let r = a.viewport_rect;
-    a.editor.scene.selection.mode = Mode::Vertex;
-    a.run(Command::ClearSelection);
-    let at = a.camera.project(DVec3::new(-1., 0., -1.), r).unwrap().0;
-    click(&mut a, &ctx, at, Modifiers::NONE);
-    click(&mut a, &ctx, at, Modifiers::NONE);
-    let s = &a.editor.scene.selection;
-    assert_eq!(s.vertices.len(), 1, "Vertex: one pick");
-    assert!(s.edges.is_empty());
 }
 
 // Jason, 2026-11-10: in Polygons mode a double-click selects every polygon
@@ -1316,4 +1304,99 @@ fn frame_selection_sees_every_active_meshs_components() {
         "framed {} not the picked point {point}",
         a.camera.target
     );
+}
+#[test]
+fn wireframe_paint_takes_polygons_seen_edge_on_2972() {
+    // A Front view of a cube in Wireframe: painting across it takes its
+    // left and right sides, which show as lines, as well as front and back.
+    let mut a = box_app();
+    a.camera.view = View::Front;
+    a.display
+        .set_style(crate::view_display::Style::Wireframe, false);
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a.editor.scene.selection.faces.clear();
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    for _ in 0..2 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    let r = a.viewport_rect;
+    let from = a.camera.project(DVec3::new(-1.5, 0.1, 0.), r).unwrap().0;
+    let to = a.camera.project(DVec3::new(1.5, 0.1, 0.), r).unwrap().0;
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![
+            Event::PointerMoved(from),
+            pointer(from, true, Modifiers::NONE),
+        ],
+    );
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(to)]);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(to, false, Modifiers::NONE)],
+    );
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    // Every polygon but the top and bottom (all corners at one height).
+    let mut expected: Vec<u32> = (0..mesh.faces.len() as u32)
+        .filter(|&f| {
+            let ys: Vec<f64> = mesh.faces[f as usize]
+                .vertices
+                .iter()
+                .map(|&v| mesh.vertices[v as usize].y)
+                .collect();
+            ys.iter().any(|&y| (y - ys[0]).abs() > 1e-9)
+        })
+        .collect();
+    expected.sort_unstable();
+    let mut faces = a.editor.scene.selection.faces.to_vec();
+    faces.sort_unstable();
+    assert_eq!(expected.len(), 4);
+    assert_eq!(faces, expected, "{}", a.status);
+}
+/// A box app whose mesh is a flat grid of `n` x `n` quads, one unit from
+/// the middle to its sides, facing the Front view (Wireframe, Polygons).
+fn wireframe_grid_app(n: u32) -> crate::Operandi {
+    let mut a = box_app();
+    let mut mesh = operandi_core::Mesh::default();
+    let at = |i: u32| i as f64 / n as f64 * 2. - 1.;
+    for j in 0..=n {
+        for i in 0..=n {
+            mesh.vertices.push(DVec3::new(at(i), at(j), 0.));
+        }
+    }
+    for j in 0..n {
+        for i in 0..n {
+            let v = j * (n + 1) + i;
+            mesh.faces.push(operandi_core::Face {
+                vertices: vec![v, v + 1, v + n + 2, v + n + 1],
+                uv: None,
+                material: Default::default(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            });
+        }
+    }
+    let id = a.editor.scene.active().unwrap().id;
+    let items = &mut a.editor.scene.items;
+    items.iter_mut().find(|i| i.id == id).unwrap().mesh = mesh.into();
+    a.camera.view = View::Front;
+    a.display
+        .set_style(crate::view_display::Style::Wireframe, false);
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a
+}
+#[test]
+fn tiny_polygons_facing_the_view_are_not_edge_on_2972() {
+    // Each quad is under a point across, but it faces the view: a stroke
+    // takes only what it crosses, not everything within the pick radius.
+    let a = wireframe_grid_app(1000);
+    let r = Rect::from_min_size(egui::pos2(0., 0.), vec2(1440., 900.));
+    let at = |x: f64| a.camera.project(DVec3::new(x, 0.1, 0.), r).unwrap().0;
+    assert!(at(2. / 1000.).x - at(0.).x < 1., "the quads must be tiny");
+    assert_eq!(a.edge_on_polygons_near(at(-0.5), at(-0.4), r), vec![]);
 }

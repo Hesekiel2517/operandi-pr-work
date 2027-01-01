@@ -66,6 +66,7 @@ pub(crate) mod mini_properties;
 #[cfg(test)]
 pub(crate) mod mini_properties_tests;
 pub(crate) mod numeric_draft;
+pub(crate) mod offset_cut_panel;
 #[cfg(test)]
 pub(crate) mod perf_big_scenes_tests;
 #[cfg(test)]
@@ -78,6 +79,8 @@ pub(crate) mod pie_tool_option;
 pub(crate) mod poly_haul_drag;
 #[cfg(test)]
 pub(crate) mod reset_tool_tests;
+#[cfg(test)]
+pub(crate) mod right_click_tools_tests;
 #[cfg(test)]
 pub(crate) mod shift_click_new_step_tests;
 #[cfg(test)]

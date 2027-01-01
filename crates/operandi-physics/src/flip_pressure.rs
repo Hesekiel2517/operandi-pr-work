@@ -91,6 +91,9 @@ pub(crate) struct LiquidBoundary<'a> {
     pub keep: bool,
     /// kg/m³: the liquid's density, which a floater weighs against.
     pub density: f64,
+    /// Per face, the liquid's density over the face's, where particles
+    /// carry their own (`flip_density.rs`); `None` is 1 everywhere.
+    pub lightness: Option<&'a Faces>,
 }
 
 /// A body the liquid pushes, as the projection sees it.
@@ -210,7 +213,8 @@ fn open_share(d: &Dims, b: &LiquidBoundary, ijk: [usize; 3], axis: usize, up: bo
     if up {
         f[axis] += 1;
     }
-    b.open[axis][face_index(d, axis, f)]
+    let face = face_index(d, axis, f);
+    b.open[axis][face] * b.lightness.map_or(1.0, |l| l[axis][face])
 }
 
 /// The weighted Poisson system over the liquid voxels.
@@ -503,27 +507,12 @@ pub(crate) fn volume_targets(
     h: f32,
 ) -> Vec<f32> {
     let n = d.n;
-    let stride = [1, n[0], n[0] * n[1]];
     let share = desc.particles_per_cell as f32;
-    let closed = desc.closed_walls;
     par_map(d.cells(), |c| {
         if !(liquid[c] || solid[c]) || count[c] == 0 || h <= 0.0 {
             return 0.0;
         }
-        let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
-        let deep = (0..3).all(|a| {
-            let below = if ijk[a] > 0 {
-                liquid[c - stride[a]] || solid[c - stride[a]]
-            } else {
-                closed[2 * a]
-            };
-            let above = if ijk[a] + 1 < n[a] {
-                liquid[c + stride[a]] || solid[c + stride[a]]
-            } else {
-                closed[2 * a + 1]
-            };
-            below && above
-        });
+        let deep = is_deep(n, desc.closed_walls, (liquid, solid), c);
         let slack = if deep { VOLUME_SLACK } else { SURFACE_SLACK };
         let (room, cap) = if beside_solid(n, solid, c) {
             (room(c), MAX_EXCESS_BY_BODY)
@@ -533,6 +522,89 @@ pub(crate) fn volume_targets(
         let excess = count[c] as f32 / share - room * (1.0 + slack);
         VOLUME_RATE * excess.clamp(0.0, cap) * d.dx / h
     })
+}
+
+/// Whether voxel `c` of a grid of `n` lies deep inside the liquid: every
+/// face neighbour is liquid, solid or a `closed` wall.
+fn is_deep(
+    n: [usize; 3],
+    closed: [bool; 6],
+    (liquid, solid): (&[bool], &[bool]),
+    c: usize,
+) -> bool {
+    let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+    let stride = [1, n[0], n[0] * n[1]];
+    let filled = |c: usize| liquid[c] || solid[c];
+    (0..3).all(|a| {
+        let below = if ijk[a] > 0 {
+            filled(c - stride[a])
+        } else {
+            closed[2 * a]
+        };
+        let above = if ijk[a] + 1 < n[a] {
+            filled(c + stride[a])
+        } else {
+            closed[2 * a + 1]
+        };
+        below && above
+    })
+}
+
+/// How far below its share the deep liquid may thin out on average before
+/// it is drawn together. Water standing still settles about 4 % below
+/// (the particles find room the seeding didn't give them), so less would
+/// squeeze a calm pool.
+const DEEP_THINNING_SLACK: f32 = 0.05;
+/// How hard the deep liquid is drawn together: the share of its missing
+/// fill it aims to take back in one step, as [`VOLUME_RATE`] does for an
+/// extra one.
+const DEEP_THINNING_RATE: f32 = 0.05;
+/// The most missing share one voxel is drawn in for.
+const MAX_DEFICIT: f32 = 0.5;
+
+/// Adds to every liquid voxel away from bodies an even inflow when the
+/// liquid deep inside, away from bodies, holds on average fewer particles
+/// a voxel than its share by more than [`DEEP_THINNING_SLACK`]. Bodies
+/// moving through the liquid leave voxels behind with fewer particles,
+/// and [`volume_targets`] only pushes extra ones out: the liquid swelled
+/// round them and rose in its tank. One voxel's count is too noisy to draw
+/// it in on its own (a calm pool then squeezes); their mean is not.
+pub(crate) fn hold_deep_fill(
+    d: &Dims,
+    desc: &FlipDesc,
+    count: &[u32],
+    (liquid, solid): (&[bool], &[bool]),
+    h: f32,
+    targets: &mut [f32],
+) {
+    let n = d.n;
+    let away = |c: usize| {
+        liquid[c] && !beside_solid(n, solid, c) && is_deep(n, desc.closed_walls, (liquid, solid), c)
+    };
+    let (sum, cells) = (0..d.cells())
+        .into_par_iter()
+        .filter(|&c| away(c))
+        .map(|c| (u64::from(count[c]), 1u64))
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    if cells == 0 || h <= 0.0 || desc.particles_per_cell == 0 {
+        return;
+    }
+    let fill = sum as f32 / cells as f32 / desc.particles_per_cell as f32;
+    let missing = 1.0 - DEEP_THINNING_SLACK - fill;
+    if missing <= 0.0 {
+        return;
+    }
+    // Only the voxels that thinned out draw particles in, each by what it
+    // misses: an even inflow everywhere lowers the pressure all through
+    // the liquid and a light box on the floor of a tank stayed down.
+    let share = desc.particles_per_cell as f32;
+    let scale = d.dx / h;
+    for (c, t) in targets.iter_mut().enumerate() {
+        let short = 1.0 - DEEP_THINNING_SLACK - count[c] as f32 / share;
+        if short > 0.0 && away(c) {
+            *t -= DEEP_THINNING_RATE * short.min(MAX_DEFICIT) * scale;
+        }
+    }
 }
 
 /// Whether voxel `c` of a grid of `n` is solid or has a solid face
@@ -746,7 +818,8 @@ fn subtract_gradient(d: &Dims, vel: &mut Faces, b: &LiquidBoundary, unknown: &[b
                 (None, Some((uijk, u))) => (ghost(d, b, p, u, uijk, axis, false)?, p[u]),
                 (None, None) => return None,
             };
-            Some(((pu - pl) / dx) as f32)
+            let light = b.lightness.map_or(1.0, |l| f64::from(l[axis][face]));
+            Some(((pu - pl) / dx * light) as f32)
         });
         for (v, change) in field.iter_mut().zip(changes) {
             if let Some(change) = change {
@@ -794,6 +867,124 @@ pub(crate) fn liquid_outflow(d: &Dims, vel: &Faces, b: &LiquidBoundary) -> Vec<f
 mod tests {
     use super::*;
 
+    /// Rows as the card takes them (`flip_gpu_pressure::box_rows`) times
+    /// `x`: the diagonal less the links to both sides.
+    fn times_rows(n: [usize; 3], rows: &[[f32; 4]], x: &[f64]) -> Vec<f64> {
+        let stride = [1, n[0], n[0] * n[1]];
+        (0..x.len())
+            .map(|c| {
+                let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+                let mut sum = f64::from(rows[c][0]) * x[c];
+                for a in 0..3 {
+                    if ijk[a] + 1 < n[a] {
+                        sum -= f64::from(rows[c][a + 1]) * x[c + stride[a]];
+                    }
+                    if ijk[a] > 0 {
+                        sum -= f64::from(rows[c - stride[a]][a + 1]) * x[c - stride[a]];
+                    }
+                }
+                sum
+            })
+            .collect()
+    }
+
+    /// The card's method on the CPU: multigrid-preconditioned conjugate
+    /// gradients over the box-wide rows.
+    fn multigrid_cg(n: [usize; 3], rows: Vec<[f32; 4]>, b: &[f64]) -> Vec<f64> {
+        let mut mg = crate::smoke_multigrid::Multigrid::new(n, rows.clone());
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        let mut x = vec![0.0f64; b.len()];
+        let mut r = b.to_vec();
+        let mut z = vec![0.0f64; b.len()];
+        mg.apply(&r, &mut z);
+        let mut q = z.clone();
+        let mut rz = dot(&r, &z);
+        for _ in 0..200 {
+            let aq = times_rows(n, &rows, &q);
+            let alpha = rz / dot(&q, &aq);
+            for c in 0..x.len() {
+                x[c] += alpha * q[c];
+                r[c] -= alpha * aq[c];
+            }
+            if dot(&r, &r).sqrt() < 1.0e-9 * dot(b, b).sqrt() {
+                break;
+            }
+            mg.apply(&r, &mut z);
+            let next = dot(&r, &z);
+            for c in 0..x.len() {
+                q[c] = z[c] + next / rz * q[c];
+            }
+            rz = next;
+        }
+        x
+    }
+
+    /// The card takes a liquid of two densities as the CPU builds it: the
+    /// lightness is in the rows, and the card's multigrid method finds the
+    /// CPU's pressure in them.
+    #[test]
+    fn the_cards_method_solves_a_liquid_of_two_densities() {
+        let d = Dims {
+            n: [6, 8, 5],
+            dx: 0.1,
+            origin: [0.0; 3],
+        };
+        let height = |c: usize| (c / 6) % 8;
+        let liquid: Vec<bool> = (0..d.cells()).map(|c| height(c) < 6).collect();
+        let phi: Vec<f32> = (0..d.cells())
+            .map(|c| if liquid[c] { -0.05 } else { 0.05 })
+            .collect();
+        let rho: Vec<f32> = (0..d.cells())
+            .map(|c| if height(c) < 3 { 1000.0 } else { 400.0 })
+            .collect();
+        let matter = crate::flip_density::CellMatter {
+            density: Some(rho),
+            ..Default::default()
+        };
+        let lightness = matter
+            .lightness(&d, &liquid, 1000.0)
+            .expect("two densities");
+        let mut open: Faces = [0, 1, 2].map(|a| vec![1.0f32; d.face_size(a).iter().product()]);
+        for axis in 0..3 {
+            let s = d.face_size(axis);
+            for (f, w) in open[axis].iter_mut().enumerate() {
+                let at = [f % s[0], (f / s[0]) % s[1], f / (s[0] * s[1])][axis];
+                if at == 0 || at == d.n[axis] {
+                    *w = 0.0;
+                }
+            }
+        }
+        let zero: Faces = [0, 1, 2].map(|a| vec![0.0f32; d.face_size(a).iter().product()]);
+        let mut vel = zero.clone();
+        for (i, v) in vel[1].iter_mut().enumerate() {
+            *v = -1.0 + 0.01 * (i % 13) as f32;
+        }
+        let b = LiquidBoundary {
+            keep: false,
+            liquid: &liquid,
+            phi: &phi,
+            open: &open,
+            solid_velocity: &zero,
+            closed: [true; 6],
+            surface_pressure: None,
+            target: None,
+            floaters: &[],
+            card: None,
+            density: f64::from(crate::flip::WATER_DENSITY),
+            lightness: Some(&lightness),
+        };
+        enforce_shut(&mut vel, b.open, b.solid_velocity);
+        let mut sys = System::new(&d, &vel, &b);
+        relax_pockets(&mut sys);
+        let (cpu, _) = solve_packed(&d, &sys, 500, 1.0e-9);
+        let rows = crate::flip_gpu_pressure::box_rows(&sys.diag, &sys.link);
+        let card = multigrid_cg(d.n, rows, &sys.rhs);
+        let most = cpu.iter().fold(0.0f64, |m, p| m.max(p.abs()));
+        let gap = (cpu.iter().zip(&card)).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        // The card's rows are f32.
+        assert!(most > 0.0 && gap < 1.0e-4 * most, "gap {gap} of {most}");
+    }
+
     #[test]
     fn a_projection_leaves_no_outflow() {
         let d = Dims {
@@ -838,6 +1029,7 @@ mod tests {
             floaters: &[],
             card: None,
             density: f64::from(crate::flip::WATER_DENSITY),
+            lightness: None,
         };
         project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         let worst = liquid_outflow(&d, &vel, &b)
@@ -901,6 +1093,7 @@ mod tests {
             floaters: &floaters,
             card: None,
             density: f64::from(crate::flip::WATER_DENSITY),
+            lightness: None,
         };
         let done = project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         assert!(done.iterations < 100, "{}", done.iterations);

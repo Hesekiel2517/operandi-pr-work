@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest edition of the factory keys. Files saved before editions
 /// existed count as edition 0.
-pub const EDITION: u32 = 10;
+pub const EDITION: u32 = 12;
 
 /// Input Map rows that got their factory key in an edition.
 const ROWS: &[(u32, &str)] = &[
@@ -70,6 +70,10 @@ const ROWS: &[(u32, &str)] = &[
     (9, crate::window_layout::find_window::ACTION),
     // Moved from Alt+Shift+Space (#2597).
     (10, "Select Next Mode"),
+    (11, crate::viewport_buttons::TOGGLE_ANALYSIS),
+    (11, crate::viewport_buttons::TOGGLE_TRANSPARENCY),
+    // Moved from Bend.
+    (12, "DForm"),
 ];
 
 /// Extra keys added in an edition: chord and command.
@@ -94,6 +98,7 @@ const EXTRAS: &[(u32, &str, &str)] = &[
     (5, "Numpad2", "tool.attr poly.haul poly-haul-mode split"),
     (5, "Numpad4", "tool.attr poly.haul poly-haul-mode scale"),
     (5, "Numpad5", "tool.attr poly.haul poly-haul-mode bevel"),
+    (12, "Ctrl+E", "Bend"),
 ];
 
 /// The rows that are new to a file saved with edition `seen`.

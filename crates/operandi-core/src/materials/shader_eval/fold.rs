@@ -22,6 +22,8 @@ pub struct Surface {
     /// Diffuse Color (OpenPBR switches, native v41).
     pub thin_walled: bool,
     pub subsurface_uses_diffuse: bool,
+    /// The topmost applied Material's kit shader (Shading Model), if any.
+    pub kit: Option<std::sync::Arc<KitShader>>,
     /// The enclosing groups' Scale factors while folding (group extras
     /// §1), in [`ScaleOf`] order; 1 outside any scaled group. Only the UV
     /// and Size factors are read (texture placement); the distances are
@@ -41,6 +43,44 @@ pub struct Surface {
     pub stack: Option<std::sync::Arc<GraphStack>>,
     /// The value a texture bake takes from here (baked_value.rs).
     pub baked: Option<BakedValue>,
+}
+
+/// A Shading Model a kit adds, on its way to the kit's renderer. Every other
+/// renderer shades the Material's Principled settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KitShader {
+    /// `<kit id>.<name>`.
+    pub kind: String,
+    pub version: u32,
+    /// The values the layer stores; the kind has the defaults of the rest.
+    pub values: serde_json::Value,
+    /// Material settings that aren't channels.
+    pub coat_darkening: f64,
+    pub coat_anisotropy: f64,
+    /// A layer mixes it with another Material: there is no single shader to
+    /// hand over, so its renderer shades the Principled settings too.
+    pub mixed: bool,
+    /// What Principled leaves out or folds together, as OpenPBR's own inputs
+    /// (`Surface::principled` fills it).
+    pub inputs: Vec<(crate::openpbr::Param, Expr)>,
+}
+impl KitShader {
+    /// `top` laid over `below`, covering the `whole` surface or not.
+    fn over(
+        below: Option<std::sync::Arc<Self>>,
+        top: Option<std::sync::Arc<Self>>,
+        whole: bool,
+    ) -> Option<std::sync::Arc<Self>> {
+        if whole {
+            return top;
+        }
+        top.or(below).map(|k| {
+            std::sync::Arc::new(Self {
+                mixed: true,
+                ..(*k).clone()
+            })
+        })
+    }
 }
 
 /// A Node Material over the folded surface (NM-11..13, NM-31): the
@@ -95,6 +135,7 @@ impl Surface {
             use_refractive_index: m.more.use_refractive_index,
             thin_walled: m.openpbr.thin_walled,
             subsurface_uses_diffuse: m.openpbr.subsurface_uses_diffuse,
+            kit: None,
             scale: [1.; 6],
             node: None,
             under: Vec::new(),
@@ -777,6 +818,27 @@ fn texture_value(
     Some((value, alpha))
 }
 
+/// A layer mask's value and coverage. A colored picture counts by its
+/// brightness, and its alpha is ignored (NMK-14); one from before the
+/// measurements reads as it did.
+fn mask_value(t: &TextureLayer, invert: bool, ctx: &Context, below: Below) -> Option<(Expr, Expr)> {
+    let mut t = t.clone();
+    let TextureSource::ImageMap { settings, .. } = &mut t.source else {
+        return texture_value(&t, false, invert, ctx, below);
+    };
+    if !settings.measured {
+        return texture_value(&t, false, invert, ctx, below);
+    }
+    if settings.alpha == ImageAlpha::Use {
+        settings.alpha = ImageAlpha::Ignore;
+    }
+    let (color, cover) = texture_value(&t, true, invert, ctx, below)?;
+    // `luma` weighs the channels its own way and reads the picture as plain
+    // numbers; this turns its weights into a mask's.
+    let weights = [0, 1, 2].map(|k| MASK_BRIGHTNESS[k] / LUMA[k]);
+    Some((Expr::luma(Expr::times(color, Expr::Const(weights))), cover))
+}
+
 /// Decode a separately profiled coverage channel, leaving RGB alone.
 /// Build ordinary shader operations so the CPU and renderer agree.
 pub(crate) fn srgb_coverage(alpha: Expr) -> Expr {
@@ -1190,7 +1252,9 @@ impl ShaderTree {
             let below_layer = last.take();
             let drives = self.texture_drives(node);
             let layer = &node.layer;
-            let mask = pending.take();
+            // A nested mask counts instead of the one below (NMK-26).
+            let below_mask = pending.take();
+            let mask = self.nested_layer_mask(node.id, ctx, &state).or(below_mask);
             if how.skip.contains(&node.id) {
                 continue;
             }
@@ -1228,16 +1292,7 @@ impl ShaderTree {
                 }
                 NodeKind::Texture(t) => match t.effect {
                     TextureEffect::LayerMask => {
-                        let below = Below {
-                            state: &state,
-                            own: None,
-                            drives: &drives,
-                        };
-                        if let Some((v, a)) = texture_value(t, false, layer.invert, ctx, below) {
-                            // The mask's own opacity fades it toward "no mask" (Q-11).
-                            let fade = Expr::times(Expr::scalar(layer.opacity), a);
-                            pending = Some(Expr::mix(Mix::Blend, fade, Expr::scalar(1.), v));
-                        }
+                        pending = self.layer_mask(node, t, mask.clone(), ctx, &state);
                     }
                     // Folded by the enclosing group (§8 item 6).
                     TextureEffect::GroupMask => {}
@@ -1310,6 +1365,55 @@ impl ShaderTree {
         state
     }
 
+    /// What texture layer `t` lets through as a layer mask: laid over an
+    /// open mask with its own blend mode and opacity, like any layer.
+    /// `under` is the Layer Mask directly below it, which masks this one
+    /// (NMK-12, 23, 24).
+    fn layer_mask(
+        &self,
+        node: &crate::shader_tree::Node,
+        t: &TextureLayer,
+        under: Option<Expr>,
+        ctx: &Context,
+        state: &Surface,
+    ) -> Option<Expr> {
+        let layer = &node.layer;
+        let drives = self.texture_drives(node);
+        let below = Below {
+            state,
+            own: None,
+            drives: &drives,
+        };
+        let (v, a) = mask_value(t, layer.invert, ctx, below)?;
+        let mut cover = Expr::times(Expr::scalar(layer.opacity), a);
+        if let Some(under) = under {
+            cover = Expr::times(cover, under);
+        }
+        let stronger = can_pass_one(&cover);
+        let mask = blend(layer.blend, Expr::scalar(1.), v, cover);
+        // Over a mask that is stronger than full it can fall below 0,
+        // which counts as 0 (NMK-24).
+        Some(if stronger {
+            Expr::mix(Mix::Lighten, Expr::scalar(1.), mask, Expr::scalar(0.))
+        } else {
+            mask
+        })
+    }
+
+    /// The mask nested in layer `id`: the same as a Layer Mask directly
+    /// below it, whatever its own effect (NMK-03, NMK-10).
+    fn nested_layer_mask(&self, id: NodeId, ctx: &Context, state: &Surface) -> Option<Expr> {
+        let node = self.nested_mask(id).filter(|n| n.layer.enable)?;
+        let NodeKind::Texture(t) = &node.kind else {
+            return None;
+        };
+        let t = TextureLayer {
+            effect: TextureEffect::LayerMask,
+            ..t.clone()
+        };
+        self.layer_mask(node, &t, None, ctx, state)
+    }
+
     /// Folds Material layer `m` over every channel it has.
     fn fold_material(
         &self,
@@ -1321,6 +1425,9 @@ impl ShaderTree {
     ) {
         state.rescale_specular(m.shading_model);
         state.cover_graph(&c, true);
+        let own = self.kit_shader(id, m);
+        let whole = layer.blend == BlendMode::Normal && c == Expr::scalar(1.);
+        state.kit = KitShader::over(state.kit.take(), own, whole);
         for ch in Ch::ALL {
             if ch.is_texture_only() {
                 continue;
@@ -1339,6 +1446,20 @@ impl ShaderTree {
         state.use_refractive_index = m.more.use_refractive_index;
         state.thin_walled = m.openpbr.thin_walled;
         state.subsurface_uses_diffuse = m.openpbr.subsurface_uses_diffuse;
+    }
+
+    /// The shader a kit adds to Material layer `id`, if it has one.
+    fn kit_shader(&self, id: NodeId, m: &MaterialChannels) -> Option<std::sync::Arc<KitShader>> {
+        let kit = self.get(id)?.extras.kit.as_deref()?;
+        Some(std::sync::Arc::new(KitShader {
+            kind: kit.kind.clone(),
+            version: kit.version,
+            values: kit.values.clone(),
+            coat_darkening: m.openpbr.coat_darkening,
+            coat_anisotropy: m.openpbr.coat_roughness_anisotropy,
+            mixed: false,
+            inputs: Vec::new(),
+        }))
     }
 
     /// Node Material layer `layer` as it covers the surface; `None` when it
@@ -1438,6 +1559,10 @@ impl ShaderTree {
         }
         state.take_graphs(&mut inner, &c, alone);
         state.shading_model = inner.shading_model;
+        if inner.kit != state.kit {
+            let whole = alone || (layer.blend == BlendMode::Normal && c == Expr::scalar(1.));
+            state.kit = KitShader::over(state.kit.take(), inner.kit.take(), whole);
+        }
         state.match_specular = inner.match_specular;
         state.use_refractive_index = inner.use_refractive_index;
         state.thin_walled = inner.thin_walled;

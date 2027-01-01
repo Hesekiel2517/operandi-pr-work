@@ -62,10 +62,7 @@ impl Operandi {
         }
         let press_time = ui.input(|i| i.time);
         let double_click_delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-        let badge = Rect::from_min_max(
-            r.left_bottom() + vec2(0., -90.),
-            r.left_bottom() + vec2(98., 0.),
-        );
+        let badge = view_overlays::plane_badge_rect(r);
         // A release this view didn't see (outside it, or a path that
         // returned early) still ends the held tweak.
         if self.pointer_held
@@ -173,7 +170,8 @@ impl Operandi {
         }
         // AS-02 (#1844): the vertex a click would snap the centre to.
         self.update_center_hover(response.hover_pos(), r);
-        let on_strip = self.pointer_on_value_strip(ui.ctx());
+        let on_strip =
+            (self.pointer_on_value_strip(ui.ctx())).or(self.pointer_on_sculpt_hud(ui.ctx()));
         if (response.hovered() || on_strip.is_some())
             && !self.editor_owned_input
             && !egui::Popup::is_any_open(ui.ctx())
@@ -399,6 +397,7 @@ fn wraps(kind: &input::GestureKind) -> bool {
         | G::SculptSize { .. }
         | G::SculptStrength { .. }
         | G::Bend(_)
+        | G::DeformBox(_)
         | G::Duplicate(_) => true,
         G::PaintSize { .. } => true,
         _ => false,

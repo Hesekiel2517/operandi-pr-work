@@ -22,6 +22,7 @@ pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
 mod overlaps;
+pub mod quit;
 pub mod render_card;
 pub mod render_device;
 mod section_cut;
@@ -29,6 +30,7 @@ pub mod snapshot;
 pub mod snapshot_bake;
 mod snapshot_displacement;
 mod snapshot_network;
+mod strand_export;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -39,6 +41,7 @@ pub use operandi_core::render_outputs::CryptomatteType;
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Context, Expr, GraphStack, Input, Principled, SeeThroughKind};
 use operandi_core::shader_tree::{AlphaType, NodeKind, ShaderChannels};
+use operandi_core::sky_placement::SkyReading;
 use operandi_core::texture_locator::Tiling;
 pub use outputs::{
     AA_OFF_NOTE, CryptoLayers, LPE_EMITTERS, LPE_LIGHTS, LPE_WORLD, OutputContext, UNSHADOWED_STEP,
@@ -112,6 +115,13 @@ pub struct RenderMesh {
     /// What a texture bake knows of the triangles (bake.rs); empty in any
     /// other render. Cycles doesn't read it.
     pub bake: bake::BakeFaces,
+    /// Strands (hair, fur, grass) Cycles draws as round curves: x, y, z
+    /// and radius per key, in the mesh's own space. A mesh has these or
+    /// triangles, never both (strand_export.rs).
+    pub curve_keys: Vec<[f32; 4]>,
+    /// Where each strand starts in `curve_keys`, plus the end: one more
+    /// than the strands. Empty for a mesh of triangles.
+    pub curve_firsts: Vec<u32>,
     /// Section Cuts leave it whole: its material's Clip Enable is off.
     pub uncut: bool,
     /// A Section Cut cut it or it is a cut face (section_cut.rs): its
@@ -126,7 +136,8 @@ pub struct RenderMesh {
 pub struct MeshMotion {
     /// `transform` at each sample; empty: the mesh doesn't move.
     pub transforms: Vec<[f32; 12]>,
-    /// The points at each sample (each as many as `positions`); empty:
+    /// The points at each sample (each as many as `positions`, or as
+    /// `curve_keys` for strands); empty:
     /// the shape doesn't change (or Deformation Blur is off).
     pub positions: Vec<Vec<[f32; 3]>>,
 }
@@ -2016,8 +2027,7 @@ pub struct PhysicalSky {
 pub enum EnvironmentTextureSource {
     /// One colour everywhere.
     Constant([f32; 3]),
-    /// An image file: latitude-longitude (Spherical, ENV §5), or a Light
-    /// Probe's mirror ball (`EnvironmentTexture::light_probe`).
+    /// An image file, read as `EnvironmentTexture::reading` says.
     Image(String),
 }
 
@@ -2033,9 +2043,8 @@ pub struct EnvironmentTexture {
     /// toward +Z): the locator's rotation undone (the item has none,
     /// ENVIRONMENT-PLACEMENT §2).
     pub to_image: glam::DMat3,
-    /// An image read as a Light Probe (mirror ball,
-    /// `operandi_core::environment::environment_probe_uv`).
-    pub light_probe: bool,
+    /// What an image file is (`Scene::sky_placement`).
+    pub reading: SkyReading,
 }
 
 impl EnvironmentLayer {
@@ -2073,7 +2082,6 @@ impl EnvironmentLayer {
             material.kind = operandi_core::environment::EnvironmentType::Constant;
             material.zenith = [0.0; 3];
         }
-        let rotation = |id: u64| scene.locator_to_image(id);
         let item_inverse = glam::DMat3::IDENTITY;
         let mut layers = Vec::new();
         // Bottom first; only enabled Environment Color layers render.
@@ -2101,20 +2109,14 @@ impl EnvironmentLayer {
                 },
                 _ => continue,
             };
-            let locator = t.locator.map_or(glam::DMat3::IDENTITY, rotation);
-            let light_probe = matches!(source, EnvironmentTextureSource::Image(_))
-                && t.locator
-                    .and_then(|l| scene.texture_locator(l))
-                    .is_some_and(|l| {
-                        l.projection == operandi_core::shader_tree::Projection::LightProbe
-                    });
+            let placement = scene.sky_placement(t.locator);
             layers.push(EnvironmentTexture {
                 source,
                 opacity: node.layer.opacity as f32,
                 mix: operandi_core::environment::environment_mix(node.layer.blend).cycles_code(),
                 invert: node.layer.invert,
-                to_image: locator * item_inverse,
-                light_probe,
+                to_image: placement.to_image * item_inverse,
+                reading: placement.reading,
             });
         }
         // ENV §4: Physically-based Daylight follows its Sun Light. Without
@@ -2197,7 +2199,7 @@ pub(crate) fn image_frame_to_cycles() -> glam::DMat3 {
     )
 }
 
-/// A Light Probe's image frame (the ball seen from +Z, +Y up, +X right,
+/// A mirror ball's or angular map's image frame (the ball seen from +Z, +Y up, +X right,
 /// `environment_probe_uv`) in Cycles' mirror-ball one (the ball seen from
 /// -Y, u from +X, v from +Z up): Cycles (x, y, z) = Operandi (x, -z, y).
 #[cfg_attr(not(feature = "cycles"), allow(dead_code))]
@@ -2207,6 +2209,17 @@ pub(crate) fn probe_frame_to_cycles() -> glam::DMat3 {
         glam::DVec3::new(0.0, 0.0, 1.0),
         glam::DVec3::new(0.0, -1.0, 0.0),
     )
+}
+
+/// Direction `dir` on an angular map, as the direction Cycles' mirror ball
+/// reads the same pixel for: the sum the C bridge builds from nodes.
+#[cfg(test)]
+pub(crate) fn angular_to_mirror_ball(dir: DVec3) -> DVec3 {
+    let aside = dir.x.hypot(dir.z);
+    let radius = aside.atan2(-dir.y) / std::f64::consts::PI;
+    let ask = 2.0 * radius.asin();
+    let stretch = if aside == 0.0 { 0.0 } else { ask.sin() / aside };
+    DVec3::new(dir.x * stretch, -ask.cos(), dir.z * stretch)
 }
 
 /// Whether Cycles importance-samples the world (HDRI stage 5): when any
@@ -2637,6 +2650,9 @@ pub struct Progress {
     /// Group D: a render after the main one ("Unshadowed pass"), whose
     /// pictures don't replace the main render's in-progress picture.
     pub step: Option<&'static str>,
+    /// Render kernels (Cycles' graphics card programs) loaded so far, of how
+    /// many. Only while Cycles waits for them, which only a Mac does.
+    pub kernels: Option<(u32, u32)>,
 }
 
 /// Steers a render from another thread and receives its progress and
@@ -2646,7 +2662,8 @@ pub struct Progress {
 pub struct RenderControl {
     card_watch: std::sync::OnceLock<Option<std::sync::mpsc::Sender<render_card::DeviceRequest>>>,
     /// 0 run, 1 pause, 2 finish, 3 cancel (`OC_*` in operandi_cycles.h).
-    command: std::sync::atomic::AtomicU32,
+    /// Shared with `quit.rs`, which cancels every render when the app quits.
+    command: std::sync::Arc<std::sync::atomic::AtomicU32>,
     live: std::sync::Mutex<Live>,
 }
 
@@ -2669,6 +2686,12 @@ const RUN: u32 = 0;
 const PAUSE: u32 = 1;
 const FINISH: u32 = 2;
 const CANCEL: u32 = 3;
+/// Tests only: Cycles throws once, as a failure inside it would, while it
+/// takes in the scene or once there are samples (`OC_TEST_THROW_*`).
+#[cfg(all(test, feature = "cycles"))]
+const TEST_THROW_PREPARING: u32 = 100;
+#[cfg(all(test, feature = "cycles"))]
+const TEST_THROW_SAMPLING: u32 = 101;
 
 impl RenderControl {
     fn command(&self) -> u32 {
@@ -2724,6 +2747,16 @@ impl RenderControl {
             live.progress.samples_done = done.min(total);
             live.progress.samples_total = total;
             live.progress.paused = paused;
+            if done > 0 {
+                live.progress.kernels = None;
+            }
+        }
+    }
+    /// Cycles' status text before the first sample. The render calls it; a
+    /// caller's tests may too.
+    pub fn report_cycles_status(&self, status: &str) {
+        if let Ok(mut live) = self.live.lock() {
+            live.progress.kernels = live::kernels_loaded(status);
         }
     }
     /// A kit renderer's progress: `fraction` (0..1) of `total` samples.
@@ -2788,6 +2821,25 @@ impl RenderControl {
             live.preview.extend_from_slice(rgba);
             live.progress.preview_generation += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod kernel_count_tests {
+    use super::RenderControl;
+
+    #[test]
+    fn a_render_counts_loaded_kernels_until_its_first_sample() {
+        let control = RenderControl::default();
+        assert_eq!(control.progress().kernels, None);
+        control.report_cycles_status("12 / 80 render kernels loaded (a note)");
+        control.report_progress(0, 8, false);
+        assert_eq!(control.progress().kernels, Some((12, 80)));
+        control.report_cycles_status("Sample 0/8");
+        assert_eq!(control.progress().kernels, None);
+        control.report_cycles_status("80 / 80 render kernels loaded");
+        control.report_progress(1, 8, false);
+        assert_eq!(control.progress().kernels, None);
     }
 }
 
@@ -3446,6 +3498,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     light_membership: None,
                     attributes: Vec::new(),
                     bake: Default::default(),
+                    curve_keys: Vec::new(),
+                    curve_firsts: Vec::new(),
                     normals: Vec::new(),
                     transform: None,
                     name: item.name.clone(),
@@ -3752,7 +3806,7 @@ fn scene_meshes_of(
                     r.random_id = random_id;
                     r
                 })
-                .filter(|r| !r.triangles.is_empty()),
+                .filter(|r| !r.triangles.is_empty() || strand_export::is_strands(r)),
         );
         if replica {
             if copy_points.reads(item.id) {
@@ -3781,6 +3835,7 @@ fn shared_geometry(mesh: u64, surface: (usize, usize), r: &RenderMesh) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     (mesh, surface, r.positions.len(), r.triangles.len()).hash(&mut h);
+    r.curve_keys.len().hash(&mut h);
     h.finish()
 }
 
@@ -4262,7 +4317,7 @@ fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
             || motion
                 .positions
                 .iter()
-                .any(|p| p.len() != m.positions.len())
+                .any(|p| p.len() != strand_export::moving_points(m).len())
             || steps > operandi_core::motion_blur::samples_for_steps(u32::MAX) as usize
         {
             return Err("Render mesh has invalid motion blur samples".into());
@@ -4529,7 +4584,13 @@ mod abi {
     /// v51: OcVolume and OcSettings volumes / volume_count (smoke and fire
     /// in renders, physics stage 7).
     /// v52: OcVolume fire_core_color, fire_core, fire_core_low, fire_core_high (Flame Core).
-    pub const OC_ABI_VERSION: u32 = 52;
+    /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
+    /// v54: an error thrown on Cycles' render thread ends the render with a
+    /// message instead of closing the app; OC_TEST_THROW_* commands.
+    /// v56: OcControl.on_live hands over distances and samples.
+    /// v57: OcControl.on_status, and on_live's message: Cycles' status text
+    /// before the first sample.
+    pub const OC_ABI_VERSION: u32 = 57;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4579,6 +4640,7 @@ mod abi {
 
 #[cfg(feature = "cycles")]
 mod ffi {
+    use super::SkyReading;
     pub(crate) mod live;
 
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
@@ -4616,6 +4678,10 @@ mod ffi {
         motion_transforms: *const f32,
         motion_positions: *const f32,
         motion_steps: u32,
+        curve_count: u32,
+        curve_keys: *const f32,
+        curve_firsts: *const u32,
+        curve_key_count: u32,
     }
 
     #[repr(C)]
@@ -4690,6 +4756,7 @@ mod ffi {
         values: [i32; super::MaterialValue::COUNT],
         expr_sockets: *const *const c_char,
         expr_socket_count: u32,
+        hair: u32,
     }
 
     #[repr(C)]
@@ -5029,6 +5096,7 @@ mod ffi {
             Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u64)>,
         /// Live viewport pictures and progress (ABI 43, `live.rs`).
         on_live: Option<crate::live::OnLive>,
+        on_status: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
     }
 
     impl OcControl {
@@ -5046,6 +5114,7 @@ mod ffi {
                     .and_then(Option::as_ref)
                     .map(|_| on_device as _),
                 on_live: None,
+                on_status: Some(on_status),
             }
         }
     }
@@ -5082,6 +5151,17 @@ mod ffi {
         // whole oc_render call, and callbacks only run during that call.
         let control = unsafe { &*(user as *const RenderControl) };
         control.report_progress(done, total, paused != 0);
+    }
+
+    unsafe extern "C" fn on_status(user: *mut c_void, status: *const c_char) {
+        if status.is_null() {
+            return;
+        }
+        // SAFETY: as in `on_progress`; the status is a NUL-terminated text
+        // borrowed for the call.
+        let (control, status) =
+            unsafe { (&*(user as *const RenderControl), CStr::from_ptr(status)) };
+        control.report_cycles_status(&status.to_string_lossy());
     }
 
     unsafe extern "C" fn on_preview(user: *mut c_void, rgba: *const f32, width: u32, height: u32) {
@@ -5210,6 +5290,8 @@ mod ffi {
         hash_slice(&mut h, &m.uvs);
         hash_slice(&mut h, &m.normals);
         hash_slice(&mut h, &m.attributes);
+        hash_slice(&mut h, &m.curve_keys);
+        hash_slice(&mut h, &m.curve_firsts);
         m.shader.as_ref().map(|s| &s.attributes).hash(&mut h);
         h.finish().max(1)
     }
@@ -5464,6 +5546,7 @@ mod ffi {
                 .as_ref()
                 .map_or(std::ptr::null(), |g| g.sockets.as_ptr()),
             expr_socket_count: o.graph.as_ref().map_or(0, |g| g.sockets.len() as u32),
+            hair: crate::strand_export::is_strands(m) as u32,
         })
     }
 
@@ -5542,12 +5625,20 @@ mod ffi {
                     points.as_ptr()
                 },
                 motion_steps: crate::motion_samples::steps_of(&m.motion) as u32,
+                curve_count: if crate::strand_export::is_strands(m) {
+                    m.curve_firsts.len() as u32 - 1
+                } else {
+                    0
+                },
+                curve_keys: m.curve_keys.as_ptr().cast(),
+                curve_firsts: m.curve_firsts.as_ptr(),
+                curve_key_count: m.curve_keys.len() as u32,
                 // The material name is the Cryptomatte Material id, so
                 // equal surfaces of different materials stay apart.
-                surface_key: m
-                    .shader
-                    .as_ref()
-                    .map_or(0, |sh| debug_key(&(sh, &m.material_name))),
+                surface_key: m.shader.as_ref().map_or(0, |sh| {
+                    let hair = crate::strand_export::is_strands(m);
+                    debug_key(&(sh, &m.material_name, hair))
+                }),
                 attribute_values: if !m.attributes.is_empty()
                     && m.shader.as_ref().is_some_and(|s| {
                         m.attributes.len() == m.triangles.len() * 3 * s.attributes.len()
@@ -5728,16 +5819,17 @@ mod ffi {
         let mut path_at = env_paths.iter();
         let to_cycles = super::image_frame_to_cycles();
         let probe_to_cycles = super::probe_frame_to_cycles();
+        let lat_long = |t: &super::EnvironmentTexture| t.reading == SkyReading::LatLong;
         s.world
             .iter()
             .map(|l| {
                 l.layers
                     .iter()
                     .map(|t| {
-                        let m = if t.light_probe {
-                            probe_to_cycles
-                        } else {
+                        let m = if lat_long(t) {
                             to_cycles
+                        } else {
+                            probe_to_cycles
                         } * t.to_image;
                         let rows = [m.row(0), m.row(1), m.row(2)];
                         let mut to_image = [0.0f32; 9];
@@ -5751,7 +5843,11 @@ mod ffi {
                                 (0, *c, std::ptr::null())
                             }
                             super::EnvironmentTextureSource::Image(_) => (
-                                if t.light_probe { 2 } else { 1 },
+                                match t.reading {
+                                    SkyReading::LatLong => 1,
+                                    SkyReading::MirrorBall => 2,
+                                    SkyReading::AngularMap => 3,
+                                },
                                 [0.0; 3],
                                 path_at.next().map_or(std::ptr::null(), |p| p.as_ptr()),
                             ),
@@ -6149,6 +6245,7 @@ mod ffi {
         control: &RenderControl,
         session: Option<&mut RawSession>,
     ) -> Result<Image> {
+        let _running = crate::quit::running(control)?;
         let mut out = Outputs::default();
         let (status, report, error) =
             with_c_scene(meshes, geometry_keys, s, &mut out, |raw, settings| {
@@ -10253,6 +10350,8 @@ mod caustics_tests;
 #[cfg(test)]
 mod emission_units_tests;
 #[cfg(all(test, feature = "cycles"))]
+mod render_error_tests;
+#[cfg(all(test, feature = "cycles"))]
 mod render_fixes_tests;
 
 #[cfg(test)]
@@ -10306,6 +10405,8 @@ mod snapshot_bake_tests;
 #[cfg(test)]
 mod snapshot_displacement_tests;
 #[cfg(test)]
+mod snapshot_kit_shader_tests;
+#[cfg(test)]
 mod snapshot_light_tests;
 #[cfg(test)]
 mod snapshot_stack_tests;
@@ -10339,6 +10440,9 @@ mod kit_renderer_partial_tests;
 mod stitch_holes_tests;
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
+
+#[cfg(test)]
+mod strand_render_tests;
 
 #[cfg(all(test, unix))]
 mod kit_renderer_tests;

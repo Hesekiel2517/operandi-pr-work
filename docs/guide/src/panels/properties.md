@@ -6,8 +6,30 @@ an item selected, tabs down its right side switch between pages of
 settings. The active tab has an accent-coloured name and a thin accent
 line on its right edge.
 
+To see several pages at once, hold **Ctrl** (on the Mac too) and click
+another tab. The pages stack in the order of the tabs, each under a bold
+heading; click a heading to fold that page away. **Ctrl**-click a tab again
+to take its page off, or click any tab without **Ctrl** to go back to one
+page. When you select another item, the pages it also has stay.
+
 To return from a Mesh Stack step's or selection step's Properties to its
 mesh's own tabs, click the mesh in **Items** again.
+
+## Search
+
+To find a setting without knowing its tab, type in the box beside the
+magnifying glass at the top left of the panel. The list shows the settings
+from every tab whose name has all the words you type, under the name of their
+tab, and you can change them right there. A section's or tab's name counts
+too: "transform" lists everything under **Item Transform**.
+
+- Click a tab's name in the list, or any tab, to end the search and go there.
+- **Esc** in the box, or its **×**, clears the search.
+- The search stays when you select something else, so you can set the same
+  value on one item or material after another.
+- In a narrow panel only the magnifying glass shows. Click it to open the box.
+
+Lists and pictures, such as a mesh's vertex maps, aren't searched.
 
 ![The Properties panel for a selected mesh item](../images/panel-properties.png)
 
@@ -33,6 +55,12 @@ because it is a new item.
 Other kinds of item (cameras, lights, the render item) show their own
 pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
+
+Lengths on lights and cameras (an area light's **Width** and **Height**,
+a camera's **Focus Distance**, and so on) show in your **Distance Units**
+and take a unit when you type one: **2 cm**, **15 mm**. A number with no
+unit is in your **Default Unit** ([Preferences](preferences.md)). A lens's
+**Focal Length** and the film's sizes are always in millimeters.
 
 While you drag a light's number (a spot's **Cone Angle** or **Soft
 Edge**, an area light's **Width**, and so on), the light's shape and
@@ -100,7 +128,8 @@ Simulations blur too. A simulated body follows its simulated frames through the 
   puts the old value back.
 - **Nudge a value**: drag the small arrows at a field's right end to
   change it as you drag (**Shift** coarser, **Option** finer; a percentage
-  snaps to whole percents with **Control** and to tens with **Shift**), or click
+  lands on multiples of 5% with **Control**, and in Tool Properties on
+  tens with **Shift**), or click
   them to step it once: the right arrow up, the left arrow down. A click
   steps a distance by 10 cm, an angle by 5°, a percentage by 5% and a
   plain number by 0.1; whole numbers step by one. Hold **Shift** to step
@@ -145,7 +174,8 @@ Simulations blur too. A simulated body follows its simulated frames through the 
   keep settings for the kind of thing selected (a mesh, a spot light, a
   material…). **One Tab** saves the values of the tab on show under a
   name you type ("(new for Spot Light)"); **All Tabs** saves every tab,
-  or only the tabs you tick. **All Tabs** is available when exactly one
+  or only the tabs you tick. With several tabs on show, **One Tab** loads
+  their presets but can't save a new one. **All Tabs** is available when exactly one
   item or shader layer is selected. Pick a saved preset from **One Tab**, **All
   Tabs** or **Presets** (every preset for this kind) to load it onto the
   selected items: each value goes onto the setting of the same name, and

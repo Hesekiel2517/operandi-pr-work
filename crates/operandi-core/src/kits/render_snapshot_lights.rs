@@ -3,6 +3,7 @@
 //! `operandi.scene.snapshot` both read it, so a live bridge and a helper
 //! renderer see the same light. It lives in core so builds without Cycles
 //! (headless MCP) describe lights too.
+use super::kit_channel_rows::user_values;
 use super::render_snapshot::{Light, LightLinks, LightVisibility};
 use crate::camera_light::{AreaShape, Frame, LightFalloff, LightKind, LinkMode, ShadowType};
 use glam::DVec3;
@@ -112,6 +113,7 @@ pub fn light(scene: &crate::Scene, item: &crate::Item, notes: &mut Vec<String>) 
                 items: members(k.group),
             }),
         mesh: None,
+        user_channels: user_values(scene, item.id),
     })
 }
 

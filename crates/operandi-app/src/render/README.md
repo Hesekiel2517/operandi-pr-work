@@ -17,7 +17,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   shutter for motion blur; `camera_motion_ui.rs`: the Motion Blur rows
   (camera) and a mesh item's Render section; `render_selected.rs`: Render
   Selected and Render Visible.
-- `preview.rs`, `preview_ui.rs`: the Preview window; `preview_kit.rs`:
+- `preview.rs`, `preview_ui.rs`: the Preview window;
+  `preview_navigation.rs`: moving its camera from the picture; `preview_kit.rs`:
   the Preview drawing with a kit's live renderer (Storm, other Hydra
   renderers).
 - `render_bake_items.rs`: runs bake items (bakes of render outputs into
@@ -25,7 +26,9 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   `render/bake_items/`. `bake_items_panel.rs`, `bake_items_form.rs`: the
   Bake Items panel and its settings rows. `render_texture_bakes.rs`: bakes
   into the images of Shader Tree textures.
-- `render_passes_ui.rs`, `pass_group_tree_ui.rs`, `render_item_ui.rs`,
+- `render_passes_ui.rs`, `pass_group_tree_ui.rs`, `render_item_ui.rs`
+  (+ `render_item_command.rs`: the command that opens it on a tab),
+  `render_rows.rs` (gives each Render item row its channel),
   `post_effects_ui.rs`, `exr_multilayer.rs`, `lpe_rows.rs`.
 - `camera_light_ui.rs` (+ `camera_light_handles.rs`, `camera_props_ui.rs`,
   `light_tier2_ui.rs`, `light_tier3_ui.rs`): cameras and lights.
@@ -36,7 +39,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
   Texture.
 - `cycles_view.rs`: live Cycles in one Perspective view, using the Preview
   worker and raster depth. Camera changes reuse the prepared mesh export and
-  render at reduced resolution until the view settles.
+  render at reduced resolution until the view settles, reusing the last
+  clean picture's light (`graphics/reuse_light.rs`); any other change doesn't.
 - `cycles_view/plain.rs`: its plain step (Cmd+Numpad 1, second press): no
   textures or bump, nothing see-through or reflective, no bounced light.
 - `cycles_view_settings.rs`: the viewport's saved quality controls and

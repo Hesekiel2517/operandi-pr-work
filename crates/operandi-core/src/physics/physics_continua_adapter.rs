@@ -246,6 +246,16 @@ fn mpm_desc(
     d.push_bodies = c.push_bodies;
     d.friction = c.friction as f32;
     d.values = crate::physics_values::to_physics(&c.values);
+    // The Melting rows say why a liquid or a Position Based body can't melt;
+    // its settings stay for when it can again.
+    let can_melt = c.kind.is_mpm_solid() && c.method == ContinuumMethod::Mls;
+    d.melting = c.melting.filter(|_| can_melt).map(|m| op::MpmMelting {
+        melting_point: m.melting_point as f32,
+        softening: m.softening as f32,
+        viscosity: m.viscosity as f32,
+        heat_exchange: m.heat_exchange as f32,
+        conduction: m.conduction as f32,
+    });
     d.solver = match c.method {
         ContinuumMethod::Mls => op::MpmSolver::Mls,
         ContinuumMethod::PositionBased => op::MpmSolver::PositionBased {
@@ -330,6 +340,8 @@ fn flip_desc(
     d.surface_tension = c.surface_tension as f32;
     d.viscosity = c.liquid_viscosity as f32;
     d.density = c.liquid_density as f32;
+    d.interface_tension = c.interface_tension as f32;
+    d.separation = c.separation as f32;
     d.narrow_band = c.narrow_band;
     d.cfl = c.cfl as f32;
     d.max_substeps = c.max_substeps.max(d.substeps);
@@ -425,6 +437,18 @@ mod tests {
             };
             assert_eq!(mpm_material(&c), before, "{kind:?}");
         }
+    }
+
+    /// The core's melting defaults are the solver's.
+    #[test]
+    fn melting_defaults_are_the_solvers() {
+        let core = crate::physics_continua::ContinuumMelting::default();
+        let solver = op::MpmMelting::default();
+        assert_eq!(core.melting_point as f32, solver.melting_point);
+        assert_eq!(core.softening as f32, solver.softening);
+        assert_eq!(core.viscosity as f32, solver.viscosity);
+        assert_eq!(core.heat_exchange as f32, solver.heat_exchange);
+        assert_eq!(core.conduction as f32, solver.conduction);
     }
 
     /// New snow gets `NEW_SNOW_HARDENING`; snow saved without a hardening

@@ -131,7 +131,7 @@ fn shading_rows(active: bool, enabled: Option<When>) -> Vec<Row> {
                 "The wire drawn over the fill of {whose} (none with the Wireframe style)"
             ))
             .not_channel(),
-        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, 70.)
+        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, f64::from(view_display::WIRE_OPACITY))
             .range(0., 100.)
             .when(with(When::All(vec![
                 When::ChoiceIn(style, filled_styles()),
@@ -331,6 +331,11 @@ fn visibility_tab() -> panel::Tab {
                     ),
                     check(key::CAMERAS, "Show Cameras", "Draw cameras in this view (off by default)"),
                     check(key::LOCATORS, "Show Locators", "Draw group locators in this view"),
+                    check(
+                        key::ONION_SKINS,
+                        "Show Onion Skins",
+                        "The see-through copies of actors with Onion Skinning on",
+                    ),
                     Row::choice(
                         key::REPLICATORS,
                         "Instancers",
@@ -518,7 +523,7 @@ fn active_tab() -> panel::Tab {
     active_shading.push(check(
         key::UV_SEAMS,
         "Show UV Boundaries",
-        "Edges where the first UV map's islands break (whole view)",
+        "Edges where the selected UV map's islands break (whole view)",
     ));
     // HT-5/HT-6: the header buttons' settings, whole view like the above.
     active_shading.push(check(
@@ -536,6 +541,12 @@ fn active_tab() -> panel::Tab {
         "Show UV Distortion",
         "Colour polygons by UV stretch in the selected UV map (whole view)",
     ));
+    active_shading.push(check(
+        key::CHECKER,
+        "Show UV Checker",
+        "A check through the selected UV map: stretched UVs show as stretched squares (whole view)",
+    ));
+    active_shading.extend(checker_image::rows());
     PanelTab::new(
         Tab::Active.label(),
         vec![
@@ -564,6 +575,7 @@ fn active_tab() -> panel::Tab {
                 ],
             ),
             Section::new("Transparency Overrides", transparency_rows(true, None)),
+            Section::new("Morph Cage", morph_cage::rows()),
         ],
     )
 }
@@ -621,6 +633,7 @@ pub(super) fn panel_values(
     let mut v = Values::defaults(rows);
     let d = &settings.drawing;
     advanced::values(&mut v, d);
+    morph_cage::values(&mut v, &d.morph_cage);
     let kinds = view_kinds(camera);
     v.set(key::VIEW_TYPE, Value::Choice(index_of(&kinds, &view)));
     for (k, on) in [
@@ -641,6 +654,7 @@ pub(super) fn panel_values(
         (key::FADED_GRID, d.faded_grid),
         (key::GRID_AXES, d.grid_axes),
         (key::LOCATORS, d.locators),
+        (key::ONION_SKINS, d.onion_skins),
         (key::TEXTURE_LOCATORS, d.texture_locators),
         (key::SCENE_LIGHTING, d.scene_lighting),
         (key::SELECTIONS, d.selections),
@@ -655,6 +669,7 @@ pub(super) fn panel_values(
         (key::UV_SEAMS, d.uv_seams),
         (key::WEIGHTS, d.weights),
         (key::DISTORTION, d.distortion),
+        (key::CHECKER, d.checker),
         (key::EDGE_WEIGHTS, d.edge_weights),
         (key::SAME_AS_ACTIVE, d.inactive_same_as_active),
         (key::INVISIBLE, d.inactive_invisible),
@@ -694,6 +709,7 @@ pub(super) fn panel_values(
         Value::Number(f64::from(d.ambient_intensity)),
     );
     v.set(key::AMBIENT_COLOR, Value::Colour(linear(d.ambient_color)));
+    checker_image::fill(&mut v, d.checker_picture);
     v.set(key::MATCAP, Value::Choice(d.matcap.menu_index()));
     v.set(
         key::MATCAP_IMAGE,
@@ -814,6 +830,7 @@ pub(super) fn apply_value(
 ) -> Option<Option<View>> {
     let d = &mut settings.drawing;
     advanced::apply(d, values, k);
+    morph_cage::apply(&mut d.morph_cage, values, k);
     let flag = |v: &Values| v.bool(k);
     match k {
         key::VIEW_TYPE => {
@@ -840,6 +857,7 @@ pub(super) fn apply_value(
         key::FADED_GRID => d.faded_grid = flag(values),
         key::GRID_AXES => d.grid_axes = flag(values),
         key::LOCATORS => d.locators = flag(values),
+        key::ONION_SKINS => d.onion_skins = flag(values),
         key::SYMMETRY_PLANE => d.symmetry_plane = flag(values),
         key::GROUND_AXES => d.ground_axes = flag(values),
         key::PLANE_BADGE => d.plane_badge = flag(values),
@@ -860,6 +878,7 @@ pub(super) fn apply_value(
         key::UV_SEAMS => d.uv_seams = flag(values),
         key::WEIGHTS => d.weights = flag(values),
         key::DISTORTION => d.distortion = flag(values),
+        key::CHECKER => d.checker = flag(values),
         key::EDGE_WEIGHTS => d.edge_weights = flag(values),
         key::SAME_AS_ACTIVE => d.inactive_same_as_active = flag(values),
         key::INVISIBLE => d.inactive_invisible = flag(values),

@@ -15,6 +15,7 @@
 //! are the ids that edit gives them.
 use crate::bridge::Result;
 use operandi_core::gradient::{Curve, GradientInput, Key, KeyShape, Unit};
+use operandi_core::kit_item::KitItem;
 use operandi_core::shader_tree::{
     BlendMode, Channel, NewLayer, Node, NodeId, NodeKind, ShaderTree, ShaderTreeEdit, ShadingModel,
     TagMask, TextureEffect, TextureLayer, TextureSource,
@@ -403,7 +404,11 @@ pub fn layer_json(tree: &ShaderTree, node: &Node) -> Value {
     });
     match &node.kind {
         NodeKind::Material(m) => {
-            out["shading_model"] = json!(m.shading_model.label());
+            // A kit's, by its kind (`studio.velvet`).
+            out["shading_model"] = match node.extras.kit.as_deref() {
+                Some(kit) if kit.is_shading_model() => json!(kit.kind),
+                _ => json!(m.shading_model.label()),
+            };
             out["material"] = json!(material_tag(tree, node));
         }
         NodeKind::Group(g) => {
@@ -667,7 +672,27 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
         let NodeKind::Material(m) = &mut node.kind else {
             return Err(format!("{label} has no shading_model"));
         };
-        m.shading_model = pick(ShadingModel::ALL, ShadingModel::label, "shading_model", v)?;
+        let kit = v
+            .as_str()
+            .and_then(operandi_core::kits::kit_materials::kind);
+        if let Some(kind) = kit.filter(|k| k.renderer.is_some()) {
+            m.shading_model = ShadingModel::Principled;
+            // Chosen already: its values stay.
+            let same = |kit: &KitItem| kit.kind == kind.id;
+            if !node.extras.kit.as_deref().is_some_and(same) {
+                node.extras.kit = Some(Box::new(kind.item()));
+            }
+        } else {
+            m.shading_model = pick(ShadingModel::ALL, ShadingModel::label, "shading_model", v)?;
+            if node
+                .extras
+                .kit
+                .as_deref()
+                .is_some_and(KitItem::is_shading_model)
+            {
+                node.extras.kit = None;
+            }
+        }
     }
     if let Some(v) = get("tag") {
         let NodeKind::Group(g) = &mut node.kind else {
@@ -702,23 +727,25 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
         }
         let image = match v {
             Value::Null => None,
-            Value::String(path) => {
-                let (w, h) = picture_size(std::path::Path::new(path))?;
-                Some((path.clone(), w, h))
-            }
+            // The scene's own image first, so a file of a loaded sequence
+            // means the sequence; another file is loaded.
+            Value::String(word) => match e.scene.image_called(word) {
+                Ok(i) => Some((i.pick_text(), i.width, i.height)),
+                Err(_) => {
+                    let (w, h) = picture_size(std::path::Path::new(word))?;
+                    Some((word.clone(), w, h))
+                }
+            },
             Value::Number(n) => {
-                let want = n
+                let i = n
                     .as_u64()
-                    .ok_or("image is a file path or a scene image id")?;
-                let i = e
-                    .scene
-                    .images
-                    .iter()
-                    .find(|i| i.id == want)
-                    .ok_or_else(|| format!("No scene image {want}"))?;
+                    .and_then(|id| e.scene.image(id))
+                    .ok_or_else(|| format!("No scene image {n}"))?;
                 Some((i.pick_text(), i.width, i.height))
             }
-            _ => return Err("image is a file path, a scene image id, or null".into()),
+            _ => {
+                return Err("image is a scene image's name or id, a file path, or null".into());
+            }
         };
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
             node: id,

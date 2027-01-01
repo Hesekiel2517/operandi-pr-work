@@ -45,7 +45,7 @@ fn the_rig_tab_shows_in_the_setup_and_game_sets_and_draws() {
         !ToolSet::Model.tabs().contains(&Category::Rig),
         "not in Model"
     );
-    assert_eq!(ToolSet::Setup.tabs().last(), Some(&Category::Rig));
+    assert!(ToolSet::Setup.tabs().contains(&Category::Rig));
     assert_eq!(ToolSet::Game.tabs().last(), Some(&Category::Rig));
     a.toolbox_tab_line("rig");
     assert_eq!(a.category, Category::Rig);

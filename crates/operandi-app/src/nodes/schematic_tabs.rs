@@ -22,7 +22,7 @@
 //! or adds one. Session state, per panel; nothing here is saved or undone.
 
 use super::schematic_instances::Domain;
-use super::schematic_path::{LevelAddress, PRESET, STACK};
+use super::schematic_path::{LevelAddress, MTLX, PRESET, STACK};
 use crate::*;
 use operandi_core::rigging::graph_groups;
 use operandi_core::schematic_pages::{self, PageId};
@@ -89,7 +89,6 @@ impl Tabs {
     }
 
     /// What each tab shows, in order.
-    #[cfg(test)]
     pub(crate) fn tabs(&self) -> Vec<Tab> {
         self.list.iter().map(|e| e.tab.clone()).collect()
     }
@@ -225,6 +224,18 @@ impl Tabs {
         lost_active.then(|| self.active_tab().cloned()).flatten()
     }
 
+    /// The layer shown moved from graph `from` to graph `to`: the active tab
+    /// goes with it, unless a tab already shows `to`.
+    pub(crate) fn material_graph_changed(&mut self, from: u64, to: u64) {
+        let [from, to] = [from, to].map(|g| Tab::Material(LevelAddress::of(MTLX, g)));
+        if self.position(&to).is_some() {
+            return;
+        }
+        if let Some(entry) = self.list.get_mut(self.active).filter(|e| e.tab == from) {
+            entry.tab = to;
+        }
+    }
+
     /// Drops the tabs whose page or graph is gone.
     pub(crate) fn retain(&mut self, alive: impl Fn(&Tab) -> bool) {
         let active = self.active_tab().cloned();
@@ -288,9 +299,17 @@ impl Operandi {
     /// Items list pick moves the unpinned stack tab (NG-451), and the tab
     /// for what the panel shows becomes the active one.
     pub(crate) fn schematic_tabs_frame(&mut self) {
+        self.material_follow_layer();
         let (serial, picked) = self.schematics.list_pick;
         let pages = schematic_pages::pages(&self.editor.scene);
         let stacks = self.schematic_stacks();
+        let materials: Vec<LevelAddress> = (self.schematics.current_mut().tabs.tabs().into_iter())
+            .filter_map(|tab| match tab {
+                Tab::Material(level) => Some(level),
+                _ => None,
+            })
+            .filter(|level| self.schematic_material_shown(level))
+            .collect();
         let scene = &self.editor.scene;
         let tabs = &mut self.schematics.current_mut().tabs;
         tabs.retain(|t| match t {
@@ -302,7 +321,7 @@ impl Operandi {
                 pages.iter().any(|(q, _)| q == p) && graph_groups::group(scene, *g).is_some()
             }
             Tab::Stack(i) => stacks.contains(i),
-            Tab::Material(_) => true,
+            Tab::Material(level) => materials.contains(level),
             Tab::Preset(id) => operandi_core::tool_preset_user::source(id).is_some(),
         });
         let (preset_serial, preset) = self.schematics.preset_pick.clone();
@@ -334,6 +353,14 @@ impl Operandi {
             let tab = front.unwrap_or_else(|| Tab::Rig(self.schematic_rig_page()));
             self.schematic_show_tab(&tab);
         }
+        // A material shown that's gone: likewise.
+        if let Tab::Material(level) = self.schematic_tab_here()
+            && !self.schematic_material_shown(&level)
+        {
+            let front = self.schematics.current_mut().tabs.active_tab().cloned();
+            let tab = front.unwrap_or_else(|| Tab::Rig(self.schematic_rig_page()));
+            self.schematic_show_tab(&tab);
+        }
         // A preset shown that's gone (deleted, or undone away): likewise.
         if let Tab::Preset(id) = self.schematic_tab_here()
             && operandi_core::tool_preset_user::source(&id).is_none()
@@ -346,9 +373,15 @@ impl Operandi {
         self.schematics.current_mut().tabs.sync(here);
     }
 
+    /// Whether a tab may show `level`: a material of this scene, or the
+    /// empty material level (no material picked yet).
+    fn schematic_material_shown(&self, level: &LevelAddress) -> bool {
+        *level == LevelAddress::rig() || self.schematic_material_name(level).is_some()
+    }
+
     /// A tab's name (NG-450): the rig page's, the mesh's stack, the
     /// material's.
-    fn schematic_tab_label(&self, tab: &Tab) -> String {
+    pub(crate) fn schematic_tab_label(&self, tab: &Tab) -> String {
         match tab {
             Tab::Rig(p) => schematic_pages::pages(&self.editor.scene)
                 .into_iter()
@@ -367,13 +400,9 @@ impl Operandi {
             Tab::Preset(id) => operandi_core::tool_preset_user::source(id)
                 .and_then(|t| t.get("label").and_then(|v| v.as_str()).map(str::to_owned))
                 .unwrap_or_else(|| id.clone()),
-            Tab::Material(_) => {
-                let path = self.schematic_path();
-                path.0
-                    .get(1)
-                    .map_or("Material", |c| c.label.as_str())
-                    .into()
-            }
+            Tab::Material(level) => self
+                .schematic_material_name(level)
+                .unwrap_or_else(|| "Material".into()),
         }
     }
 

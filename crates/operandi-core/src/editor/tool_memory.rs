@@ -47,6 +47,9 @@ pub fn memory_name(tool: Tool) -> String {
 /// switches, choice lists and profiles are kept. Dotted field paths.
 pub const PARAMETER_AMOUNTS: &[&str] = &[
     "bend.angle",
+    "bend_box.rings.current",
+    "bend_box.rings.list",
+    "bend_box.strength",
     "chamfer.offset",
     "delta",
     "edge_bevel.support",
@@ -54,6 +57,7 @@ pub const PARAMETER_AMOUNTS: &[&str] = &[
     "inset",
     "jitter.range",
     "linear_align.weight",
+    "offset_cut.width",
     "poly_haul_offset",
     "quantize.step",
     "radial_align.radius",
@@ -137,6 +141,9 @@ impl Parameters {
         if tool == Tool::UvBoxTransform {
             p.uv_box.pivot = None;
         }
+        // RAC-01, RAC-13: Radial Align's placed centre belongs to this
+        // selection; the next first click places its own.
+        p.hands_on.radial_center = rest.hands_on.radial_center;
         p.absolute_handles = rest.absolute_handles;
         p.slice = p.slice.options_only();
         p.duplicate = Box::new(p.duplicate.options_only());

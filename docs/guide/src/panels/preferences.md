@@ -1,12 +1,22 @@
 <!-- help-ids: Preferences ; template: panel ; since: 0.1.0 -->
 # Preferences
 
-**Preferences** (**Edit > Preferences…**, **Ctrl+,**) holds the settings
+**Preferences** (**System > Preferences…**, **Ctrl+,**) holds the settings
 that are yours rather than the scene's: they apply to every scene and are
-kept between sessions. On a Mac it is also in the application menu,
-**Operandi > Preferences…**.
+kept between sessions. On a Mac it is in the application menu,
+**Operandi > Preferences…**, and in **Edit > Preferences…** instead.
 
 ![The Preferences window on its Input page](../images/panel-preferences.png)
+
+## Search
+
+Type in the box beside the magnifying glass, at the top of the window, to
+find a setting without knowing its page. The list shows the settings from
+every page whose name has all the words you type, and you can change them
+right there. Click a page's name in the list to go to that page. **Esc** or
+**×** clears the search.
+
+**Reset Panel** works on one page, so it is off while you search.
 
 ## Pages
 
@@ -34,6 +44,20 @@ Manual mode to use the driver's budget. See [Big scenes](../interface/big-scenes
 
 **Viewport Fit Factor**, also on the **Display** page, sets how much room
 **Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
+
+**3D Information Overlays**, also under **Display**, picks the lines of text
+at the lower right of each 3D view, such as the selection and the grid's
+spacing. **Live Renderer Progress** adds one for views drawn by Cycles, Storm
+or another live renderer. It is off to start with.
+
+| The line says | When |
+|---|---|
+| **Cycles: Updating** | The view or the scene is still changing. |
+| **Cycles: 9 of 16 samples · 2 s** | The picture is refining. What it says is up to the renderer; one that says nothing shows **Drawing**. The seconds count from your last change. |
+| **Cycles: Finished · 4.1 s** | The picture is as good as it gets, and how long that took. |
+
+The text changes while the picture refines, which can distract, and
+screenshots of the view include it.
 
 ### Grid and Work Plane
 
@@ -95,19 +119,16 @@ their usual mouse buttons for now.
 The **Highlight** section of the **Selection** page sets how the
 selection looks in the views:
 
-- **Selection Style**: **Fill + Wires** (the default) tints selected
-  polygons (Polygon mode), and selected items in Item mode when **Item
-  Highlight** includes Style, in the selection colour and draws their
-  wire. **Wires Only** draws just the wire, so the
-  material colour stays visible, which helps while you assign materials.
-- **Selection Fill Opacity**: how strongly the tint covers the selection.
-  100% (the default) is the full selection colour; lower values mix it
-  with the polygons' own colour. In the UV view, 100% gives a translucent
-  tint with 40% opacity so the texture and tool handles stay visible.
-  While a polygon is selected in the 3D view, its image or
-  pattern shows as its base colour. Greyed with **Wires Only**. In a
-  **Wireframe** view, selected polygons fill with a fine pattern of dots
-  instead, in **Polygons** mode, so you can see the wires behind them.
+- **Selection Style**: **Fill + Wires** (the default) covers selected
+  polygons with a fine pattern of dots in the selection colour and draws
+  their wire. The material, with its images and patterns, stays visible
+  between the dots, in the 3D view and in the UV view. The **Advanced**
+  style has twice as many dots. In Item mode, selected items fill with the
+  selection colour when **Item Highlight** includes Style.
+  **Wires Only** draws just the wire.
+- **Selection Fill Opacity**: how strong the dots (or an item's fill) are.
+  100% (the default) is the full selection colour; lower values let the
+  surface show through them too. Greyed with **Wires Only**.
 - **Item Highlight**: how a selected item shows in Item mode.
   **Outline** (the default) draws only the item's outer silhouette in the
   selection colour: no tint, and the edges inside it keep their usual
@@ -462,7 +483,8 @@ interface's text colour, so draw those in white.
 - **Change a setting**: pick a page on the left and change the row. It
   applies at once.
 - **Put a page back**: **Reset Panel** at the bottom resets the current
-  page; **Edit > Reset Preferences…** resets all of them.
+  page; **System > Reset Preferences…** (**Edit** on a Mac) resets all of
+  them.
 - **Close**: **Close**, or **Esc**.
 
 The dot before a row marks a setting saved with your preferences.

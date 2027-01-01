@@ -13,6 +13,10 @@
       "label": "Vertex Normal Tools..."
     },
     {
+      "command": "Smoothing Group Manager...",
+      "label": "Smoothing Group Manager..."
+    },
+    {
       "command": "meshblend.new",
       "label": "New MeshBlend",
       "tooltip": "New MeshBlend · a live, rebuilt-as-you-edit boolean of the selected meshes, read as smooth surfaces · meshblend.new"

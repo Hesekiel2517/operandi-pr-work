@@ -301,6 +301,7 @@ fn a_lifted_wire_keeps_its_far_end_and_disconnects_on_empty_space() {
         rig.state.preview(),
         Preview::Wire {
             from: from.clone(),
+            lifted: Some(PortRef::new("b", "in", Side::Input)),
             at: B_IN + vec2(20., 0.),
         }
     );

@@ -69,6 +69,8 @@ pub enum PhysicsCommand {
     Surface(crate::physics::physics_surface_commands::SurfaceCommand),
     /// Adds or edits Whitewater items (physics_whitewater_commands.rs).
     Whitewater(crate::physics::physics_whitewater_commands::WhitewaterCommand),
+    /// Adds or edits World items (physics_world_commands.rs).
+    World(crate::physics::physics_world_commands::WorldCommand),
     /// Breaks a mesh into glued pieces (physics_shatter.rs).
     Shatter {
         item: u64,
@@ -165,6 +167,7 @@ impl Editor {
             PhysicsCommand::Smoke(c) => self.physics_smoke(c),
             PhysicsCommand::Surface(c) => self.physics_surface(c),
             PhysicsCommand::Whitewater(c) => self.physics_whitewater(c),
+            PhysicsCommand::World(c) => self.physics_world(c),
             PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
@@ -410,6 +413,9 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         ),
         "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
         "goalDamping" => BodyEdit::GoalDamping(number(a)?),
+        "linearDamping" => BodyEdit::LinearDamping(number(a)?),
+        "angularDamping" => BodyEdit::AngularDamping(number(a)?),
+        "gravityScale" => BodyEdit::GravityScale(number(a)?),
         "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
         "link" => BodyEdit::Link(
             if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
@@ -423,6 +429,7 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
             },
         ),
         "linkClosed" => BodyEdit::LinkClosed(boolean(a)?),
+        "temperature" => BodyEdit::Temperature(number(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -540,6 +547,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ if name.starts_with("operandi.physics.whitewater.") => {
             crate::physics::physics_whitewater_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.world.") => {
+            crate::physics::physics_world_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -595,7 +605,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         .iter()
         .filter_map(|item| {
             let b = item.physics_body()?;
-            Some(json!({
+            let mut row = json!({
                 "item": item.id,
                 "name": item.name,
                 "type": b.role.word(),
@@ -611,6 +621,9 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "sleep": b.may_sleep,
                 "asleep": b.start_asleep,
                 "reshape": b.reshape,
+                "linearDamping": b.linear_damping,
+                "angularDamping": b.angular_damping,
+                "gravityScale": b.gravity_scale,
                 "group": b.group,
                 "filter": b.filter,
                 "size": b.size,
@@ -621,7 +634,10 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "goalTurn": b.goal_turn,
                 "link": b.link,
                 "linkClosed": b.link_closed,
-            }))
+            });
+            // Apart: one json! this long passes the macro's recursion limit.
+            row["temperature"] = json!(b.temperature);
+            Some(row)
         })
         .collect();
     let constraints = crate::physics_constraint_commands::query(e);
@@ -641,6 +657,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "smokeSources": smoke_sources,
         "particleSurfaces": crate::physics::physics_surface_commands::query(e),
         "whitewaters": crate::physics::physics_whitewater_commands::query(e),
+        "worlds": crate::physics::physics_world_commands::query(e),
     })
     .to_string()))
 }

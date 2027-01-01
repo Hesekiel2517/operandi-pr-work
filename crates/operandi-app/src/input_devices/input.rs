@@ -55,6 +55,8 @@ pub enum GestureKind {
     Falloff(usize, operandi_core::Falloff),
     /// Dragging a handle of the selected primitive MeshOp (meshop_handles.rs).
     MeshOpHandle(Box<crate::viewport::meshop_handles::OpGrab>),
+    /// Dragging a Bezier node's tangent (spline_nodes_view.rs).
+    NodeTangent(crate::viewport::spline_nodes_view::TangentGrab),
     /// Drawing a numeric Cone (`cone`) or Ellipsoid on construction plane
     /// `plane` from `anchor` (Jason, 2026-11-02).
     SolidDraw {
@@ -108,6 +110,9 @@ pub enum GestureKind {
     },
     /// A Bend drag: Angle, or the spine's end (bend_view.rs).
     Bend(crate::viewport::bend_view::BendDrag),
+    /// A DForm drag: Strength, Direction or an end of its box
+    /// (bend_box_view.rs).
+    DeformBox(crate::viewport::bend_box_view::BoxDrag),
     /// A right-drag changing Steps of the Selection falloff at stack
     /// position `layer`, from `start`; a right-click adds one (FO-46).
     FalloffSteps {
@@ -383,6 +388,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[4], ""),
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[5], ""),
     (crate::viewport_buttons::TOGGLE_XRAY, ""),
+    // The header's Transparency and Analysis buttons, side by side on the
+    // keypad's top row (the maintainer, 2026-12-28).
+    (crate::viewport_buttons::TOGGLE_TRANSPARENCY, "Cmd+Numpad7"),
+    (crate::viewport_buttons::TOGGLE_ANALYSIS, "Cmd+Numpad8"),
     // OST-02: unbound; the user gives it any key.
     (crate::viewport_properties::TOGGLE_ORBIT_SELECTED, ""),
     ("New Mesh", "N"),
@@ -465,6 +474,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Edge Bevel", "B"),
     ("Edge Chamfer", ""),
     ("Edge Relax", ""),
+    ("Offset Cut", ""),
     // M2 Edge command rows. Guide chords; the Edge-mode actions share
     // Remove/Collapse chords with the Polygon-mode actions by context.
     ("Grow Quads", "Shift+Q"),
@@ -509,11 +519,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Transform", "Y"),
     ("Flex", "Shift+Y"),
     ("Flare", ""),
-    // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (Bend).
+    // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (DForm).
     ("Soft Drag", "Ctrl+T"),
     // SC-098: component modes; Shift+S keys the items in Items mode.
     ("Smooth", "Shift+S"),
-    ("Bend", "Ctrl+E"),
+    // DForm took Bend's key (Jason, 2026-12-31); over the UV view, where
+    // DForm can't work, Ctrl+E is still Bend (`default_extra_keys`).
+    ("DForm", "Ctrl+E"),
+    ("Bend", ""),
     ("Move", "W"),
     // TWK-01 / KEY-O-KEY-P06: plain T is Tweak (Element Move).
     ("Element Move", "T"),
@@ -711,6 +724,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Catmull-Clark Level Down", "Alt+NumpadMinus"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
+    ("Set Smoothing Group", ""),
     ("Set Position", ""),
     ("Set Material", "M"),
     ("Split", "Ctrl+L"),
@@ -1058,6 +1072,11 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         && stored.get("Layout Switcher").map(String::as_str) == Some("Ctrl+Shift+Tab")
     {
         stored.insert("Layout Switcher".into(), String::new());
+    }
+    // Ctrl+E went from Bend to DForm (Jason, 2026-12-31): a map that still
+    // has Bend's old factory key lets it go. A key of the user's own stays.
+    if stored.get("Bend").map(String::as_str) == Some("Ctrl+E") {
+        stored.remove("Bend");
     }
     // Select Next Mode moved off Alt+Shift+Space, the Windows window menu
     // (#2597): a map saved with the old factory key takes the new one.
@@ -1472,7 +1491,8 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // KEY-02: B is Polygon Bevel only in Polygon mode.
         "Bevel" => mode == operandi_core::Mode::Polygon,
         "Inset" | "Shift" | "Smart Inset" | "Twist Bevel" => mode == operandi_core::Mode::Polygon,
-        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax" => {
+        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax"
+        | "Offset Cut" => {
             mode == operandi_core::Mode::Edge
         }
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"

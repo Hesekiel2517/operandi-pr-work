@@ -13,6 +13,7 @@
 use crate::background_constraint::Background;
 use crate::duplicate::{Copies, WeldAt, copy_faces, jitter};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
+use crate::meshops::meshop_clone_effector::EffectorRows;
 use crate::{Mesh, Result};
 use glam::{DMat3, DMat4, DQuat, DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -237,19 +238,21 @@ fn faces_centre(mesh: &Mesh, faces: &[usize]) -> DVec3 {
 }
 
 impl TypedOp for ScatterOp {
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        EffectorRows::unavailable(key, values)
+    }
+    fn unsaved() -> Vec<(&'static str, serde_json::Value)> {
+        EffectorRows::unsaved()
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let source: Vec<usize> = ctx
-            .chosen_or_all()?
-            .into_iter()
-            .map(|f| f as usize)
-            .collect();
-        if source.is_empty() || self.number <= 1 && !self.replace {
+        let source = self.effector.original(ctx)?;
+        if source.faces.is_empty() || self.number <= 1 && !self.replace {
             return Ok(ctx.input.clone());
         }
         self.pivot.check()?;
-        let c = faces_centre(ctx.input, &source);
+        let c = source.about(faces_centre);
         // Scale Pivot: each copy is sized about this point of the source.
-        let pivot = self.pivot.pivot(ctx.input, &source);
+        let pivot = source.about(|mesh, faces| self.pivot.pivot(mesh, faces));
         let points = self.points()?;
         let base = DVec3::new(self.ang_p, self.ang_h, self.ang_b) * (180. / std::f64::consts::PI);
         let vary =
@@ -283,10 +286,10 @@ impl TypedOp for ScatterOp {
             item: Default::default(),
         };
         let r = copy_faces(
-            ctx.input,
-            &source,
+            &source.mesh,
+            &source.faces,
             &placed,
-            &copies,
+            &source.copies(&copies),
             WeldAt::Original,
             self.dist,
         )?;
@@ -1465,7 +1468,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<UvRectangleOp>::new(
             "uvrect.meshop.item",
             "UV Rectangle",
-            "UV / Vertex Map",
+            "UV",
             true,
             vec![
                 field("name", "Name", FieldKind::Text),
@@ -1479,7 +1482,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<TransferVertexMapOp>::new(
             "vertexmaptransfer",
             "Transfer Vertex Map",
-            "UV / Vertex Map",
+            "Vertex Map",
             true,
             vec![
                 field("item", "Source Item", FieldKind::Item),
@@ -1494,7 +1497,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         Arc::new(Typed::<UvFitOp>::new(
             "uvfit.meshop.item",
             "UV Fit",
-            "UV / Vertex Map",
+            "UV",
             true,
             vec![
                 field("name", "Name", FieldKind::Text),

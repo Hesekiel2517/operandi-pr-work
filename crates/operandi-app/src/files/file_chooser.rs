@@ -45,8 +45,11 @@ pub(crate) enum Choose {
     SaveSplats { folder: PathBuf, name: String },
     /// A node graph file (JSON) to import as Node Materials (NM-05).
     NodeGraph { folder: PathBuf },
-    /// A Python script to run (Run Script…).
-    Script { folder: PathBuf },
+    /// A Python script to run (Run Script…) or to put on a pie slot.
+    Script {
+        folder: PathBuf,
+        title: &'static str,
+    },
     /// A kit package to install (Install Kit…): .opkit or .zip.
     KitPackage { folder: PathBuf },
     /// A JSON colour scheme to import.
@@ -99,6 +102,12 @@ pub(crate) enum Choose {
     /// A pie file (Export Pie / Import Pie, UIC-312): where to save one,
     /// `name` suggested, or with no name one to open.
     PieFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
+    /// A macro file: where to save the recording, `name` suggested, or
+    /// with no name one to run (macro_ui.rs).
+    MacroFile {
         folder: PathBuf,
         name: Option<String>,
     },
@@ -227,6 +236,9 @@ pub(crate) enum Purpose {
     KitPanelFile,
     /// Preferences > Kits: Browse… under file row `1` of kit `0`.
     KitSettingFile(String, String),
+    /// Browse… under file setting `1` of kit renderer `0` on the Render
+    /// item.
+    RendererSettingFile(String, String),
     /// A script's `operandi.pick_file` (script_ask.rs); `0` tells its
     /// question from an earlier one's and holds the paths of a panel for
     /// several files.
@@ -244,6 +256,8 @@ pub(crate) enum Purpose {
     LightLayerImage(u64),
     /// The active view's Reflection matcap image (matcap.rs).
     MatcapImage,
+    /// A picture for the Checker (checker_image.rs).
+    CheckerImage,
     /// The Image falloff's picture (FO-54).
     FalloffImage,
     /// Preferences > Defaults > Application > Default Scene.
@@ -288,12 +302,17 @@ pub(crate) enum Purpose {
     PaintImage(u64, u64),
     /// Export Pie: write the pie in `pie_edit.export` there.
     ExportPie,
+    /// A macro file for this command line, which gets it as filename:
+    /// (macro_ui.rs).
+    Macro(String),
     /// Import Pie: read the chosen pie file.
     ImportPie,
     /// Export Key Map (true) or Import Key Map (input_map_files.rs, G9).
     KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
+    /// The Python script slot `1` of pie `0` runs (form_editor_script.rs).
+    PieScript(String, usize),
     /// Export All Forms / Import Forms (form_editor_backup.rs).
     ExportForms,
     ImportForms,
@@ -591,6 +610,7 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
                 .add_filter("OCIO config", &["ocio", "ocioz"]),
             None,
         ),
+        Choose::MacroFile { folder, name } => macro_panel(folder, name),
         Choose::PieFile { folder, name } => {
             let types = [crate::pie_forms::EXTENSION, "json"];
             let title = if name.is_some() {
@@ -631,6 +651,19 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
         }
         other => asset_panel(other),
     }
+}
+
+fn macro_panel(folder: PathBuf, name: Option<String>) -> Answer {
+    let title = if name.is_some() {
+        "Save Macro"
+    } else {
+        "Run Macro"
+    };
+    let panel = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory(folder)
+        .add_filter("Macro", &[operandi_core::macro_file::EXTENSION]);
+    save_or_pick(panel, name)
 }
 
 fn image_panel_options(purpose: &Purpose) -> (&'static str, &'static str, Vec<String>) {
@@ -697,9 +730,9 @@ fn asset_panel(request: Choose) -> Answer {
             };
             save_or_pick(d, name)
         }
-        Choose::Script { folder } => save_or_pick(
+        Choose::Script { folder, title } => save_or_pick(
             D::new()
-                .set_title("Run Script")
+                .set_title(title)
                 .set_directory(folder)
                 .add_filter("Python scripts", &["py", "PY"]),
             None,
@@ -1104,6 +1137,9 @@ impl crate::Operandi {
             Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
             Purpose::KitPanelFile => self.kit_panel_file_chosen(&path),
             Purpose::KitSettingFile(kit, key) => self.kit_setting_file_chosen(&kit, &key, &path),
+            Purpose::RendererSettingFile(renderer, key) => {
+                self.renderer_setting_file_chosen(&renderer, &key, &path)
+            }
             Purpose::ScriptFile(question) => self.script_file_chosen(&question, Some(path)),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),
@@ -1119,6 +1155,7 @@ impl crate::Operandi {
             Purpose::MatcapImage => {
                 self.display.settings.drawing.matcap = crate::matcap::Choice::custom(&path)
             }
+            Purpose::CheckerImage => self.checker_file_chosen(&path),
             Purpose::DefaultScene => self.set_default_scene(path),
             Purpose::SavePreset(source, mtlx) => self.save_preset_to(path, source, mtlx),
             Purpose::SaveEnvironmentPreset(options) => {
@@ -1128,10 +1165,12 @@ impl crate::Operandi {
             Purpose::ImportNodeGraph(selected) => self.import_node_graph_from(&path, selected),
             Purpose::RunScript => self.python_run_file(&path),
             Purpose::InstallKit => self.ask_install_kit(&path),
+            Purpose::Macro(line) => self.macro_file_chosen(&line, &path),
             Purpose::ExportPie => self.export_pie_chosen(path),
             Purpose::ImportPie => self.import_pie_chosen(path),
             Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
+            Purpose::PieScript(form, slot) => self.pie_script_chosen(&form, slot, &path),
             Purpose::ExportForms => self.forms_file_chosen(true, path),
             Purpose::ImportForms => self.forms_file_chosen(false, path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),

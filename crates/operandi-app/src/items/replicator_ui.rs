@@ -135,6 +135,7 @@ impl Operandi {
                     .on_hover_text("Each copy also takes the prototype's own rotation and scale");
                     crate::option_row::check(ui, "Hierarchy", &mut next.hierarchy)
                         .on_hover_text("Copies include the prototype's children");
+                    keep_copies_row(ui, &mut next);
                     random_rows(ui, &mut next);
                     ui.horizontal(|ui| {
                         crate::option_row::label(ui, "Seed");
@@ -451,6 +452,16 @@ fn source_rows(
     .response
     .on_hover_text("The item copied; with a group, each point picks one of its meshes at random");
     edit_points
+}
+
+/// Off (the default), copies move against a center edit of their mesh; on,
+/// they stay (replica_center.rs). Turning it off drops what kept them.
+fn keep_copies_row(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::Replicator) {
+    crate::option_row::check(ui, "Keep Copies in Place", &mut next.keep_copies_in_place)
+        .on_hover_text(
+            "Copies stay where they are when the prototype's center moves. \
+             Off: each copy sits on its point by the center",
+        );
 }
 
 /// The random placement rows (Random Position, Rotation and Scale,
@@ -901,8 +912,13 @@ impl Operandi {
 }
 
 const EDIT_COMMANDS: &[&str] = &[
+    "operandi.generator.freeze",
     "operandi.generator.set",
+    "operandi.pointOp.move",
+    "operandi.pointOp.remove",
+    "operandi.pointOp.set",
     "operandi.pushApart.set",
+    "operandi.replicator.addOperator",
     "operandi.replicator.detach",
     "operandi.replicator.set",
 ];
@@ -963,6 +979,42 @@ mod tests {
                 assert!(ui.next_widget_position().y - start >= 3. * ui.spacing().interact_size.y);
             });
         });
+    }
+
+    /// REPC-Q01: Keep Copies in Place starts off, and a click turns it on
+    /// and off.
+    #[test]
+    fn keep_copies_in_place_is_off_until_clicked() {
+        use operandi_core::duplication::replicator::Replicator;
+        let ctx = egui::Context::default();
+        let mut rep = Replicator::default();
+        assert!(!rep.keep_copies_in_place);
+        let frame = |rep: &mut Replicator, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240., 120.))),
+                events,
+                ..Default::default()
+            };
+            let mut row = Rect::NOTHING;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    row = ui.scope(|ui| keep_copies_row(ui, rep)).response.rect;
+                });
+            });
+            row
+        };
+        let at = frame(&mut rep, vec![]).center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for on in [true, false] {
+            frame(&mut rep, vec![egui::Event::PointerMoved(at), press(true)]);
+            frame(&mut rep, vec![press(false)]);
+            assert_eq!(rep.keep_copies_in_place, on);
+        }
     }
 
     /// Spec test 6: Replicators None draws boxes; All draws shaded copies.

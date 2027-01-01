@@ -214,13 +214,6 @@ impl WorkerPackage {
         {
             return Err("[[command]] callback needs a Python [runtime]".into());
         }
-        // A compiled kit's tools are functions of the mesh (`evaluate`,
-        // operandi_kit_v4.h); hearing clicks has no C interface yet.
-        if !matches!(entry, EntryPoint::Python { .. })
-            && contract.tools.iter().any(|tool| tool.events.is_some())
-        {
-            return Err("[[tool]] events needs a Python [runtime] for now".into());
-        }
         if !matches!(entry, EntryPoint::Python { .. }) && !contract.falloffs.is_empty() {
             return Err("[[falloff]] weights needs a Python [runtime] for now".into());
         }
@@ -318,11 +311,13 @@ fn check_items(entry: &EntryPoint, items: &[ItemKindDecl]) -> Result<()> {
                     item.name
                 ));
             }
-            None if item.draw_time => {
-                return Err(format!(
-                    "Item kind {}: draw_time needs a draw callback",
-                    item.name
-                ));
+            None if item.draw_time || !item.draw_inputs.is_empty() => {
+                let field = if item.draw_time {
+                    "draw_time needs"
+                } else {
+                    "draw_inputs need"
+                };
+                return Err(format!("Item kind {}: {field} a draw callback", item.name));
             }
             _ => {}
         }

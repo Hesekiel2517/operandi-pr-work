@@ -7,6 +7,7 @@ use crate::meshop_selection::{SelKind, SelOp};
 use crate::meshop_selection_items::SelLink;
 use crate::meshop_types::SelElement;
 use crate::meshops::stack_leftovers::forget_steps;
+use crate::meshops::step_switch;
 use crate::{Editor, Mode, Result};
 
 /// An op in a stack: its mesh item and its id there. Scripts write it
@@ -100,6 +101,38 @@ pub enum SelOpEdit {
     },
 }
 
+/// `picked` as Select by Index text for a step of `kind`: in the order
+/// they were picked where that counts (BMO-06), else by number (MSS-43).
+fn index_text(kind: &OpKind, picked: Vec<u32>) -> String {
+    if kind.keeps_pick_order() {
+        return SelectByIndex::text_in_order(&picked);
+    }
+    SelectByIndex {
+        polygons: picked,
+        made_on: None,
+    }
+    .text()
+}
+
+/// #2831: a new step that names the UV map "Texture" takes the user's
+/// Default Texture Map instead when the mesh has that one and no "Texture".
+/// The name is saved in the step, so it stays the same on every computer.
+fn use_default_uv_map(values: &mut serde_json::Value, mesh: &crate::Mesh) {
+    let name = crate::user_defaults::texture_map();
+    if mesh.uv_maps.contains_key(crate::PRIMITIVE_UV_MAP) || !mesh.uv_maps.contains_key(&name) {
+        return;
+    }
+    for value in values
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|v| v.values_mut())
+    {
+        if value == crate::PRIMITIVE_UV_MAP {
+            *value = name.as_str().into();
+        }
+    }
+}
+
 impl Editor {
     /// The elements of kind `element` selected on mesh `item` (its Base
     /// Mesh), numbered as the op's Selection input numbers them (edges as
@@ -111,7 +144,7 @@ impl Editor {
             return None;
         }
         let mesh = &self.scene.item(item)?.mesh;
-        let mut picked: Vec<u32> = match (element, sel.mode) {
+        let picked: Vec<u32> = match (element, sel.mode) {
             (SelElement::Polygon, Mode::Polygon) => sel.faces.to_vec(),
             (SelElement::Point, Mode::Vertex) => sel.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
@@ -124,8 +157,7 @@ impl Editor {
             }
             _ => return None,
         };
-        picked.sort_unstable();
-        picked.dedup();
+        let picked = crate::mesh_stack::each_once(picked);
         Some((picked, element.count(mesh) as u32))
     }
     pub(crate) fn stack_item(&self, item: u64) -> Result<&crate::Item> {
@@ -180,7 +212,7 @@ impl Editor {
         if type_id == crate::meshblend::MESHBLEND_OP {
             return self.meshblend_new();
         }
-        let kind = OpKind::new(type_id)?;
+        let kind = crate::meshop_bridge::for_mode(OpKind::new(type_id)?, self.scene.selection.mode);
         let item = self
             .stack_owner()
             .ok_or("Select a mesh item to add a mesh operation to")?;
@@ -198,14 +230,13 @@ impl Editor {
                 .as_ref()
                 .and_then(|s| s.index_of(op))
                 .map_or(len, |i| i + 1),
-            None => len,
+            // On top of the steps that run (NG-467a).
+            None => item.mesh_stack.as_ref().map_or(0, |s| s.top()),
         };
         // MO-20 auto-capture: the components selected on the mesh become a
         // Select by Index. #19: in the kind the op picks (polygons, edges or
         // points), from the matching selection mode.
-        let element = kind
-            .def()
-            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let element = kind.selection_element();
         // MSS-40/41: a selection made on the stack's geometry is captured
         // when it was made at the level the new op reads (its input), and
         // then cleared (MSS-42). A Base Mesh selection (Edit Base Mesh, or a
@@ -228,11 +259,7 @@ impl Editor {
         let captured = picked
             .filter(|(p, _)| !p.is_empty())
             .map(|(polygons, made_on)| SelKind::Index {
-                index: SelectByIndex {
-                    polygons,
-                    made_on: None,
-                }
-                .text(),
+                index: index_text(&kind, polygons),
                 made_on: Some(made_on),
             });
         // The other items selected with it (BOP-10: Boolean's driver).
@@ -246,6 +273,9 @@ impl Editor {
                     .collect();
                 let mut values = values.clone();
                 def.created_in(&mut values, &picked, &self.scene, id);
+                if let Some(item) = self.scene.item(id) {
+                    use_default_uv_map(&mut values, &item.mesh);
+                }
                 // MIF-01: a Morph Influence uses the picked morph.
                 crate::meshop_morph_influence::use_picked(
                     type_id,
@@ -284,6 +314,8 @@ impl Editor {
         // Files from before deleting a step cleared these can hold some.
         forget_steps(&mut self.scene, id, &[op]);
         let stack = self.stack_mut(id);
+        // Added after one that is off, it runs too: the stack ends at it.
+        let past = stack.past_at(at);
         stack.ops.insert(
             at,
             MeshOp {
@@ -295,11 +327,16 @@ impl Editor {
                 falloffs: Vec::new(),
                 stash: None,
                 unplugged: false,
+                past_end: false,
             },
         );
+        if past {
+            stack.set_end(Some(op));
+        }
         // A kit op's defaults could already name items (SAFE-07).
         self.refuse_loop(&before)?;
         self.attach_effector(id, op, &before)?;
+        self.fit_new_bend_box(OpRef { item: id, op });
         self.meshop_row = Some(OpRow {
             item: id,
             op: Some(op),
@@ -356,8 +393,8 @@ impl Editor {
         if to == from {
             return Ok(());
         }
-        let op = stack.ops.remove(from);
-        stack.ops.insert(to, op);
+        stack.move_op(from, to);
+        self.refuse_loop(&before)?;
         self.record("Move Mesh Operation".into(), before);
         Ok(())
     }
@@ -366,12 +403,14 @@ impl Editor {
     pub(crate) fn meshop_enable(&mut self, r: OpRef, on: bool) -> Result<()> {
         self.require_idle()?;
         let i = self.op_index(r)?;
+        if step_switch::is_driven(&self.scene, r.item, r.op) {
+            return Err(step_switch::DRIVEN.into());
+        }
         let before = self.scene.clone();
         let stack = self.stack_mut(r.item);
-        if stack.ops[i].enabled == on {
+        if !stack.set_eye(i, on) {
             return Ok(());
         }
-        stack.ops[i].enabled = on;
         self.refuse_loop(&before)?;
         self.record(
             if on {
@@ -497,10 +536,7 @@ impl Editor {
         let (r, n) = self.picked_sel_row()?;
         let stack = self.scene.item(r.item)?.mesh_stack.as_ref()?;
         let op = &stack.ops[stack.index_of(r.op)?];
-        let element = op
-            .kind
-            .def()
-            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let element = op.kind.selection_element();
         let mut rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
             .iter()
             .flatten()
@@ -543,10 +579,7 @@ impl Editor {
         if !op.kind.takes_selection() {
             return Err(format!("{} has no Selection input", op.kind.label()));
         }
-        let element = op
-            .kind
-            .def()
-            .map_or(SelElement::Polygon, |d| d.selection_element());
+        let element = op.kind.selection_element();
         let is_index = |l: &crate::meshop_selection_items::SelLink| {
             l.view(&self.scene.selection_items)
                 .is_some_and(|v| matches!(v.kind, SelKind::Index { .. }))
@@ -586,7 +619,11 @@ impl Editor {
                     kind: SelKind::Index { index, made_on },
                     ..
                 }) => (
-                    SelectByIndex::parse(&index).unwrap_or_default().polygons,
+                    if op.kind.keeps_pick_order() {
+                        SelectByIndex::parse_in_order(&index).unwrap_or_default()
+                    } else {
+                        SelectByIndex::parse(&index).unwrap_or_default().polygons
+                    },
                     made_on,
                 ),
                 _ => (Vec::new(), None),
@@ -601,8 +638,12 @@ impl Editor {
             IndexEdit::Add => polygons.extend(picked),
             IndexEdit::Remove => polygons.retain(|f| !picked.contains(f)),
         }
-        polygons.sort_unstable();
-        polygons.dedup();
+        if op.kind.keeps_pick_order() {
+            polygons = crate::mesh_stack::each_once(polygons);
+        } else {
+            polygons.sort_unstable();
+            polygons.dedup();
+        }
         let made_on = if edit == IndexEdit::Clear {
             None
         } else {
@@ -612,11 +653,7 @@ impl Editor {
             return Ok(());
         }
         let kind = SelKind::Index {
-            index: SelectByIndex {
-                polygons,
-                made_on: None,
-            }
-            .text(),
+            index: index_text(&op.kind, polygons),
             made_on,
         };
         let before = self.scene.clone();
@@ -786,6 +823,13 @@ impl Editor {
         let i = self.op_index(r)?;
         let item = self.stack_item(r.item)?.clone();
         let stack = item.mesh_stack.as_ref().expect("checked");
+        if let Some(off) = stack.lost_by_freezing(i) {
+            return Err(format!(
+                "Can't freeze: {} is after the step the stack ends at, so it doesn't run. \
+                 Turn it on first",
+                off.kind.label()
+            ));
+        }
         let below = MeshStack {
             layout: Default::default(),
             elbows: Vec::new(),
@@ -884,14 +928,20 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh with a Mesh Stack to freeze")?;
-        let top = item
+        let stack = item
             .mesh_stack
             .as_ref()
-            .and_then(|s| s.ops.last())
+            .filter(|s| !s.ops.is_empty())
             .ok_or("This mesh has no Mesh Stack to freeze")?;
+        // The steps past the end stay, still off (NG-467a).
+        let top = if stack.ops.iter().any(|o| o.past_end) {
+            stack.end()
+        } else {
+            stack.ops.last().map(|o| o.id)
+        };
         let r = OpRef {
             item: item.id,
-            op: top.id,
+            op: top.ok_or("The Mesh Stack ends at Base Mesh: nothing to freeze")?,
         };
         self.meshop_freeze(r, false)
     }
@@ -1129,6 +1179,7 @@ pub(crate) fn script_command(
             op: op_or_selected("deformer")?,
             on: opt_bool(a, "unplugged")?.unwrap_or(true),
         },
+        "operandi.meshStack.end" => crate::meshops::stack_end::end_command(a)?,
         "deformer.stash" => crate::meshop_stash::stash_command(
             e,
             op_or_selected("deformer")?,

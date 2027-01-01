@@ -16,10 +16,15 @@
 //! (no undo step), used by the rig's links and modifiers and by keys;
 //! the Mesh Stack then evaluates the posed scene as any other.
 //!
+//! The step's own on/off switch is one more, `op<id>.enabled`
+//! (step_switch.rs).
+//!
 //! An effector item's settings are its channels too (`effector.angle`,
 //! meshop_effector_settings.rs, EFX-03); a mesh's old op channel for a
 //! setting that moved onto its effector reads and writes the effector's.
+use crate::meshops::meshop_bend_box as bend_box;
 use crate::meshops::meshop_effector_settings as settings;
+use crate::meshops::step_switch::SWITCH;
 use crate::{Result, Scene};
 use serde_json::{Map, Value, json};
 
@@ -116,7 +121,24 @@ pub fn read(scene: &Scene, item: u64, name: &str) -> Option<Option<f64>> {
         .item(item)
         .and_then(|i| i.mesh_stack.as_ref())
         .and_then(|s| s.ops.iter().find(|o| o.id == id));
-    Some(op.and_then(|o| number(slot(&o.kind.values(), value)?, part)))
+    Some(op.and_then(|o| {
+        let values = o.kind.values();
+        if o.kind.type_id() == bend_box::BEND_BOX_ID {
+            // Its rows show whichever ring is current; each ring's own
+            // values are channels instead.
+            if bend_box::follows_ring(value) {
+                return None;
+            }
+            if let Some(v) = bend_box::ring_value(&values, value) {
+                return part.is_none().then_some(v);
+            }
+        }
+        match slot(&values, value) {
+            Some(v) => number(v, part),
+            None if value == SWITCH && part.is_none() => Some(f64::from(u8::from(o.enabled))),
+            None => None,
+        }
+    }))
 }
 
 /// Writes channel `name` of item `item` (posing, no undo step). `None`
@@ -146,7 +168,18 @@ fn write_value(
         .and_then(|s| s.ops.iter_mut().find(|o| o.id == id))
         .ok_or_else(|| format!("Item {item} has no mesh operation {id}"))?;
     let mut values = op.kind.values();
-    let old = slot(&values, key).ok_or_else(|| format!("Operation {id} has no value {key}"))?;
+    if op.kind.type_id() == bend_box::BEND_BOX_ID
+        && let Some(changes) = bend_box::ring_changes(&values, key, value)
+    {
+        op.kind = op.kind.with_values(&changes)?;
+        return Ok(());
+    }
+    let old = slot(&values, key);
+    if old.is_none() && key == SWITCH && part.is_none() {
+        op.enabled = value > 0.;
+        return Ok(());
+    }
+    let old = old.ok_or_else(|| format!("Operation {id} has no value {key}"))?;
     let new = shaped(old, part, value)
         .ok_or_else(|| format!("{PREFIX}{id}.{key} isn't a number channel"))?;
     let mut changes = Map::new();
@@ -180,6 +213,7 @@ pub fn names(scene: &Scene, item: u64) -> Vec<String> {
     let mut out = Vec::new();
     for op in &stack.ops {
         let values = op.kind.values();
+        let bends = op.kind.type_id() == bend_box::BEND_BOX_ID;
         let py: Vec<(String, Value)> = values
             .get(PY_CHANNELS)
             .and_then(Value::as_array)
@@ -196,6 +230,7 @@ pub fn names(scene: &Scene, item: u64) -> Vec<String> {
             .into_iter()
             .flatten()
             .filter(|(k, _)| k.as_str() != PY_CHANNELS)
+            .filter(|(k, _)| !(bends && bend_box::follows_ring(k)))
             .map(|(k, v)| (k.clone(), v.clone()));
         for (name, v) in py.into_iter().chain(own) {
             let base = format!("{PREFIX}{}.{name}", op.id);
@@ -205,8 +240,26 @@ pub fn names(scene: &Scene, item: u64) -> Vec<String> {
                 out.extend(["X", "Y", "Z"].map(|a| format!("{base}.{a}")));
             }
         }
+        if bends {
+            let rings = bend_box::ring_channels(&values);
+            out.extend((rings.iter()).map(|name| format!("{PREFIX}{}.{name}", op.id)));
+        }
+        if slot(&values, SWITCH).is_none() {
+            out.push(format!("{PREFIX}{}.{SWITCH}", op.id));
+        }
     }
     out
+}
+
+/// Whether op channel `name` of `item` is its step's on/off switch, not a
+/// value of the same name.
+pub(crate) fn own_switch(scene: &Scene, item: u64, name: &str) -> bool {
+    let Some((id, SWITCH, None)) = parse(name) else {
+        return false;
+    };
+    let stack = scene.item(item).and_then(|i| i.mesh_stack.as_ref());
+    let op = stack.and_then(|s| s.ops.iter().find(|o| o.id == id));
+    op.is_some_and(|o| slot(&o.kind.values(), SWITCH).is_none())
 }
 
 /// How an op channel's number reads, so the Channels panel, the
@@ -248,7 +301,14 @@ pub fn unit(scene: &Scene, item: u64, name: &str) -> Option<OpUnit> {
         .ops
         .iter()
         .find(|o| o.id == id)?;
+    let value = match op.kind.type_id() {
+        bend_box::BEND_BOX_ID => bend_box::ring_field(value).unwrap_or(value),
+        _ => value,
+    };
     let values = op.kind.values();
+    if value == SWITCH && slot(&values, value).is_none() {
+        return Some(OpUnit::Switch);
+    }
     let py = values
         .get(PY_CHANNELS)
         .and_then(Value::as_array)

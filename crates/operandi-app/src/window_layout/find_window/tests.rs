@@ -23,6 +23,7 @@ use crate::panel_registry::PanelKind;
 use crate::tests::{PLATFORM_CMD, box_app, draw, draw_held, key, pointer};
 use glam::DVec3;
 use operandi_core::shader_tree::{NewLayer, Node, NodeId, NodeKind, ShaderTree, TagMask};
+use operandi_python::kit_jobs;
 
 const SIZE: Vec2 = vec2(1440., 900.);
 const AT: Pos2 = pos2(500., 200.);
@@ -254,6 +255,17 @@ fn before_typing_it_offers_recent_commands_and_the_modes_own() {
     assert_eq!(t.section("Recent").rows[0].name, "Triple");
     let own = &t.section("Polygon commands").rows;
     assert!(own.iter().all(|r| r.name != "Triple"), "listed once");
+}
+
+/// DForm was Bend++, and has the tool bar place of Bend, Taper, Twist and
+/// Bulge (2026-12-31): all those names find it.
+#[test]
+fn an_older_name_finds_a_renamed_tool() {
+    let mut t = Test::opened(Mode::Polygon);
+    for text in ["dform", "bend++", "bend", "taper", "twist", "bulge"] {
+        t.search(text);
+        t.row("Commands", "DForm");
+    }
 }
 
 #[test]
@@ -759,9 +771,16 @@ fn add_example_kit(root: &std::path::Path, id: &str) {
 
 #[test]
 fn what_a_kit_adds_is_found_while_it_is_on() {
+    // Two of the kits run Python as they turn on and off. One script runs
+    // at a time in the whole test process, and any test that draws a frame
+    // takes a job from the shared queue.
+    #[cfg(feature = "python")]
+    let _turns = crate::kits::kit_tutorial_tests::kit_table_and_python_turns();
+    #[cfg(not(feature = "python"))]
     let _turn = crate::render_kit_tests::TABLE
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    kit_jobs::own_queue_on_this_thread();
     let root = crate::layouts_tests::data_root();
     let kits = ["block_shop", "line_up", "mesh_toys"];
     for id in kits {
@@ -810,6 +829,12 @@ fn what_a_kit_adds_is_found_while_it_is_on() {
     t.frame(vec![]);
     t.open();
     assert_eq!(from_kits(&t), []);
+    // Their last scripts end before the next test's turn.
+    let started = std::time::Instant::now();
+    while t.a.python.running() || kit_jobs::waiting() {
+        assert!(started.elapsed().as_secs() < 30, "{}", t.a.status);
+        t.frame(vec![]);
+    }
 }
 
 #[test]

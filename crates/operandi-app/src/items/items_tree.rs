@@ -615,6 +615,7 @@ impl Operandi {
     /// A plain click on an item's row; Find picks an item the same way.
     pub(crate) fn pick_item_row(&mut self, id: u64) {
         self.rig_row = None;
+        self.rig_node = None;
         self.select_item_row(id);
         self.schematics
             .list_picked(self.editor.scene.selection.item);
@@ -680,6 +681,7 @@ impl Operandi {
                     return None;
                 }
                 self.rig_row = None;
+                self.rig_node = None;
                 match how {
                     ClickHow::Only => self.select_item_row(id),
                     ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
@@ -782,7 +784,7 @@ impl Operandi {
                     .item(item)
                     .and_then(|i| i.mesh_stack.as_ref())
                     .and_then(|st| st.ops.iter().find(|o| o.id == op))
-                    .is_some_and(|o| o.enabled);
+                    .is_some_and(|o| o.eye());
                 self.execute(&format!(
                     "deformer.enable deformer:op:{item}:{op} enable:{}",
                     !on
@@ -913,11 +915,15 @@ impl Operandi {
     }
 
     /// Puts the isolate the Items list keeps into the scene the views
-    /// read (`Scene::isolated`), after an undo or a tab switch too.
+    /// read (`Scene::isolated`), after an undo or a tab switch too. It isn't
+    /// part of the items, so what the views and clicks keep between frames
+    /// is told here.
     pub(crate) fn sync_isolate(&mut self) {
         if self.editor.scene.isolated.items() != self.isolate.as_ref() {
             self.editor.scene.isolated =
                 operandi_core::item_common::Isolated::new(self.isolate.as_ref());
+            self.editor.revision = self.editor.revision.wrapping_add(1);
+            self.surface_cache.forget_shown();
         }
     }
 
@@ -1596,7 +1602,7 @@ impl Operandi {
             .item(item)
             .and_then(|i| i.mesh_stack.as_ref())
             .and_then(|st| st.ops.iter().find(|o| o.id == op))
-            .map(|o| o.enabled);
+            .map(|o| o.eye());
         let Some(enabled) = enabled else {
             ui.label("This skin is gone");
             return;

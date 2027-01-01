@@ -46,6 +46,11 @@ pub struct Resolved {
     /// twin's frame (S-09), which is left-handed. In Item mode the primary
     /// item's frame.
     pub handle: ActionFrame,
+    /// The axes the handle's rings turn about when rotations turn about
+    /// world axes (`world_turn`): the turn of the group the handle sits
+    /// on (`Group::turn`), or its mirror image across the Symmetry plane.
+    /// `None` otherwise: the rings then turn about `handle`'s own axes.
+    pub ring_axes: Option<DMat3>,
     /// World displacement per unit of a lone child's Move channels.
     channel_axes: Option<DMat3>,
     /// The primary side under Symmetry (Positive or Negative, never
@@ -183,7 +188,9 @@ pub struct PivotRequest<'a> {
 /// about the world axes carried into its own frame relative to the first
 /// piece (AFS-12, `LocalPiece::turn`).
 pub fn turns_about_world(context: ActionContext, tool: Tool) -> bool {
-    matches!(tool, Tool::Rotate | Tool::Transform)
+    // The Local button turns each piece about its own axis (WLT-42).
+    context.center != CenterMode::LastItem
+        && matches!(tool, Tool::Rotate | Tool::Transform)
         && matches!(
             context.axis,
             AxisOrientation::Selection | AxisOrientation::Local
@@ -353,16 +360,13 @@ impl PivotRequest<'_> {
     /// in place; a point from the other side of the Symmetry plane is
     /// mirrored over, turned about its twin's axes and mirrored back.
     /// Transform keeps its frames for Move and Scale and turns about the
-    /// groups' turns by `world_turn`.
+    /// groups' turns by `world_turn`, which its rings show (`ring_axes`).
     fn with_world_turn(&self, mut resolved: Resolved) -> Resolved {
         if !self.turns_about_world() {
             return resolved;
         }
         resolved.world_turn = true;
-        if self.tool != Tool::Rotate {
-            return resolved;
-        }
-        // The handle shows the turn of the group it sits on.
+        // The rings show the turn of the group the handle sits on.
         let mut handle_basis = None;
         for item in &resolved.items {
             for group in &item.groups {
@@ -380,7 +384,7 @@ impl PivotRequest<'_> {
         // S-09: a handle across the Symmetry plane stays the mirror image
         // (left-handed), so a ring drag there still turns the cluster under
         // it the way the drag goes.
-        resolved.handle.basis = handle_basis.unwrap_or_else(|| {
+        let ring_axes = handle_basis.unwrap_or_else(|| {
             if resolved.handle.basis.determinant() < 0. {
                 let m = |d: DVec3| self.symmetry.mirror_vector(d);
                 DMat3::from_cols(m(DVec3::X), m(DVec3::Y), m(DVec3::Z))
@@ -388,6 +392,12 @@ impl PivotRequest<'_> {
                 DMat3::IDENTITY
             }
         });
+        resolved.ring_axes = Some(ring_axes);
+        // Transform's arrows and boxes keep the frame (GitHub #2281).
+        if self.tool != Tool::Rotate {
+            return resolved;
+        }
+        resolved.handle.basis = ring_axes;
         for item in &mut resolved.items {
             for group in &mut item.groups {
                 group.frame.basis = group.turn;
@@ -492,7 +502,10 @@ impl PivotRequest<'_> {
         let world = self.scene.world_matrix(item.id).ok()?;
         let last = self.last_selected_point()?;
         let moved: BTreeSet<u32> = crate::transform_vertices(self.scene).ok()?;
-        let clusters = crate::local_clusters(&item.mesh, &moved, &self.scene.selection);
+        let clusters = match self.context.center {
+            CenterMode::LastItem => crate::own_clusters,
+            _ => crate::local_clusters,
+        }(&item.mesh, &moved, &self.scene.selection);
         let piece = clusters.pieces[*clusters.of.get(&last)?];
         let piece = match self.mesh_symmetry() {
             Some(symmetry) => {
@@ -590,6 +603,7 @@ impl PivotRequest<'_> {
         let scene = self.scene;
         let mut resolved = Resolved {
             handle: primary,
+            ring_axes: None,
             channel_axes: None,
             primary: self
                 .mesh_symmetry()
@@ -618,8 +632,12 @@ impl PivotRequest<'_> {
         };
         // Part centres (beyond Modo) group like Local's, each part about
         // a spot on its own box.
-        let local_centres = matches!(self.context.center, CenterMode::Local | CenterMode::Part(_));
+        // The Local button: each piece along its own axes, all of them
+        // measured from the item's center (WLT-40..43).
         let local_axes = self.context.axis == AxisOrientation::Local;
+        let local_button = local_axes && self.context.center == CenterMode::LastItem;
+        let local_centres =
+            local_button || matches!(self.context.center, CenterMode::Local | CenterMode::Part(_));
         let last = self.last_selected_point();
         for (id, mut points) in meshes {
             points.extend(reach(id)?);
@@ -676,10 +694,16 @@ impl PivotRequest<'_> {
                     CenterMode::Part(part) => {
                         crate::part_clusters(&item.mesh, &points, &selection, part, world)
                     }
+                    CenterMode::LastItem => crate::own_clusters(&item.mesh, &points, &selection),
                     _ => crate::local_clusters(&item.mesh, &points, &selection),
                 };
                 let frame = |piece: LocalPiece| {
-                    if local_axes {
+                    if local_button {
+                        ActionFrame {
+                            center: primary.center,
+                            ..piece.frame(world, DMat3::IDENTITY)
+                        }
+                    } else if local_axes {
                         piece.frame(world, primary.basis)
                     } else {
                         ActionFrame {
@@ -723,6 +747,9 @@ impl PivotRequest<'_> {
                         Some(&p) if map.role(p) == Role::Other => map.mirror_frame(group.twin),
                         _ => group.frame,
                     };
+                    if local_button {
+                        resolved.handle.center = primary.center;
+                    }
                 }
                 groups
             } else {
@@ -761,15 +788,38 @@ fn piece_turn(
     }
 }
 
+/// WLT-46: of the meshes a component tool moves, the one selected first as
+/// an item.
+fn first_picked_mesh(scene: &Scene) -> Result<u64> {
+    let active = scene.active().ok_or("Select a mesh")?.id;
+    let meshes = scene.component_transform_meshes().unwrap_or(vec![active]);
+    let first = scene
+        .picked_items()
+        .into_iter()
+        .find(|id| meshes.contains(id));
+    Ok(first.unwrap_or(active))
+}
+
+/// The World and Local buttons: the item's center (WLT-30).
 /// Parent and Pivot (rulebook table): the item's pivot (its world position)
 /// or its parent's (the world origin without a parent), with the item's or
 /// the parent's axes. Pivot Center Parent Axis is Pivot's centre with the
 /// parent's axes (ACS-Q6 open). `None` for the other centre rules.
 pub fn item_pivot_frame(context: ActionContext, scene: &Scene) -> Option<Result<ActionFrame>> {
-    if !matches!(context.center, CenterMode::Parent | CenterMode::Pivot) {
+    if !matches!(
+        context.center,
+        CenterMode::Parent | CenterMode::Pivot | CenterMode::LastItem
+    ) {
         return None;
     }
     Some((|| {
+        if context.center == CenterMode::LastItem {
+            return Ok(ActionFrame {
+                center: scene.item_pivot(first_picked_mesh(scene)?)?,
+                // Local's axes are each piece's (`resolve_about`).
+                basis: context.axis.basis_in(scene).unwrap_or(DMat3::IDENTITY),
+            });
+        }
         let item = scene.active().ok_or("Select a mesh")?;
         let world = scene.world_matrix(item.id)?;
         let parent = match item.parent {
@@ -1158,6 +1208,17 @@ impl crate::Editor {
             return None;
         }
         Some(self.live_pivots()?.ok()?.handle)
+    }
+
+    /// The axes the live Rotate or Transform tool's rings turn about when
+    /// rotations turn about world axes ([`Resolved::ring_axes`], AFS-01).
+    /// `None` when the rings turn about the handle frame's own axes, and
+    /// in a UV view.
+    pub fn handle_ring_axes(&self) -> Option<DMat3> {
+        if self.session.live.as_ref()?.params.uv.is_some() {
+            return None;
+        }
+        self.live_pivots()?.ok()?.ring_axes
     }
 
     /// The live translation handle's parent-space channels in Item mode.

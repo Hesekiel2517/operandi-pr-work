@@ -18,7 +18,19 @@ tab and the Schematic window. Core is
   Mesh Stack level and unfolded stacks (NG-95): which channel each row
   edits, and the Channels list's command for it. The cell itself is
   `node_canvas/value_cell.rs`.
-- `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2, view only): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
+- `rig_node_props.rs`: the Properties tab of the rig node picked on the
+  Schematic (NG-221), from the node's own channels.
+- `schematic_wire_refusal.rs`: why a wire being drawn on the rig can't end
+  on a port (NG-34, NG-185), in the words the drop would give.
+- `schematic_add.rs`: the rig's Add list (NG-170, NG-173, NG-458): on empty space, from a wire (nodegraph ports first) and into a wire
+- `stack_chain_add.rs`: what a selection's or falloff's wire let go on empty space of a Mesh Stack's graph can take (NG-173)
+- `material_add.rs`: new nodes on a Node Material's graph (NG-311e, #2726): the Add browser on empty space, from a wire and into a wire
+- `material_arrange.rs`: Arrange on that graph (NG-212)
+- `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
+- `material_inputs.rs`: the list a node's + IN opens on that graph (NG-115, NG-178)
+- `material_state.rs`: the lines over that graph (NG-311f, #2727): why it can't be edited or rendered, which layers share it, Make Unique
+- `material_values.rs`: that graph's values (NG-311c, #2725), edited in its nodes and in the side panel; `nodes/material_rows.rs` says what each row shows
+- `material_wires.rs`: wiring, replacing, cutting and deleting on that graph; what fits is core's `WireCheck`
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
 - `preset_values.rs`: the value cells of a preset's rows (NG-95).
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
@@ -28,6 +40,8 @@ tab and the Schematic window. Core is
 - `stack_columns.rs`: the stack tab's port columns at the canvas's edges,
   in place of the items that feed it (NG-467): their ports, wires, drops,
   hints and go-in marks.
+- `stack_end_port.rs`: the wire into the stack's `mesh` output, in its tab
+  and its frame: the step it ends at, and what that turns off (NG-467a).
 - `stack_feed.rs`: the list of what can feed a step, opened from the left
   column (NG-467): item, channel, then the step value when none is known.
 - `split_ports.rs`: composed ports on the rig's nodes (NG-120..123): the

@@ -8,18 +8,35 @@
 //! (the head/tail slot), then Save to File. Text fields set on Enter or
 //! when they lose focus (UIC-51); each setting is an `operandi.form.set`
 //! line.
+use super::canvas::{fit_name, whole_name_tip};
 use super::*;
 use crate::form::inline_path as ip;
 use crate::form::rows;
 
+/// The most of the Inspector's top line the form's name takes, so what
+/// follows it still shows.
+const TITLE_SHARE: f32 = 0.5;
+
+/// The form a selected control sits in ("Create ›"), at most `share` of
+/// the line wide.
+fn inspector_title(ui: &mut Ui, title: &str, share: f32) {
+    let shown = fit_name(ui, title, ui.available_width() * share - TITLE_ARROW);
+    let r = ui.weak(format!("{shown} ›"));
+    whole_name_tip(r, title, &shown);
+}
+/// Room for the " ›" after it.
+const TITLE_ARROW: f32 = 16.;
+
 /// The selection modes When It Shows offers: the button and its
 /// `operandi.mode.is` word, in the mode bar's order.
-const MODES: [(&str, &str); 5] = [
+const MODES: [(&str, &str); 7] = [
     ("Vertices", "vertex"),
     ("Edges", "edge"),
     ("Polygons", "polygon"),
     ("Items", "item"),
     ("Materials", "material"),
+    ("Center", "center"),
+    ("Pivot", "pivot"),
 ];
 
 /// The command a mode condition runs.
@@ -99,26 +116,32 @@ impl Operandi {
         let title = super::canvas::form_title(&form);
         match index.and_then(|i| form.controls.get(i).cloned().map(|c| (i, c))) {
             Some((i, _)) if form.style == Style::Pie => {
-                ui.weak(format!("{title} ›"));
+                inspector_title(ui, &title, 1.);
                 self.pie_slot_editor(ui, &form, i);
             }
             Some((i, c)) => {
                 ui.horizontal(|ui| {
-                    ui.weak(format!("{title} ›"));
-                    ui.label(RichText::new(control_name(&c)).strong());
+                    inspector_title(ui, &title, TITLE_SHARE);
+                    // Cut short with …: a long command would push the
+                    // whole Inspector wider than its column (#2777).
+                    let name = RichText::new(control_name(&c)).strong();
+                    ui.add(egui::Label::new(name).truncate());
                 });
                 self.inspect_control(ui, &form, i, &c);
             }
             None if index.is_some() && form.style == Style::Pie => {
                 // An empty pie slot past the stored controls.
                 let i = index.unwrap_or_default();
-                ui.weak(format!("{title} ›"));
+                inspector_title(ui, &title, 1.);
                 self.pie_slot_editor(ui, &form, i);
             }
             None => {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&title).strong());
-                    ui.weak(&id);
+                    let width = ui.available_width() * TITLE_SHARE;
+                    let shown = fit_name(ui, &title, width);
+                    let r = ui.label(RichText::new(&shown).strong());
+                    whole_name_tip(r, &title, &shown);
+                    ui.add(egui::Label::new(RichText::new(&id).weak()).truncate());
                 });
                 self.inspect_form(ui, &form);
             }
@@ -249,7 +272,7 @@ impl Operandi {
             self.form_text_field(ui, label_word, id, Some(i), "label", &c.label);
         }
         if let Some(line) = &c.command {
-            self.form_text_field(ui, "Command", id, Some(i), "command", line);
+            self.form_command_field(ui, "Command", id, Some(i), "command", line);
             // Pick and History beside the line (UIC-212, UIC-160).
             self.command_sources(ui, id, i, |line| {
                 format!(
@@ -274,8 +297,8 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.add_sized([96., 18.], egui::Label::new("Opens"));
                 if ui
-                    .button(format!("{name} →"))
-                    .on_hover_text(sub.as_str())
+                    .add(Button::new(format!("{name} →")).truncate())
+                    .on_hover_text(format!("{name} · {sub}"))
                     .clicked()
                 {
                     self.form_editor.selected = Some((sub.clone(), None));
@@ -518,7 +541,7 @@ impl Operandi {
                 ui.add_space(100.);
                 ui.weak("Shows by the condition below; a mode button replaces it.");
             });
-            self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+            self.form_command_field(ui, "Condition", form, index, "showWhen", current);
         } else {
             let salt = ("form-when-advanced", form.to_owned(), index);
             egui::CollapsingHeader::new(RichText::new("Advanced Condition").weak())
@@ -526,7 +549,7 @@ impl Operandi {
                 .default_open(false)
                 .show(ui, |ui| {
                     ui.weak("Any command line: it shows while that command can run.");
-                    self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+                    self.form_command_field(ui, "Condition", form, index, "showWhen", current);
                 });
         }
     }
@@ -643,9 +666,14 @@ mod tests {
             "in the mode bar's order"
         );
         assert_eq!(
-            mode_words("operandi.mode.is center"),
+            mode_words("operandi.mode.is pivot center"),
+            Some(vec!["center", "pivot"]),
+            "the two frame modes come last"
+        );
+        assert_eq!(
+            mode_words("operandi.mode.is uv"),
             None,
-            "not one of the five"
+            "not a selection mode"
         );
         assert_eq!(mode_words("Drop Weld"), None, "another condition");
         assert_eq!(

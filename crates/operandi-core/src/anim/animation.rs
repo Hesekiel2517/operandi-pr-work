@@ -339,7 +339,25 @@ pub struct Marker {
     pub frame_limits: bool,
 }
 
+/// The colour a new marker has.
+const MARKER_COLOR: [f32; 3] = [0.95, 0.75, 0.2];
+
 impl Marker {
+    /// A new marker, as Add Marker makes it.
+    pub(crate) fn plain(id: u64, time: Tick, owner: Option<u64>) -> Self {
+        Marker {
+            id,
+            time,
+            length: Tick::ZERO,
+            owner,
+            label: String::new(),
+            show_label: false,
+            shape: Default::default(),
+            color: MARKER_COLOR,
+            frame_limits: false,
+        }
+    }
+
     pub fn end(&self) -> Tick {
         self.time + self.length
     }
@@ -372,6 +390,11 @@ pub struct Animation {
     pub channel_sets: Vec<crate::channel_sets::ChannelSet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_set: Option<u64>,
+    /// KYS-01..20: key sets and the current one (key_sets.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_sets: Vec<super::key_sets::KeySet>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_key_set: Option<u64>,
     /// GE-80: shadow copies of curves, by channel (saved; native v61).
     #[serde(
         default,
@@ -857,6 +880,9 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
     if let Some(piece) = scene.animation.rig.piece(id) {
         return crate::rig::channel_names(piece);
     }
+    if scene.animation.actors.is_driven(id) {
+        return user_channel_names(scene, id);
+    }
     let Some(item) = scene.item(id) else {
         return Vec::new();
     };
@@ -910,6 +936,9 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
     {
         return false;
     }
+    if crate::rig::is_step_switch(scene, key.item, &key.channel) {
+        return true;
+    }
     let base = key.channel.split('.').next().unwrap_or("");
     channels::find(scene, Target::Item(key.item), base).is_some_and(|c| {
         matches!(
@@ -919,9 +948,13 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
     })
 }
 
-/// The default value Reset puts back (TK-24): transforms identity, other
-/// channels their rest value.
+/// The default value Reset puts back (TK-24): transforms identity, the
+/// Render item's settings a new scene's value, other channels their rest
+/// value.
 pub fn default_value(scene: &Scene, key: &ChannelKey) -> f64 {
+    if let Some(fresh) = crate::render::render_channels::default_value(scene, key) {
+        return fresh;
+    }
     match key.transform_part() {
         Some(("scl", _)) => 1.,
         Some(_) => 0.,
@@ -1118,6 +1151,11 @@ pub fn pose_values(
             (k.clone(), rest.unwrap_or(*v))
         }));
     }
+    // A pass that stores the render camera wins over its keys.
+    if crate::render::render_camera_channel::held_by_pass(scene) {
+        let camera = crate::render::render_camera_channel::key();
+        out.retain(|(k, _)| *k != camera);
+    }
     out
 }
 
@@ -1159,20 +1197,27 @@ pub fn evaluate_at(scene: &Scene, time: Tick) -> std::borrow::Cow<'_, Scene> {
 /// (TK-40/41).
 pub fn pending(scene: &Scene) -> Vec<ChannelKey> {
     let now = scene.time.current;
+    let held = held_by_pass(scene);
     scene
         .animation
         .channels
         .iter()
-        .filter(|(_, c)| !c.curve.is_empty())
+        .filter(|(k, c)| !c.curve.is_empty() && held.as_ref() != Some(*k))
         .filter(|(k, c)| read(scene, k).is_some_and(|v| differs(v, c.curve.value_at(now))))
         .map(|(k, _)| k.clone())
         .collect()
 }
 
+/// The render camera's channel while a pass sets it: not an edit.
+fn held_by_pass(scene: &Scene) -> Option<ChannelKey> {
+    use crate::render::render_camera_channel as camera;
+    camera::held_by_pass(scene).then(camera::key)
+}
+
 /// Whether channel `key` holds a pending edit.
 pub fn is_pending(scene: &Scene, key: &ChannelKey) -> bool {
     // Setup mode edits the setup values directly: nothing is pending.
-    if scene.animation.setup {
+    if scene.animation.setup || held_by_pass(scene).as_ref() == Some(key) {
         return false;
     }
     scene.animation.channels.get(key).is_some_and(|c| {
@@ -1440,6 +1485,9 @@ pub struct AnimSession {
     pub(crate) refused: Option<Closed>,
     /// The held Channel Haul drag, if any (channel_haul_drag.rs).
     pub channel_haul_drag: Option<crate::anim::channel_haul_drag::ChannelDrag>,
+    /// The held curve drag's preview, if any (curve_drag_preview.rs).
+    /// Boxed: the app state is near the stack limit.
+    pub(crate) curve_preview: Option<Box<crate::anim::curve_drag_preview::CurvePreview>>,
     /// RG-24: the Compensation hint was shown this session.
     pub warned_compensation: bool,
 }
@@ -1577,19 +1625,27 @@ fn changed_channels(before: &Scene, after: &Scene, all: bool) -> Vec<(ChannelKey
                     .filter(|n| transform_part(n).is_none()),
             );
             for name in names {
-                let k = ChannelKey::new(id, &name);
-                if after.animation.has_keys(&k) {
-                    continue;
-                }
-                if let (Some(old), Some(new)) = (read(before, &k), read(after, &k))
-                    && differs(old, new)
-                {
-                    out.push((k, old, new));
-                }
+                out.extend(unkeyed_change(before, after, ChannelKey::new(id, &name)));
+            }
+        }
+        // The Render item's settings, whatever is selected.
+        if before.render != after.render {
+            let owner = crate::layer_channels::RENDER_ITEM_KEY;
+            for name in keyable_channels(after, owner) {
+                out.extend(unkeyed_change(before, after, ChannelKey::new(owner, &name)));
             }
         }
     }
     out
+}
+
+/// Channel `k`'s old and new value when it has no keys and changed.
+fn unkeyed_change(before: &Scene, after: &Scene, k: ChannelKey) -> Option<(ChannelKey, f64, f64)> {
+    if after.animation.has_keys(&k) {
+        return None;
+    }
+    let (old, new) = (read(before, &k)?, read(after, &k)?);
+    differs(old, new).then_some((k, old, new))
 }
 
 impl crate::Editor {
@@ -1623,6 +1679,7 @@ impl crate::Editor {
         }
         // CP-24: and leaves every channel set.
         scene.prune_channel_sets();
+        scene.prune_key_sets();
         // CHL-183: and loses its Haul column assignment.
         scene.prune_hauls();
         // SK-01: in Setup mode an edit changes the setup values of the
@@ -1643,7 +1700,13 @@ impl crate::Editor {
         }
         let now = self.scene.time.current;
         let update = self.scene.animation.settings.auto_update_keys;
+        use crate::render::render_camera_channel as camera;
+        let to_pass = camera::edits_go_to_pass(&self.scene).then(camera::key);
         for (k, old, new) in changed_channels(before, &self.scene, mode == AutoKey::All) {
+            // `render_passes::sync` puts this edit into the active pass.
+            if to_pass.as_ref() == Some(&k) {
+                continue;
+            }
             let stepped = is_stepped(&self.scene, &k);
             let anim = &mut self.scene.animation;
             match mode {

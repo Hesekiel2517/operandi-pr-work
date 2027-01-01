@@ -302,7 +302,7 @@ fn qa_scene_setup(app: &mut Operandi) {
         .environment_sky(operandi_core::environment::RayKind::Camera)
     {
         app.sky_cache
-            .wait(&crate::environment_gpu::sky_key(&sky.path, sky.light_probe));
+            .wait(&crate::environment_gpu::sky_key(&sky.path, sky.reading));
     }
     // OPERANDI_QA_CLEAR_SELECTION: nothing selected (with KEEP_SELECTION,
     // so the frame-3 click doesn't pick the cap again).
@@ -422,7 +422,7 @@ impl QaScript {
             } else {
                 frames
             };
-        // OPERANDI_QA_HOVER=<a toolbox rect's key, e.g. "Category Create">:
+        // OPERANDI_QA_HOVER=<a toolbox rect's key, e.g. "Category Main">:
         // from frame 8 the pointer rests on its centre (the Collapsed tool
         // bar's pop-out opens on hover).
         let hover = std::env::var("OPERANDI_QA_HOVER").ok();

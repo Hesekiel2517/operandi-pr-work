@@ -397,8 +397,50 @@ fn uv_radial_falloff_size_handle_drags_in_u() {
     assert_eq!(f.center, glam::DVec3::new(0.25, 0.25, 0.));
 }
 
+/// With two falloffs on, the second has its own handles in the UV view too,
+/// and dragging one leaves the first falloff alone (Greg, 2026-12-29).
+#[test]
+fn uv_second_falloff_drags_by_its_own_handles() {
+    let mut input = UvInput::new();
+    input.app.run(Command::Activate(Tool::Move));
+    let first = Falloff::Linear(operandi_core::LinearFalloff {
+        start: glam::DVec3::new(0.05, 0.9, 0.),
+        end: glam::DVec3::new(0.95, 0.9, 0.),
+        ..Default::default()
+    });
+    let radial = operandi_core::RadialFalloff {
+        center: glam::DVec3::new(0.25, 0.25, 0.),
+        size: glam::DVec3::new(0.1, 0.1, 0.1),
+        ..Default::default()
+    };
+    input.app.run(Command::SpatialFalloff(Some(first)));
+    input.app.run(Command::AddedFalloffs(vec![(
+        Falloff::Radial(radial),
+        operandi_core::MixMode::Multiply,
+    )]));
+    input.frame(Modifiers::NONE, vec![]);
+    let from = input.screen(0.35, 0.25);
+    let to = input.screen(0.45, 0.25);
+    input.press(from, PointerButton::Primary, Modifiers::NONE);
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(input.app.editor.spatial_falloff, Some(first));
+    let Falloff::Radial(f) = input.app.editor.added_falloffs[0].0 else {
+        panic!("falloff lost");
+    };
+    assert!(
+        (f.size - glam::DVec3::new(0.2, 0.1, 0.1)).length() < 1e-9,
+        "{f:?}"
+    );
+    input.app.run(Command::Undo);
+    assert_eq!(
+        input.app.editor.added_falloffs[0].0,
+        Falloff::Radial(radial)
+    );
+}
+
 /// Bend in a UV view has the 3D view's handles, flattened (uv_bend.rs):
-/// the ring turns Angle, the marker moves the spine's end, and a press off
+/// dragging the ring sideways sets Angle (BRD-10), the marker moves the spine's end, and a press off
 /// both moves the centre (BN-10..31; Jason, 2026-12-17).
 #[test]
 fn uv_bend_ring_spine_and_centre_drag_in_uv() {
@@ -411,19 +453,19 @@ fn uv_bend_ring_spine_and_centre_drag_in_uv() {
     let c = input.screen(start.base.x, start.base.y);
     let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
 
-    // A clockwise quarter turn on screen (right to below) adds Angle.
+    // 100 pixels right adds 0.5 radians; the way down there doesn't count.
     let from = c + vec2(RING, 0.);
-    let to = c + vec2(0., RING);
+    let to = from + vec2(100., 0.);
     input.press(from, PointerButton::Primary, Modifiers::NONE);
     input.frame(
         Modifiers::NONE,
-        vec![Event::PointerMoved(from + vec2(-5., 20.))],
+        vec![Event::PointerMoved(from + vec2(40., 60.))],
     );
     assert!(matches!(input.uv.drag, Some(Drag::Bend { .. })));
     input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
     input.release(to, PointerButton::Primary, Modifiers::NONE);
     assert!(
-        (bend(&input).angle - 90.).abs() < 1e-4,
+        (bend(&input).angle - 0.5_f64.to_degrees()).abs() < 1e-4,
         "{:?}",
         bend(&input)
     );
@@ -553,7 +595,56 @@ fn uv_rotate_counts_whole_turns() {
     }
 }
 
-/// The same for Box Transform's rotation handle in a UV view.
+/// ROS-02: off its ring, UV Rotate takes a straight drag: right turns
+/// clockwise, left the other way, up and down nothing, wherever the press is.
+/// Each drag counts from 0, and Ctrl still turns in steps.
+#[test]
+fn uv_rotate_off_its_ring_takes_a_straight_drag() {
+    // The angle of each drag in turn, read before its release ends the step.
+    let drag = |offset: Vec2, moved: &[Vec2], mods: Modifiers| -> Vec<f64> {
+        let mut input = UvInput::new();
+        input.app.editor.scene.selection.faces = vec![0].into();
+        input.app.run(Command::Activate(Tool::Rotate));
+        input.frame(Modifiers::NONE, vec![]);
+        let mut angles = vec![];
+        for &by in moved {
+            let pivot = input.app.uv_tool_pivot().unwrap();
+            let start = input.screen(pivot.x, pivot.y) + offset;
+            input.press(start, PointerButton::Primary, mods);
+            // Two moves, so it isn't only the last step that counts.
+            input.frame(mods, vec![Event::PointerMoved(start + by * 0.5)]);
+            input.frame(mods, vec![Event::PointerMoved(start + by)]);
+            let live = input.app.editor.session.live.as_ref();
+            angles.push(live.unwrap().params.delta.z);
+            input.release(start + by, PointerButton::Primary, mods);
+        }
+        angles
+    };
+    let none = Modifiers::NONE;
+    // Above, below and on the centre: the side pressed makes no difference.
+    for offset in [vec2(0., -25.), vec2(0., 25.), Vec2::ZERO] {
+        let moved = [
+            vec2(100., 0.),
+            vec2(-100., 0.),
+            vec2(0., 80.),
+            vec2(50., -80.),
+        ];
+        let angles = drag(offset, &moved, none);
+        for (angle, degrees) in angles.iter().zip([-10., 10., 0., -5.]) {
+            assert!((angle - degrees).abs() < 1e-3, "{offset:?}: {angles:?}");
+        }
+    }
+    let far = vec2(200., 0.);
+    let step = UvInput::new()
+        .app
+        .handle_preferences
+        .round_to_snap_angle(-20.);
+    assert!(step != 0. && step != -20.);
+    let snapped = drag(vec2(0., -25.), &[far], PLATFORM_CMD)[0];
+    assert!((snapped - step).abs() < 1e-3, "{snapped} {step}");
+}
+
+/// TRN-01 for Box Transform's rotation handle in a UV view.
 #[test]
 fn uv_box_transform_counts_whole_turns() {
     let mut input = UvInput::new();
@@ -569,4 +660,73 @@ fn uv_box_transform_counts_whole_turns() {
     let live = input.app.editor.session.live.as_ref().unwrap();
     let angle = live.params.uv_box.angle;
     assert!((angle + 810.).abs() < 0.1, "{angle}");
+}
+
+/// The system pointer the frame after `event` in UV view 1.
+fn uv_icon(app: &mut Operandi, ctx: &Context, event: Event) -> eframe::egui::CursorIcon {
+    let mut shown = eframe::egui::CursorIcon::Default;
+    for events in [vec![event], vec![]] {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640., 480.))),
+            events,
+            ..Default::default()
+        };
+        let out = ctx.run(raw, |ctx| {
+            CentralPanel::default().show(ctx, |ui| app.uv_view_ui(ui, 1, true));
+        });
+        shown = out.platform_output.cursor_icon;
+    }
+    shown
+}
+
+/// MPT-14: a UV view shows the selection mode's pointer, the arrow in Items.
+#[test]
+fn a_uv_view_shows_the_selection_modes_pointer() {
+    use eframe::egui::CursorIcon;
+    let mut app = UvInput::new().app;
+    let ctx = Context::default();
+    for (mode, expected) in [
+        (Mode::Vertex, CursorIcon::Crosshair),
+        (Mode::Edge, CursorIcon::Crosshair),
+        (Mode::Polygon, CursorIcon::Crosshair),
+        (Mode::Item, CursorIcon::Default),
+    ] {
+        app.run(Command::Mode(mode));
+        let shown = uv_icon(&mut app, &ctx, Event::PointerMoved(pos2(320., 300.)));
+        assert_eq!(shown, expected, "{mode:?}");
+    }
+}
+
+/// MPT-08..10 in a UV view: the tool pointer with Move on, the arrow on its
+/// handle, and nothing from the press to the release.
+#[test]
+fn a_uv_view_shows_the_tool_pointer_and_hides_it_while_pressed() {
+    use eframe::egui::CursorIcon;
+    for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
+        let mut input = UvInput::new();
+        input.app.run(Command::Mode(mode));
+        let selection = &mut input.app.editor.scene.selection;
+        match mode {
+            Mode::Vertex => selection.vertices = vec![0].into(),
+            Mode::Polygon => selection.faces = vec![0].into(),
+            _ => {}
+        }
+        let (mut app, ctx) = (input.app, Context::default());
+        app.run(Command::Activate(Tool::Move));
+        let empty = pos2(60., 420.);
+        uv_icon(&mut app, &ctx, Event::PointerMoved(empty));
+        assert!(app.uv_tool_live(), "{mode:?}");
+        let shown = uv_icon(&mut app, &ctx, Event::PointerMoved(empty));
+        assert_eq!(shown, CursorIcon::Crosshair, "{mode:?}");
+
+        let uv = app.uv_views[&1].clone();
+        let pivot = app.uv_tool_pivot().unwrap();
+        let handle = uv.to_screen(uv.rect, pivot) + vec2(ARROW / 2., 0.);
+        let shown = uv_icon(&mut app, &ctx, Event::PointerMoved(handle));
+        assert_eq!(shown, CursorIcon::Default, "{mode:?}: on the U arrow");
+        for (pressed, expected) in [(true, CursorIcon::None), (false, CursorIcon::Default)] {
+            let shown = uv_icon(&mut app, &ctx, pointer(handle, pressed, Modifiers::NONE));
+            assert_eq!(shown, expected, "{mode:?}: pressed {pressed}");
+        }
+    }
 }

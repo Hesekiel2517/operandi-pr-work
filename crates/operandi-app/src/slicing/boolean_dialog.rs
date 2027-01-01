@@ -3,7 +3,7 @@
 //! (UIC-80..99). OK runs `poly.boolean` once (one undo step, UIC-96);
 //! the dialog remembers its values (UIC-95). A refused input (BOOL-19/21)
 //! gets a notice naming the item and the problem, with Select Problem
-//! Edges.
+//! Edges, and Close Holes and Retry where that helps.
 use crate::*;
 use operandi_core::{BooleanOp, BooleanOptions, BooleanProblem, DriveMesh};
 
@@ -18,22 +18,36 @@ pub(crate) struct BooleanDialog {
 pub(crate) struct BooleanNotice {
     form: form::Dialog,
     problem: BooleanProblem,
+    /// What Close Holes and Retry runs.
+    retry: Option<BooleanOptions>,
 }
 
 impl BooleanNotice {
     /// The same notice for Solid Drill's driver (DRILL-03).
     pub(crate) fn new(form: form::Dialog, problem: BooleanProblem) -> Self {
-        Self { form, problem }
+        Self {
+            form,
+            problem,
+            retry: None,
+        }
     }
 }
 
 impl BooleanDialog {
     /// BOOL-23 rows, top to bottom. Surface Item and Include Children grey
-    /// in place when the Drive Mesh choice doesn't use them (UIC-92/93).
+    /// in place when the Drive Mesh choice doesn't use them (UIC-92/93), and
+    /// all three when the Operation is Union All, which has no driver
+    /// (BTY-03).
     fn rows(o: &BooleanOptions, names: &[String], chosen: usize) -> Vec<form::Row> {
         use form::{Row, When};
         let ops: Vec<&str> = BooleanOp::ALL.iter().map(|o| o.label()).collect();
         let drives: Vec<&str> = DriveMesh::ALL.iter().map(|d| d.label()).collect();
+        // Every operation but Union All takes a driver.
+        let driven = || {
+            let ops =
+                (0..BooleanOp::ALL.len()).filter(|&i| BooleanOp::ALL[i] != BooleanOp::UnionAll);
+            When::ChoiceIn("operation", ops.collect())
+        };
         let names: Vec<&str> = if names.is_empty() {
             vec!["(no other mesh items)"]
         } else {
@@ -46,29 +60,33 @@ impl BooleanDialog {
             .unwrap_or(0);
         vec![
             Row::choice("operation", "Operation", &ops, op).fresh().tip(
-                "Union: the outside of both · Intersect: only where they overlap · Subtract: the active mesh minus the drivers · Add: both surfaces kept and stitched where they cross",
+                "Union: the outside of both · Intersect: only where they overlap · Subtract: the active mesh minus the drivers · Add: both surfaces kept and stitched where they cross · Union All: joins the mesh's own overlapping pieces, with no driver; with several meshes selected, all go into the one picked first",
             ),
-            Row::choice("drive", "Drive Mesh", &drives, drive).fresh().tip(
-                "Background: every visible mesh that isn't selected cuts the active one (hide a mesh to leave it out) · Last Selected: the selected pieces of the active mesh cut the rest · Specific Surface Item: the item chosen below",
+            Row::choice("drive", "Drive Mesh", &drives, drive).fresh().when(driven()).tip(
+                "Background: every visible mesh that isn't selected cuts the active one (hide a mesh to leave it out) · Last Selected: with several meshes selected, the one picked last cuts each of the others; with one, its pieces with selected polygons cut the rest · Specific Surface Item: the item chosen below",
             ),
             Row::choice("item", "Surface Item", &names, chosen)
                 .fresh()
-                .when(When::ChoiceIn("drive", vec![2]))
+                .when(When::All(vec![driven(), When::ChoiceIn("drive", vec![2])]))
                 .tip("The mesh item, or the group whose meshes, drive the boolean (Specific Surface Item only)"),
             Row::check("children", "Include Children", o.children)
                 .fresh()
-                .when(When::ChoiceIn("drive", vec![0, 2]))
+                .when(When::All(vec![driven(), When::ChoiceIn("drive", vec![0, 2])]))
                 .tip("Also use the drivers' child mesh items"),
+            Row::check("close_holes", "Close Holes", o.close_holes)
+                .fresh()
+                .tip("Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay as they are"),
         ]
     }
 
     fn options(&self) -> BooleanOptions {
         let v = &self.form.values;
         BooleanOptions {
-            op: BooleanOp::ALL[v.choice("operation").min(3)],
+            op: BooleanOp::ALL[v.choice("operation").min(BooleanOp::ALL.len() - 1)],
             drive: DriveMesh::ALL[v.choice("drive").min(2)],
             item: self.items.get(v.choice("item")).copied(),
             children: v.bool("children"),
+            close_holes: v.bool("close_holes"),
         }
     }
 }
@@ -121,13 +139,34 @@ impl Operandi {
         }
         if let Some(problem) = self.editor.boolean_problem(&o) {
             let message = self.status.clone();
-            let form = form::Dialog::notice("Boolean", &message).extras(&["Select Problem Edges"]);
-            self.boolean_notice = Some(BooleanNotice { form, problem });
+            let closing = BooleanOptions {
+                close_holes: true,
+                ..o.clone()
+            };
+            // Offered only where it gets past the refusal.
+            let helps = !o.close_holes && self.editor.boolean_problem(&closing).is_none();
+            let mut buttons = vec!["Select Problem Edges"];
+            buttons.extend(helps.then_some("Close Holes and Retry"));
+            self.boolean_notice = Some(BooleanNotice {
+                form: form::Dialog::notice("Boolean", &message).extras(&buttons),
+                problem,
+                retry: helps.then_some(closing),
+            });
         }
     }
 
+    /// Close Holes and Retry: this once, so the option stays off next time.
+    fn retry_boolean(&mut self, o: BooleanOptions) {
+        self.run_boolean(o);
+        self.editor
+            .presets
+            .get_mut::<operandi_core::boolean::BooleanPreset>()
+            .close_holes = false;
+    }
+
     /// `poly.boolean` typed or scripted: bare opens the dialog (UIC-162);
-    /// otherwise `mode:`, `cutmesh:`, `item:` (id or name) and `children:`.
+    /// otherwise `mode:`, `cutmesh:`, `item:` (id or name), `children:` and
+    /// `closeHoles:`.
     pub(crate) fn boolean_command(&mut self, args: &[String]) {
         if args.is_empty() {
             self.open_boolean();
@@ -141,7 +180,7 @@ impl Operandi {
 
     fn boolean_arguments(&self, args: &[String]) -> std::result::Result<BooleanOptions, String> {
         let mut o = BooleanOptions::default();
-        let names = ["mode", "cutmesh", "item", "children"];
+        let names = ["mode", "cutmesh", "item", "children", "closeHoles"];
         for (i, raw) in args.iter().enumerate() {
             let (name, value) = match raw.split_once(':') {
                 Some((k, v)) if names.iter().any(|n| n.eq_ignore_ascii_case(k)) => {
@@ -150,8 +189,8 @@ impl Operandi {
                 _ => (
                     names
                         .get(i)
-                        .ok_or("poly.boolean takes mode, cutmesh, item and children")?
-                        .to_string(),
+                        .ok_or("poly.boolean takes mode, cutmesh, item, children and closeHoles")?
+                        .to_ascii_lowercase(),
                     raw.as_str(),
                 ),
             };
@@ -168,6 +207,9 @@ impl Operandi {
                         .ok_or_else(|| format!("poly.boolean: no item {value}"))?;
                     o.item = Some(id);
                 }
+                "closeholes" => {
+                    o.close_holes = operandi_core::command_args::boolean("closeHoles", value)?;
+                }
                 _ => o.children = operandi_core::command_args::boolean("children", value)?,
             }
         }
@@ -179,6 +221,11 @@ impl Operandi {
         if let Some(mut notice) = self.boolean_notice.take() {
             match self.show_form(ctx, &mut notice.form) {
                 form::Outcome::Extra(0) => self.select_boolean_problem(&notice.problem),
+                form::Outcome::Extra(_) => {
+                    if let Some(o) = notice.retry {
+                        self.retry_boolean(o);
+                    }
+                }
                 form::Outcome::Open => self.boolean_notice = Some(notice),
                 _ => {}
             }
@@ -195,7 +242,8 @@ impl Operandi {
             form::Outcome::Cancel => self.status = "Boolean canceled; nothing changed".into(),
             form::Outcome::Ok => {
                 let o = dialog.options();
-                if o.drive == DriveMesh::Item && o.item.is_none() {
+                let driven = o.op != BooleanOp::UnionAll;
+                if driven && o.drive == DriveMesh::Item && o.item.is_none() {
                     let e = "Choose the Surface Item that drives the boolean".to_string();
                     self.status = e.clone();
                     dialog.form.error = Some(e);
@@ -277,6 +325,28 @@ mod tests {
     }
 
     #[test]
+    fn union_all_greys_the_driver_rows() {
+        let mut o = BooleanOptions {
+            drive: DriveMesh::Item,
+            ..Default::default()
+        };
+        let live = |o: &BooleanOptions| {
+            let rows = BooleanDialog::rows(o, &["Cutter".into()], 0);
+            let values = form::Values::defaults(&rows);
+            (rows.iter())
+                .filter(|r| r.when.holds(&values))
+                .map(|r| r.key.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            live(&o),
+            ["operation", "drive", "item", "children", "close_holes"]
+        );
+        o.op = BooleanOp::UnionAll;
+        assert_eq!(live(&o), ["operation", "close_holes"]);
+    }
+
+    #[test]
     fn arguments_take_numbers_words_and_item_names() {
         let mut a = app();
         let (_, driver) = reference(&mut a);
@@ -314,5 +384,37 @@ mod tests {
         assert_eq!(a.editor.scene.selection.item, Some(driver));
         assert_eq!(a.editor.scene.selection.mode, Mode::Edge);
         assert_eq!(a.editor.scene.selection.edges.len(), 4);
+    }
+
+    /// BOOL-19: the notice's second button cuts with the holes closed, in one
+    /// undo step, and leaves the driver and the option as they were.
+    #[test]
+    fn close_holes_and_retry_cuts_and_undoes_in_one_step() {
+        let mut a = app();
+        let (target, driver) = reference(&mut a);
+        for id in [target, driver] {
+            let item = a.editor.scene.item_mut(id).unwrap();
+            let mut m: operandi_core::Mesh = (*item.mesh).clone();
+            m.faces.pop();
+            item.mesh = m.into();
+        }
+        let before = a.editor.scene.items.clone();
+        a.run_boolean(BooleanOptions {
+            op: BooleanOp::Subtract,
+            ..Default::default()
+        });
+        let notice = a.boolean_notice.take().expect("a notice");
+        a.retry_boolean(notice.retry.expect("closing the holes helps"));
+        assert!(a.boolean_notice.is_none(), "{}", a.status);
+        assert!(a.status.contains("closed 2 holes"), "{}", a.status);
+        let preset = a
+            .editor
+            .presets
+            .get::<operandi_core::boolean::BooleanPreset>();
+        assert!(!preset.close_holes);
+        let faces = |a: &Operandi, id| a.editor.scene.item(id).unwrap().mesh.faces.len();
+        assert_eq!((faces(&a, target), faces(&a, driver)), (9, 5));
+        a.editor.dispatch(Command::Undo).unwrap();
+        assert_eq!(a.editor.scene.items, before);
     }
 }

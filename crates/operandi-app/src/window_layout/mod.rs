@@ -6,6 +6,11 @@ pub(crate) mod button_badge;
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
+pub(crate) mod center_bar;
+#[cfg(test)]
+pub(crate) mod center_bar_tests;
+#[cfg(test)]
+mod create_tab_tests;
 pub(crate) mod diagnostics_window;
 pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
@@ -29,6 +34,8 @@ pub(crate) mod form_editor_dynamic_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_inline_tests;
 #[cfg(test)]
+pub(crate) mod form_editor_long_name_tests;
+#[cfg(test)]
 pub(crate) mod form_editor_pie_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_tests;
@@ -44,7 +51,11 @@ pub(crate) mod layout_keys;
 #[cfg(test)]
 pub(crate) mod layout_keys_tests;
 #[cfg(test)]
+mod layout_memory_tests;
+#[cfg(test)]
 pub(crate) mod layout_tests;
+#[cfg(test)]
+mod layout_tool_tests;
 pub(crate) mod layouts_edit;
 #[cfg(test)]
 pub(crate) mod layouts_edit_tests;
@@ -69,6 +80,8 @@ pub(crate) mod palettes_tests;
 #[cfg(test)]
 pub(crate) mod pane_border_press_tests;
 pub(crate) mod panel_close;
+#[cfg(test)]
+mod panel_close_tests;
 pub(crate) mod panel_dot;
 #[cfg(test)]
 pub(crate) mod panel_dot_tests;
@@ -93,8 +106,14 @@ mod popover_offset_tests;
 pub(crate) mod popover_size;
 #[cfg(test)]
 pub(crate) mod popover_size_tests;
+pub(crate) mod property_pages;
+#[cfg(test)]
+pub(crate) mod property_pages_tests;
+#[cfg(test)]
+pub(crate) mod property_search_tests;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
+pub(crate) mod search_field;
 pub(crate) mod selection_toggles;
 #[cfg(test)]
 pub(crate) mod selection_toggles_tests;
@@ -154,6 +173,9 @@ pub(crate) mod toolbox_user_tabs;
 pub(crate) mod toolbox_user_tabs_tests;
 #[cfg(test)]
 pub(crate) mod tooltip_names_tests;
+pub(crate) mod view_panels;
+#[cfg(test)]
+pub(crate) mod view_panels_tests;
 pub(crate) mod view_tab_presets;
 pub(crate) mod views;
 pub(crate) mod window_pie;
@@ -165,6 +187,9 @@ pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
 pub(crate) mod workspace;
+pub(crate) mod zone_kit_views;
+#[cfg(test)]
+pub(crate) mod zone_kit_views_tests;
 pub(crate) mod zone_menu;
 pub(crate) mod zone_toggles;
 #[cfg(test)]

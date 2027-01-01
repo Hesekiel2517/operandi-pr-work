@@ -28,6 +28,8 @@ pub(crate) enum SelectDialogKind {
     EdgesByDirection,
     PolygonsByArea,
     RandomSelection,
+    NonAdjacent,
+    NonAdjacentVertices,
     EdgesByPolygonAngle,
     ColinearByAngle,
 }
@@ -74,6 +76,8 @@ impl SelectDialogKind {
             Self::EdgesByDirection => "Select Edges by Direction",
             Self::PolygonsByArea => "Select Polygons by Area",
             Self::RandomSelection => "Random Selection",
+            Self::NonAdjacent => "Select Non-Adjacent Polygons",
+            Self::NonAdjacentVertices => "Select Non-Adjacent Vertices",
             Self::EdgesByPolygonAngle => "Select Edges by Polygon Angle",
             Self::ColinearByAngle => "Select Colinear Points by Angle",
         }
@@ -109,6 +113,24 @@ impl SelectDialogKind {
                 rows.push(deselect());
                 rows
             }
+            Self::NonAdjacentVertices => vec![
+                Row::number("seed", "Seed", Unit::Count, 0.).range(0., u32::MAX as f64),
+                Row::number("number", "Number", Unit::Count, 0.).range(0., u32::MAX as f64)
+                    .tip("Number of vertices to select. Zero uses Percentage"),
+                Row::number("percentage", "Percentage", Unit::Percent, 10.).range(0., 100.)
+                    .when(form::When::NumberZero("number")),
+                deselect(),
+            ],
+            Self::NonAdjacent => vec![
+                Row::number("seed", "Seed", Unit::Count, 0.).range(0., u32::MAX as f64),
+                Row::number("number", "Number", Unit::Count, 0.).range(0., u32::MAX as f64)
+                    .tip("Number of polygons to select. Zero uses Percentage"),
+                Row::number("percentage", "Percentage", Unit::Percent, 10.).range(0., 100.)
+                    .when(form::When::NumberZero("number")),
+                Row::check("allow_shared_vertex", "Allow Shared Vertex", false)
+                    .tip("Polygons may touch at a vertex but cannot share an edge"),
+                deselect(),
+            ],
             Self::RandomSelection => vec![
                 Row::number("seed", "Seed", Unit::Count, 0.).range(0., 4.29e9),
                 Row::number("percentage", "Percentage", Unit::Percent, 50.)
@@ -243,6 +265,23 @@ impl SelectDialog {
                 keep_sets: v.bool("keep_sets"),
                 ..Default::default()
             }),
+            SelectDialogKind::NonAdjacentVertices => SelectRequest::NonAdjacentVertices {
+                options: operandi_core::non_adjacent_vertices::NonAdjacentVertexOptions {
+                    number: v.number("number").round().clamp(0., u32::MAX as f64) as u32,
+                    percentage: v.number("percentage").clamp(0., 100.),
+                    seed: v.number("seed").round().clamp(0., u32::MAX as f64) as u32,
+                },
+                deselect: v.bool("deselect"),
+            },
+            SelectDialogKind::NonAdjacent => SelectRequest::NonAdjacent {
+                options: operandi_core::non_adjacent_selection::NonAdjacentOptions {
+                    number: v.number("number").round().clamp(0., u32::MAX as f64) as u32,
+                    percentage: v.number("percentage").clamp(0., 100.),
+                    allow_shared_vertex: v.bool("allow_shared_vertex"),
+                    seed: v.number("seed").round().clamp(0., u32::MAX as f64) as u32,
+                },
+                deselect: v.bool("deselect"),
+            },
             SelectDialogKind::ConditionalLoop => {
                 SelectRequest::ConditionalLoop(ConditionalLoopOptions {
                     both_directions: v.bool("both"),
@@ -384,7 +423,10 @@ impl Operandi {
         let mut dialog = SelectDialog {
             kind,
             form,
-            start: self.editor.scene.selection.faces.to_vec(),
+            // On a Mesh Stack's result: the picks made there (MSS-30).
+            start: (self.editor.scene.selection.item)
+                .map(|item| self.editor.picked_components(item).faces.to_vec())
+                .unwrap_or_default(),
             last: None,
             steps: 0,
         };
@@ -414,12 +456,8 @@ impl Operandi {
         let ok = self.run_ok(Command::SelectTool(request));
         if ok {
             let s = &self.editor.scene.selection;
-            let count = match s.mode {
-                Mode::Vertex => s.vertices.len(),
-                Mode::Edge => s.edges.len(),
-                Mode::Polygon => s.faces.len(),
-                Mode::Item | Mode::Center | Mode::Pivot => 0,
-            };
+            let picked = s.item.map(|item| self.editor.picked_components(item));
+            let count = picked.map_or(0, |picked| picked.count(s.mode));
             // By mark (Astra P9-007): a full history or a joined selection
             // group keeps the length the same.
             self.status = if !self.editor.recorded_since(mark) {

@@ -31,15 +31,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "type",
                 "string",
-                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
+                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at the points' own positions, or empty with init false; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
             ),
             jopt(
                 "init",
                 "boolean",
-                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.",
+                "Give points a starting value: value for a weight map (0 when left out), color for a colour map (light grey when left out), their own position for an absolute morph. It goes on the current mode's selected points, or the points of its selected edges or polygons, and the others get no value; a selection on one active mesh limits them all. With nothing selected, and in Items and Materials mode, every point gets it, but in the component modes not a point only hidden or locked polygons use. false leaves the map empty. A relative morph always starts empty. Default: an absolute morph gets its values; other maps only when value or color is given.",
             ),
-            jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\" (rgba, alpha 1 when left out), linear, e.g. \"0.2 0.4 0.6\". Ignored for other types."),
-            jopt("value", "number", "The weight every point gets, e.g. 0.5."),
+            jopt("color", "string", "For type rgb or rgba: the colour the points start with (see init), \"r g b\" or \"r g b a\" (rgba, alpha 1 when left out), linear, e.g. \"0.2 0.4 0.6\". Ignored for other types."),
+            jopt("value", "number", "The weight the points start with (see init), e.g. 0.5."),
         ],
         )
         .args(&[
@@ -161,6 +161,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.morph.apply Smile 0.5"),
+    script("morph.push", Modeling, "Morph Push: moves the picked morph's points along the mesh's normals (MCG-01).")
+        .headless(
+            "Add distance times each point's base normal to the picked morph, on every active mesh that has it. Selected points, or the points of selected edges or polygons, only; every point when nothing is selected. The base mesh stays. One undo step.",
+            &[
+                jopt("distance", "number", "Meters outward (default 0); negative pushes inward."),
+                jopt("absolute", "boolean", "Replace the stored move instead of adding to it (default false)."),
+                jopt("pushExisting", "boolean", "Push along the move a point already has, where it has one (default false)."),
+                jopt("angleCorrection", "boolean", "Push a point farther where polygons meet at an angle: 1.73 times at a box corner (default false)."),
+            ],
+        )
+        .args(&[
+            opt("distance", FLOAT, N, Some("0")),
+            opt("absolute", BOOL, N, Some("false")),
+            opt("pushExisting", BOOL, N, Some("false")),
+            opt("angleCorrection", BOOL, N, Some("false")),
+        ])
+        .undo()
+        .example("morph.push 0.1"),
     script("operandi.morph.mirror", Modeling, "Mirror a morph map across the symmetry plane (MRF-34).")
         .headless(
             "Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.",
@@ -347,4 +365,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("state", ON_OFF_QUERY, N, None)])
         .query()
         .example("sculpt.cornerLock ?"),
+    script("operandi.sculpt.hud", Sculpt, "Shows or hides the Sculpt HUD in the 3D view; bare toggles.")
+        .operandi()
+        .args(&[opt("on", BOOL, N, None)])
+        .example("operandi.sculpt.hud on:true")
+        .ui(),
 ];

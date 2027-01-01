@@ -23,7 +23,7 @@ impl Scene {
         if self.selection.mode != Mode::Item {
             return self.component_transform_meshes();
         }
-        let active = self.active_meshes();
+        let active = self.item_mode_edit_meshes();
         match active[..] {
             [] => None,
             [only] if Some(only) == self.selection.item => None,
@@ -70,6 +70,7 @@ pub(crate) fn runs_on_each_mesh(cmd: &Command) -> bool {
         | Command::Symmetrize(_)
         | Command::AssignSelectionSet(_)
         | Command::SetPart(_)
+        | Command::SmoothingLabel(_)
         | Command::SetMaterial(_)
         | Command::SetPosition(_) => true,
         Command::EdgeCommand(_) => true,

@@ -19,12 +19,41 @@ Most tools work on what is selected. The selection mode says what a click picks:
 
 The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
+The pointer shows the mode too. Over a 3D or UV view, **Vertices**, **Edges**,
+**Polygons** and **Materials** turn it into a crosshair with a small dot,
+line, square or checkered patch beside it. The crosshair's open middle is the
+spot you click. **Items**, **Center** and **Pivot** keep the plain arrow.
+
+With a tool or brush on, the pointer is four small wedges instead, in every
+mode. It turns into the arrow over one of the tool's handles or a point you
+placed with the Pen, and hides while you hold the left mouse button.
+
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
-Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo. An open tool is dropped when you switch.
+Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo.
+
+### With a tool on
+
+Clicking a mode's button finishes what the tool has made and keeps the tool
+on. Its handles go, and nothing changes until you use it again: the next click
+in the view brings the handles back, and the next drag starts a new result on
+what the new mode has selected.
+
+- In **Edges**, **Vertices** or **Polygons** with nothing selected, most
+  tools work on the whole mesh.
+- In **Items**, **Move**, **Rotate** and **Scale** change the whole item,
+  **Bevel** works on every polygon and **Edge Bevel** on every edge.
+- **Cube** and **Pen** start a second shape in the same mesh.
+- **Smooth** works once more on the kept result at the next click.
+
+**Undo** takes back the new result first, then the mode change, then the
+earlier result.
+
+A tool that can't work in the new mode is dropped. The mode keys always drop
+the tool.
 
 ### Pick meshes from the keyboard
 
@@ -33,8 +62,8 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, set **Space Bar** to **Drop Tool and
-Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+To switch modes with the space bar, put **Select Next Mode** on **Space** in
+**System > Input Map…** and give **Mini Properties** another key. Then:
 
 - **With a tool on**, a tap of **Space** drops the tool. The selection and
   the selection mode stay as they are.
@@ -46,18 +75,23 @@ Change Mode** in **Edit > Preferences > Input**, under **Keys**:
 - Holding **Space** still opens the
   [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
 
-**Space Bar** starts as **Mini Properties**: a tap shows or hides
-[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
-follows the **Mini Properties** key if you move it to another one.
+**Select Next Mode** drops a tool first on any key you give it.
 
-You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+The first time **Space** opens
+[Mini Properties](../panels/tool-properties.md#mini-properties), a note at the
+bottom of the view offers to set the keys for you:
 
-The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
-
-- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Ctrl+Shift+Space**) and saves the Input Map.
+- **Use Space for Modes** puts **Select Next Mode** on **Space** and moves
+  **Mini Properties** to **Q**, which **Drop** no longer needs. If you use
+  **Q** for something else, your key stays and **Mini Properties** moves to
+  **Ctrl+Shift+Space** instead.
 - **Keep Mini Properties** leaves the keys as they are.
 
-The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
+The note goes by itself after a few seconds and doesn't come back. Change the keys later in **System > Input Map…**.
+
+If you had set **Space Bar** to **Drop Tool and Change Mode** in
+**Preferences**, Operandi moves your keys the same way the first time it
+starts, and a note says what changed.
 
 Before you click, what a click would pick lights up under the pointer. In
 **Items** mode the whole item lights up.
@@ -81,7 +115,9 @@ Locators** in the view's options (**O**) to see them.
 | Middle-drag | Draw a lasso that also selects what is hidden behind |
 | Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
+| **Shift**+right-click a vertex, edge or polygon | Add it and [everything between](between-and-paths.md) it and the last one you selected. With a tool on, nothing is added |
 | Double-click an edge | Select its whole loop (**Shift** expands every selected edge, including the one you click) |
+| Double-click a point | Select every point connected to it: its whole piece (**Shift** keeps the selection and completes every piece that has a selected point; **Control** on a selected point clears the selection) |
 | Double-click a polygon | Select its whole piece. With polygons selected on several pieces, double-click one of those polygons to select all their pieces. |
 | Double-click a point or polygon in a UV view | Select its whole UV island (**Shift** adds to the selection). With polygons selected on several islands, double-click one of those polygons to select all their islands. |
 | Double-click an edge in a UV view | Select its edge loop, up to the UV island's edge. On a seam or a border, select the outline of that island (**Shift** adds to the selection). |

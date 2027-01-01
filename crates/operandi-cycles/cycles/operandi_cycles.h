@@ -81,7 +81,17 @@ extern "C" {
  * renders exactly as in v50. */
 /* v52 (Flame Core): OcVolume fire_core_color, fire_core, fire_core_low and fire_core_high after
  * fire_blackbody. A volume with fire_core 0 renders as in v51. */
-#define OC_ABI_VERSION 52
+/* v53 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
+ * and OcSurface.hair. A render without strands renders as in v52. */
+/* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
+ * thread now ends the render with a message; before, it closed the app
+ * (patches/render-thread-errors.patch). Pictures are as in v53. */
+/* v56 (live viewport reuses light): OcControl.on_live gets each pixel's
+ * distance, and a picture's samples_done. Final renders are as in v55. */
+/* v57 (kernel count): OcControl.on_status at its end, and on_live's message
+ * carries Cycles' own status text while OC_LIVE_RENDERING. Pictures are as
+ * before. */
+#define OC_ABI_VERSION 57
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -445,6 +455,12 @@ typedef struct OcSurface {
    * before the ops, so ops may read them and they may read ops. */
   const char *const *expr_sockets;
   uint32_t expr_socket_count;
+  /* 1 = the surface of strands (OcMesh curves, ABI 53): a Principled Hair
+   * BSDF (Chiang, direct colouring) with Color from the Base Color input
+   * and Roughness, Radial Roughness and IOR from the Roughness and IOR
+   * inputs, instead of the principled BSDF. Transparency, fog, the node
+   * material and the AOVs wrap it as they wrap the principled one. */
+  uint32_t hair;
 } OcSurface;
 
 enum {
@@ -508,11 +524,20 @@ typedef struct OcMesh {
    * shutter, open to close (odd; the middle one is the shutter's middle),
    * or 0. NULL, or a row-major 3x4 transform per sample (motion_steps * 12
    * floats); NULL, or the points at each sample (motion_steps *
-   * vertex_count * 3 floats; the mesh is then this render's own,
-   * geometry_key 0). */
+   * vertex_count * 3 floats, or curve_key_count for strands; the mesh is
+   * then this render's own, geometry_key 0). */
   const float *motion_transforms;
   const float *motion_positions;
   uint32_t motion_steps;
+  /* Strands (ABI 53): curve_count > 0 makes this mesh Cycles hair, round
+   * curves through curve_key_count keys of 4 floats (x, y, z in the mesh's
+   * space, radius); strand c uses keys curve_firsts[c] up to
+   * curve_firsts[c + 1] (curve_count + 1 entries). Such a mesh has no
+   * triangles. */
+  uint32_t curve_count;
+  const float *curve_keys;
+  const uint32_t *curve_firsts;
+  uint32_t curve_key_count;
 } OcMesh;
 
 /* One scene light. kind: 0 sun, 1 point, 2 spot, 3 area, 4 portal (an
@@ -576,8 +601,8 @@ enum {
 /* One texture layer of an environment (spec §5), blended over what is
  * below it with Cycles' Mix Color `mix` mode at `opacity`. */
 typedef struct OcEnvLayer {
-  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = Light
-   * Probe (mirror-ball) image file. */
+  /* 0 = constant colour, 1 = latitude-longitude image file, 2 = mirror
+   * ball image file, 3 = angular map image file (ABI 55). */
   uint32_t kind;
   float color[3];
   float opacity;
@@ -586,7 +611,7 @@ typedef struct OcEnvLayer {
   const char *image;
   /* Rows of the 3x3 matrix taking a world ray direction into the image's
    * Z-up equirectangular frame (kind 1) or Cycles' mirror-ball frame
-   * (kind 2). */
+   * (kinds 2 and 3). */
   float to_image[9];
 } OcEnvLayer;
 
@@ -1066,6 +1091,10 @@ enum {
   OC_PAUSE = 1,  /* hold between sample batches until the command changes */
   OC_FINISH = 2, /* stop adding samples; denoise and deliver what is there */
   OC_CANCEL = 3, /* stop now; oc_render returns an error */
+  /* For tests only: throw once inside Cycles, on its own threads, as a
+   * failure there would. */
+  OC_TEST_THROW_PREPARING = 100, /* while Cycles takes in the scene */
+  OC_TEST_THROW_SAMPLING = 101,  /* once there are samples */
 };
 
 /* Lets the caller steer a render while it runs and watch it come in.
@@ -1092,13 +1121,23 @@ typedef struct OcControl {
    * call belongs to. With state OC_LIVE_PICTURE, rgba holds the picture
    * shown now: width * height * 4 linear floats, top row first, borrowed
    * for the call; while the camera moves it can be smaller than the view
-   * (Cycles' start resolution), to be stretched over it. Otherwise rgba
-   * is NULL and samples_done / samples_total tell the progress; state
-   * OC_LIVE_DONE means no more work until the next update, and
-   * OC_LIVE_FAILED comes with a message. */
-  void (*on_live)(void *user, uint64_t generation, const float *rgba, uint32_t width,
-                  uint32_t height, uint32_t samples_done, uint32_t samples_total,
-                  uint32_t state, const char *message);
+   * (Cycles' start resolution), to be stretched over it. samples_done is
+   * how many samples it holds. distance (ABI 56) is width * height
+   * floats, each pixel's distance along the view axis (1e10 where nothing
+   * was hit), sent with the first picture of each size and pose and NULL
+   * with later ones, whose distances are the same. Otherwise rgba and
+   * distance are NULL and samples_done / samples_total tell the progress;
+   * state OC_LIVE_DONE means no more work until the next update, and
+   * OC_LIVE_FAILED comes with a message. Before the first sample,
+   * OC_LIVE_RENDERING's message is Cycles' status text (ABI 57), e.g.
+   * "12 / 80 render kernels loaded (...)"; otherwise it is NULL. */
+  void (*on_live)(void *user, uint64_t generation, const float *rgba,
+                  const float *distance, uint32_t width, uint32_t height,
+                  uint32_t samples_done, uint32_t samples_total, uint32_t state,
+                  const char *message);
+  /* Cycles' status text before the first sample (ABI 57), as on_live's
+   * message for the live viewport. Borrowed for the call. */
+  void (*on_status)(void *user, const char *status);
 } OcControl;
 
 /* OcControl.on_live states. */

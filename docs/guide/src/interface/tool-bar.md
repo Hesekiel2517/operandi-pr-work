@@ -19,11 +19,20 @@ Properties** opens in its own panel when you pick a tool. Drag its title to move
 
 ## Find a tool
 
-- Roll the mouse wheel over the tools to scroll.
+- Roll the mouse wheel over the tools to scroll, or press anywhere on them, even on
+  a button, and drag up or down. Let go with a flick and they keep rolling. Click to
+  stop them.
 - Rest the pointer on a button to see its name and keys.
 - A button with a small corner mark holds more tools. Hold it down, or right-click
   it, to pick another.
 - Some buttons change while you hold **Alt**: **Array** becomes **Instance Array**.
+
+## Compensation on the Setup tabs
+
+With the **Setup** tools showing, a **Compensation** checkbox sits under **Mesh
+Cleanup** and **New Mesh**, whichever tab is open. Turn it on to keep items where
+they are when you parent, unparent or constrain them. In **Compact** and
+**Collapsed** it's in the **Hierarchy** section of the first Setup tab.
 
 ## Open tools at the pointer
 
@@ -45,7 +54,10 @@ Order**.
 1. Open **System > Form Editor**.
 2. In the **Look** section, find **Tool Bar Buttons**.
 3. Pick **Icons only**, **Icons + Text** or **Text only** for **Compact** and for
-   **Collapsed**.
+   **Collapsed**. Each shows one tool to a row.
+
+For **Collapsed** you can also pick **Same as Open**, which puts the tools side by
+side.
 
 ## Keep Tool Properties somewhere else
 

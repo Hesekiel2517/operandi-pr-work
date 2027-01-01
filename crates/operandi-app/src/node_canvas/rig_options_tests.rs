@@ -219,6 +219,7 @@ fn painted(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape> {
                 style,
                 nav: &SimpleNav,
                 accepts: &accepts,
+                refuses: None,
                 tool: None,
                 outside_wire: None,
                 pinned: None,
