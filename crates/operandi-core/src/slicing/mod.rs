@@ -21,6 +21,7 @@ pub mod drill;
 pub(crate) mod drill_front;
 pub(crate) mod drill_open;
 pub(crate) mod drill_split;
+mod loop_slice_select;
 pub mod multi_slice;
 pub mod offset_cut;
 pub mod path_slice;

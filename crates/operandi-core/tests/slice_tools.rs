@@ -655,6 +655,25 @@ fn polygon_slice_cuts_with_a_plane_and_infinite_off_keeps_to_the_line() {
     assert_eq!(e.history.undo.last().unwrap().label, "Polygon Slice");
 }
 
+/// SAS-20, 21: the selected polygons' pieces are all selected afterwards,
+/// the new edges aren't, and with nothing selected nothing is.
+#[test]
+fn polygon_slice_keeps_every_piece_of_the_selected_polygons() {
+    for (picked, left) in [(vec![5u32, 6], 4), (vec![], 0)] {
+        let mut e = editor(grid(4), Mode::Polygon);
+        e.scene.selection.faces = picked.into();
+        e.dispatch(Command::Activate(Tool::PolygonSlice)).unwrap();
+        let mut p = params(&e);
+        p.slice.polygon_slice.cuts = vec![cut_at_z(1.5, -1., 5.)];
+        p.slice.polygon_slice.infinite = true;
+        gesture(&mut e, p);
+        e.dispatch(Command::Drop).unwrap();
+        let s = &e.scene.selection;
+        assert_eq!(s.faces.len(), left);
+        assert!(s.edges.is_empty() && s.vertices.is_empty());
+    }
+}
+
 #[test]
 fn polygon_slice_split_cap_and_gap() {
     let mut e = editor(cube(), Mode::Polygon);
