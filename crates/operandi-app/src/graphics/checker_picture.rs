@@ -37,7 +37,7 @@ pub const BUILT_IN: [(&str, &str, Paint); 6] = [
 
 fn check(u: f32, v: f32, squares: u32) -> [f32; 3] {
     let n = squares as f32;
-    let dark = ((u * n) as u32 + (v * n) as u32) % 2 == 0;
+    let dark = ((u * n) as u32 + (v * n) as u32).is_multiple_of(2);
     [if dark { DARK } else { LIGHT }; 3]
 }
 
