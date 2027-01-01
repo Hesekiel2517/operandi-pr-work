@@ -104,7 +104,7 @@ fn the_mesh_stack_row_picks_the_same_and_survives_saving() {
     let row = SelOp::new(kind.clone());
     let mut tool = select(&mesh, options(5, 9)).unwrap();
     tool.sort_unstable();
-    let picked = resolve(std::slice::from_ref(&row), &mesh, SelElement::Vertex);
+    let picked = resolve(std::slice::from_ref(&row), &mesh, SelElement::Point);
     assert_eq!(picked.unwrap().unwrap(), tool);
     // No edge or polygon has all its points picked.
     for element in [SelElement::Edge, SelElement::Polygon] {
