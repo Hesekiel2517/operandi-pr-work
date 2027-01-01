@@ -49,7 +49,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   shortcut if it has one, and for some commands a one-line usage hint.
   Modifier alternates (UIC-27) are listed in the tooltip too. [ref]
 - **UIC-05** Hovering a tool handle that is highlighted shows a tooltip for
-  that handle, saying what dragging it does. [ref]
+  that handle, saying what dragging it does. [ref] It shows beside the
+  pointer, just above or below the handle on the side away from what the
+  tool works on, and stays inside the view. One handle, one tooltip. (The
+  maintainer, 2026-12-31.) [OP]
 - **UIC-06** Context help: F1, or a Help menu entry, enters help mode. The
   cursor becomes a question mark and the next click on any control opens
   the help page for that control instead of using it. Esc or right-click

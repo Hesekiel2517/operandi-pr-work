@@ -25,11 +25,12 @@ impl Operandi {
             }
             let hovered = response
                 .hover_pos()
+                .filter(|p| self.center_grip_press(*p, r).is_none())
                 .is_some_and(|p| self.handle_hit(p, r) == Some(axis));
             // MN-09.2: the tooltip shows while hovered, not mid-drag.
             if hovered && self.navigation.is_none() {
                 let text = self.handle_tooltip(axis, &label);
-                response.clone().on_hover_text(text);
+                self.show_handle_tip(response, r, text);
             }
             let dragging = self.navigation.as_ref().is_some_and(|g| match &g.kind {
                 input::GestureKind::Handle(id, _, tool) => {

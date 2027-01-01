@@ -277,11 +277,12 @@ impl Operandi {
         }
         // UIC-05: describe what grabbing the highlighted point does.
         if hovered.is_some() {
-            response.clone().on_hover_text(if deleting {
+            let text = if deleting {
                 "Click to delete this tube point"
             } else {
                 "Drag to move this tube point"
-            });
+            };
+            self.show_handle_tip(response, r, text);
         }
     }
 
