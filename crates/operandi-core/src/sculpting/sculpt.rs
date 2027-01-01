@@ -159,10 +159,12 @@ pub const CLAY_RISE_LIMIT: f64 = 0.35;
 pub const FLATTEN_RATE: f64 = 0.97;
 /// SF-25 Emboss: a press with no motion raises radius × Offset Amount × this.
 pub const EMBOSS_PRESS_PEAK: f64 = 1. / 8.;
-/// SF-26, SF-27 (estimate, SF-Q5): the share of the way toward the centre
-/// (or the stroke line) a pinch sample moves a full-weight point at
-/// Offset Amount 100 %.
+/// SF-27 Tangent Pinch (estimate, SF-Q5): the share of the way toward the
+/// stroke line a sample moves a full-weight point at Offset Amount 100 %.
 pub const PINCH_PER_SAMPLE: f64 = 0.17;
+/// SPN-07 Center Pinch (fitted at 25 %): the share of the way toward the
+/// spot one pointer move takes a full-weight point at Offset Amount 100 %.
+pub const CENTER_PINCH_PER_MOVE: f64 = 0.4;
 /// SF-28 Spin (estimate, SF-Q5): radians one sample turns a full-weight
 /// point at Offset Amount 100 %.
 pub const SPIN_RADIANS_PER_SAMPLE: f64 = 0.062;
@@ -361,6 +363,11 @@ impl SculptBrush {
             self,
             Self::Smooth | Self::Smudge | Self::TangentPinch | Self::CenterPinch | Self::Spin
         )
+    }
+    /// SPN-06: per-sample brushes that do nothing at the press, only at each
+    /// pointer move after it.
+    fn waits_for_a_move(self) -> bool {
+        self == Self::CenterPinch
     }
     /// The measured defaults (SC-25, SC-31, SC-41, SC-44, SC-50, SC-62).
     pub fn defaults(self) -> BrushSettings {
@@ -1812,6 +1819,12 @@ fn rescaled(touch: &Touch, curve: f64, weight: f64) -> Option<f64> {
     (curve > 0.).then(|| touch.weight / curve * weight)
 }
 
+/// How far `p` is from the dab's centre across the view, in radii.
+fn distance_across(p: DVec3, dab: &Dab) -> f64 {
+    let d = p - dab.center;
+    (d - dab.view * d.dot(dab.view)).length() / dab.radius
+}
+
 /// SF-14: one direction for a dab, the press normals of the points under it
 /// by their weights.
 fn weighted_press_normal(touches: &[Touch], dab: &Dab) -> DVec3 {
@@ -2036,12 +2049,14 @@ impl Stroke {
 
     /// The press, at `dab` (the surface under the pointer). Grab brushes
     /// capture there, and Emboss raises the patch a little (SF-25); a
-    /// per-sample brush acts once (SF-15: the press counts as one pass);
+    /// per-sample brush acts once (SF-15: the press counts as one pass),
+    /// but Center Pinch waits for the first pointer move (SPN-06);
     /// a Vertex Map Tool acts there too, so a click changes the points
     /// under it (#2981); a sculpting dab brush does nothing until the
     /// pointer has travelled one dab spacing (SF-03, SF-04).
     pub fn press(&mut self, dab: Dab) {
-        if self.is_grab() || self.per_sample() || self.acting.is_vertex_map() {
+        let acts = self.is_grab() || self.per_sample() || self.acting.is_vertex_map();
+        if acts && !self.acting.waits_for_a_move() {
             self.dab(dab);
             if self.acting == SculptBrush::Emboss && self.grab_started {
                 let ctrl = if self.setup.ctrl { -1. } else { 1. };
@@ -2230,10 +2245,14 @@ impl Stroke {
             SculptBrush::Flatten => {
                 self.flatten_moves(i, dab, &touches, average, mirrored, strength)
             }
-            SculptBrush::TangentPinch | SculptBrush::CenterPinch => {
+            SculptBrush::CenterPinch => {
+                let s = CENTER_PINCH_PER_MOVE * strength * ctrl;
+                self.center_pinch_moves(i, dab, &touches, s, &tip)
+            }
+            SculptBrush::TangentPinch => {
                 let s = PINCH_PER_SAMPLE * strength * ctrl;
-                // Tangent Pinch with no stroke direction yet does nothing.
-                let Some(moves) = self.pinch_moves(i, dab, &touches, average, motion, acting, s)
+                // With no stroke direction yet it does nothing.
+                let Some(moves) = self.tangent_pinch_moves(i, dab, &touches, average, motion, s)
                 else {
                     return;
                 };
@@ -2381,9 +2400,7 @@ impl Stroke {
             .iter()
             .filter_map(|touch| {
                 let v = touch.v as usize;
-                let at_press = t.world_base[v] - dab.center;
-                let across = at_press - dab.view * at_press.dot(dab.view);
-                let at_press = tip.weight(across.length() / dab.radius);
+                let at_press = tip.weight(distance_across(t.world_base[v], dab));
                 let w = rescaled(touch, tip.weight(touch.t), at_press)?;
                 let p = t.world[v];
                 let offset = brushes::tangent_offset(touch.normal, motion);
@@ -2436,23 +2453,20 @@ impl Stroke {
         out
     }
 
-    /// SCT-33, SCT-36 Tangent / Center Pinch (Pinch): toward the stroke
-    /// line or the centre by `s` × weight, sliding in each point's tangent
-    /// plane.
-    #[allow(clippy::too_many_arguments)]
-    fn pinch_moves(
+    /// SCT-33 Tangent Pinch (Pinch): toward the stroke line by `s` × weight,
+    /// sliding in each point's tangent plane.
+    fn tangent_pinch_moves(
         &self,
         i: usize,
         dab: &Dab,
         touches: &[Touch],
         average: DVec3,
         motion: DVec3,
-        acting: SculptBrush,
         s: f64,
     ) -> Option<Vec<(u32, DVec3)>> {
         let t = &self.targets[i];
         let across = average.cross(motion).normalize_or_zero();
-        if acting == SculptBrush::TangentPinch && across == DVec3::ZERO {
+        if across == DVec3::ZERO {
             return None;
         }
         let moves = touches
@@ -2460,16 +2474,38 @@ impl Stroke {
             .map(|touch| {
                 let p = t.world[touch.v as usize];
                 let n = touch.normal;
-                let m = if acting == SculptBrush::TangentPinch {
-                    brushes::pinch(p, dab.center, &[across], touch.weight * s)
-                } else {
-                    let (a, b) = n.any_orthonormal_pair();
-                    brushes::pinch(p, dab.center, &[a, b], touch.weight * s)
-                };
+                let m = brushes::pinch(p, dab.center, &[across], touch.weight * s);
                 (touch.v, p + (m - n * m.dot(n)))
             })
             .collect();
         Some(moves)
+    }
+
+    /// SCT-36, SPN-07 Center Pinch (Pinch): toward the spot by `s` × weight
+    /// × the tip weight at the distance the point's place at the press has
+    /// from the spot, sliding in each point's tangent plane. Points from
+    /// outside the brush aren't swept along.
+    fn center_pinch_moves(
+        &self,
+        i: usize,
+        dab: &Dab,
+        touches: &[Touch],
+        s: f64,
+        tip: &Tip,
+    ) -> Vec<(u32, DVec3)> {
+        let t = &self.targets[i];
+        touches
+            .iter()
+            .map(|touch| {
+                let v = touch.v as usize;
+                let at_press = tip.weight(distance_across(t.world_base[v], dab));
+                let p = t.world[v];
+                let n = touch.normal;
+                let (a, b) = n.any_orthonormal_pair();
+                let m = brushes::pinch(p, dab.center, &[a, b], touch.weight * at_press * s);
+                (touch.v, p + (m - n * m.dot(n)))
+            })
+            .collect()
     }
 
     /// SCT-46 Spin (Rotate): about `axis` through the centre by `turn`
