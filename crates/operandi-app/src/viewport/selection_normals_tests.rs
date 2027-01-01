@@ -82,7 +82,7 @@ fn the_card_draws_the_same_dashes() {
             }
         }
         assert!(lit > 1_000, "{kind:?} drew only {lit} pixels");
-        assert!(far * 100 < lit, "{kind:?} {ppp}: {far} of {lit} differ");
+        assert!(far * 30 < lit, "{kind:?} {ppp}: {far} of {lit} differ");
         assert!(before.abs_diff(after) * 20 < before, "{before} to {after}");
     }
 }

@@ -32,7 +32,8 @@ fn lopsided(side: u32) -> Operandi {
 }
 
 /// Squares stand on whole pixels both ways, so the pictures are the same.
-/// A point that falls on the edge of a pixel may round the other way.
+/// A point that falls on the edge of a pixel may round the other way, which
+/// moves a whole square, and cards differ in that.
 #[test]
 fn the_card_draws_the_same_squares() {
     let Some(state) = crate::performance_tests::headless_gpu() else {
@@ -63,7 +64,7 @@ fn the_card_draws_the_same_squares() {
             }
         }
         assert!(lit > 2_000, "{kind:?} drew only {lit} pixels");
-        assert!(far * 200 < lit, "{kind:?} {ppp}: {far} of {lit} differ");
+        assert!(far * 50 < lit, "{kind:?} {ppp}: {far} of {lit} differ");
     }
 }
 

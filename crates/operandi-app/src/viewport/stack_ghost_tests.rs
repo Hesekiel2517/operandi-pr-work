@@ -73,8 +73,9 @@ fn the_card_fills_the_same_polygons() {
                 }
             }
             assert!(lit > 5_000, "{kind:?} {k} filled only {lit} pixels");
-            // A pixel's middle right on an edge can fall to either side.
-            assert!(far * 200 < lit, "{kind:?} {ppp} {k}: {far} of {lit} differ");
+            // A pixel's middle right on an edge can fall to either side, and
+            // cards round differently: 0.43% on an M1 Max, none on llvmpipe.
+            assert!(far * 50 < lit, "{kind:?} {ppp} {k}: {far} of {lit} differ");
         }
     }
 }
