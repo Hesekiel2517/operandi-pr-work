@@ -10048,8 +10048,9 @@ window, or switch layouts. Where should docking begin? Where should a
 closed panel return, and which layout owns a floating group?
 
 *Provisional:* Drag the title strip inside the window to dock. The system
-title bar moves the window. Closing a window holding a dock panel returns
-its contents to the main window's right edge. Windows holding dock panels
+title bar moves the window. Closing a window closes the panels in it (#3166;
+the Window menu opens them again). The Toolbox, Tool Properties and a side
+column's whole group return to the main window instead. Windows holding dock panels
 belong to the layout that owns their panes. Existing palette and
 view-only window behaviours follow LAY-50 through LAY-53.
 

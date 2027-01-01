@@ -80,6 +80,8 @@ pub(crate) mod palettes_tests;
 #[cfg(test)]
 pub(crate) mod pane_border_press_tests;
 pub(crate) mod panel_close;
+#[cfg(test)]
+mod panel_close_tests;
 pub(crate) mod panel_dot;
 #[cfg(test)]
 pub(crate) mod panel_dot_tests;
