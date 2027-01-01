@@ -1335,6 +1335,8 @@ mod physics_surface;
 mod physics_surface_blobs;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_stack.rs"]
+mod physics_surface_stack;
 #[path = "physics_surface_values.rs"]
 mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]

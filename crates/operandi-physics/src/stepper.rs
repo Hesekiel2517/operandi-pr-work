@@ -593,16 +593,19 @@ impl Stepper {
     }
 
     /// Flow forces push bodies with the smoke of the frame before, read
-    /// once a frame around each body where it is now.
+    /// once a frame around each body where it is now, or with a liquid's
+    /// flow at its centre of mass as the frame begins.
     fn give_bodies_air(&mut self) {
+        use crate::forces::FlowFrom;
         let grids = &self.smoke_state;
-        match &self.smokes {
-            Some(world) => {
-                let air = |id, at, reach| world.air_around(grids, id, at, reach);
-                self.solver.read_air(&air);
-            }
-            None => self.solver.read_air(&|_, _, _| None),
-        }
+        let smokes = self.smokes.as_ref();
+        let liquids = self.liquid_fields.as_ref();
+        let air = |from, at, reach| match from {
+            FlowFrom::Smoke(id) => smokes.and_then(|w| w.air_around(grids, id, at, reach)),
+            // The liquid's flow at the body's centre of mass.
+            FlowFrom::Liquid(id) => liquids.and_then(|l| l.flow(id, at)),
+        };
+        self.solver.read_air(&air);
     }
 
     /// A liquid that pushes bodies gives the rigid solver Archimedes'

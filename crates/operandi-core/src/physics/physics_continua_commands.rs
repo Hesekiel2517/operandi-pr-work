@@ -128,6 +128,7 @@ impl Editor {
                     self.check_take_source(id)?;
                 }
                 let items = self.continua_among(items)?;
+                self.check_liquid_word(&items, &edit)?;
                 let before = self.scene.clone();
                 for id in items {
                     let restart = match edit {
@@ -145,6 +146,28 @@ impl Editor {
                 Ok(())
             }
         }
+    }
+
+    /// Refuses the material-point Density or Viscosity on liquids only,
+    /// which read Liquid Density and Liquid Viscosity, so a script that
+    /// sets them hears so instead of changing nothing.
+    fn check_liquid_word(&self, items: &[u64], edit: &ContinuumEdit) -> Result<()> {
+        let word = match edit {
+            ContinuumEdit::Density(_) => "liquidDensity",
+            ContinuumEdit::Viscosity(_) => "liquidViscosity",
+            _ => return Ok(()),
+        };
+        let liquid = |id: &u64| {
+            (self.scene.item(*id))
+                .and_then(|i| i.continuum())
+                .is_some_and(|c| c.kind.is_flip())
+        };
+        if items.iter().all(liquid) {
+            return Err(format!(
+                "A liquid reads {word}; this setting is for Material Bodies"
+            ));
+        }
+        Ok(())
     }
 
     /// The Resolution and Domain Margin material body `id` takes when its

@@ -94,3 +94,25 @@ fn interface_settings_save_as_their_feature_and_older_files_refuse_them() {
         e.dispatch(Command::Undo).unwrap();
     }
 }
+
+#[test]
+fn a_liquid_refuses_the_material_point_density_and_viscosity() {
+    let mut e = Editor::default();
+    let id = liquid(&mut e);
+    for (attr, word) in [
+        ("density", "liquidDensity"),
+        ("viscosity", "liquidViscosity"),
+    ] {
+        let refused = command_line::run_line(
+            &mut e,
+            &format!("operandi.physics.continuum.set item:{id} attr:{attr} value:400"),
+        )
+        .expect("headless")
+        .expect_err("refused on a liquid");
+        assert!(refused.contains(word), "{refused}");
+    }
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{id} attr:liquidDensity value:400"),
+    );
+}

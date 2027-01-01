@@ -1327,6 +1327,7 @@ impl Editor {
         let mut scene = Box::new(self.scene.clone());
         // The setup is read without the shown simulation.
         scene.physics_poses = Default::default();
+        surface_stacks(self, &mut scene);
         let job = BuildJob {
             scene_number: b.scene.load(Ordering::Relaxed),
             fp,
@@ -1360,7 +1361,15 @@ impl Editor {
             return;
         }
         let started = std::time::Instant::now();
-        apply_all(&mut state, fp, build_all(&self.scene), runtime.budget());
+        let built = match surface_stack_meshes(self, &self.scene) {
+            None => build_all(&self.scene),
+            Some(meshes) => {
+                let mut scene = self.scene.clone();
+                put_meshes(&mut scene, meshes);
+                build_all(&scene)
+            }
+        };
+        apply_all(&mut state, fp, built, runtime.budget());
         runtime.share_budget(&mut state);
         drop(state);
         let b = &runtime.building;
@@ -2135,6 +2144,45 @@ struct SteppedFrame {
     /// The smoke it stepped, each with its run's setup hash.
     smoke: Vec<(u64, op::SmokeFrame)>,
     progress: JobProgress,
+}
+
+/// The meshes Surface emitters emit from that have a Mesh Stack (live
+/// text, a generator), as their stacks make them now; `None` when there
+/// are none. The emitter then sees the evaluated mesh, as the viewport
+/// does, without Freeze. The setup reads them when it is built.
+fn surface_stack_meshes(e: &crate::Editor, scene: &Scene) -> Option<Vec<(u64, crate::MeshSlot)>> {
+    use crate::physics_particles::EmitterShape;
+    let mut ids: Vec<u64> = (scene.particle_emitters())
+        .filter_map(|i| i.particle_emitter())
+        .filter(|em| em.shape == EmitterShape::Surface)
+        .filter_map(|em| em.surface)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let meshes: Vec<(u64, crate::MeshSlot)> = (ids.into_iter())
+        .filter_map(|id| scene.item(id))
+        .filter(|item| item.mesh_stack.is_some())
+        .filter_map(|item| {
+            let result = e.mesh_stack.current(scene, item)?;
+            Some((item.id, result.mesh.into()))
+        })
+        .collect();
+    (!meshes.is_empty()).then_some(meshes)
+}
+
+/// [`surface_stack_meshes`] put into `scene`.
+fn surface_stacks(e: &crate::Editor, scene: &mut Scene) {
+    if let Some(meshes) = surface_stack_meshes(e, scene) {
+        put_meshes(scene, meshes);
+    }
+}
+
+fn put_meshes(scene: &mut Scene, meshes: Vec<(u64, crate::MeshSlot)>) {
+    for (id, mesh) in meshes {
+        if let Some(item) = scene.item_mut(id) {
+            item.mesh = mesh;
+        }
+    }
 }
 
 #[cfg(test)]

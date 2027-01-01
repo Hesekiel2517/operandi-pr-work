@@ -946,6 +946,7 @@ impl From<FlipFrameNoValues> for FlipFrame {
             grid_size: f.grid_size,
             band_volume: f.band_volume,
             values: Default::default(),
+            kin: Default::default(),
         }
     }
 }

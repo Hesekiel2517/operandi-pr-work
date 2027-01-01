@@ -128,7 +128,7 @@ fn per_cell(
     let mut count = vec![0u32; d.cells()];
     for (p, id) in particles.positions.iter().zip(&particles.ids) {
         let c = cell_of(d, *p);
-        let v = values.value(name, *id);
+        let v = values.value(name, *id, &particles.kin);
         sum[c] += if v > 0.0 && v.is_finite() { v } else { own };
         count[c] += 1;
     }
@@ -142,7 +142,7 @@ fn per_cell(
 fn particle_densities(particles: &FlipFrame, values: &StepValues, own: f32) -> Vec<f32> {
     (particles.ids.iter())
         .map(|id| {
-            let v = values.value(DENSITY, *id);
+            let v = values.value(DENSITY, *id, &particles.kin);
             if v > 0.0 && v.is_finite() { v } else { own }
         })
         .collect()

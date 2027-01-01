@@ -525,6 +525,11 @@ pub struct FlipFrame {
     /// Format 5 of the cache file's liquid chunk.
     #[serde(default)]
     pub values: crate::values::Values,
+    /// During a step only: the particle each one made in the step was
+    /// made beside (`flip_values::adopt`), whose values it takes. Not
+    /// saved, and no part of the frame's state.
+    #[serde(skip)]
+    pub(crate) kin: crate::flip_values::Kin,
 }
 
 impl FlipFrame {
@@ -661,6 +666,7 @@ impl FlipFrame {
             band_volume: self.band_volume,
             // Taken off for the step (flip_values.rs).
             values: Default::default(),
+            kin: self.kin.clone(),
         }
     }
 
@@ -672,6 +678,7 @@ impl FlipFrame {
         self.affine.append(&mut other.affine);
         self.rest.append(&mut other.rest);
         self.rest_distortion.append(&mut other.rest_distortion);
+        self.kin.0.extend(other.kin.0);
     }
 
     /// Rest layers per particle (0 without rest positions).
