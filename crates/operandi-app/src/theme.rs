@@ -911,8 +911,9 @@ pub mod workspace {
     pub const INACTIVE: Color32 = Color32::from_gray(0x93);
     /// Vertical lines between columns: near-black (Jason, 2026-11-16).
     pub const SEPARATOR: Color32 = Color32::from_gray(0x1E);
-    /// Disclosure triangles and eyes (Jason, 2026-11-16: black; the spec's
-    /// arrow colour #1C1C1C).
+    /// The dark band and pupil of an eye, drawn over white (Jason,
+    /// 2026-11-16: black). The fold arrows left this colour when the lists
+    /// went dark (Jason, 2027-01-01).
     pub const GLYPHS: Color32 = Color32::from_gray(0x1C);
     /// Dotted tree connector lines (UIC-140).
     pub const TREE_LINES: Color32 = Color32::from_gray(0x6C);
@@ -949,7 +950,11 @@ pub mod workspace {
     pub fn active_mesh() -> Color32 {
         color(ColorId::ItemsActiveMesh)
     }
-    /// Disclosure triangles and eyes in tree lists (N16: black).
+    /// Fold arrows: the list's text colour unless one is set.
+    pub fn arrows() -> Color32 {
+        color(ColorId::ItemsArrows)
+    }
+    /// Eyes in tree lists (N16: black).
     pub fn glyphs() -> Color32 {
         color(ColorId::ItemsGlyphs)
     }
@@ -1059,7 +1064,8 @@ colors! {
         ItemsPrimary "items.primary" "Primary Selection" = workspace::PRIMARY;
         ItemsSeparator "items.separator" "Column Lines" = workspace::SEPARATOR;
         ItemsTreeLines "items.tree_lines" "Tree Lines" = workspace::TREE_LINES;
-        ItemsGlyphs "items.glyphs" "Arrows and Eyes" = workspace::GLYPHS;
+        ItemsArrows "items.arrows" "Arrows" = workspace::FIELD_TEXT;
+        ItemsGlyphs "items.glyphs" "Eyes" = workspace::GLYPHS;
         ItemsActiveMesh "items.active_mesh" "Active Mesh Icon" = ORANGE;
         ItemsDropIndicator "items.drop_indicator" "Drop Indicator" = workspace::DROP_INDICATOR;
         ItemsGroupLocatorIcon "items.group_locator_icon" "Group Locator Icon" = workspace::GROUP_LOCATOR_ICON;
@@ -1246,7 +1252,7 @@ impl ColorId {
         self.follows_accent_by_default()
             || matches!(
                 self,
-                Self::FieldText | Self::FalloffCool | Self::FalloffWarm
+                Self::FieldText | Self::ItemsArrows | Self::FalloffCool | Self::FalloffWarm
             )
     }
     /// The live default, ignoring this swatch's own override.
@@ -1266,6 +1272,9 @@ impl ColorId {
         }
         if self == Self::FieldText {
             return text();
+        }
+        if self == Self::ItemsArrows {
+            return color(Self::ItemsText);
         }
         if self.follows_accent_by_default() {
             orange()
@@ -1485,6 +1494,21 @@ mod tests {
         let pick = Color32::from_rgb(1, 2, 3);
         set_override(ColorId::Curve, Some(pick));
         assert_eq!(viewport::picked_curve(), Some(pick));
+        set_overrides(&Default::default());
+    }
+    /// Fold arrows read on a list's plain rows in every built-in scheme
+    /// (they were near black on dark grey; Jason, 2027-01-01).
+    #[test]
+    fn list_arrows_read_in_every_scheme() {
+        use super::{ColorId, color, lit::contrast, presets::Preset, set_overrides, workspace};
+        const LEAST: f64 = 3.; // WCAG's for graphics
+        for preset in Preset::ALL {
+            set_overrides(&preset.colors().collect());
+            for row in [ColorId::ItemsList, ColorId::ItemsListStripe] {
+                let got = contrast(workspace::arrows(), color(row));
+                assert!(got >= LEAST, "{} {row:?}: {got}", preset.name());
+            }
+        }
         set_overrides(&Default::default());
     }
     /// #68: a ten-entry dropdown (the viewport's view menu) opens without a
