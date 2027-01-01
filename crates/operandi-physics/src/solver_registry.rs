@@ -38,6 +38,11 @@ pub struct Kind {
 
 /// Every registered kind. One line per kind.
 pub static KINDS: &[Kind] = &[
+    Kind {
+        name: crate::shallow_solver::KIND,
+        stage: Stage::Main,
+        make: crate::shallow_solver::make,
+    },
     #[cfg(test)]
     Kind {
         name: crate::water_float_tests::SURFACE_KIND,
