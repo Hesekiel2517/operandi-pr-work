@@ -3177,7 +3177,7 @@ mod tests {
         for shift in [false, true] {
             let (mut e, id) = editor_with_grid(20);
             let mid = 10 * 21 + 10;
-            e.scene.active_mut().unwrap().mesh.vertices[mid].z = 0.2;
+            e.scene.active_mut().unwrap().mesh.vertices[mid].z = 0.05;
             let mut scene = e.scene.clone();
             let brush = if shift {
                 SculptBrush::Push
@@ -3199,7 +3199,8 @@ mod tests {
                 s.dab(dab_at(0., 0.));
             }
             s.flush(&mut scene);
-            assert!(z_at(&scene, id, mid) < 0.1);
+            // SML-03: each sample takes the spike down by its limit.
+            assert!(z_at(&scene, id, mid) < 0.02);
             assert_eq!(s.label(), "Smooth Stroke");
         }
     }
