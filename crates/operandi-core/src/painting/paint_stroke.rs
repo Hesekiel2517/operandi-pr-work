@@ -2047,6 +2047,23 @@ pub enum MixIn {
     Light,
 }
 
+impl MixIn {
+    /// A stored number as what gets mixed.
+    fn decode(self, v: f32) -> f32 {
+        match self {
+            MixIn::Stored => v,
+            MixIn::Light => crate::colour_math::srgb_to_linear(f64::from(v)) as f32,
+        }
+    }
+    /// Back to a stored number.
+    fn encode(self, v: f32) -> f32 {
+        match self {
+            MixIn::Stored => v,
+            MixIn::Light => crate::colour_math::linear_to_srgb(f64::from(v)) as f32,
+        }
+    }
+}
+
 /// One pixel: `below` with the stroke laid over it at `amount` (mask ×
 /// Opacity).
 pub fn mix(
@@ -2106,33 +2123,23 @@ pub fn mix_color(
     let mode = mode.blend().unwrap_or(Blend::Normal);
     let below_a = if has_alpha { below[3] } else { 1. };
     let a = cover + below_a * (1. - cover);
-    let light = mix_in == MixIn::Light && cover < 1.;
-    let (decode, encode): (fn(f32) -> f32, fn(f32) -> f32) = if light {
-        (srgb_to_light, light_to_srgb)
-    } else {
-        (|v| v, |v| v)
-    };
+    // Full cover is the blended colour itself: nothing to decode.
+    let mix_in = if cover < 1. { mix_in } else { MixIn::Stored };
     let mut out = [0.; 4];
     for k in 0..3 {
         let b = below[k];
         let f = operandi_paint::blend::full(mode, b, c[k]);
         let blended = f * below_a + c[k] * (1. - below_a);
         out[k] = if a > 0. {
-            encode((decode(blended) * cover + decode(b) * below_a * (1. - cover)) / a)
+            mix_in.encode(
+                (mix_in.decode(blended) * cover + mix_in.decode(b) * below_a * (1. - cover)) / a,
+            )
         } else {
             0.
         };
     }
     out[3] = if has_alpha { a } else { 1. };
     out
-}
-
-fn srgb_to_light(v: f32) -> f32 {
-    crate::colour_math::srgb_to_linear(f64::from(v)) as f32
-}
-
-fn light_to_srgb(v: f32) -> f32 {
-    crate::colour_math::linear_to_srgb(f64::from(v)) as f32
 }
 
 /// One pixel's place on the surface, the same in every view.
