@@ -8,6 +8,7 @@
 //! core command (one undo step, SC-90), and turning on any modeling tool
 //! turns the brush off, and the other way round.
 use crate::form::Unit;
+use crate::input_devices::pointer_sample::{PointerSample, PointerTime};
 use crate::theme::viewport as palette;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::*;
@@ -141,6 +142,9 @@ pub(crate) struct LiveStroke {
     /// Pen pressure (0..1, after the curve) at the last dab; dabs between
     /// two pointer events blend from it to the new event's (SC-45).
     pressure: f64,
+    /// When the last pointer move happened (Spin turns by it, SPN-05);
+    /// `None` until the first move after the press.
+    moved_at: Option<PointerTime>,
     /// Input > Pen Tablet: Pressure Sets Brush Size, read at the press.
     pressure_size: bool,
     /// Painting builds: the Tablet Nozzle's seed and the dabs laid
@@ -162,11 +166,6 @@ impl LiveStroke {
             1.
         }
     }
-}
-
-/// The pen pressure (0..1, curved) for a pointer event at `p`.
-fn pen_pressure(p: Pos2) -> f64 {
-    f64::from(crate::tablet::pressure_at([p.x, p.y])).clamp(0., 1.)
 }
 
 /// Brush settings as saved in the data folder.
@@ -1659,6 +1658,7 @@ impl Operandi {
             anchor: hit.point,
             fixed_radius,
             pressure,
+            moved_at: None,
             pressure_size: self.input_preferences.pen_pressure_size,
             nozzle: (self.painting.brush.stroke_seed(), 0),
         };
@@ -1723,6 +1723,12 @@ impl Operandi {
     }
 
     fn lay_dabs(&mut self, live: &mut LiveStroke, p: Pos2, r: Rect) {
+        let sample = PointerSample::take(p);
+        let before = live.moved_at;
+        // An event in the same place is no move: the time runs on.
+        if live.last.is_none_or(|(q, _, _)| q != p) {
+            live.moved_at = Some(sample.time);
+        }
         let (origin, dir) = self.camera.ray(p, r);
         let Some(hit) = live.stroke.pick(origin, dir) else {
             // SC-43: off the surface the stroke pauses.
@@ -1730,13 +1736,15 @@ impl Operandi {
             return;
         };
         if live.stroke.per_sample() {
-            self.sculpt_sample(live, p, r, hit.point, hit.normal);
+            let seconds = before.map_or(0., |t| sample.time.seconds_since(t));
+            let at = (hit.point, hit.normal);
+            self.sculpt_sample(live, p, r, at, sample.pressure, seconds);
             return;
         }
         let spacing = live.stroke.setup().settings.spacing();
         // This pointer event's pen pressure; dabs blend to it from the last
         // dab's (SC-45).
-        let to_pressure = pen_pressure(p);
+        let to_pressure = sample.pressure;
         let radius_at = |app: &mut Self, at: DVec3| -> Option<f64> {
             match live.fixed_radius {
                 Some(r) => Some(r),
@@ -1800,11 +1808,20 @@ impl Operandi {
     /// A per-sample brush (Smooth, Shift smoothing, the pinches, Spin):
     /// one application at the pointer for each pointer motion event, not
     /// spaced dabs; holding still adds nothing (SF-15, SF-26..28).
-    fn sculpt_sample(&mut self, live: &mut LiveStroke, p: Pos2, r: Rect, at: DVec3, normal: DVec3) {
+    /// `at`: the surface point and normal under the pointer; `seconds`: the
+    /// time since the last pointer move.
+    fn sculpt_sample(
+        &mut self,
+        live: &mut LiveStroke,
+        p: Pos2,
+        r: Rect,
+        (at, normal): (DVec3, DVec3),
+        pressure: f64,
+        seconds: f64,
+    ) {
         if live.last.is_some_and(|(q, _, _)| q == p) {
             return;
         }
-        let pressure = pen_pressure(p);
         let radius = match live.fixed_radius {
             Some(radius) => Some(radius),
             None => self.sculpt_radius(at, r),
@@ -1822,7 +1839,7 @@ impl Operandi {
                 live.nozzle.1 += 1;
                 self.sculpt_nozzle(dab, live.nozzle.0, n, 0.)
             };
-            live.stroke.dab(dab);
+            live.stroke.pointer_move(dab, seconds);
         }
         live.last = Some((p, at, normal));
         live.pressure = pressure;

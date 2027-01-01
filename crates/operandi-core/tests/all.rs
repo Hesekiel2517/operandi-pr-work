@@ -1554,6 +1554,8 @@ mod script_visibility_and_text_channels;
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]
 mod sculpt_brush_engine;
+#[path = "sculpt_center_pinch.rs"]
+mod sculpt_center_pinch;
 #[path = "sculpt_clay_build.rs"]
 mod sculpt_clay_build;
 #[cfg(operandi_specs)]
@@ -1563,6 +1565,10 @@ mod sculpt_feel_cases;
 mod sculpt_selection;
 #[path = "sculpt_smooth_limit.rs"]
 mod sculpt_smooth_limit;
+#[path = "sculpt_spin_time.rs"]
+mod sculpt_spin_time;
+#[path = "sculpt_support.rs"]
+mod sculpt_support;
 #[path = "section_cut_geometry.rs"]
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
