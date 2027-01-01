@@ -1775,6 +1775,11 @@ impl ViewportGpu {
     pub fn compiling(&self) -> bool {
         self.materials.compiling()
     }
+    /// A volume was drawn quickly and is to be drawn again in full
+    /// (volume_gpu.rs `take_unfinished`).
+    pub(crate) fn take_unfinished(&mut self) -> bool {
+        self.raster.kinds.volume.take_unfinished()
+    }
     /// Compile new material shaders on a background thread (tests switch
     /// it on to check the wait; elsewhere off in tests).
     #[cfg(test)]

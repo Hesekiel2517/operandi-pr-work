@@ -69,6 +69,29 @@ struct Prepared {
     /// The view's camera when they were made: a view whose camera moved
     /// since draws with the moving budget.
     camera: [f32; 24],
+    /// What the scene's lights lit, and how many frames in a row it has
+    /// changed.
+    lit: Option<Lit>,
+    changes: u32,
+}
+
+/// What a view's scene-lit volumes are drawn from besides the camera: the
+/// voxels' and fields' addresses, and the lights.
+#[derive(PartialEq)]
+struct Lit {
+    sources: Vec<[usize; 2]>,
+    lights: Vec<crate::graphics::viewport_lighting::Light>,
+}
+
+impl Lit {
+    fn of(frame: &Frame<'_>) -> Option<Self> {
+        let lights = frame.lights.as_ref()?.lights.to_vec();
+        let volumes = (frame.items.iter()).filter_map(|d| d.payload.downcast_ref::<Payload>());
+        let sources: Vec<_> = (volumes.filter(|p| p.volume.scene_lights))
+            .map(sources)
+            .collect();
+        (!sources.is_empty()).then_some(Self { sources, lights })
+    }
 }
 
 pub struct Renderer {
@@ -92,6 +115,9 @@ pub struct Renderer {
     scene: Option<SceneDraw>,
     /// Their light grids (volume_scene_grid.rs).
     scene_grids: Option<SceneGrids>,
+    /// A volume was drawn quickly because its light or smoke kept changing
+    /// (`take_unfinished`).
+    unfinished: bool,
 }
 
 /// Samples one volume may take in a frame while the view stands still
@@ -567,13 +593,15 @@ fn light_made(rows: &[u8], p: &Payload) -> Made {
     let used = (32..35).chain([45, 48, 49, 50]).chain(52..55).chain(68..76);
     let dims = glam::DVec3::new(float(32).into(), float(33).into(), float(34).into());
     Made {
-        sources: [
-            Arc::as_ptr(&p.bricks) as usize,
-            p.field.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize),
-        ],
+        sources: sources(p),
         size: crate::graphics::volume_light::grid_size(dims),
         settings: used.map(word).collect(),
     }
+}
+
+fn sources(p: &Payload) -> [usize; 2] {
+    let field = p.field.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize);
+    [Arc::as_ptr(&p.bricks) as usize, field]
 }
 
 /// Uniform bytes for one volume, and its scene lights when they light it
@@ -777,6 +805,33 @@ impl Renderer {
         std::mem::swap(&mut self.scene_grids, &mut previous.scene_grids);
     }
 
+    /// Whether a volume drawn since the last ask is to be drawn again in
+    /// full: its light or smoke changed frame after frame, by a script or a
+    /// kit, say, and no pointer release brings the next frame.
+    pub(crate) fn take_unfinished(&mut self) -> bool {
+        std::mem::take(&mut self.unfinished)
+    }
+
+    /// What the scene's lights light in this view, and how many frames in a
+    /// row that has changed.
+    fn changes(&self, frame: &Frame<'_>) -> (Option<Lit>, u32) {
+        let lit = Lit::of(frame);
+        let changes = (self.prepared.get(&frame.view))
+            .filter(|p| lit.is_some() && p.lit.is_some() && p.lit != lit)
+            .map_or(0, |p| p.changes + 1);
+        (lit, changes)
+    }
+
+    /// Whether every volume draws with the moving budget, and whether those
+    /// the scene lights draw with it and a coarser light grid. One change
+    /// draws in full at once; from the second in a row on, quickly.
+    fn pace(&mut self, frame: &Frame<'_>, changes: u32) -> (bool, bool) {
+        let busy = BUSY.load(std::sync::atomic::Ordering::Relaxed);
+        let moved = (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
+        self.unfinished |= changes > 1 && !busy;
+        (busy || moved, busy || changes > 1)
+    }
+
     pub(crate) fn forget_view(&mut self, view: u32) {
         self.prepared.remove(&view);
     }
@@ -808,6 +863,7 @@ impl Renderer {
             targets,
             scene: None,
             scene_grids: None,
+            unfinished: false,
         }
     }
 
@@ -1047,14 +1103,8 @@ impl KindRenderer for Renderer {
 
     fn prepare(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder) {
         self.frame += 1;
-        let busy = BUSY.load(std::sync::atomic::Ordering::Relaxed);
-        let moving =
-            busy || (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
-        let samples = if moving {
-            MOVING_SAMPLES
-        } else {
-            STILL_SAMPLES
-        };
+        let (lit, changes) = self.changes(frame);
+        let (moving, changing) = self.pace(frame, changes);
         let camera = frame
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1091,6 +1141,11 @@ impl KindRenderer for Renderer {
                 entry.2 = self.frame;
                 &entry.1
             });
+            let samples = if moving || (changing && p.volume.scene_lights) {
+                MOVING_SAMPLES
+            } else {
+                STILL_SAMPLES
+            };
             let (rows, scene) = uniform(frame, draw, p, samples);
             let settings = frame
                 .device
@@ -1118,7 +1173,7 @@ impl KindRenderer for Renderer {
                         made,
                         lights,
                         &sources,
-                        busy,
+                        changing,
                     )
             } else {
                 self.light
@@ -1178,6 +1233,8 @@ impl KindRenderer for Renderer {
             groups,
             scene: scene.flatten(),
             camera,
+            lit,
+            changes,
         };
         self.prepared.insert(frame.view, prepared);
         // Volumes not drawn in any view for a while leave the card.

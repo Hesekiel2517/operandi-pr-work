@@ -339,3 +339,58 @@ fn a_dragged_light_is_drawn_in_full_once_let_go() {
     eprintln!("held against full {coarse:?}");
     assert_eq!(let_go, at_once, "in full once let go");
 }
+
+/// The same without the mouse, as a script or playback moves things: one
+/// change draws in full at once, a run of them coarser, and the view asks
+/// for the frame that draws the last one in full.
+#[test]
+fn a_light_that_keeps_moving_is_drawn_in_full_once_it_stops() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let folder = Folder::new();
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    let light = LightSettings {
+        intensity: 1.5,
+        ..LightSettings::new(operandi_core::camera_light::LightKind::Point)
+    };
+    let places = [-1.2, -1.3, -1.4, -1.5].map(|x| DVec3::new(x, 0.4, 0.5));
+    lumpy_under(&mut app, &folder.0, light, places[0], DVec3::ZERO);
+    let id = (app.editor.scene.items.iter())
+        .find(|i| i.light.is_some())
+        .unwrap()
+        .id;
+    // One frame with the light at `places[i]`.
+    let frame = |app: &mut Operandi, i: usize| {
+        let at = &mut app.editor.scene.item_mut(id).unwrap().transform;
+        at.translation = places[i];
+        // Its other reasons to draw again (the materials) settle first.
+        let out = crate::tests::draw(app, &ctx, vec2(600., 400.), vec![]);
+        let soon = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        let gpu = app.viewport_gpu.as_ref().unwrap();
+        let picture = gpu.read_view(app.active_view).unwrap().1;
+        (picture, soon.is_zero())
+    };
+    frame(&mut app, 3);
+    frame(&mut app, 3);
+    let (full, _) = frame(&mut app, 3);
+    frame(&mut app, 0);
+    frame(&mut app, 0);
+    let single = frame(&mut app, 3);
+    assert_eq!(single.0, full, "a single change is drawn in full");
+    frame(&mut app, 0);
+    frame(&mut app, 1);
+    frame(&mut app, 2);
+    let (moving, again) = frame(&mut app, 3);
+    assert_ne!(moving, full, "coarser while it keeps moving");
+    assert!(again, "the view asks for another frame");
+    let (stopped, _) = frame(&mut app, 3);
+    assert_eq!(stopped, full, "in full once it stops");
+    // egui runs one more frame after each ask; then the view rests.
+    let rests = (0..5).any(|_| !frame(&mut app, 3).1);
+    assert!(rests, "no more frames once it is drawn in full");
+}
