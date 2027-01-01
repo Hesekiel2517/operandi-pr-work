@@ -1034,6 +1034,9 @@ operandi_state! {
     tool_view: uv_view::ToolView,
     /// UV views whose "3D" button was pressed this frame.
     uv_views_to_close: Vec<u32>,
+    /// A UV view's Checker button was pressed this frame: what the 3D
+    /// views take over (uv_checker_ui.rs).
+    uv_checker_for_3d: Option<bool>,
     /// The open Boolean dialog (BOOL-23) and its refusal notice (BOOL-19).
     boolean: Option<boolean_dialog::BooleanDialog>,
     boolean_notice: Option<boolean_dialog::BooleanNotice>,

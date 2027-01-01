@@ -886,6 +886,7 @@ impl Operandi {
         for view in std::mem::take(&mut self.uv_views_to_close) {
             self.uv_views.remove(&view);
         }
+        self.apply_uv_checker_press();
         self.corner_requests();
         self.dot_requests();
         self.layout_requests();

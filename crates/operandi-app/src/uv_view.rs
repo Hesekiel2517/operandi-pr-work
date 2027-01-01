@@ -2523,10 +2523,7 @@ impl Operandi {
                     .on_hover_text(
                         "Colour polygons by UV size against 3D size: red too small, blue too large",
                     );
-                // UVT-114: approved Operandi extra (Jason, 2026-11-16).
-                crate::theme::lit::toggle(ui, &mut uv.show_checker, "Checker").on_hover_text(
-                    "A numbered grey and white check, 8 × 8 per tile, behind the UVs; the 3D view's Checker shows it on the model",
-                );
+                self.uv_checker_button(ui, &mut uv.show_checker);
                 // A UV panel stays UV; only a 3D view switched to UV
                 // space can switch back.
                 if !self.is_uv_pane(self.drawing_view)

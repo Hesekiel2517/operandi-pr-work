@@ -38,6 +38,8 @@ time you start it.
 - **Weightmaps** replaces the surface colour, so it hides **UV Distortion**
   and **UV Checker** on meshes that have the selected weight map. The list
   says "under Weightmaps" beside them when that happens.
+- **Checker** at the top of a UV view turns **UV Checker** on or off in every
+  3D view along with its own check.
 - Views that colour the surface are greyed out with **Wireframe** shading.
 - **Curvature** needs **Performance** or **Quality** shading, and doesn't work
   with Ghost or X-Ray. Its strength is in **Viewport Properties**, on the
