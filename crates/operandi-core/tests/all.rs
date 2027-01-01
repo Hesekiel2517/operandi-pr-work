@@ -1132,6 +1132,8 @@ mod one_point_polygon;
 mod onion_skins;
 #[path = "packed_mesh.rs"]
 mod packed_mesh;
+#[path = "paint_build_up.rs"]
+mod paint_build_up;
 #[path = "paint_identity.rs"]
 mod paint_identity;
 #[path = "paint_images.rs"]

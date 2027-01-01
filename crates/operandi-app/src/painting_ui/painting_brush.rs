@@ -352,10 +352,10 @@ type State = fn(&Operandi, &Call<'_>) -> CommandState;
 fn tool_help(tool: PaintTool) -> &'static str {
     match tool {
         PaintTool::Airbrush => {
-            "Airbrush: soft strokes that build up within a stroke, up to Opacity (PNT-70). Turns the tool on or off."
+            "Airbrush: light strokes that build up as you go over a spot, up to Opacity (PNT-70, PBF-01). Turns the tool on or off."
         }
         PaintTool::Paintbrush => {
-            "Paintbrush: solid strokes, no build-up within a stroke (PNT-71). Turns the tool on or off."
+            "Paintbrush: full strokes; with a low Density they build up as you go over a spot, up to Opacity (PNT-71, PBF-01). Turns the tool on or off."
         }
         PaintTool::Eraser => {
             "Eraser: lowers alpha, or paints the BG colour on images without alpha (PNT-72). Turns the tool on or off."
@@ -376,7 +376,7 @@ fn tool_help(tool: PaintTool) -> &'static str {
             "Line: drag a Line, Circle or Rectangle, laid down with the tip on release (PNT-100..103). Turns the tool on or off."
         }
         PaintTool::Fill => {
-            "Fill: click a pixel; every pixel within Fill Tolerance of its colour takes the FG colour (PNT-106). Turns the tool on or off."
+            "Fill: click a pixel; the connected area within Fill Tolerance of its colour takes the FG colour (PNT-106, PBF-07). Turns the tool on or off."
         }
         PaintTool::LinearGradient => {
             "Linear Gradient: drag a line; the image ramps from FG to BG across it (PNT-108). Turns the tool on or off."
@@ -1566,7 +1566,8 @@ impl Operandi {
                 } else {
                     1.
                 };
-                let gap = (live.stroke.settings.step * live.radius * gap_share).max(1.);
+                let stroke = &live.stroke;
+                let gap = stroke.settings.dab_gap(stroke.tool, live.radius, gap_share);
                 for place in live.spacing.advance(to, || gap, MAX_DABS) {
                     self.nozzle_dab(&mut live, place, speed);
                 }
@@ -1800,7 +1801,7 @@ impl Operandi {
                 _ if live.stamp => {
                     let d = b - a;
                     let radius = d.length().max(1.);
-                    live.stroke.dab_turned(a, radius, None, 1., d.y.atan2(d.x));
+                    live.stroke.place_picture(a, radius, d.y.atan2(d.x));
                 }
                 PaintTool::Line => live.stroke.shape(a, b, live.radius),
                 // A UV-view stroke's ends are UV points, on the tile or not.
@@ -1870,6 +1871,7 @@ impl Operandi {
         let settings = self.painting.brush.settings(tool);
         let mut stroke = match PaintStroke::begin_uv(operandi_core::paint_stroke::UvStrokeSetup {
             image,
+            srgb: paint::image_stores_srgb(&self.editor.scene, image, &pixels),
             pixels,
             uv: view,
             tool,
@@ -1984,7 +1986,8 @@ impl Operandi {
             normal: DVec3::Z,
             pressure: f64::from(crate::tablet::pressure_at([p.x, p.y])).clamp(0., 1.),
         };
-        let gap = (live.stroke.settings.step * live.radius).max(1.);
+        let stroke = &live.stroke;
+        let gap = stroke.settings.dab_gap(stroke.tool, live.radius, 1.);
         for place in live.spacing.advance(to, || gap, MAX_DABS) {
             self.nozzle_dab(&mut live, place, 0.);
         }
@@ -2056,8 +2059,11 @@ impl Operandi {
             }
         };
         painter.circle_stroke(at, px, ring);
-        if b.tip().kind == TipKind::Hard && b.tip().soft_border > 0.02 {
-            painter.circle_stroke(at, px * (1. - b.tip().soft_border as f32), faint);
+        // PBF-06: where the painted edge starts to fade.
+        let tip = b.tip();
+        let core = tip.paint_hard_core() as f32;
+        if tip.kind == TipKind::Hard && core > 0. && core < 0.98 {
+            painter.circle_stroke(at, px * core, faint);
         }
     }
 

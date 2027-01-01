@@ -124,7 +124,8 @@ fn a_stroke_paints_live_and_is_one_undo_step() {
     // Live: the scene already shows paint before the release (PNT-51).
     let live = a.editor.scene.paint.buffers[&image].clone();
     assert!(!Arc::ptr_eq(&live, &before));
-    let white = (0..live.pixel_count()).any(|i| live.get(i)[0] > 0.99);
+    // One Airbrush pass is nearly white (240 of 255, PBF-02).
+    let white = (0..live.pixel_count()).any(|i| live.get(i)[0] > 0.9);
     assert!(white, "white paint during the stroke");
     a.finish_paint_stroke();
     assert_eq!(a.editor.history.undo.len(), steps + 1);

@@ -322,6 +322,31 @@ pub fn layer_image(scene: &Scene, layer: NodeId) -> Option<u64> {
     }
 }
 
+/// Whether `image`'s numbers are sRGB-encoded colour, as renders and the
+/// view read them (RP-02, `render/image_colorspace.rs`): by its Colorspace,
+/// or with Default unless it holds floats or only number effects use it.
+pub fn image_stores_srgb(scene: &Scene, image: u64, pixels: &PaintImage) -> bool {
+    use crate::backdrop::ImageColorspace;
+    let entry = scene.images.iter().find(|i| i.id == image);
+    match entry.map(|i| i.colorspace).unwrap_or_default() {
+        ImageColorspace::Srgb => true,
+        ImageColorspace::Linear | ImageColorspace::Raw => false,
+        ImageColorspace::Default => {
+            let mut uses = scene
+                .shader_tree
+                .nodes
+                .iter()
+                .filter(|n| layer_image(scene, n.id) == Some(image))
+                .filter_map(|n| match &n.kind {
+                    NodeKind::Texture(t) => Some(crate::preset::lxp::is_colour_effect(t.effect)),
+                    _ => None,
+                })
+                .peekable();
+            !pixels.depth.is_float() && (uses.peek().is_none() || uses.any(|colour| colour))
+        }
+    }
+}
+
 /// The PSD Layer Image Map layer `layer` shows; `None` is the Composite.
 pub fn psd_layer_of(scene: &Scene, layer: NodeId) -> Option<String> {
     match &scene.shader_tree.get(layer)?.kind {
