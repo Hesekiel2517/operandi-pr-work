@@ -90,6 +90,7 @@ use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
 pub(crate) use sketch_pen::PenPlane;
+pub(crate) use unpaired_points::UnpairedPointsMemo;
 #[cfg(test)]
 pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]
@@ -155,6 +156,7 @@ pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+mod unpaired_points;
 mod vertex_connected_click;
 #[cfg(test)]
 mod vertex_connected_click_tests;

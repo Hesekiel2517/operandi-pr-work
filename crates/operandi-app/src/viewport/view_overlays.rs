@@ -245,26 +245,7 @@ impl Operandi {
                 painter.add(Shape::line(closed, Stroke::new(1_f32, colour)));
             }
         }
-        // Points still without a mirror partner, as small yellow
-        // squares (at most 10,000 drawn): the Symmetry Tool's, and the
-        // unpaired warning when a tool starts (section 8).
-        if self.editor.session.live.is_some()
-            && self.viewport_preferences.show_asymmetries
-            && let Some(item) = self.editor.scene.active()
-            && let Ok(world) = self.editor.scene.world_matrix(item.id)
-        {
-            let colour = palette::selection();
-            for &v in self.editor.symmetry_unpaired.iter().take(10_000) {
-                if let Some(q) = item
-                    .mesh
-                    .vertices
-                    .get(v as usize)
-                    .and_then(|&p| project(world.transform_point3(p)))
-                {
-                    painter.rect_filled(Rect::from_center_size(q, vec2(6., 6.)), 0., colour);
-                }
-            }
-        }
+        self.draw_unpaired_points(painter, r);
     }
 
     /// The tool's instructions inside the view, for a layout without the
