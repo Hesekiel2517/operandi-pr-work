@@ -165,9 +165,15 @@ pub const PINCH_PER_SAMPLE: f64 = 0.17;
 /// SPN-07 Center Pinch (fitted at 25 %): the share of the way toward the
 /// spot one pointer move takes a full-weight point at Offset Amount 100 %.
 pub const CENTER_PINCH_PER_MOVE: f64 = 0.4;
-/// SF-28 Spin (estimate, SF-Q5): radians one sample turns a full-weight
-/// point at Offset Amount 100 %.
-pub const SPIN_RADIANS_PER_SAMPLE: f64 = 0.062;
+/// SPN-02 Spin (fitted at 25 %): radians a second a full-weight point turns
+/// at Offset Amount 100 %, while the pointer moves.
+pub const SPIN_RADIANS_PER_SECOND: f64 = 5.;
+/// SPN-03 Spin: the most time one pointer move counts for, in seconds, so a
+/// pause doesn't cause a jump.
+pub const SPIN_LONGEST_MOVE: f64 = 0.1;
+/// SPN-04 Spin: the time the first pointer move after the press counts for,
+/// in seconds.
+pub const SPIN_FIRST_MOVE: f64 = 0.034;
 
 /// What a brush does with a dab (SC-80, SC-81).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -364,10 +370,10 @@ impl SculptBrush {
             Self::Smooth | Self::Smudge | Self::TangentPinch | Self::CenterPinch | Self::Spin
         )
     }
-    /// SPN-06: per-sample brushes that do nothing at the press, only at each
-    /// pointer move after it.
+    /// SPN-01, SPN-06: per-sample brushes that do nothing at the press, only
+    /// at each pointer move after it.
     fn waits_for_a_move(self) -> bool {
-        self == Self::CenterPinch
+        matches!(self, Self::CenterPinch | Self::Spin)
     }
     /// The measured defaults (SC-25, SC-31, SC-41, SC-44, SC-50, SC-62).
     pub fn defaults(self) -> BrushSettings {
@@ -1064,6 +1070,8 @@ pub struct Stroke {
     /// (paint_sculpt.rs, PNT-243..260), and the dabs laid so far.
     paint: Option<std::sync::Arc<crate::paint_sculpt::SculptPaint>>,
     dabs: u32,
+    /// SPN-02 Spin: the seconds the pointer move being applied counts for.
+    move_seconds: f64,
 }
 
 /// One candidate point of a dab.
@@ -1950,6 +1958,7 @@ impl Stroke {
             emboss_press: 0.,
             paint: None,
             dabs: 0,
+            move_seconds: SPIN_FIRST_MOVE,
         }))
     }
 
@@ -2050,7 +2059,7 @@ impl Stroke {
     /// The press, at `dab` (the surface under the pointer). Grab brushes
     /// capture there, and Emboss raises the patch a little (SF-25); a
     /// per-sample brush acts once (SF-15: the press counts as one pass),
-    /// but Center Pinch waits for the first pointer move (SPN-06);
+    /// but Center Pinch and Spin wait for the first pointer move (SPN-01);
     /// a Vertex Map Tool acts there too, so a click changes the points
     /// under it (#2981); a sculpting dab brush does nothing until the
     /// pointer has travelled one dab spacing (SF-03, SF-04).
@@ -2070,6 +2079,19 @@ impl Stroke {
                 .get_or_insert(dab.normal.normalize_or_zero());
             self.last_center = Some(dab.center);
         }
+    }
+
+    /// One pointer move of a per-sample brush, `seconds` after the move
+    /// before it (SPN-02..04): Spin turns by time, every other brush does
+    /// what `dab` does.
+    pub fn pointer_move(&mut self, dab: Dab, seconds: f64) {
+        let first = self.dabs == 0;
+        self.move_seconds = if first || !seconds.is_finite() {
+            SPIN_FIRST_MOVE
+        } else {
+            seconds.clamp(0., SPIN_LONGEST_MOVE)
+        };
+        self.dab(dab);
     }
 
     /// Applies one dab, and its mirror with Symmetry on (SC-70). Grab
@@ -2262,7 +2284,7 @@ impl Stroke {
                 let t = &self.targets[i];
                 let axis = self.brush_normal(t, settings.normal_mode, dab, average, mirrored);
                 let hand = if mirrored { -1. } else { 1. };
-                let turn = -strength * SPIN_RADIANS_PER_SAMPLE * ctrl * hand;
+                let turn = -strength * SPIN_RADIANS_PER_SECOND * self.move_seconds * ctrl * hand;
                 self.spin_moves(i, dab, &touches, axis, turn)
             }
             SculptBrush::Attenuate => {

@@ -1559,6 +1559,8 @@ mod sculpt_feel_cases;
 mod sculpt_selection;
 #[path = "sculpt_smooth_limit.rs"]
 mod sculpt_smooth_limit;
+#[path = "sculpt_spin_time.rs"]
+mod sculpt_spin_time;
 #[path = "sculpt_support.rs"]
 mod sculpt_support;
 #[path = "section_cut_geometry.rs"]
