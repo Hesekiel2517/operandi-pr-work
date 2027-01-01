@@ -67,7 +67,7 @@ impl Square {
         Self {
             column,
             row,
-            dark: (column + row) % 2 == 0,
+            dark: (column + row).is_multiple_of(2),
             x,
             y,
             ink,

@@ -72,8 +72,8 @@ fn the_rows_run_the_command() {
     );
     assert_eq!(line(&values, key::CHECKER_FILE), None);
     values.set(key::CHECKER_IMAGE, Value::Choice(CUSTOM));
-    let ask = Some("operandi.view3d.checkerImage name:custom".to_owned());
-    assert_eq!(line(&values, key::CHECKER_IMAGE), ask);
-    assert_eq!(line(&values, key::CHECKER_LOAD), ask);
-    assert!(operandi_core::command_registry::find_line(&ask.unwrap()).is_some());
+    let ask = "operandi.view3d.checkerImage name:custom";
+    assert_eq!(line(&values, key::CHECKER_IMAGE).as_deref(), Some(ask));
+    assert_eq!(line(&values, key::CHECKER_LOAD).as_deref(), Some(ask));
+    assert!(operandi_core::command_registry::find_line(ask).is_some());
 }
