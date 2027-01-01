@@ -3,7 +3,7 @@
 //! and every piece of the cut polygons are added to what was selected, each
 //! in its own mode's list, so a switch of mode shows them. Off, nothing new
 //! is selected and what was cut drops out.
-use super::slice::{LoopSlice, LoopSliceCut, keep_valid_selection};
+use super::slice::{FacesAfter, LoopSlice, LoopSliceCut, keep_valid_selection};
 use crate::topology::edge_key;
 use crate::{Mode, Result, Scene};
 use std::collections::BTreeSet;
@@ -15,12 +15,8 @@ pub(super) fn publish(scene: &mut Scene, o: &LoopSlice, made: LoopSliceCut) -> R
     let edges = new_loop_edges(o, &made, old_points);
     let points = old_points..made.mesh.vertices.len() as u32;
     item.mesh = made.mesh.into();
-    // Split renumbered the polygons: the selected ones keep their own.
     if let Some(after) = &made.faces_after {
-        let kept: Vec<u32> = (scene.selection.faces.iter())
-            .filter_map(|&f| after.get(f as usize).copied().flatten())
-            .collect();
-        scene.selection.faces = kept.into();
+        scene.selection.faces = renumbered(&scene.selection.faces, after).into();
     }
     // An old edge the cut split is gone from the mesh, and from here (SAS-06).
     keep_valid_selection(scene);
@@ -36,6 +32,13 @@ pub(super) fn publish(scene: &mut Scene, o: &LoopSlice, made: LoopSliceCut) -> R
         s.faces.retain(|f| !cut.contains(f));
     }
     Ok(())
+}
+
+/// The selected polygons under the numbers Split's removal gave them.
+pub(super) fn renumbered(faces: &[u32], after: &FacesAfter) -> Vec<u32> {
+    (faces.iter())
+        .filter_map(|&f| after.get(f as usize).copied().flatten())
+        .collect()
 }
 
 /// The new edges to select: those with both ends new (SAS-04), so the loops
@@ -61,5 +64,18 @@ pub(super) fn added<T: Copy + Ord>(old: &[T], new: impl IntoIterator<Item = T>) 
     let mut seen: BTreeSet<T> = old.iter().copied().collect();
     let mut all = old.to_vec();
     all.extend(new.into_iter().filter(|&x| seen.insert(x)));
+    all
+}
+
+/// The selected polygons with every piece cut from one of them, from
+/// `sources`, (new piece, the polygon it came from) in the order of the cuts.
+pub(super) fn with_pieces(selected: &[u32], sources: &[(u32, u32)]) -> Vec<u32> {
+    let mut seen: BTreeSet<u32> = selected.iter().copied().collect();
+    let mut all = selected.to_vec();
+    for &(piece, source) in sources {
+        if seen.contains(&source) && seen.insert(piece) {
+            all.push(piece);
+        }
+    }
     all
 }

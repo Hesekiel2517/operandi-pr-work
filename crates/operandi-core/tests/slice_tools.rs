@@ -674,6 +674,57 @@ fn polygon_slice_keeps_every_piece_of_the_selected_polygons() {
     }
 }
 
+/// SAS-40, 41: Edge Slice leaves every piece of the cut selected polygons
+/// selected, and no new point or edge; what else was selected stays.
+#[test]
+fn edge_slice_keeps_every_piece_of_the_selected_polygons() {
+    for support in [false, true] {
+        let mut e = editor(grid(3), Mode::Polygon);
+        // Polygons (0, 0) and (2, 2); the path cuts (0, 0) and (0, 1).
+        e.scene.selection.faces = vec![0, 8].into();
+        e.scene.selection.vertices = vec![15].into();
+        e.dispatch(Command::Activate(Tool::EdgeSlice)).unwrap();
+        let mut p = params(&e);
+        p.slice.edge_slice.support_edges = support;
+        p.slice.edge_slice.points = vec![
+            SlicePoint::Edge { a: 0, b: 1, t: 0.5 },
+            SlicePoint::Edge { a: 4, b: 5, t: 0.5 },
+            SlicePoint::Edge { a: 8, b: 9, t: 0.5 },
+        ];
+        gesture(&mut e, p);
+        e.dispatch(Command::Drop).unwrap();
+        let (m, s) = (mesh(&e), &e.scene.selection);
+        // Support edges also split unselected (0, 2), which the last point
+        // leaves with five corners.
+        assert_eq!(m.faces.len(), 9 + 2 + usize::from(support));
+        assert_eq!(s.faces.len(), 3);
+        let first = |f: &u32| m.center(*f as usize).max_element() < 1.;
+        assert_eq!(s.faces.iter().filter(|f| first(f)).count(), 2);
+        assert!(s.faces.contains(&8));
+        assert!(s.edges.is_empty());
+        assert_eq!(s.vertices.to_vec(), [15]);
+    }
+}
+
+/// A loop drawn inside one selected polygon cuts it twice: every piece of
+/// both cuts is selected.
+#[test]
+fn edge_slice_inside_a_selected_polygon_selects_every_piece() {
+    let mut e = editor(grid(1), Mode::Polygon);
+    e.scene.selection.faces = vec![0].into();
+    e.dispatch(Command::Activate(Tool::EdgeSlice)).unwrap();
+    let mut p = params(&e);
+    let inside = |x, z| SlicePoint::Inside {
+        face: 0,
+        at: DVec3::new(x, 0., z),
+    };
+    p.slice.edge_slice.points = vec![inside(0.3, 0.3), inside(0.7, 0.3), inside(0.5, 0.7)];
+    p.slice.edge_slice.closed = true;
+    gesture(&mut e, p);
+    let all = mesh(&e).faces.len();
+    assert_eq!((all, e.scene.selection.faces.len()), (3, 3));
+}
+
 #[test]
 fn polygon_slice_split_cap_and_gap() {
     let mut e = editor(cube(), Mode::Polygon);

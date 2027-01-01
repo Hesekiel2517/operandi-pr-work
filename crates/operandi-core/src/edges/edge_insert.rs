@@ -614,7 +614,7 @@ pub fn add_point_with(
 /// edge of the band at `t` (0..1, measured from the `a` side of the band).
 /// Returns the mesh and the new edges of the loop.
 pub fn add_loop(mesh: &Mesh, a: u32, b: u32, t: f64) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    add_loop_placed(mesh, a, b, t, &EdgeInsertOptions::default())
+    add_loop_placed(mesh, a, b, t, &EdgeInsertOptions::default(), None)
 }
 
 /// Crossed edges and the pairs of them new edges join.
@@ -704,13 +704,14 @@ fn walk_ring(mesh: &Mesh, a: u32, b: u32, allowed: Option<&BTreeSet<usize>>) -> 
 }
 
 /// Add Loop's checks before any cut: a valid mesh and options, and a
-/// quad band crossing `a`–`b`.
+/// quad band crossing `a`–`b` (inside `within`, when given).
 pub(crate) fn add_loop_preflight(
     mesh: &Mesh,
     a: u32,
     b: u32,
     t: f64,
     options: &EdgeInsertOptions,
+    within: Option<&BTreeSet<usize>>,
 ) -> Result<()> {
     mesh.validate()?;
     check_options(options)?;
@@ -722,7 +723,7 @@ pub(crate) fn add_loop_preflight(
     if at_edge_end(t) && !(options.split && options.absolute) {
         return Err("There is no loop at the end of the edge (0% or 100%)".into());
     }
-    walk_ring(mesh, a, b, None).map(|_| ())
+    walk_ring(mesh, a, b, within).map(|_| ())
 }
 
 /// Add Loop with placement options. With Both Sides a second loop is cut
@@ -731,15 +732,18 @@ pub(crate) fn add_loop_preflight(
 /// loop is made (AL-05). Returns the mesh and the new edges of every loop.
 /// Split, Cap Sections and Gap are ignored here: the public
 /// `add_loop_with` (slicing area) handles them with Loop Slice's engine.
+/// With `within`, only those polygons are cut (SAS-30). Every new polygon is
+/// added at the end; the cut ones keep their numbers.
 pub(crate) fn add_loop_placed(
     mesh: &Mesh,
     a: u32,
     b: u32,
     t: f64,
     options: &EdgeInsertOptions,
+    within: Option<&BTreeSet<usize>>,
 ) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    add_loop_preflight(mesh, a, b, t, options)?;
-    let ring = walk_ring(mesh, a, b, None)?;
+    add_loop_preflight(mesh, a, b, t, options, within)?;
+    let ring = walk_ring(mesh, a, b, within)?;
     let places: Vec<(f64, f64)> = ring
         .edges
         .iter()
@@ -842,6 +846,24 @@ impl crate::Editor {
         label: &str,
         loop_edges: Option<Vec<(u32, u32)>>,
     ) -> Result<()> {
+        self.publish_edge_edit_selecting(item, mesh, label, |selection| {
+            if let Some(loop_edges) = loop_edges
+                && selection.mode == crate::Mode::Edge
+            {
+                selection.edges = loop_edges.into();
+            }
+        })
+    }
+
+    /// `publish_edge_edit`, with `select` setting what is selected after it,
+    /// in the same undo step.
+    pub(crate) fn publish_edge_edit_selecting(
+        &mut self,
+        item: u64,
+        mesh: Mesh,
+        label: &str,
+        select: impl FnOnce(&mut crate::Selection),
+    ) -> Result<()> {
         let before = self.scene.clone();
         let ids_before = self.identities.current.clone();
         let active = self.scene.active_mut().ok_or("Select a mesh")?;
@@ -865,11 +887,7 @@ impl crate::Editor {
         selection
             .edges
             .retain(|&(x, y)| edges.contains(&edge_key(x, y)));
-        if let Some(loop_edges) = loop_edges
-            && selection.mode == crate::Mode::Edge
-        {
-            selection.edges = loop_edges.into();
-        }
+        select(selection);
         if let Err(e) = self
             .scene
             .validate()
