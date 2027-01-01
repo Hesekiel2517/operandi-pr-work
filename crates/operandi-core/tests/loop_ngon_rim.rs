@@ -207,8 +207,8 @@ fn next_loop_reaches_the_rim_then_stops_at_the_cap() {
 
 /// The cylinder of `cylinder`, optionally with a curve in the same mesh
 /// that touches none of it.
-fn cylinder_beside(curve: bool) -> Editor {
-    let (mut e, _) = cylinder(4, Caps::Ngon);
+fn cylinder_beside(curve: bool, caps: Caps) -> Editor {
+    let (mut e, _) = cylinder(4, caps);
     if curve {
         let mesh = &mut e.scene.active_mut().unwrap().mesh;
         let first = mesh.vertices.len() as u32;
@@ -233,8 +233,8 @@ fn cylinder_beside(curve: bool) -> Editor {
 
 /// Select `start`, run `ops` in order, and return the selection (or the
 /// error) after each.
-fn walk(curve: bool, start: &Selection, ops: &[SelectionOperation]) -> Vec<String> {
-    let mut e = cylinder_beside(curve);
+fn walk(curve: bool, caps: Caps, start: &Selection, ops: &[SelectionOperation]) -> Vec<String> {
+    let mut e = cylinder_beside(curve, caps);
     let item = e.scene.selection.item;
     e.scene.selection = Selection {
         item,
@@ -244,7 +244,10 @@ fn walk(curve: bool, start: &Selection, ops: &[SelectionOperation]) -> Vec<Strin
         .map(|&op| {
             let outcome = e.dispatch(Command::Selection(op)).map(|_| ());
             let s = &e.scene.selection;
-            format!("{outcome:?} {:?} {:?} {:?}", s.vertices, s.edges, s.faces)
+            format!(
+                "{outcome:?} {:?} {:?} {:?} {:?}",
+                s.mode, s.vertices, s.edges, s.faces
+            )
         })
         .collect()
 }
@@ -252,7 +255,7 @@ fn walk(curve: bool, start: &Selection, ops: &[SelectionOperation]) -> Vec<Strin
 #[test]
 fn walking_edge_loops_ignores_a_curve_elsewhere_in_the_mesh() {
     // Greg, 2026-12-31: with a curve in the mesh the arrow keys refused.
-    let mut e = cylinder_beside(true);
+    let mut e = cylinder_beside(true, Caps::Ngon);
     e.scene.selection.edges = ring(2).into();
     let mut stops = vec![];
     for op in [
@@ -303,19 +306,24 @@ fn selection_walks_give_the_same_answer_beside_a_curve() {
             vec![Less, Less, More],
             vec![Ring],
         ] {
-            let alone = walk(false, start, &ops);
+            let alone = walk(false, Caps::Ngon, start, &ops);
             assert!(
                 alone[0].starts_with("Ok") || start.mode != Mode::Edge,
                 "{ops:?}: {alone:?}"
             );
-            assert_eq!(walk(true, start, &ops), alone, "{:?} {ops:?}", start.mode);
+            assert_eq!(
+                walk(true, Caps::Ngon, start, &ops),
+                alone,
+                "{:?} {ops:?}",
+                start.mode
+            );
         }
     }
 }
 
 #[test]
 fn picks_on_the_curve_still_refuse_to_walk() {
-    let mut e = cylinder_beside(true);
+    let mut e = cylinder_beside(true, Caps::Ngon);
     let first = e.scene.active().unwrap().mesh.vertices.len() as u32 - 4;
     e.scene.selection.edges = vec![(first, first + 1)].into();
     let before = e.scene.clone();
@@ -324,4 +332,89 @@ fn picks_on_the_curve_still_refuse_to_walk() {
         .unwrap_err();
     assert!(err.contains("polylines"), "{err}");
     assert_eq!(e.scene, before);
+}
+
+#[test]
+fn every_selection_command_gives_the_same_answer_beside_a_curve() {
+    use SelectionOperation::*;
+    let edges = |picks: Vec<(u32, u32)>| Selection {
+        mode: Mode::Edge,
+        edges: picks.into(),
+        ..Default::default()
+    };
+    let polygons = |picks: Vec<u32>| Selection {
+        mode: Mode::Polygon,
+        faces: picks.into(),
+        ..Default::default()
+    };
+    let points = |picks: Vec<u32>| Selection {
+        mode: Mode::Vertex,
+        vertices: picks.into(),
+        ..Default::default()
+    };
+    let starts = [
+        edges(ring(2)),
+        edges(vec![(8, 9), (11, 12)]),
+        edges(vec![]),
+        // Two neighbours round the cylinder, off its middle, so Close Loop
+        // has a smaller side to fill; then up it, and three in a row.
+        polygons(vec![8, 9]),
+        polygons(vec![8, 16]),
+        polygons(vec![8, 9, 10]),
+        polygons(vec![8, 18]),
+        polygons(vec![]),
+        points(vec![8, 9, 16, 17]),
+        points(vec![8, 11]),
+        points(vec![]),
+    ];
+    let ops = [
+        CloseLoop,
+        Between,
+        Convert(Mode::Vertex),
+        Convert(Mode::Edge),
+        Convert(Mode::Polygon),
+        Boundary,
+        BoundaryAdd,
+        BoundaryEdges,
+        Connected,
+        InvertConnected,
+    ];
+    for op in ops {
+        let mut worked = false;
+        for caps in [Caps::Ngon, Caps::Open] {
+            for start in &starts {
+                let alone = walk(false, caps, start, &[op]);
+                worked |= alone[0].starts_with("Ok");
+                assert_eq!(walk(true, caps, start, &[op]), alone, "{op:?} {start:?}");
+            }
+        }
+        assert!(worked, "{op:?} never ran");
+    }
+}
+
+#[test]
+fn a_curve_attached_to_the_cylinder_still_refuses() {
+    use SelectionOperation::*;
+    let mut e = cylinder_beside(true, Caps::Open);
+    let mesh = &mut e.scene.active_mut().unwrap().mesh;
+    // The curve now starts at a point of the bottom rim.
+    mesh.faces.last_mut().unwrap().vertices[0] = 0;
+    e.scene.validate().unwrap();
+    for (faces, op) in [
+        (vec![8, 9], CloseLoop),
+        (vec![8, 18], Between),
+        (vec![8, 9], Convert(Mode::Edge)),
+        (vec![8, 9], Boundary),
+        (vec![8, 9], InvertConnected),
+        // Nothing picked: the whole mesh's open border.
+        (vec![], Boundary),
+        (vec![], BoundaryEdges),
+    ] {
+        e.scene.selection.mode = Mode::Polygon;
+        e.scene.selection.faces = faces.into();
+        let before = e.scene.clone();
+        let err = e.dispatch(Command::Selection(op)).unwrap_err();
+        assert!(err.contains("polylines"), "{op:?}: {err}");
+        assert_eq!(e.scene, before);
+    }
 }
