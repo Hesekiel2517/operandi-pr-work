@@ -104,6 +104,12 @@ fn add_set_and_undo_are_one_step_each() {
         &format!("operandi.physics.world.set item:{w} attr:drop value:null"),
     );
     assert_eq!(settings(&e, w), json!({}));
+    // An object typed on the line: the tokenizer takes its braces off.
+    ok(
+        &mut e,
+        &format!(r#"operandi.physics.world.set item:{w} attr:sides value:{{"maxX":true}}"#),
+    );
+    assert_eq!(settings(&e, w), json!({ "sides": { "maxX": true } }));
     let query: Value = serde_json::from_str(
         &command_line::run_line(&mut e, "operandi.physics.query")
             .unwrap()
@@ -256,4 +262,44 @@ fn a_link_carries_its_body_and_its_place() {
     assert_eq!(item.links[1].pose_at(7).unwrap().position, [3.0, 0.0, 0.0]);
     assert_eq!(item.mesh.unwrap().positions.len(), 8);
     assert_eq!(item.item.bounds[0][1], 1.8);
+}
+
+#[test]
+fn a_link_carries_its_uvs_when_every_face_has_them() {
+    let (mut e, floor, w) = drip();
+    let uvs = |e: &Editor| {
+        let solver = e.scene.dynamics_solvers().next().unwrap().id;
+        let setup = crate::physics_adapter::build_setup(&e.scene, solver)
+            .unwrap()
+            .unwrap();
+        let item: op::solver_world::ItemDesc<Value> = setup.setup.worlds[0].read().unwrap();
+        let mesh = item.links[0].mesh.clone().unwrap();
+        (mesh.triangles.len(), mesh.uvs)
+    };
+    assert!(uvs(&e).1.is_empty(), "the cube has none");
+    let _ = w;
+    let mesh = &mut e.scene.item_mut(floor).unwrap().mesh;
+    let mut faces = (*mesh.faces).clone();
+    for f in &mut faces {
+        f.uv = Some(
+            (0..f.vertices.len())
+                .map(|k| glam::dvec2(k as f64 * 0.25, 0.5))
+                .collect(),
+        );
+    }
+    mesh.faces = faces.into();
+    let (triangles, uvs) = uvs(&e);
+    assert_eq!(uvs.len(), triangles * 3, "one per corner");
+    // A quad's two triangles: corners 0, 1, 2 and 0, 2, 3.
+    assert_eq!(
+        &uvs[..6],
+        &[
+            [0.0, 0.5],
+            [0.25, 0.5],
+            [0.5, 0.5],
+            [0.0, 0.5],
+            [0.5, 0.5],
+            [0.75, 0.5]
+        ]
+    );
 }
