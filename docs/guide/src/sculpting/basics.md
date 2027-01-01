@@ -37,7 +37,7 @@ smoothing with **Shift**, change the **Smooth Amount** of the brush you're using
 |---|---|---|
 | **Push** | Raises the surface | Pushes it in |
 | [**Inflate**](inflate-brush.md) | Swells it outward | Shrinks it |
-| **Clay** | Builds it up to a level | Cuts it down to a level |
+| **Clay** | Builds it up as you drag | Cuts it down to a level |
 | **Smooth** | Evens it out | Evens it out and keeps the volume |
 | **Flatten** | Flattens it to a plane | Pushes it up |
 | [**Move**](move-brush.md) | Grabs it and drags it | Drags it the other way |
