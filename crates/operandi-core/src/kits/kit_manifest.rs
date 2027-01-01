@@ -849,6 +849,9 @@ pub struct KitInfo {
     pub description: String,
     #[serde(default)]
     pub homepage: Option<String>,
+    /// Public GitHub owner/repository for user-requested renderer kit updates.
+    #[serde(default)]
+    pub update_repo: Option<String>,
     /// A known issue people should hear about before they turn the kit
     /// on (`3Delight currently renders materials too shiny ...`): one or
     /// two sentences the install and turn-on dialogs show. Optional, so
@@ -865,6 +868,9 @@ pub struct KitInfo {
 impl KitInfo {
     pub(super) fn check_metadata(&self) -> Result<()> {
         check_id(&self.id)?;
+        if let Some(repo) = &self.update_repo {
+            super::kit_get::updates::check_repo(repo)?;
+        }
         if self.api_version == 0 {
             return Err("api_version starts at 1".into());
         }

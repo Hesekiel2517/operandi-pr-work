@@ -78,6 +78,7 @@ Required, once.
 | `authors` | list of text | 1 | no | `["Ada Lovelace <ada@example.org>"]`. |
 | `description` | text | 1 | no | One or two sentences. |
 | `homepage` | text | 1 | no | Where people find updates and report problems. |
+| `update_repo` | text | 3 | no | Public GitHub `owner/repository` for [renderer kit updates](packaging.md#renderer-kit-updates). Older builds reject this field. |
 | `notice` | text | any | no | A known issue people should read before they turn the kit on, in one or two sentences. The install and Turn On Kit dialogs show it as "Note: ...". Operandi releases before December 2026 refuse a kit with it (`unknown field`). |
 | `min_operandi` | text | any | no | The oldest Operandi release the kit works with (`"0.2.0"`); see [Which Operandi](#which-operandi-min_operandi). |
 
