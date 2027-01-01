@@ -93,7 +93,23 @@ fn selection_supported_with_polylines(
     if matches!(operation, All | Invert) {
         return true;
     }
-    if !matches!(operation, Connected | Loop | Grow | More) {
+    // These only read the picked piece, so a curve elsewhere can't change them.
+    // Close Loop (floods every piece) and Boundary Edges (reads the whole
+    // mesh) would count the curve.
+    if !matches!(
+        operation,
+        Connected
+            | Loop
+            | Ring
+            | Grow
+            | Shrink
+            | More
+            | Less
+            | NextLoop
+            | PreviousLoop
+            | AddNextLoop
+            | AddPreviousLoop
+    ) {
         return false;
     }
     let picked = selection.points(mesh);

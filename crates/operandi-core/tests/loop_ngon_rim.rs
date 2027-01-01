@@ -204,3 +204,124 @@ fn next_loop_reaches_the_rim_then_stops_at_the_cap() {
     assert!(err.contains("pole"), "{err}");
     assert_eq!(e.scene, before);
 }
+
+/// The cylinder of `cylinder`, optionally with a curve in the same mesh
+/// that touches none of it.
+fn cylinder_beside(curve: bool) -> Editor {
+    let (mut e, _) = cylinder(4, Caps::Ngon);
+    if curve {
+        let mesh = &mut e.scene.active_mut().unwrap().mesh;
+        let first = mesh.vertices.len() as u32;
+        for i in 0..4 {
+            mesh.vertices.push(DVec3::new(3. + i as f64, 0., 0.));
+        }
+        mesh.attributes.representations = vec![PolygonRepresentation::Face; mesh.faces.len()];
+        mesh.faces.push(face((first..first + 4).collect()));
+        mesh.attributes
+            .representations
+            .push(PolygonRepresentation::Polyline {
+                closed: false,
+                curve: CurveKind::Curve {
+                    start_control: false,
+                    end_control: false,
+                },
+            });
+        e.scene.validate().unwrap();
+    }
+    e
+}
+
+/// Select `start`, run `ops` in order, and return the selection (or the
+/// error) after each.
+fn walk(curve: bool, start: &Selection, ops: &[SelectionOperation]) -> Vec<String> {
+    let mut e = cylinder_beside(curve);
+    let item = e.scene.selection.item;
+    e.scene.selection = Selection {
+        item,
+        ..start.clone()
+    };
+    ops.iter()
+        .map(|&op| {
+            let outcome = e.dispatch(Command::Selection(op)).map(|_| ());
+            let s = &e.scene.selection;
+            format!("{outcome:?} {:?} {:?} {:?}", s.vertices, s.edges, s.faces)
+        })
+        .collect()
+}
+
+#[test]
+fn walking_edge_loops_ignores_a_curve_elsewhere_in_the_mesh() {
+    // Greg, 2026-12-31: with a curve in the mesh the arrow keys refused.
+    let mut e = cylinder_beside(true);
+    e.scene.selection.edges = ring(2).into();
+    let mut stops = vec![];
+    for op in [
+        SelectionOperation::NextLoop,
+        SelectionOperation::PreviousLoop,
+        SelectionOperation::PreviousLoop,
+    ] {
+        e.dispatch(Command::Selection(op)).unwrap();
+        stops.push(sorted(&e.scene.selection.edges));
+    }
+    assert!(stops[0] == ring(1) || stops[0] == ring(3));
+    assert_eq!(stops[1], ring(2));
+    assert_eq!(
+        stops[2],
+        if stops[0] == ring(1) {
+            ring(3)
+        } else {
+            ring(1)
+        }
+    );
+}
+
+#[test]
+fn selection_walks_give_the_same_answer_beside_a_curve() {
+    use SelectionOperation::*;
+    let edges = Selection {
+        mode: Mode::Edge,
+        edges: ring(2).into(),
+        ..Default::default()
+    };
+    let polygons = Selection {
+        mode: Mode::Polygon,
+        faces: (8..16).collect::<Vec<u32>>().into(),
+        ..Default::default()
+    };
+    let points = Selection {
+        mode: Mode::Vertex,
+        vertices: (16..24).collect::<Vec<u32>>().into(),
+        ..Default::default()
+    };
+    for start in [&edges, &polygons, &points] {
+        for ops in [
+            // Far enough to reach the caps and be refused there.
+            vec![NextLoop; 4],
+            vec![PreviousLoop; 4],
+            vec![AddNextLoop, AddNextLoop, AddPreviousLoop, AddPreviousLoop],
+            vec![Grow, Shrink, Shrink],
+            vec![Less, Less, More],
+            vec![Ring],
+        ] {
+            let alone = walk(false, start, &ops);
+            assert!(
+                alone[0].starts_with("Ok") || start.mode != Mode::Edge,
+                "{ops:?}: {alone:?}"
+            );
+            assert_eq!(walk(true, start, &ops), alone, "{:?} {ops:?}", start.mode);
+        }
+    }
+}
+
+#[test]
+fn picks_on_the_curve_still_refuse_to_walk() {
+    let mut e = cylinder_beside(true);
+    let first = e.scene.active().unwrap().mesh.vertices.len() as u32 - 4;
+    e.scene.selection.edges = vec![(first, first + 1)].into();
+    let before = e.scene.clone();
+    let err = e
+        .dispatch(Command::Selection(SelectionOperation::NextLoop))
+        .unwrap_err();
+    assert!(err.contains("polylines"), "{err}");
+    assert_eq!(e.scene, before);
+}
