@@ -251,6 +251,7 @@ impl ClothRun {
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
             extensions: self.extensions.clone(),
+            extras: self.extras.clone(),
             rods: self.rods.clone(),
             strands: self.strands.clone(),
             tied: self.tied.clone(),

@@ -1323,6 +1323,8 @@ mod physics_smoke_emit_from;
 mod physics_smoke_tiles;
 #[path = "physics_soft_sand.rs"]
 mod physics_soft_sand;
+#[path = "physics_solid.rs"]
+mod physics_solid;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]

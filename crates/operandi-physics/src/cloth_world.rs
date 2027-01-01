@@ -51,6 +51,8 @@ use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::strand_run::StrandRun;
 
+#[path = "cloth_carried.rs"]
+mod carried;
 #[path = "cloth_couple.rs"]
 mod couple;
 #[cfg(feature = "gpu")]
@@ -163,6 +165,10 @@ struct ClothRun {
     springs: Option<crate::cloth_vbd::Springs>,
     /// The solvers that add to this cloth (`cloth_extension.rs`).
     extensions: Extensions,
+    /// What the extensions ask of the world itself (carried points,
+    /// points that don't touch bodies, displaced volumes); `None` when
+    /// none asks, so a plain cloth's loops check nothing more.
+    extras: Option<Arc<extension::Extras>>,
     /// The lines as Cosserat rods (their bend and twist).
     rods: Arc<crate::cloth_rod::Rods>,
     /// The lines as strands (strands.rs); `None` without
@@ -261,6 +267,10 @@ impl ClothRun {
             let own = !extension::replace_springs(&self.extensions);
             crate::cloth_vbd::Springs::new(self.mass.len(), if own { &groups } else { &[] })
         });
+        let (stiffness, rest_scale) = (drive.stiffness.as_deref(), drive.rest_scale.as_deref());
+        let extensions = (self.extensions.iter())
+            .map(|e| e.driven(stiffness, rest_scale).unwrap_or_else(|| e.clone()))
+            .collect();
         ClothRun {
             inv_mass,
             edges,
@@ -270,6 +280,7 @@ impl ClothRun {
             edge_scale,
             bend_scale,
             springs,
+            extensions,
             ..self.frame_copy()
         }
     }
@@ -293,6 +304,7 @@ impl ClothRun {
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
             extensions: self.extensions.clone(),
+            extras: self.extras.clone(),
             rods: self.rods.clone(),
             strands: self.strands.clone(),
             tied: self.tied.clone(),
@@ -948,15 +960,26 @@ impl ClothWorld {
             );
         }
         if let Some((field, pressed)) = outside.liquid {
-            let sheet = Sheet {
-                triangles: &d.triangles,
-                pressed,
-                substeps: self.substeps_of(d),
-                thickness: d.thickness,
-                mass: &run.mass,
-                inv_mass: &run.inv_mass,
-            };
-            wet_cloth(field, &sheet, (x, v), self.gravity, h, &mut dv);
+            let displaced = run.extras.as_deref().and_then(|e| e.displaced.as_deref());
+            if let Some(displaced) = displaced {
+                // A body floats by its volume, not its skin.
+                let body = crate::solid_float::Body {
+                    displaced,
+                    mass: &run.mass,
+                    inv_mass: &run.inv_mass,
+                };
+                crate::solid_float::float(field, &body, (x, v), self.gravity, h, &mut dv);
+            } else {
+                let sheet = Sheet {
+                    triangles: &d.triangles,
+                    pressed,
+                    substeps: self.substeps_of(d),
+                    thickness: d.thickness,
+                    mass: &run.mass,
+                    inv_mass: &run.inv_mass,
+                };
+                wet_cloth(field, &sheet, (x, v), self.gravity, h, &mut dv);
+            }
         }
         dv
     }
@@ -1009,7 +1032,7 @@ impl ClothWorld {
         // put them there): just past it they still touch.
         let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
-            if run.inv_mass[i] <= 0.0 {
+            if run.inv_mass[i] <= 0.0 || !touches(run, i) {
                 continue;
             }
             for (ci, pose, lin, ang, aabb) in colliders {
@@ -1102,6 +1125,7 @@ impl ClothWorld {
             h,
             (afloat, reaction),
         );
+        self.collide_carried(run, (x, prev), colliders, h, (afloat, reaction));
     }
 
     /// Puts the bodies a cloth is tied to first, so every other body has
@@ -1127,7 +1151,7 @@ impl ClothWorld {
         x.iter()
             .enumerate()
             .map(|(i, &p)| {
-                if run.inv_mass[i] <= 0.0 {
+                if run.inv_mass[i] <= 0.0 || !touches(run, i) {
                     return None;
                 }
                 let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
@@ -1209,7 +1233,11 @@ impl ClothWorld {
             let shape = &*self.colliders[*ci].shape;
             for tri in &d.triangles {
                 let [a, b, c] = tri.map(|i| i as usize);
-                if w[a] + w[b] + w[c] <= 0.0 || run.tied.meets_all(body, &[a, b, c]) == Meets::Not {
+                let untouched = !(touches(run, a) || touches(run, b) || touches(run, c));
+                if w[a] + w[b] + w[c] <= 0.0
+                    || untouched
+                    || run.tied.meets_all(body, &[a, b, c]) == Meets::Not
+                {
                     continue;
                 }
                 let element = Triangle::new(x[a], x[b], x[c]);
@@ -1230,7 +1258,11 @@ impl ClothWorld {
             }
             for line in &d.lines {
                 let [a, b] = line.map(|i| i as usize);
-                if w[a] + w[b] <= 0.0 || run.tied.meets_all(body, &[a, b]) == Meets::Not {
+                let untouched = !(touches(run, a) || touches(run, b));
+                if w[a] + w[b] <= 0.0
+                    || untouched
+                    || run.tied.meets_all(body, &[a, b]) == Meets::Not
+                {
                     continue;
                 }
                 let element = Segment::new(x[a], x[b]);
@@ -1251,6 +1283,12 @@ impl ClothWorld {
             }
         }
     }
+}
+
+/// Whether point `i` collides with bodies itself (an extension's cage
+/// corner doesn't, `ClothExtension::touches_bodies`).
+fn touches(run: &ClothRun, i: usize) -> bool {
+    run.extras.as_deref().is_none_or(|e| e.touches(i))
 }
 
 /// Where a point that went from `from` to `to` this substep stops when
@@ -1539,21 +1577,25 @@ fn after_constraints(
     (frame, t, h): (i32, f32, f32),
     (x, prev): (&mut [Vector], &[Vector]),
 ) {
-    if more.is_empty() {
-        return;
+    if !more.is_empty() {
+        let (cloth, mass, inv_mass) = (run.desc.id, &run.mass[..], &run.inv_mass[..]);
+        let mut s = extension::ClothSubstep {
+            cloth,
+            frame,
+            t,
+            h,
+            x,
+            prev,
+            mass,
+            inv_mass,
+        };
+        extension::after_constraints(more, &mut s);
     }
-    let (cloth, mass, inv_mass) = (run.desc.id, &run.mass[..], &run.inv_mass[..]);
-    let mut s = extension::ClothSubstep {
-        cloth,
-        frame,
-        t,
-        h,
-        x,
-        prev,
-        mass,
-        inv_mass,
-    };
-    extension::after_constraints(more, &mut s);
+    // Carried points go where their tetrahedra (or other carriers) put
+    // them, after every constraint has moved those.
+    if let Some(extras) = run.extras.as_deref() {
+        extension::place_carried(extras, x);
+    }
 }
 
 /// [`prepare`] after the cloth's extensions have added to it.
@@ -1596,6 +1638,7 @@ fn prepare(desc: ClothDesc, extensions: Extensions) -> ClothRun {
         along.entry(j).or_default().push(i);
     }
     let pinned: HashSet<u32> = desc.pinned.iter().copied().collect();
+    let extras = extension::extras(&extensions, n);
     let mut inv_mass: Vec<f32> = (0..n)
         .map(|i| {
             if pinned.contains(&(i as u32)) || mass[i] <= TINY {
@@ -1605,6 +1648,10 @@ fn prepare(desc: ClothDesc, extensions: Extensions) -> ClothRun {
             }
         })
         .collect();
+    // Carried points move with their carriers, not by themselves.
+    for c in extras.iter().flat_map(|e| &e.carried) {
+        inv_mass[c.point as usize] = 0.0;
+    }
     if let Some(s) = &strands {
         s.zero_children(&mut inv_mass);
     }
@@ -1687,6 +1734,7 @@ fn prepare(desc: ClothDesc, extensions: Extensions) -> ClothRun {
         bend_scale: Vec::new(),
         springs,
         extensions,
+        extras: extras.map(Arc::new),
         closed: cloth_hold::closed(&desc.triangles),
         hold: 0.0,
         rods,

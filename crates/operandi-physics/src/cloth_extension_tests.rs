@@ -188,3 +188,91 @@ fn a_run_with_an_extension_resumes_exactly() {
         .unwrap();
     assert_eq!(cloth(&loaded, end), cloth(&straight, end));
 }
+
+#[test]
+fn an_extension_follows_the_cloths_stiffness_value() {
+    let pulled = |stiffness: Option<f32>| {
+        let tug = Tug {
+            driven_anchor: true,
+            ..anchored(None)
+        };
+        let mut desc = tugged(ClothSolver::VBD, tug);
+        if let Some(s) = stiffness {
+            desc.values.push((crate::values::STIFFNESS.into(), s));
+        }
+        corner_at(desc, SECOND)
+    };
+    let (plain, full, off) = (pulled(None), pulled(Some(1.0)), pulled(Some(0.0)));
+    assert!(
+        plain[0] > 0.3 && full[0] > 0.3,
+        "pulled: {plain:?} {full:?}"
+    );
+    assert!(off[0] < -0.4, "stiffness 0 lets go: {off:?}");
+}
+
+#[test]
+fn a_carried_point_rides_on_its_carriers() {
+    // The corner rides halfway between the top row's two ends.
+    let tug = Tug {
+        carry: Some((CORNER, [0, N - 1, 0, N - 1], [0.25; 4])),
+        ..Tug::default()
+    };
+    for solver in [ClothSolver::Xpbd, ClothSolver::VBD] {
+        let c = corner_at(tugged(solver, tug.clone()), SECOND);
+        assert!(
+            (c[0]).abs() < 1.0e-4 && (c[1] - 2.5).abs() < 1.0e-4,
+            "{solver:?}: {c:?}"
+        );
+    }
+}
+
+#[test]
+fn a_point_that_touches_no_bodies_falls_through_them() {
+    // A sheet dropped on the ground.
+    let (points, triangles) = grid(5, 0.4, [0.0, 0.3, 0.0], false);
+    let sheet = || ClothDesc::new(ClothId(CLOTH), points.clone(), triangles.clone());
+    let lowest = |desc: ClothDesc| {
+        let c = cloth(&run(scene(desc, SECOND), SECOND), SECOND);
+        c.positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min)
+    };
+    let mut through = sheet();
+    let tug = Tug {
+        untouched: true,
+        ..Tug::default()
+    };
+    through.extensions = vec![ClothExtensionDesc::new(CLOTH_KIND, &tug)];
+    assert!(lowest(sheet()) > -0.01, "it lands");
+    assert!(lowest(through) < -0.5, "it falls through");
+}
+
+#[test]
+fn liquid_lifts_a_cloth_by_the_volume_its_points_displace() {
+    // A heavy sheet on water sinks; with each point displacing more than
+    // its weight in water, it floats.
+    let mean_y = |displaced: Option<f32>| {
+        let mut flip = FlipDesc::new(FlipId(700), [0.0; 3], [0.6, 0.4, 0.25], 0.02);
+        flip.fills = vec![crate::flip_tests::block_fill([0.0; 3], [0.6, 0.2, 0.25])];
+        flip.push_bodies = true;
+        let (points, triangles) = grid(6, 0.12, [0.3, 0.26, 0.125], false);
+        let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+        desc.mass_per_area = 20.0;
+        desc.push_bodies = true;
+        let tug = Tug {
+            displaced,
+            ..Tug::default()
+        };
+        desc.extensions = vec![ClothExtensionDesc::new(CLOTH_KIND, &tug)];
+        let mut setup = crate::flip_tests::scene(flip, SECOND);
+        setup.cloths.push(desc);
+        let c = cloth(&crate::flip_tests::run(setup, SECOND), SECOND);
+        c.positions.iter().map(|p| p[1]).sum::<f32>() / c.positions.len() as f32
+    };
+    // 20 kg/m² over 0.0144 m² and 36 points: 8 g a point; 2e-5 m³ of
+    // water is 20 g.
+    let (sunk, afloat) = (mean_y(None), mean_y(Some(2.0e-5)));
+    assert!(sunk < 0.1, "it sinks: {sunk}");
+    assert!(afloat > 0.15, "it floats: {afloat}");
+}
