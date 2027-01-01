@@ -891,6 +891,8 @@ operandi_state! {
     /// The Alt+Shift+wheel field of view readout: which view, and until
     /// when (egui time) it shows (view_fov.rs).
     fov_readout: Option<(u32, f64)>,
+    /// The tool instructions under the views (center_bar.rs).
+    center_bar: window_layout::center_bar::CenterBar,
     /// The dragged values at the bottom of the view (value_strip.rs).
     value_strip: tools::value_strip::ValueStrip,
     /// The transform drag's per-axis label (drag_readout.rs).

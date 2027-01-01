@@ -3,7 +3,8 @@
 //! the tool works on. A handle isn't a widget of its own, so without this
 //! the tooltip is placed for the whole view and lands at its edge.
 use super::*;
-use eframe::egui::{RectAlign, Tooltip, WidgetText};
+use crate::handle_tips::HandleTip;
+use eframe::egui::{RectAlign, Tooltip};
 
 /// Room kept above the pointer, enough to leave the handle in sight.
 const ABOVE_POINTER: f32 = 14.;
@@ -12,8 +13,12 @@ const BELOW_POINTER: f32 = 22.;
 /// The widest a handle's tooltip gets. Longer texts wrap, so one fits
 /// beside the handles instead of reaching across them.
 const TIP_WIDTH: f32 = 260.;
-/// The tooltip frame's margins, both sides together.
-const TIP_MARGIN: f32 = 16.;
+/// Room around the tooltip's text.
+const TIP_MARGIN: Vec2 = vec2(6., 3.);
+/// The tooltip's background: black, half see-through, so the model still
+/// shows behind it (Jason, 2026-12-31).
+const TIP_SHADE: u8 = 128;
+const TIP_ROUNDING: f32 = 3.;
 
 /// Where a tooltip of `size` goes for `pointer` in the view `r`: above or
 /// below, and its left edge. Away from `middle`; the other way up where
@@ -52,28 +57,25 @@ impl Operandi {
         (sum / handles.len() as f32).to_pos2()
     }
 
-    /// Shows `text` as the tooltip of the handle under the pointer.
-    /// `response` is the 3D view `r`'s.
-    pub(crate) fn show_handle_tip(
-        &self,
-        response: &Response,
-        r: Rect,
-        text: impl Into<WidgetText>,
-    ) {
+    /// Shows `tip`'s name beside the handle under the pointer, and leaves
+    /// its how-to for the center bar
+    /// (center_bar.rs). `response` is the 3D view `r`'s.
+    pub(crate) fn show_handle_tip(&self, response: &Response, r: Rect, tip: HandleTip) {
         let Some(pointer) = response.hover_pos() else {
             return;
         };
+        let HandleTip { name, how } = tip;
+        let ctx = &response.ctx;
+        self.center_bar.tell(how);
         let mut tooltip = Tooltip::for_enabled(response);
         if !tooltip.popup.is_open() {
             return;
         }
-        let text = text.into();
-        let ctx = &response.ctx;
         let font = egui::TextStyle::Body.resolve(&ctx.style());
         let size = ctx.fonts_mut(|f| {
-            f.layout(text.text().to_owned(), font, Color32::WHITE, TIP_WIDTH)
+            f.layout(name.clone(), font, Color32::WHITE, TIP_WIDTH)
                 .size()
-        }) + Vec2::splat(TIP_MARGIN);
+        }) + TIP_MARGIN * 2.;
         let (above, left) = place(pointer, self.worked_on_middle(r), size, r);
         let clear = Rect::from_min_max(
             pos2(left, pointer.y - ABOVE_POINTER),
@@ -84,10 +86,14 @@ impl Operandi {
         } else {
             RectAlign::BOTTOM_START
         };
-        tooltip.popup = tooltip.popup.anchor(clear).align(align);
+        let frame = egui::Frame::NONE
+            .fill(Color32::from_black_alpha(TIP_SHADE))
+            .corner_radius(TIP_ROUNDING)
+            .inner_margin(TIP_MARGIN);
+        tooltip.popup = tooltip.popup.anchor(clear).align(align).frame(frame);
         tooltip.gap(0.).show(|ui| {
             ui.set_max_width(TIP_WIDTH);
-            ui.label(text);
+            ui.label(egui::RichText::new(name).color(Color32::WHITE));
         });
     }
 }
