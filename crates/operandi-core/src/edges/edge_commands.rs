@@ -448,8 +448,8 @@ pub(crate) fn weld_keeping(
 
 /// `weld` for Join: a polygon the join folds flat stays, marked as meant,
 /// as Spin keeps one. Joining two edges in line on a regular grid always
-/// makes one.
-fn weld_joined(
+/// makes one. Edge Bevel's Auto Weld takes such polygons out itself.
+pub(crate) fn weld_joined(
     mesh: &Mesh,
     groups: &[(Vec<u32>, DVec3)],
     what: &str,

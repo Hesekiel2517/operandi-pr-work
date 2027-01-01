@@ -360,6 +360,8 @@ mod duplicate_tools;
 mod duplicate_transform;
 #[path = "edge_bevel.rs"]
 mod edge_bevel;
+#[path = "edge_bevel_auto_weld.rs"]
+mod edge_bevel_auto_weld;
 #[path = "edge_bevel_bend.rs"]
 mod edge_bevel_bend;
 #[path = "edge_bevel_cap_edges.rs"]
