@@ -42,6 +42,7 @@ mod uv_copy_pick;
 mod uv_falloff;
 mod uv_gpu;
 mod uv_grid;
+mod uv_header;
 mod uv_islands;
 pub(crate) use tool_view::ToolView;
 #[cfg(test)]
@@ -2340,133 +2341,6 @@ impl Operandi {
             square(c, lit(centre, Color32::from_rgb(220, 220, 220)));
         } else {
             painter.circle_filled(c, 3., Color32::from_rgb(220, 220, 220));
-        }
-    }
-
-    /// The UV view's header: the map button and the overlay toggles.
-    fn uv_view_header(&mut self, ui: &mut Ui, r: Rect, uv: &mut UvView) {
-        // The content arrow at the top right (layouts stage 2, LAY-73).
-        let arrow = Rect::from_center_size(
-            pos2(
-                r.right() - 8. - crate::viewport_buttons::ARROW / 2.,
-                r.top() + 17.,
-            ),
-            vec2(crate::viewport_buttons::ARROW, 16.),
-        );
-        let view = self.drawing_view;
-        self.content_arrow(ui, view, arrow);
-        let maps: Vec<String> = self
-            .editor
-            .scene
-            .active()
-            .map(|i| operandi_core::vertex_map_order::ordered_uv_maps(&i.mesh))
-            .unwrap_or_default();
-        let shown = self.uv_view_map(uv);
-        let dot_slot = if self.is_uv_editor(view) {
-            0.
-        } else {
-            panel_dot::VIEW_DOT_SLOT
-        };
-        let header = Rect::from_min_size(
-            r.min + vec2(8. + dot_slot, 6.),
-            vec2(r.width() - 16. - dot_slot, 22.),
-        );
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(header));
-        {
-            let ui = &mut child;
-            ui.horizontal(|ui| {
-                let title = format!("UV: {}", shown.as_deref().unwrap_or("(none)"));
-                // UVS-1 section 4: the map button picks the mesh's selected
-                // map (the same as the UV Maps list) or makes a new one.
-                // UIC-307: the map list works with a tool on.
-                let mut pick: Option<UvMapEdit> = None;
-                crate::controls::dropdown::ComboBox::from_id_salt(("uv-map", self.drawing_view))
-                    .selected_text(title)
-                    .show_ui(ui, |ui| {
-                        // CUM-27: lets go of the map.
-                        if !maps.is_empty()
-                            && ui
-                                .add(egui::Button::selectable(shown.is_none(), "(none)"))
-                                .on_hover_text("Select no UV map; the maps stay")
-                                .clicked()
-                        {
-                            pick = Some(UvMapEdit::LetGo);
-                        }
-                        for m in &maps {
-                            if ui
-                                .add(egui::Button::selectable(shown.as_deref() == Some(m), m))
-                                .clicked()
-                            {
-                                pick = Some(UvMapEdit::Select(m.clone()));
-                            }
-                        }
-                        if !maps.is_empty() {
-                            ui.separator();
-                        }
-                        if ui
-                            .add(egui::Button::new("New Map"))
-                            .on_hover_text("A new, empty UV map; it becomes the selected map")
-                            .clicked()
-                        {
-                            pick = Some(UvMapEdit::New(None));
-                        }
-                    });
-                if let Some(edit) = pick {
-                    self.run(Command::UvMap(edit));
-                }
-                self.uv_show_image_button(ui, uv);
-                crate::theme::lit::toggle(ui, &mut uv.show_overlap, "Overlap")
-                    .on_hover_text("Tint polygons whose UVs overlap another's red");
-                crate::theme::lit::toggle(ui, &mut uv.show_islands, "Islands")
-                    .on_hover_text("Tint each UV island its own soft colour");
-                crate::theme::lit::toggle(ui, &mut uv.show_flipped, "Flipped")
-                    .on_hover_text("Tint UV polygons that face away (wound clockwise) yellow");
-                // UVT-70: the UV Symmetry layer.
-                let sym = self.editor.uv_symmetry;
-                let shown = match sym.axis {
-                    None => "Sym: Off",
-                    Some(operandi_core::uv_edit::UvAxis::U) => "Sym: U",
-                    Some(operandi_core::uv_edit::UvAxis::V) => "Sym: V",
-                };
-                let mut next = None;
-                crate::controls::dropdown::ComboBox::from_id_salt(("uv_symmetry", self.drawing_view))
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        for (axis, label) in [
-                            (None, "Off"),
-                            (Some(operandi_core::uv_edit::UvAxis::U), "U"),
-                            (Some(operandi_core::uv_edit::UvAxis::V), "V"),
-                        ] {
-                            if ui.selectable_label(sym.axis == axis, label).clicked() {
-                                next = Some(operandi_core::uv_symmetry::UvSymmetry { axis, ..sym });
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text("UV Symmetry: edits in the UV view are mirrored across a U or V line at Center (0.5 to start)");
-                if let Some(s) = next {
-                    self.run(Command::UvSymmetry(s));
-                }
-                // UVG-04.
-                crate::theme::lit::toggle(ui, &mut uv.fill_grid, "Fill Grid").on_hover_text(
-                    "Run the grid, its axes and numbers across the whole view instead of from -1 to 2",
-                );
-                crate::theme::lit::toggle(ui, &mut uv.show_distortion, "Distortion")
-                    .on_hover_text(
-                        "Colour polygons by UV size against 3D size: red too small, blue too large",
-                    );
-                self.uv_checker_button(ui, &mut uv.show_checker);
-                // A UV panel stays UV; only a 3D view switched to UV
-                // space can switch back.
-                if !self.is_uv_pane(self.drawing_view)
-                    && ui
-                        .button("3D")
-                        .on_hover_text("Show this view in 3D again (View > UV View)")
-                        .clicked()
-                {
-                    self.uv_views_to_close.push(self.drawing_view);
-                }
-            });
         }
     }
 }

@@ -23,7 +23,8 @@ whole numbers when you zoom far out. Each tile shows its UDIM number in its
 lower-left corner.
 
 To carry the grid across the whole view, wherever you pan, turn on
-**Fill Grid** at the top of the UV view.
+**Fill Grid** at the top of the UV view. In a narrow view, the buttons that
+don't fit there are under the **»** at the end.
 
 ## Points along a UV seam
 
