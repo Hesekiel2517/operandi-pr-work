@@ -211,7 +211,7 @@ impl Editor {
             return self.add_edge_point(*a, *b, *t, options);
         }
         if let Command::AddEdgeLoopWith { a, b, t, options } = &cmd {
-            return self.add_edge_loop(*a, *b, *t, options, true);
+            return self.add_edge_loop(*a, *b, *t, options);
         }
         if let Command::EdgeCommand(command) = cmd {
             return self.edge_command(command);

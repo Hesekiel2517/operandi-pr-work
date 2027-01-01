@@ -89,14 +89,28 @@ fn add_loop_sliced(
 }
 
 impl crate::Editor {
-    /// Add Loop on the active mesh. With `keep_to_selection` and polygons
-    /// selected in Polygon mode, only those are cut, and what the loop made
-    /// is added to the selection: its points, its edges and the pieces
-    /// (SAS-30, 32).
+    /// The Add Loop tool on the active mesh. With polygons selected in
+    /// Polygon mode, only those are cut, and what the loop made is added to
+    /// the selection: its points, its edges and the pieces (SAS-30, 32).
     pub(crate) fn add_edge_loop(
         &mut self,
         a: u32,
         b: u32,
+        t: f64,
+        options: &EdgeInsertOptions,
+    ) -> Result<()> {
+        self.add_loop_on_active((a, b), t, options, true)
+    }
+
+    /// Add Loop through the whole ring, whatever is selected (Topology Pen,
+    /// and the command without options).
+    pub(crate) fn add_edge_loop_whole_ring(&mut self, a: u32, b: u32, t: f64) -> Result<()> {
+        self.add_loop_on_active((a, b), t, &Default::default(), false)
+    }
+
+    fn add_loop_on_active(
+        &mut self,
+        (a, b): (u32, u32),
         t: f64,
         options: &EdgeInsertOptions,
         keep_to_selection: bool,
