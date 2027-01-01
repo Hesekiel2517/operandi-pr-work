@@ -680,6 +680,7 @@ operandi_state! {
     falloff_weights_memo: viewport::FalloffWeightsMemo,
     /// Its dots and lines, as lists for the graphics card.
     falloff_marks_memo: viewport::FalloffMarksMemo,
+    stack_ghost_memo: viewport::FalloffMarksMemo,
     unpaired_points_memo: viewport::UnpairedPointsMemo,
     /// DForm's ring shading, the same way.
     ring_reach_memo: viewport::RingReachMemo,

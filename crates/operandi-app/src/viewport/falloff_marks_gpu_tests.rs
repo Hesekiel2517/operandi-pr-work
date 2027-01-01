@@ -177,10 +177,10 @@ fn only_what_changed_is_made_again() {
     let lists = |a: &Operandi| {
         let shown = a.falloff_weights().unwrap();
         let mesh = a.editor.scene.active().unwrap().mesh.shared().clone();
-        (a.falloff_marks_memo).lists(&mesh, &shown.weights, Marks::Edges)
+        (a.falloff_marks_memo).lists(&mesh, Some(&shown.weights), Marks::Edges)
     };
     let same = |a: &Lists, b: &Lists| {
-        let pairs = |l: &Lists| l.pairs.clone().unwrap();
+        let pairs = |l: &Lists| l.marks.clone().unwrap();
         [
             Arc::ptr_eq(&a.points, &b.points),
             Arc::ptr_eq(&a.weights, &b.weights),

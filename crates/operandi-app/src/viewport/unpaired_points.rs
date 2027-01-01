@@ -20,9 +20,6 @@ const PAINTED_POINTS: usize = 10_000;
 #[derive(Default)]
 pub(crate) struct UnpairedPointsMemo {
     points: std::cell::RefCell<Arc<[u32]>>,
-    /// The lists carry weights, which squares have none of. Kept, as a new
-    /// one would be sent again.
-    no_weights: Arc<[f32]>,
     lists: FalloffMarksMemo,
 }
 
@@ -75,7 +72,7 @@ impl Operandi {
             projector: self.camera.projector(r),
             world: self.editor.scene.world_matrix(item.id).ok()?,
             format,
-            lists: (memo.lists).lists(item.mesh.shared(), &memo.no_weights, marks),
+            lists: (memo.lists).lists(item.mesh.shared(), None, marks),
         })
     }
 

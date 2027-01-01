@@ -127,7 +127,7 @@ impl Operandi {
         };
         let count = match marks {
             Marks::Points(points) => points.len(),
-            Marks::EveryPoint | Marks::Edges => item.mesh.vertices.len(),
+            Marks::EveryPoint | Marks::Edges | Marks::Polygons => item.mesh.vertices.len(),
         };
         let card = (count >= MARKS_ON_CARD).then(|| self.marks_paint(r, item, shown, marks));
         if let Some(paint) = card.flatten() {
@@ -156,7 +156,7 @@ impl Operandi {
             projector: self.camera.projector(r),
             world: self.editor.scene.world_matrix(item.id).ok()?,
             format,
-            lists: (self.falloff_marks_memo).lists(item.mesh.shared(), &shown.weights, marks),
+            lists: (self.falloff_marks_memo).lists(item.mesh.shared(), Some(&shown.weights), marks),
         })
     }
 
@@ -188,6 +188,8 @@ impl Operandi {
         match marks {
             Marks::EveryPoint => (0..item.mesh.vertices.len() as u32).for_each(dot),
             Marks::Points(points) => points.iter().copied().for_each(dot),
+            // A falloff fills nothing here; its shading does that.
+            Marks::Polygons => {}
             Marks::Edges => {
                 for (a, b) in item.mesh.edges() {
                     let w = at(a).min(at(b));

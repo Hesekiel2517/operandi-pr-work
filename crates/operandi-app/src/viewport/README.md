@@ -53,7 +53,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   something changes, and the mesh sizes they stop at.
   `falloff_marks_gpu.rs`: their dots and Show Edge lines, drawn by the
   graphics card when there are many. `unpaired_points.rs`: Symmetry's
-  points without a mirror partner, drawn the same way.
+  points without a mirror partner, drawn the same way. `stack_ghost.rs`: the
+  Mesh Stack's Shade ghost, also drawn by it.
 - `base_memo.rs`: values computed once per drag (`BaseMemo`).
 
 ## Testing
