@@ -24,6 +24,7 @@
 use super::deform_box_view::outline;
 use super::*;
 use crate::controls::percent_snap;
+use crate::handle_tips::{CTRL_TURNS, HandleTip};
 use crate::viewport::bend_box_home::{BendHome, ShownBend};
 use operandi_core::{BendBoxOptions, BendRings};
 
@@ -264,36 +265,41 @@ impl Operandi {
     }
 
     /// UIC-05: what dragging the handle under the pointer does.
-    pub(crate) fn bend_box_tooltip(&self, pos: Pos2, r: Rect) -> Option<&'static str> {
+    pub(crate) fn bend_box_tooltip(&self, pos: Pos2, r: Rect) -> Option<HandleTip> {
         let part = self.bend_box_hit(pos, r)?;
         let o = self.shown_bend()?.options;
+        const STEPS: &str = "Ctrl-drag: steps of 5 %";
         Some(match part {
-            BoxPart::Strength => {
-                "Strength: drag to bend. Ctrl-drag: turn in steps of Rotation Snap Angle."
-            }
+            BoxPart::Strength => HandleTip::new("Strength", "Drag: bend").and(CTRL_TURNS),
             BoxPart::Size(_) => {
-                "Size: drag out or in to make the mesh wider or narrower at this ring. Ctrl-drag: steps of 5 %."
+                HandleTip::new("Size", "Drag: make the mesh wider or narrower at this ring")
+                    .and(STEPS)
             }
-            BoxPart::Middle(i) if o.rings.is_end(i) => {
-                "Box end: drag along the box to set where the bend starts or stops. Ctrl-drag: steps of 5 % of the box."
-            }
+            BoxPart::Middle(i) if o.rings.is_end(i) => HandleTip::new(
+                if i == 0 { "Bend Start" } else { "Bend End" },
+                "Drag: slide it along the box",
+            )
+            .and(STEPS),
             BoxPart::Middle(_) => {
-                "Ring: drag to slide it along the curve. Ctrl-drag: steps of 5 %."
+                HandleTip::new("Ring", "Drag: slide it along the curve").and(STEPS)
             }
             BoxPart::Turn(i) => match turning(&o, i) {
                 Turning::Direction => {
-                    "Direction: drag round to turn the way it bends. Ctrl-drag: turn in steps of Rotation Snap Angle."
+                    HandleTip::new("Direction", "Drag around: turn the way it bends")
                 }
-                Turning::FromHere => {
-                    "Turn: drag round to bend another way from this ring on; half round makes an S. Ctrl-drag: turn in steps of Rotation Snap Angle."
-                }
+                Turning::FromHere => HandleTip::new(
+                    "Turn",
+                    "Drag around: bend another way from this ring on; half round makes an S",
+                ),
                 Turning::Twist => {
-                    "Twist: drag round to twist the mesh at this ring. Ctrl-drag: turn in steps of Rotation Snap Angle."
+                    HandleTip::new("Twist", "Drag around: twist the mesh at this ring")
                 }
-            },
-            BoxPart::Curve(_) => {
-                "Curve: drag to move the whole box. Double-click to add a ring here."
             }
+            .and(CTRL_TURNS),
+            BoxPart::Curve(_) => HandleTip::new(
+                "Curve",
+                "Drag: move the whole box · Double-click: add a ring here",
+            ),
             BoxPart::Off => return None,
         })
     }

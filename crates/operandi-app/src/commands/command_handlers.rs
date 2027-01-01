@@ -505,7 +505,7 @@ fn polygon_answers(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// The Create tab's sessions, draw tools and utilities light while they
+/// The Main tab's sessions, draw tools and utilities light while they
 /// are on (layouts stage 3 batch 7; the old cells read the state
 /// themselves).
 fn create_answers(r: &mut Commands) {
@@ -1847,7 +1847,7 @@ fn tool_phrases(r: &mut Commands) {
         };
         a.run(Command::InsertShapeUnit(shape, UnitDestination::NewMesh))
     });
-    // The Create tab's Shift (New Unit) and Ctrl (Unit) variants (layouts
+    // The Main tab's Shift (New Unit) and Ctrl (Unit) variants (layouts
     // stage 3 batch 7): the commands the old variant route ran.
     on(
         r,
@@ -1902,7 +1902,7 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
     on(r, &["paste selection"], |a, _| a.paste_selection());
     on(r, &["paste tool"], |a, _| a.toggle_paste_tool());
     on(r, &["item merge", "merge meshes"], |a, _| {
-        // The Create tab's Merge said this before running (batch 7).
+        // The Main tab's Merge said this before running (batch 7).
         if a.editor.scene.selected_items().len() < 2 {
             a.status =
                 "Merge: select two or more meshes (Ctrl/Shift-click in the Scenes list)".into();
@@ -2404,6 +2404,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         });
         on_words(r, &["operandi.select.polygonArea"], |a, c| {
             a.select_tool_line(K::PolygonsByArea, c.rest)
+        });
+        on_words(r, &["operandi.select.nonAdjacentVertices"], |a, c| {
+            a.select_tool_line(K::NonAdjacentVertices, c.rest)
         });
         on_words(r, &["operandi.select.nonAdjacent"], |a, c| {
             a.select_tool_line(K::NonAdjacent, c.rest)

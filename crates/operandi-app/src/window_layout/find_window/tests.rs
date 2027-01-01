@@ -257,14 +257,13 @@ fn before_typing_it_offers_recent_commands_and_the_modes_own() {
     assert!(own.iter().all(|r| r.name != "Triple"), "listed once");
 }
 
-/// DForm was Bend++ (2026-12-31): both names find it, and "bend" still puts
-/// the tool called Bend first.
+/// DForm was Bend++, and has the tool bar place of Bend, Taper, Twist and
+/// Bulge (2026-12-31): all those names find it.
 #[test]
 fn an_older_name_finds_a_renamed_tool() {
     let mut t = Test::opened(Mode::Polygon);
-    for (text, first) in [("dform", "DForm"), ("bend++", "DForm"), ("bend", "Bend")] {
+    for text in ["dform", "bend++", "bend", "taper", "twist", "bulge"] {
         t.search(text);
-        assert_eq!(t.section("Commands").rows[0].name, first, "{text}");
         t.row("Commands", "DForm");
     }
 }

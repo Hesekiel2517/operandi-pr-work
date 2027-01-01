@@ -80,6 +80,7 @@ const TABS: [&str; 15] = [
     "toolbox.vertex",
     "toolbox.edge",
     "toolbox.polygon",
+    "toolbox.items",
     "toolbox.create",
     "toolbox.edit",
     "toolbox.select",
@@ -87,7 +88,6 @@ const TABS: [&str; 15] = [
     "toolbox.duplicate",
     "toolbox.curve",
     "toolbox.topology",
-    "toolbox.items",
     "toolbox.center",
     "toolbox.pivot",
     "toolbox.uv",
@@ -136,6 +136,20 @@ fn full_name(label: &str, line: &str) -> String {
         return format!("{}{dots}", line.trim_end_matches('.'));
     }
     format!("{short}{dots}")
+}
+
+/// The single-purpose tools DForm stands in for on the tool bar (Jason,
+/// 2026-12-31): looking for one finds DForm.
+const DFORM_DOES: &str = "bend taper twist bulge";
+
+/// What else finds a command: its other names, and what it stands in for.
+fn other_words(entry: &operandi_core::command_registry::Entry) -> String {
+    let mut words = entry.aliases.join(" ");
+    if entry.name == operandi_core::Tool::BendBox.label() {
+        words.push(' ');
+        words.push_str(DFORM_DOES);
+    }
+    words
 }
 
 /// What makes two buttons the same command.
@@ -243,7 +257,7 @@ impl Operandi {
             } else {
                 self.fill_title(&form.label, "", None)
             },
-            also: entry.map_or_else(String::new, |e| e.aliases.join(" ")),
+            also: entry.map_or_else(String::new, other_words),
             line: line.to_owned(),
             keys: control.shortcut.clone().unwrap_or_else(|| line.to_owned()),
             icon: crate::toolbox_form::control_icon(control, line).or_else(|| {

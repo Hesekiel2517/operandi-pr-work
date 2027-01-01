@@ -803,9 +803,14 @@ mod native_mesh {
     fn compile_rust(source: &Path, folder: &Path) -> PathBuf {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let compiled = Command::new(cargo)
-            .args(["build", "--locked", "--target-dir"])
+            .args(["build", "--locked", "--manifest-path"])
+            .arg(source.join("Cargo.toml"))
+            .arg("--target-dir")
             .arg(folder)
-            .current_dir(source)
+            // rustup reads which Rust to use from the folder it starts in: a
+            // copy outside the repository has no rust-toolchain.toml, and
+            // not every computer has a default Rust.
+            .current_dir(example())
             .status()
             .unwrap();
         assert!(compiled.success());
