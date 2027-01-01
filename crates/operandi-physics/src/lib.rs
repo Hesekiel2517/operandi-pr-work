@@ -60,6 +60,7 @@ mod flip_density;
 mod flip_gpu;
 mod flip_gpu_pressure;
 mod flip_grid;
+mod flip_interface;
 mod flip_islands;
 mod flip_level;
 mod flip_matter;
@@ -323,6 +324,8 @@ mod flip_density_value_tests;
 mod flip_force_value_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod flip_gpu_tests;
+#[cfg(test)]
+mod flip_interface_tests;
 #[cfg(test)]
 mod flip_island_tests;
 #[cfg(test)]
