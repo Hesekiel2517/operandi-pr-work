@@ -8,24 +8,24 @@
 //! scene lights.
 //!
 //! Each volume takes its `MOST_LIGHTS` brightest lights (`pick`). Its
-//! light grid (volume_light.rs) keeps the smoke's transmittance toward
-//! each in one channel, so the march still reads its own shadow with one
-//! lookup per sample, and the grid is made again only when a light or
-//! the volume moves.
+//! light grid (volume_scene_grid.rs) keeps how much of each gets through
+//! the smoke, one channel per light, so the march reads all of them with
+//! one lookup per sample.
+//!
+//! These volumes have a shader and pipeline of their own (`SceneDraw`), so
+//! a volume lit by its own light costs what it did without all this.
 use super::viewport_lighting::{Kind, Light};
-use crate::item_kinds_gpu::SceneLights;
-use egui_wgpu::wgpu::{self, util::DeviceExt};
+use super::volume_gpu::{pipeline, shader_source};
+use crate::item_kinds_gpu::{Frame, SceneLights, Targets};
+use egui_wgpu::wgpu;
 use glam::{DMat4, DVec3};
 
 /// Most scene lights one volume takes: one per light grid channel.
 pub(crate) const MOST_LIGHTS: usize = 4;
 
-/// The volume uniform's rows for its scene lights: (count, 0, 0, 0), the
-/// lights' places in the table, and one box-space row per light.
-pub(crate) const ROWS: usize = 2 + MOST_LIGHTS;
-
 /// The lights of `lights` that light a volume centred at `centre`
-/// (world), brightest there first. The headlight is left out: it follows
+/// (world): the brightest there, in the table's order, so a light keeps its
+/// channel while another is dragged. The headlight is left out: it follows
 /// the camera, so the smoke's shadows would be made again every frame of
 /// an orbit.
 pub(crate) fn pick(lights: &[Light], centre: DVec3) -> Vec<usize> {
@@ -37,11 +37,10 @@ pub(crate) fn pick(lights: &[Light], centre: DVec3) -> Vec<usize> {
         .filter(|(_, s)| *s > 0.0 && s.is_finite())
         .collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    scored
-        .into_iter()
-        .take(MOST_LIGHTS)
-        .map(|(i, _)| i)
-        .collect()
+    scored.truncate(MOST_LIGHTS);
+    let mut picked: Vec<usize> = scored.into_iter().map(|(i, _)| i).collect();
+    picked.sort_unstable();
+    picked
 }
 
 /// How bright `light` is at `p`: its radiance through its distance
@@ -57,47 +56,129 @@ fn strength_at(light: &Light, p: glam::Vec3) -> f32 {
     radiance.max_element() * d2.powf(-0.5 * light.rows[1][3])
 }
 
-/// The volume uniform's scene light rows (`ROWS` of them): nothing when
-/// the volume or view uses no scene lights, so the item's own light
-/// shades it.
-pub(crate) fn rows(
-    lights: Option<&SceneLights<'_>>,
-    on: bool,
-    box_to_world: DMat4,
-    dims: DVec3,
-) -> Vec<f32> {
-    rows_for(lights.map_or(&[], |l| l.lights), on, box_to_world, dims)
+/// A volume's scene lights, as its shader reads them.
+pub(crate) struct SceneRows {
+    /// Each light's place in the light table.
+    index: Vec<usize>,
+    /// Toward each light in box space: a direction (w 0) or its place (w 1).
+    pub(crate) lights: Vec<[f32; 4]>,
+    /// The drawn box in voxels.
+    pub(crate) dims: DVec3,
+    /// Shadow Reach in voxels, and Shadow Steps.
+    pub(crate) reach: f32,
+    pub(crate) shadow_steps: f32,
 }
 
-fn rows_for(lights: &[Light], on: bool, box_to_world: DMat4, dims: DVec3) -> Vec<f32> {
-    let mut rows = [[0.0f32; 4]; ROWS];
-    rows[1] = [-1.0; 4];
+impl SceneRows {
+    /// The rows after the volume's own in its uniform (`FIELDS`).
+    pub(crate) fn uniform(&self) -> Vec<f32> {
+        let mut rows = [[0.0f32; 4]; 2 + MOST_LIGHTS];
+        rows[0][0] = self.lights.len() as f32;
+        for (k, (i, light)) in self.index.iter().zip(&self.lights).enumerate() {
+            rows[1][k] = *i as f32;
+            rows[2 + k] = *light;
+        }
+        rows.concat()
+    }
+}
+
+/// The scene lights of a volume with box `dims`, or `None` when the view
+/// has none that reach it: the item's own light shades it then.
+pub(crate) fn rows(
+    lights: Option<&SceneLights<'_>>,
+    box_to_world: DMat4,
+    dims: DVec3,
+    (reach, shadow_steps): (f32, f32),
+) -> Option<SceneRows> {
+    let rows = rows_for(lights?.lights, box_to_world, dims)?;
+    Some(SceneRows {
+        reach,
+        shadow_steps,
+        ..rows
+    })
+}
+
+/// [`rows`] with Shadow Reach and Steps still to fill in.
+fn rows_for(lights: &[Light], box_to_world: DMat4, dims: DVec3) -> Option<SceneRows> {
     let world_to_box = box_to_world.inverse();
-    if !on || !world_to_box.is_finite() {
-        return rows.concat();
+    if !world_to_box.is_finite() {
+        return None;
     }
-    let centre = box_to_world.transform_point3(dims * 0.5);
-    let picked = pick(lights, centre);
-    rows[0][0] = picked.len() as f32;
-    for (k, &i) in picked.iter().enumerate() {
-        let light = &lights[i];
-        rows[1][k] = i as f32;
-        rows[2 + k] = if light.kind() == Kind::Directional {
-            let toward = world_to_box
+    let index = pick(lights, box_to_world.transform_point3(dims * 0.5));
+    let place = |i: &usize| {
+        let light = &lights[*i];
+        if light.kind() == Kind::Directional {
+            world_to_box
                 .transform_vector3(-light.facing().as_dvec3())
-                .normalize_or(DVec3::Y);
-            [toward.x as f32, toward.y as f32, toward.z as f32, 0.0]
+                .normalize_or(DVec3::Y)
+                .as_vec3()
+                .extend(0.0)
+                .to_array()
         } else {
-            let at = world_to_box.transform_point3(light.origin().as_dvec3());
-            [at.x as f32, at.y as f32, at.z as f32, 1.0]
-        };
+            world_to_box
+                .transform_point3(light.origin().as_dvec3())
+                .as_vec3()
+                .extend(1.0)
+                .to_array()
+        }
+    };
+    let lights = index.iter().map(place).collect();
+    (!index.is_empty()).then_some(SceneRows {
+        index,
+        lights,
+        dims,
+        reach: 0.0,
+        shadow_steps: 0.0,
+    })
+}
+
+/// The pipeline of volumes lit by the scene's lights.
+pub(crate) struct SceneDraw {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+impl SceneDraw {
+    /// `volume` is the ray marcher's own bind group layout.
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        volume: &wgpu::BindGroupLayout,
+        targets: Targets,
+    ) -> Self {
+        let source = shader_source(targets.samples > 1, true);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Operandi VDB volume shader (scene lights)"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layout = layout(device);
+        let pipeline = pipeline(device, &shader, &[volume, &layout], targets);
+        Self { pipeline, layout }
     }
-    rows.concat()
+
+    /// The view's light table and shadow maps.
+    pub(crate) fn group(&self, frame: &Frame<'_>) -> Option<wgpu::BindGroup> {
+        let lights = frame.lights.as_ref()?;
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        Some(frame.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Operandi VDB scene lights"),
+            layout: &self.layout,
+            entries: &[
+                entry(0, lights.table.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(lights.shadow_map)),
+                entry(2, wgpu::BindingResource::Sampler(lights.compare)),
+            ],
+        }))
+    }
+
+    pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>, lights: &wgpu::BindGroup) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(1, lights, &[]);
+    }
 }
 
 /// The ray marcher's second bind group: the light table, the shadow
 /// maps and their compare sampler, as the surfaces bind them.
-pub(crate) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let fragment = wgpu::ShaderStages::FRAGMENT;
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi VDB scene lights"),
@@ -132,83 +213,16 @@ pub(crate) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// What a view without scene lights binds: an empty table (no lights,
-/// so no shadow map is read).
-pub(crate) struct NoLights {
-    table: wgpu::Buffer,
-    shadow_map: wgpu::TextureView,
-    compare: wgpu::Sampler,
-}
+/// The volume uniform's fields for its scene lights (`SceneRows::uniform`):
+/// (count, 0, 0, 0), their places in the light table, and toward each in
+/// box space.
+pub(crate) const FIELDS: &str = "  scene: vec4<f32>,
+  scene_index: vec4<f32>,
+  scene_light: array<vec4<f32>, 4>,";
 
-impl NoLights {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let table = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Operandi VDB no scene lights"),
-            contents: &[0u8; 16],
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let shadow_map = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("Operandi VDB no shadow map"),
-                size: wgpu::Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            });
-        let compare = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Operandi VDB no shadow compare"),
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
-        Self {
-            table,
-            shadow_map,
-            compare,
-        }
-    }
-
-    /// The view's bind group: its lights, or none.
-    pub(crate) fn group(
-        &self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        lights: Option<&SceneLights<'_>>,
-    ) -> wgpu::BindGroup {
-        let (table, shadow_map, compare) = match lights {
-            Some(l) => (l.table, l.shadow_map, l.compare),
-            None => (&self.table, &self.shadow_map, &self.compare),
-        };
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Operandi VDB scene lights"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: table.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(shadow_map),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(compare),
-                },
-            ],
-        })
-    }
-}
+/// How the scene's lights shade a sample.
+pub(crate) const LIGHT: &str = r#"      let shine = scene_light_at((vol.box_to_world * vec4<f32>(p, 1.0)).xyz, scene_through(p));
+      let lit = vol.smoke.rgb * (vec3<f32>(vol.shadow.w) + (1.0 - vol.shadow.w) * shine);"#;
 
 /// The ray marcher's scene lighting, added to its shader (volume_gpu.rs).
 /// The light and shadow lookups follow viewport_lighting.wgsl's, with
@@ -316,6 +330,12 @@ fn volume_light_share(i: u32, p: vec3<f32>) -> f32 {
   return share;
 }
 
+// How much of each light gets through the smoke to box-space point `p`.
+fn scene_through(p: vec3<f32>) -> vec4<f32> {
+  if (vol.shadow.x <= 0.001) { return vec4<f32>(1.0); }
+  return textureSampleLevel(light_tex, smooth_sampler, p / vol.dims.xyz, 0.0);
+}
+
 // The volume's scene lights at world point `p`, each through the smoke
 // (`through`: its light grid channel) and past the meshes' shadows.
 fn scene_light_at(p: vec3<f32>, through: vec4<f32>) -> vec3<f32> {
@@ -366,7 +386,7 @@ mod tests {
             light(1.0, [0.0, 0.0, 3.0], 0.0, 0.0, true),
             light(2.0, [0.0, 0.0, 9.0], 1.0, 2.0, true),
         ];
-        assert_eq!(pick(&lights, DVec3::ZERO), vec![3, 4, 2, 1]);
+        assert_eq!(pick(&lights, DVec3::ZERO), vec![1, 2, 3, 4]);
     }
 
     #[test]
@@ -378,7 +398,9 @@ mod tests {
             light(0.0, [0.0; 3], 1.0, 0.0, true),
             light(1.0, [3.0, 1.0, 0.0], 1.0, 0.0, true),
         ];
-        let rows = rows_for(&lights, true, box_to_world, DVec3::splat(10.0));
+        let rows = rows_for(&lights, box_to_world, DVec3::splat(10.0))
+            .unwrap()
+            .uniform();
         assert_eq!(rows[0], 2.0);
         assert_eq!(&rows[4..6], &[0.0, 1.0]);
         // Toward the directional light: up (it faces down).
@@ -387,8 +409,8 @@ mod tests {
         assert!((at[0] - 10.0).abs() < 1e-4 && (at[1] - 10.0).abs() < 1e-4 && at[3] == 1.0);
         // Unused slots stay empty.
         assert_eq!(&rows[16..], &[0.0; 8]);
-        // Off, or no lights: the item's own light.
-        assert_eq!(rows_for(&lights, false, box_to_world, DVec3::ONE)[0], 0.0);
-        assert_eq!(rows_for(&[], true, box_to_world, DVec3::ONE)[0], 0.0);
+        // No light reaches it: the item's own light.
+        assert!(rows_for(&[], box_to_world, DVec3::ONE).is_none());
+        assert!(rows_for(&lights, DMat4::ZERO, DVec3::ONE).is_none());
     }
 }

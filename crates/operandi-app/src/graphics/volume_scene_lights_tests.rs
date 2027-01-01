@@ -180,3 +180,162 @@ fn a_point_light_beside_the_smoke_lights_its_near_side() {
         "the light moved, so did the bright side: {moved:?}"
     );
 }
+
+/// The whole view's picture after the draws settle, with `events` first.
+fn view_picture(app: &mut Operandi, ctx: &Context, events: Vec<egui::Event>) -> Vec<u8> {
+    crate::tests::draw(app, ctx, vec2(600., 400.), events);
+    for _ in 0..3 {
+        crate::tests::draw(app, ctx, vec2(600., 400.), vec![]);
+    }
+    let gpu = app.viewport_gpu.as_ref().unwrap();
+    gpu.read_view(app.active_view).unwrap().1
+}
+
+/// The mean and largest difference between two pictures' colours.
+fn difference(a: &[u8], b: &[u8]) -> (f64, u8) {
+    let each = || a.iter().zip(b).map(|(x, y)| x.abs_diff(*y));
+    let changed = each().filter(|d| *d > 0).count().max(1);
+    let sum: f64 = each().map(f64::from).sum();
+    (sum / changed as f64, each().max().unwrap_or(0))
+}
+
+/// A folder for one test, gone after it.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("operandi-scene-lights-{}-{n}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A lumpy ball of smoke, 96 voxels and 1.2 m across, in a file of its own.
+fn lumpy_smoke(folder: &std::path::Path) -> String {
+    const N: u32 = 96;
+    let at = |i: u32| (f64::from(i) + 0.5) / f64::from(N) * 2.0 - 1.0;
+    let mut values = Vec::new();
+    for (z, y, x) in (0..N).flat_map(|z| (0..N).flat_map(move |y| (0..N).map(move |x| (z, y, x)))) {
+        let p = DVec3::new(at(x), at(y), at(z));
+        let lumps = (p.x * 9.0).sin() * (p.y * 11.0).sin() * (p.z * 7.0).cos();
+        values.push(((0.8 - p.length()) * 2.0 + 0.8 * lumps).clamp(0.0, 0.2) as f32);
+    }
+    let path = folder.join("lumps.vdb");
+    let grid = operandi_core::vdb_write::DenseGrid {
+        name: "density",
+        dims: [N; 3],
+        values: &values,
+        background: 0.0,
+    };
+    let (corner, size) = (DVec3::splat(-0.6), 1.2 / f64::from(N));
+    operandi_core::vdb_write::write_vdb(&path, corner, size, &[grid], 0.0).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// The lumpy smoke under the white scene light `light`, lit by it.
+fn lumpy_under(
+    app: &mut Operandi,
+    folder: &std::path::Path,
+    light: LightSettings,
+    at: DVec3,
+    rotation: DVec3,
+) -> u64 {
+    let id = volume_under(app, light, at, rotation);
+    let smoke = lumpy_smoke(folder);
+    for (channel, value) in [
+        ("vdbFile", smoke.as_str()),
+        ("vdbLightColor", "1,1,1"),
+        ("vdbSceneLights", "true"),
+    ] {
+        channels::set(&mut app.editor, Target::Item(id), channel, value).unwrap();
+    }
+    let v = app.editor.scene.item(id).unwrap().volume.clone().unwrap();
+    assert!(app.volumes.get_blocking(&v.source_key()).is_some());
+    id
+}
+
+/// The doubled light grid against the step by step one: a white scene light
+/// from where the item's own white light comes from shades the same.
+#[test]
+fn a_scene_light_shades_as_the_own_light_from_the_same_side() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let folder = Folder::new();
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    let toward = DVec3::from_array(operandi_core::volume::Volume::default().light_dir);
+    let light = LightSettings {
+        intensity: 1.0,
+        color: [1.0; 3],
+        ..Default::default()
+    };
+    let turned = look_at_rotation(DVec3::ZERO, -toward);
+    let id = lumpy_under(&mut app, &folder.0, light, DVec3::ZERO, turned);
+    let scene = view_picture(&mut app, &ctx, vec![]);
+    channels::set(&mut app.editor, Target::Item(id), "vdbSceneLights", "false").unwrap();
+    let own = view_picture(&mut app, &ctx, vec![]);
+    channels::set(&mut app.editor, Target::Item(id), "vdbShadow", "0").unwrap();
+    let unshadowed = view_picture(&mut app, &ctx, vec![]);
+    let (near, far) = (difference(&scene, &own), difference(&unshadowed, &own));
+    eprintln!("scene against own {near:?}, no shadow against own {far:?}");
+    assert!(far.1 > 40, "the smoke shadows itself: {far:?}");
+    assert!(near.0 < 4.0 && near.1 < 24, "the same shading: {near:?}");
+}
+
+/// While the mouse is down a moved light's grid is coarser; let go, the
+/// picture is the one a light put there at once gives.
+#[test]
+fn a_dragged_light_is_drawn_in_full_once_let_go() {
+    let Some(state) = crate::performance_tests::headless_gpu() else {
+        eprintln!("skipped: no graphics device");
+        return;
+    };
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let folder = Folder::new();
+    let mut app = Operandi::empty();
+    app.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    let light = LightSettings {
+        intensity: 1.5,
+        ..LightSettings::new(operandi_core::camera_light::LightKind::Point)
+    };
+    let there = DVec3::new(-1.5, 0.4, 0.5);
+    lumpy_under(&mut app, &folder.0, light, there, DVec3::ZERO);
+    let at_once = view_picture(&mut app, &ctx, vec![]);
+    let id = (app.editor.scene.items.iter())
+        .find(|i| i.light.is_some())
+        .unwrap()
+        .id;
+    let put = |app: &mut Operandi, at| {
+        app.editor.scene.item_mut(id).unwrap().transform.translation = at;
+    };
+    put(&mut app, DVec3::new(1.5, 0.4, 0.5));
+    let other = view_picture(&mut app, &ctx, vec![]);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: pos2(1., 1.),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    put(&mut app, there);
+    let held = view_picture(&mut app, &ctx, vec![button(true)]);
+    let let_go = view_picture(&mut app, &ctx, vec![button(false)]);
+    assert_ne!(other, at_once, "the light moved");
+    assert_ne!(held, at_once, "coarser while held");
+    let coarse = difference(&held, &at_once);
+    eprintln!("held against full {coarse:?}");
+    assert_eq!(let_go, at_once, "in full once let go");
+}
